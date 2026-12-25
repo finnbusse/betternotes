@@ -52,8 +52,8 @@ class HalfwayLinesTest {
         app.files.arrivals.coming(to, ArrivalNotes.Note(doc, from, going))
     }
 
-    private fun lines(id: String): List<Long> = runBlocking { app.pageStore.withPage(doc, id) { elementsOn(it).toList() } }
-    private fun times(id: String): List<Long> = runBlocking { app.pageStore.withPage(doc, id) { page -> elementsOn(page).map { NativeEngine.elementTime(page.handle, it) } } }
+    private fun lines(id: String): List<Long> = runBlocking { app.pageStore.withPage(doc, id) { NativeEngine.elementIds(it.handle).toList() } }
+    private fun times(id: String): List<Long> = runBlocking { app.pageStore.withPage(doc, id) { page -> NativeEngine.elementIds(page.handle).map { NativeEngine.elementTime(page.handle, it) } } }
     private fun erase(id: String, what: List<Long>) = runBlocking {
         app.pageStore.withPage(doc, id) { NativeEngine.spreadApply(it.handle, LongArray(0), 0f, what.toLongArray(), FloatArray(4)); app.pageStore.markChanged(it) }
         assertTrue(app.pageStore.flushAll())

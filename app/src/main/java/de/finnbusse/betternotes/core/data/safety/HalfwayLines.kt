@@ -61,19 +61,15 @@ internal class HalfwayLines(
 
     /** Takes from [page] what was written at one of [times], except for the [others]: a duplicate has the time of what it was made from. */
     private fun takeBack(page: EnginePage, times: Set<Long>, others: Set<Long>): Left {
-        val copies = elementsOn(page).filter { it !in others && NativeEngine.elementTime(page.handle, it) in times }
+        val copies = NativeEngine.elementIds(page.handle).filter { it !in others && NativeEngine.elementTime(page.handle, it) in times }
         if (copies.isNotEmpty()) {
             NativeEngine.spreadApply(page.handle, LongArray(0), 0f, copies.toLongArray(), FloatArray(4))
             store.markChanged(page)
         }
-        return if (elementsOn(page).isEmpty()) Left.NOTHING else Left.AS_IT_IS
+        return if (NativeEngine.pageElementCount(page.handle, NativeEngine.KIND_ALL) == 0) Left.NOTHING else Left.AS_IT_IS
     }
 
     private companion object {
         const val TAG = "HalfwayLines"
     }
 }
-
-/** The ids of everything on [page], in no order that means anything. */
-internal fun elementsOn(page: EnginePage): LongArray =
-    NativeEngine.spreadPlan(page.handle, Float.NaN, Float.NEGATIVE_INFINITY, FloatArray(NativeEngine.SPREAD_HEADER))

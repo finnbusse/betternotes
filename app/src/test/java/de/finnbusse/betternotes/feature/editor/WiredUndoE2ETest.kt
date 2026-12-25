@@ -6,10 +6,14 @@ import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.core.engine.NativeEngine
+import de.finnbusse.betternotes.core.model.PageSpec
+import de.finnbusse.betternotes.core.model.PaperColors
+import de.finnbusse.betternotes.core.model.PaperTemplate
 import de.finnbusse.betternotes.feature.editor.canvas.CanvasEditorController
 import de.finnbusse.betternotes.feature.editor.chrome.PageActions
 import de.finnbusse.betternotes.testing.HandwrittenPage
 import de.finnbusse.betternotes.testing.HandwrittenPage.STEP
+import de.finnbusse.betternotes.testing.RealInk
 import de.finnbusse.betternotes.testing.testContainer
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -622,5 +626,161 @@ internal class WiredUndoE2ETest : WiredEditorBase() {
         rest()
         assertEquals(listOf(new), c.slots.take(1).map { it.id })
         assertEquals("the lines are where they were", lines, everything(c, 0))
+    }
+
+    // ---------------------------------------------------------------- where the new page went meanwhile
+
+    /** When each stroke in the pages of [docs] was written: it keeps that wherever it goes. */
+    private fun times(docs: List<String>): Map<Long, Int> = runBlocking {
+        assertTrue(app.pageStore.flushAll())
+        docs.flatMap { doc -> app.pages.getPages(doc).flatMap { p -> app.pageStore.withPage(doc, p.id) { page -> ids(page.handle).map { NativeEngine.elementTime(page.handle, it) } } } }
+    }.groupingBy { it }.eachCount()
+
+    /** Everything that was in [before] is in the pages of [docs] as often as it was there. */
+    private fun assertOnce(what: String, before: Map<Long, Int>, docs: List<String> = listOf(a.id)) {
+        rest()
+        val now = times(docs)
+        val lost = before.entries.sumOf { (time, n) -> (n - (now[time] ?: 0)).coerceAtLeast(0) }
+        val more = now.entries.sumOf { (time, n) -> (n - (before[time] ?: 0)).coerceAtLeast(0) }
+        assertEquals("$what: strokes that are lost, and that are there twice", 0 to 0, lost to more)
+    }
+
+    /** Lines went to a new page, and [then] something becomes of it. */
+    private fun withLinesOnANewPage(then: (CanvasEditorController, String, Map<Long, Int>) -> Unit) {
+        val (c, _) = openWritten(which = written)
+        val before = times(listOf(a.id))
+        c.view(0, HandwrittenPage.line(12))
+        toNewPage(c)
+        assertOnce("moved", before)
+        assertEquals(4, c.slots.size)
+        then(c, c.slots[1].id, before)
+    }
+
+    /** The half that made room and had the new page open is closed; the other one never had it open. */
+    @Test
+    fun undoFindsTheNewPageThatNobodyHasOpen() {
+        setUp()
+        val all = runBlocking {
+            repeat(6) { app.pages.addPage(a.id, spec = PageSpec(595f, 842f, PaperTemplate.RULED, PaperColors.WHITE)) }
+            app.pages.getPages(a.id)
+        }
+        RealInk.fill(app, a.id, all[2].id) { HandwrittenPage.write(it, written) }
+        val before = times(listOf(a.id))
+        val split = SplitViewState(a.id, secondActive = true)
+        show(split)
+        rest()
+        left().controller.view(0)
+        val c = right().controller
+        c.view(2, HandwrittenPage.line(12))
+        openRoom(c, HandwrittenPage.line(18) + 7.8f, page = 2)
+        pullRoom(c, 5 * STEP)
+        assertOnce("moved", before)
+        compose.runOnUiThread { split.close() }
+        waitForCanvases(1)
+        rest()
+        val left = canvases().single().controller
+        assertTrue("nobody has it open", left.slots[3].engine == null)
+        compose.runOnUiThread { left.undo() }
+        assertOnce("undone", before)
+        assertEquals("the page went with them", 7, left.slots.size)
+        compose.runOnUiThread { left.redo() }
+        assertOnce("and again", before)
+        assertEquals(8, left.slots.size)
+    }
+
+    @Test
+    fun undoTakesTheLinesFromAPageThatWasDeletedAndPutBack() = withLinesOnANewPage { c, new, before ->
+        val gone = runBlocking { PageActions(app, a.id).delete(listOf(new)) }
+        waitUntil(message = "the page has gone") { c.slots.size == 3 }
+        rest()
+        runBlocking { app.pages.restorePages(gone) }
+        waitUntil(message = "the page is back") { c.slots.size == 4 }
+        assertOnce("put back", before)
+        c.undo()
+        assertOnce("undone", before)
+        assertEquals("the page went with them", 3, c.slots.size)
+    }
+
+    /** The lines are back already when the page they had gone to comes out of the trash. */
+    @Test
+    fun aPageThatIsPutBackAfterUndoDoesNotBringTheLinesAgain() = withLinesOnANewPage { c, new, before ->
+        val gone = runBlocking { PageActions(app, a.id).delete(listOf(new)) }
+        waitUntil(message = "the page has gone") { c.slots.size == 3 }
+        rest()
+        c.undo()
+        assertOnce("undone", before)
+        runBlocking { app.pages.restorePages(gone) }
+        assertOnce("put back", before)
+        c.redo()
+        assertOnce("and again", before)
+    }
+
+    /** The same with something else on the page: that comes back with it, and nothing but that. */
+    @Test
+    fun whatElseWasOnThePageComesBackWithoutTheLines() = withLinesOnANewPage { c, new, _ ->
+        c.view(1)
+        stroke(c, 10, page = 1)
+        val before = times(listOf(a.id))
+        val gone = runBlocking { PageActions(app, a.id).delete(listOf(new)) }
+        waitUntil(message = "the page has gone") { c.slots.size == 3 }
+        rest()
+        c.undo()
+        rest()
+        runBlocking { app.pages.restorePages(gone) }
+        waitUntil(message = "the page is back") { c.slots.size == 4 }
+        assertOnce("put back", before)
+        c.view(1)
+        assertEquals("the stroke", 1, everything(c, 1))
+    }
+
+    @Test
+    fun linesInAnotherNotebookStayThere() = withLinesOnANewPage { c, new, before ->
+        runBlocking { PageActions(app, a.id).transfer(listOf(new), b.id, move = true) }
+        waitUntil(message = "the page has gone") { c.slots.size == 3 }
+        val both = listOf(a.id, b.id)
+        assertOnce("in the other notebook", before, both)
+        c.undo()
+        assertOnce("undone", before, both)
+        awaitNode(hasText("Die neue Seite ist jetzt in einem anderen Notizbuch"))
+        assertFalse("there is nothing left of this step", c.history.canUndo || c.history.canRedo)
+    }
+
+    @Test
+    fun undoFindsThePageThatWentToAnotherNotebookAndCameBack() = withLinesOnANewPage { c, new, before ->
+        val moved = runBlocking { PageActions(app, a.id).transfer(listOf(new), b.id, move = true) }
+        waitUntil(message = "the page has gone") { c.slots.size == 3 }
+        rest()
+        runBlocking { app.pages.undoTransfer(moved) }
+        waitUntil(message = "the page is back") { c.slots.size == 4 }
+        assertOnce("back", before, listOf(a.id, b.id))
+        c.undo()
+        assertOnce("undone", before, listOf(a.id, b.id))
+        assertEquals("the page went with them", 3, c.slots.size)
+        c.redo()
+        assertOnce("and again", before, listOf(a.id, b.id))
+        assertEquals(4, c.slots.size)
+    }
+
+    /** The engine does not know any more how the lines came to a page that was opened again: a stroke on it is a step before them all the same. */
+    @Test
+    fun aStrokeOnThePageThatWasPutBackIsUndoneBeforeTheLines() = withLinesOnANewPage { c, new, before ->
+        val gone = runBlocking { PageActions(app, a.id).delete(listOf(new)) }
+        waitUntil(message = "the page has gone") { c.slots.size == 3 }
+        rest()
+        runBlocking { app.pages.restorePages(gone) }
+        waitUntil(message = "the page is back") { c.slots.size == 4 }
+        c.view(1)
+        val lines = everything(c, 1)
+        stroke(c, 10, page = 1)
+        assertEquals(lines + 1, everything(c, 1))
+        c.undo()
+        rest()
+        assertEquals("the stroke", lines, everything(c, 1))
+        c.undo()
+        assertOnce("the lines", before)
+        assertEquals("the page went with them", 3, c.slots.size)
+        c.redo()
+        assertOnce("and again", before)
+        assertEquals(4, c.slots.size)
     }
 }

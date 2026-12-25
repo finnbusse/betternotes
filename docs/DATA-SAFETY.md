@@ -1021,6 +1021,19 @@ back a second time. Undo and redo wait while lines are on their way, whichever w
 `…theOtherHalfWritesOnANewPageThatFindsNoRoomOnTheDisk`,
 `…undoInTheOtherHalfMeansTheLinesThatAreJustGoing`, `HistoryTest`.
 
+**Undo finds the lines wherever their page has gone.** The new page can be closed with its half of a split
+view, deleted, put back, or moved to another notebook and back before somebody presses undo. The step
+keeps the name of that page and which elements went there, and only the undo of the engine is lost with
+it. So when the page is not at hand, undo and redo look for it first (`RoomCommit.find`): in this notebook,
+under the name it got when it was moved (`PageRepository.movedTo`), or in the trash. Still here, it is opened
+and gives the lines back. In the trash, the lines come back to where they were and are taken out of
+the deleted page as well (`TrashStore.leaveOut`), so that putting it back brings only the rest. In another
+notebook they stay, and undo says so instead of writing them a second time. *Tests:*
+`WiredUndoE2ETest.undoFindsTheNewPageThatNobodyHasOpen`,
+`…undoTakesTheLinesFromAPageThatWasDeletedAndPutBack`, `…aPageThatIsPutBackAfterUndoDoesNotBringTheLinesAgain`,
+`…whatElseWasOnThePageComesBackWithoutTheLines`, `…linesInAnotherNotebookStayThere`,
+`…undoFindsThePageThatWentToAnotherNotebookAndCameBack`, `…aStrokeOnThePageThatWasPutBackIsUndoneBeforeTheLines`.
+
 ### Recordings
 
 - **The file is a recording at every moment.** AAC frames with a header each (ADTS, `.aac`) instead

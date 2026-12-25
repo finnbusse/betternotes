@@ -759,6 +759,9 @@ object NativeEngine {
     /** Creation time of an element (epoch ms), or 0 when unknown. */
     @JvmStatic external fun elementTime(page: Long, id: Long): Long
 
+    /** The ids of all elements in z-order. */
+    @JvmStatic external fun elementIds(page: Long): LongArray
+
     // ---------------------------------------------------------------------------------------
     // History
     // ---------------------------------------------------------------------------------------

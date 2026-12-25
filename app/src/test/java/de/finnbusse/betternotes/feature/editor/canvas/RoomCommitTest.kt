@@ -15,7 +15,11 @@ import de.finnbusse.betternotes.core.model.PaperTemplate
 import de.finnbusse.betternotes.testing.HandwrittenPage
 import de.finnbusse.betternotes.testing.RealInk
 import de.finnbusse.betternotes.testing.testContainer
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
@@ -58,6 +62,8 @@ class RoomCommitTest {
 
         override suspend fun addBehind(pageId: String, id: String): PageEntity = if (noRow) throw IOException("full") else rows.addBehind(pageId, id)
         override suspend fun remove(pageId: String, untouched: () -> Boolean) = if (noRemoval) throw IOException("full") else rows.remove(pageId, untouched)
+        override suspend fun whereIs(pageId: String): RoomPlace = rows.whereIs(pageId)
+        override suspend fun leaveOut(pageId: String, copies: LongArray) = rows.leaveOut(pageId, copies)
         override fun copied(target: EnginePage, copies: LongArray) {
             said += "copied"
             assertTrue(copies.all { NativeEngine.elementTime(target.handle, it) != 0L })
@@ -97,7 +103,8 @@ class RoomCommitTest {
     private fun count(vararg of: Int): Int = of.sumOf { rows.getValue(it).size }
     private val everything = rows.values.sumOf { it.size }
 
-    private fun order(): List<String> = runBlocking { repository.getPages(docId).map { it.id } }
+    private fun order(): List<String> = runBlocking { order(docId) }
+    private suspend fun order(docId: String): List<String> = repository.getPages(docId).map { it.id }
     private fun newPage(): String? = (order() - sourceId - nextId).singleOrNull()
 
     /** The elements in the file of a page, or in its log, as the app finds them when it starts. */
@@ -161,6 +168,20 @@ class RoomCommitTest {
         assertArrayEquals(floatArrayOf(here[0], here[1] - 24 * HandwrittenPage.STEP, here[2], here[3] - 24 * HandwrittenPage.STEP), there, 0.05f)
         val (paper, new) = runBlocking { repository.getPage(sourceId)!! to pull().let { repository.getPage(newPage()!!)!! } }
         assertEquals(listOf(paper.width, paper.height, paper.template, paper.paperColor, paper.spacing), listOf(new.width, new.height, new.template, new.paperColor, new.spacing))
+    }
+
+    /** Pages of an import come one after the other: the new page still stands behind the one its lines came from. */
+    @Test
+    fun theNewPageStandsBehindItsPageWhilePagesAreInserted() = runBlocking {
+        val import = launch(Dispatchers.IO) { while (isActive) repository.addPage(docId, 0, RULED) }
+        var apart = 0
+        repeat(40) { i ->
+            pages.addBehind(sourceId, "new$i")
+            val order = order(docId)
+            if (order.indexOf("new$i") != order.indexOf(sourceId) + 1) apart++
+        }
+        import.cancelAndJoin()
+        assertEquals(0, apart)
     }
 
     // ---------------------------------------------------------------- it fails
@@ -375,8 +396,11 @@ class RoomCommitTest {
         val step = pull()!!
         val gone = step.target!!
         runBlocking { repository.deletePages(docId, listOf(gone)) }
-        step.onPageGone(gone)
-        runBlocking { assertTrue(commit.undo(step)) }
+        assertFalse(commit.isAtHand(step))
+        runBlocking {
+            commit.find(step)
+            assertTrue(commit.undo(step))
+        }
         assertEquals(before, picture(source))
         assertEquals(listOf(sourceId, nextId), order())
     }

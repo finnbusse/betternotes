@@ -1200,7 +1200,9 @@ class CanvasEditorController internal constructor(
 
     override fun redo() = step(undo = false)
 
-    private fun step(undo: Boolean) {
+    /** [looked]: the step is this one or none; the page its lines went to was looked for. */
+    private fun step(undo: Boolean, looked: RoomStep? = null) {
+        if (disposed) return
         if (SharedPages.movesLines(docId)?.defer(undo) { step(undo) } == true) return
         // What the pen is writing right now is the latest there is: this step takes it back, and redo returns it.
         if (undo && input.takeBack()) return
@@ -1209,6 +1211,9 @@ class CanvasEditorController internal constructor(
         // while page text is edited, undo/redo step through its typing
         if (pageText.stepInSession(undo)) return
         textEditor.finish()
+        val next = history.next(undo)?.room
+        if (looked != null && next !== looked) return
+        if (next != null && looked == null && makeRoom.looksFor(next, undo) { step(undo, next) }) return
         val entry = (if (undo) history.popUndo() else history.popRedo()) ?: return
         entry.room?.let { room ->
             selectionState.clear()

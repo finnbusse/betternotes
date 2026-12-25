@@ -8,7 +8,6 @@ import de.finnbusse.betternotes.core.data.TrashStore
 import de.finnbusse.betternotes.core.data.db.PageEntity
 import de.finnbusse.betternotes.core.data.newId
 import de.finnbusse.betternotes.core.data.safety.ArrivalNotes
-import de.finnbusse.betternotes.core.data.safety.elementsOn
 import de.finnbusse.betternotes.core.engine.EnginePage
 import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.core.engine.PageStore
@@ -36,6 +35,12 @@ internal interface RoomPages {
      */
     suspend fun remove(pageId: String, untouched: () -> Boolean)
 
+    /** Where the page [pageId] is, which nobody has open. */
+    suspend fun whereIs(pageId: String): RoomPlace
+
+    /** The page [pageId] was deleted, and [copies] of it are on another one again: whoever puts it back gets the rest of it. */
+    suspend fun leaveOut(pageId: String, copies: LongArray)
+
     /**
      * The elements [copies] have come to the new page [target], but may still have to go again:
      * whoever shows the page waits with them. Called before [changed] says the same.
@@ -50,6 +55,17 @@ internal interface RoomPages {
      * of the engine that undo needs are lost when nobody does.
      */
     suspend fun taken(pageId: String)
+}
+
+/** Where a page is that lines went to. One that was moved to another document has another name there, and yet another when it came back. */
+internal sealed interface RoomPlace {
+    data class Here(val pageId: String) : RoomPlace
+
+    /** In another document. */
+    data object Elsewhere : RoomPlace
+
+    /** In no document; it may be put back. */
+    data class Deleted(val pageId: String) : RoomPlace
 }
 
 /** What has become of a step over two pages. */
@@ -78,9 +94,16 @@ internal class RoomStep internal constructor(
     internal val rise: Float,
 ) {
 
-    /** The page the lines went to; null while there is none. */
+    /** The page the lines went to; null while there is none. What has become of it since is what [RoomCommit.find] finds out. */
     var target: String? = null
         internal set
+
+    /** That page is in another document now, and the lines with it. */
+    var isElsewhere = false
+        internal set
+
+    /** That page was deleted, with the lines on it. */
+    internal var deleted: String? = null
 
     /** The lines there. */
     internal var copies = LongArray(0)
@@ -94,11 +117,17 @@ internal class RoomStep internal constructor(
     /** The pages that have to stay open for it. */
     val pages: List<String> get() = listOfNotNull(source, target)
 
-    /** The page [pageId] was deleted; what went there is in the trash with it. */
-    fun onPageGone(pageId: String) {
-        if (pageId != target) return
-        target = null
+    /** The steps of the engine on the page [pageId] are lost: it was closed, deleted or moved away. The lines are still where they went. */
+    fun onStepsLost(pageId: String) {
+        if (pageId == target) takenBack = false
+    }
+
+    /** The lines are on the page [pageId] of this document, or on none. */
+    internal fun nowOn(pageId: String?) {
+        target = pageId
         takenBack = false
+        isElsewhere = false
+        deleted = null
     }
 }
 
@@ -147,7 +176,7 @@ internal class RoomCommit(
         try {
             when {
                 give(step, held, null, moved) { d -> NativeEngine.spreadApply(held.handle, stays, dy, step.goes, d) } -> RoomResult.DONE
-                goes.none { isOn(held, it) } -> RoomResult.OVER
+                on(held, goes).isEmpty() -> RoomResult.OVER
                 else -> RoomResult.NOT_WRITTEN
             }
         } finally {
@@ -174,7 +203,7 @@ internal class RoomCommit(
         var done = false
         fun copy(target: EnginePage) {
             copies = NONE
-            step.goes = step.goes.filter { isOn(source, it) }.toLongArray()
+            step.goes = on(source, step.goes)
             val dirty = FloatArray(4)
             step.mark = history.mark()
             attempt { copies = NativeEngine.pageCopyElements(source.handle, step.goes, target.handle, floatArrayOf(1f, 0f, 0f, 1f, 0f, -step.rise), dirty) }
@@ -189,7 +218,7 @@ internal class RoomCommit(
                 fault?.invoke(RoomStage.TARGET_SAVED)
                 val dirty = FloatArray(4)
                 store.moveContent(listOf(source, target)) {
-                    if (step.goes.any { !isOn(source, it) }) {
+                    if (on(source, step.goes).size != step.goes.size) {
                         // somebody was faster than the disk
                         clear(step, target, copies, FloatArray(4))
                         copy(target)
@@ -201,9 +230,8 @@ internal class RoomCommit(
             }
         }
         if (done) {
-            step.target = id
+            step.nowOn(id)
             step.copies = copies
-            step.takenBack = false
             moved(step)
             history.order(step)
             fault?.invoke(RoomStage.SOURCE_CHANGED)
@@ -218,7 +246,8 @@ internal class RoomCommit(
 
     /** What there is to know while the lines of [step] are between its page and [target], or a new one. */
     private fun noteOf(step: RoomStep, target: EnginePage?): ArrivalNotes.Note {
-        val others = target?.let { attempt { elementsOn(it) } }?.filter { it !in step.copies }
+        val copies = step.copies.toHashSet()
+        val others = target?.let { attempt { NativeEngine.elementIds(it.handle) } }?.filter { it !in copies }
         return ArrivalNotes.Note(docId, step.source, step.goes.toList(), others.orEmpty())
     }
 
@@ -248,7 +277,7 @@ internal class RoomCommit(
 
     /** The lines of [step] are not on [source] any more. If they are, what was done there was another step, and is taken back. */
     private fun hasLeft(step: RoomStep, source: EnginePage): Boolean {
-        if (step.goes.none { isOn(source, it) }) return true
+        if (on(source, step.goes).isEmpty()) return true
         NativeEngine.undo(source.handle, FloatArray(4))
         return false
     }
@@ -279,19 +308,61 @@ internal class RoomCommit(
         return { attempt { NativeEngine.pageRevision(page.handle) == now && NativeEngine.pageElementCount(page.handle, NativeEngine.KIND_ALL) == 0 } == true }
     }
 
+    /** The page the lines of a step are on, held open by [find] for the undo or redo it was looked for. */
+    private var found: EnginePage? = null
+
+    /** [undo] and [redo] know where the lines of [step] are; otherwise [find] has to say it first. */
+    fun isAtHand(step: RoomStep): Boolean {
+        val page = opened(step.target ?: return true) ?: return false
+        store.release(page)
+        return true
+    }
+
+    /**
+     * Looks for the page the lines of [step] went to, which may have been closed, deleted, put back
+     * or moved to another document since. If it is still in this one it is open until the next [undo]
+     * or [redo] is done with it, or until [letGo].
+     */
+    suspend fun find(step: RoomStep) = inTurn {
+        letGo()
+        val target = step.target ?: return@inTurn
+        when (val place = attempt { pages.whereIs(target) }) {
+            is RoomPlace.Here -> {
+                step.nowOn(place.pageId)
+                found = attempt { withContext(io) { store.acquire(docId, place.pageId) } }
+            }
+            is RoomPlace.Deleted -> {
+                step.nowOn(null)
+                step.deleted = place.pageId
+            }
+            RoomPlace.Elsewhere -> step.isElsewhere = true
+            null -> Unit
+        }
+    }
+
+    /** The page [find] has found is not needed any more. */
+    fun letGo() {
+        found?.let(store::release)
+        found = null
+    }
+
     /**
      * Takes [step] back: every line is where it was before, and the new page goes with it, unless
      * something else was written on it meanwhile. The lines are back when this first suspends.
-     * False when the page is not open any more, and with it the steps of the engine.
+     * False when the page is not open any more, and with it the steps of the engine; or when the
+     * lines are not to be had ([find]): they stay where they are then.
      */
     suspend fun undo(step: RoomStep): Boolean = inTurn {
         val source = opened(step.source) ?: return@inTurn false
         val target = step.target?.let(::opened)
         try {
+            if (target == null && step.target != null) return@inTurn false
             val dirty = FloatArray(4)
             if (target == null) {
                 val back = attempt { NativeEngine.undo(source.handle, dirty) } ?: false
                 if (back) show(source, dirty)
+                val deleted = step.deleted
+                if (back && deleted != null && store.flush(step.source)) attempt { pages.leaveOut(deleted, step.copies) }
                 return@inTurn back
             }
             val left = FloatArray(4)
@@ -310,13 +381,16 @@ internal class RoomCommit(
                 show(target, left)
             }
             val untouched = untouched(target)
+            // what was taken back there cannot be redone any more when the lines went with a step of their own
+            val waits = written && step.takenBack
             // the lines are on the disk where they came from before the page goes, and it stays when somebody writes there meanwhile
-            if (back && !written && untouched() && store.flush(step.source) && attempt { pages.remove(target.pageId, untouched) } != null) {
-                step.onPageGone(target.pageId)
+            if (back && !waits && untouched() && store.flush(step.source) && attempt { pages.remove(target.pageId, untouched) } != null) {
+                step.nowOn(null)
             }
             inOnePlace(step.source, target.pageId)
             back
         } finally {
+            letGo()
             target?.let(store::release)
             store.release(source)
         }
@@ -325,7 +399,7 @@ internal class RoomCommit(
     /** Takes the [copies] of [step] from [target], and nothing else that lies there. True when the engine's redo brings them back. */
     private fun clear(step: RoomStep, target: EnginePage, copies: LongArray, dirty: FloatArray): Boolean {
         val undone = NativeEngine.undo(target.handle, dirty)
-        val gone = undone && copies.none { isOn(target, it) }
+        val gone = undone && on(target, copies).isEmpty()
         if (!gone) {
             // that was the step of something else
             if (undone) NativeEngine.redo(target.handle, dirty)
@@ -349,6 +423,7 @@ internal class RoomCommit(
                 else -> RoomResult.OVER
             }
         } finally {
+            letGo()
             target?.let(store::release)
             store.release(source)
         }
@@ -366,7 +441,7 @@ internal class RoomCommit(
         store.moveContent(listOf(source, target), first = { arrivals.coming(target.pageId, note) }) {
             step.mark = history.mark()
             val came = attempt { NativeEngine.redo(target.handle, there) } ?: false
-            step.takenBack = came && step.copies.all { isOn(target, it) }
+            step.takenBack = came && on(target, step.copies).size == step.copies.size
             done = step.takenBack && attempt { NativeEngine.redo(source.handle, dirty) && hasLeft(step, source) } ?: false
             if (came && !done) attempt { NativeEngine.undo(target.handle, there) }
             listOf(target, source)
@@ -381,11 +456,20 @@ internal class RoomCommit(
         return done
     }
 
-    private fun isOn(page: EnginePage, id: Long): Boolean = NativeEngine.elementTime(page.handle, id) != 0L
+    /** Those of [ids] that are on [page], in their order. One look at the page for all of them: there can be thousands. */
+    private fun on(page: EnginePage, ids: LongArray): LongArray {
+        if (ids.isEmpty()) return NONE
+        val there = NativeEngine.elementIds(page.handle).apply { sort() }
+        return ids.filter { there.binarySearch(it) >= 0 }.toLongArray()
+    }
 
-    /** Holds a page that somebody has open already; never reads one from the disk. */
-    private fun opened(pageId: String): EnginePage? =
-        if (store.isOpen(pageId)) attempt { store.acquire(docId, pageId) } else null
+    /** Holds a page that somebody has open already, and that was not deleted or moved away in this moment; never reads one from the disk. */
+    private fun opened(pageId: String): EnginePage? {
+        val page = (if (store.isOpen(pageId)) attempt { store.acquire(docId, pageId) } else null) ?: return null
+        if (!page.discarded) return page
+        store.release(page)
+        return null
+    }
 
     private fun show(page: EnginePage, dirty: FloatArray) {
         store.markChanged(page)
@@ -415,17 +499,28 @@ internal class RoomRows(
 ) {
     /** See [RoomPages.addBehind]. A page behind one of a PDF is blank. */
     suspend fun addBehind(pageId: String, id: String): PageEntity {
-        val all = pages.getPages(docId)
-        val at = all.indexOfFirst { it.id == pageId }
-        check(at >= 0) { "the page is gone" }
-        val e = all[at]
-        val paper = if (e.pdfAsset == null) {
-            PageSpec(e.width, e.height, e.template, e.paperColor, e.spacing)
-        } else {
-            PageSpec(e.width, e.height, PaperTemplate.BLANK, PaperColors.WHITE)
+        val page = pages.addPageBehind(pageId, id) { e ->
+            if (e.pdfAsset == null) {
+                PageSpec(e.width, e.height, e.template, e.paperColor, e.spacing)
+            } else {
+                PageSpec(e.width, e.height, PaperTemplate.BLANK, PaperColors.WHITE)
+            }
         }
-        return pages.addPage(docId, at + 1, paper, id = id)
+        return checkNotNull(page) { "the page is gone" }
     }
+
+    /** See [RoomPages.whereIs]. */
+    suspend fun whereIs(pageId: String): RoomPlace {
+        trash.awaitDone()
+        var id = pageId
+        while (true) {
+            pages.getPage(id)?.let { return if (it.docId == docId) RoomPlace.Here(id) else RoomPlace.Elsewhere }
+            id = pages.movedTo(id) ?: return RoomPlace.Deleted(id)
+        }
+    }
+
+    /** See [RoomPages.leaveOut]. */
+    suspend fun leaveOut(pageId: String, copies: LongArray) = trash.leaveOut(pageId, copies)
 
     /** See [RoomPages.remove]. */
     suspend fun remove(pageId: String, untouched: () -> Boolean) {

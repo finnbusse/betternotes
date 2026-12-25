@@ -27,6 +27,7 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -777,6 +778,7 @@ internal class MakeRoom(
         ink = null
         arriving = null
         leaving.clear()
+        commit.letGo()
         state = State.AWAY
     }
 
@@ -889,7 +891,23 @@ internal class MakeRoom(
             val source = c.slot(step.source)
             if (result == RoomResult.DONE && source != null && !c.isPageVisible(source)) c.scrollToPage(source.index, animate = true)
             if (result == RoomResult.NOT_WRITTEN) host.tell(c.context.getString(R.string.room_not_saved), null)
+            if (undo && result == RoomResult.OVER && step.isElsewhere) host.tell(c.context.getString(R.string.room_page_elsewhere), null)
         }
+    }
+
+    /**
+     * Nobody has the page open that the lines of [step] went to: [then], which takes the step back
+     * ([undo]) or brings it back, is called when it is known what has become of it. False when that is
+     * known already.
+     */
+    fun looksFor(step: RoomStep, undo: Boolean, then: () -> Unit): Boolean {
+        if (commit.isAtHand(step)) return false
+        waiting.add(0, Waiting(undo, then))
+        perform {
+            commit.find(step)
+            if (!c.scope.isActive) commit.letGo()
+        }
+        return true
     }
 
     /** Says where the lines went, unless they are all in view. */
@@ -1070,6 +1088,10 @@ internal class MakeRoom(
                 if (f.goes != null) f.free() else following = null
             }
         }
+
+        override suspend fun whereIs(pageId: String): RoomPlace = rows.whereIs(pageId)
+
+        override suspend fun leaveOut(pageId: String, copies: LongArray) = rows.leaveOut(pageId, copies)
 
         override fun copied(target: EnginePage, copies: LongArray) {
             val m = move ?: return
