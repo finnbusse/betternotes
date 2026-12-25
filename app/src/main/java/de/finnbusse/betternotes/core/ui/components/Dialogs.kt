@@ -55,7 +55,7 @@ fun BnTextField(
         },
         shape = RoundedCornerShape(16.dp),
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
-        keyboardActions = KeyboardActions(onDone = { onDone?.invoke() }),
+        keyboardActions = KeyboardActions(onDone = { if (onDone != null) onDone() else defaultKeyboardAction(ImeAction.Done) }),
         colors = TextFieldDefaults.colors(
             focusedContainerColor = BnTheme.card,
             unfocusedContainerColor = BnTheme.card,
