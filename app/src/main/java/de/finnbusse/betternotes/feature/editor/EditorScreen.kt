@@ -213,6 +213,7 @@ import de.finnbusse.betternotes.feature.share.ShareArrivalNotices
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
@@ -389,6 +390,9 @@ internal suspend fun EditorController.markWords(search: SearchRepository, docId:
 
 /** The screen has opened by then, so nobody misses where the words are. */
 private const val HIT_MARK_DELAY_MS = 350L
+
+/** Whoever is still in the notebook so long after back has closed the page panel has closed it for good. */
+private const val STAYS_MS = 2_000L
 
 /** The two places of a page indicator: whether it is the one that keeps clear of a toolbar at the bottom. */
 private val TopAndBottom = booleanArrayOf(true, false)
@@ -624,8 +628,9 @@ internal fun EditorScaffold(
         }
     }
     val view = LocalView.current
-    DisposableEffect(view, settings.keepScreenOn) {
-        view.keepScreenOn = settings.keepScreenOn
+    val keepsScreenOn = derived { settings.keepScreenOn }
+    DisposableEffect(view, keepsScreenOn) {
+        view.keepScreenOn = keepsScreenOn
         onDispose { view.keepScreenOn = false }
     }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { app.scope.launch(Dispatchers.Main.immediate) { panes.forEach { it.controller.flush() } } }
@@ -853,10 +858,29 @@ internal fun EditorScaffold(
         return true
     }
 
-    // Page overview panel: closed by back once nothing above it wants back (registered first, so it
-    // yields). Only while it is shown: a compact window or focus mode hides an open panel.
+    // The next notebook opens with the page panel as it was left in the last one, also when the app has
+    // been ended since.
+    fun keepPages(open: Boolean) = app.scope.launch { app.settings.update { it.copy(pagePanelOpen = open) } }
+    var leaving by remember { mutableStateOf<Job?>(null) }
+    fun showPages(open: Boolean) {
+        leaving?.cancel()
+        chrome.pagePanelOpen = open
+        // A compact window has a sheet for the pages; what is said about the panel is said elsewhere.
+        if (with(density) { rootWidth.toDp() } >= CompactWidth) keepPages(open)
+    }
+
+    // The panel is closed by back once nothing above it wants back (registered first, so it yields).
+    // Only while it is shown: a compact window or focus mode hides an open panel. That can be the first
+    // of two steps out of the notebook, and then nobody has closed it: it counts for who stays.
     val panelShownForBack = rootWidth > 0 && pagePanelShown(chrome.pagePanelOpen, with(density) { rootWidth.toDp() }, chrome.focusMode)
-    BackHandler(enabled = panelShownForBack) { chrome.pagePanelOpen = false }
+    BackHandler(enabled = panelShownForBack) {
+        chrome.pagePanelOpen = false
+        leaving?.cancel()
+        leaving = scope.launch {
+            delay(STAYS_MS)
+            keepPages(false)
+        }
+    }
     val paperChanged = stringResource(R.string.undo_paper_changed)
     fun announceTransfer(transfer: PageTransfer, text: String) {
         scope.launch { offerTransferUndo(snackbar, app.pages, transfer, text, undoLabel, actionFailed) }
@@ -1055,7 +1079,7 @@ internal fun EditorScaffold(
                         onUndo = controller::undo,
                         onRedo = controller::redo,
                         onAudio = { chrome.sheet = ChromeSheet.Recordings },
-                        onPages = { if (compact) chrome.sheet = ChromeSheet.Pages else chrome.pagePanelOpen = !chrome.pagePanelOpen },
+                        onPages = { if (compact) chrome.sheet = ChromeSheet.Pages else showPages(!chrome.pagePanelOpen) },
                         onOverflow = { chrome.toggle(ChromePopover.Overflow(it)) },
                         compact = compact,
                         overflowOpen = chrome.popover is ChromePopover.Overflow,
@@ -1160,7 +1184,7 @@ internal fun EditorScaffold(
                                 when {
                                     infinitePane -> pane.controller.zoomToFit()
                                     // Open for the other notebook, the panel shows the pages of this one.
-                                    else -> chrome.pagePanelOpen = !wasActive || !chrome.pagePanelOpen
+                                    else -> showPages(!wasActive || !chrome.pagePanelOpen)
                                 }
                             },
                             modifier = Modifier.graphicsLayer { alpha = secondaryAlpha() * (1f - pane.fade) },
@@ -1182,7 +1206,7 @@ internal fun EditorScaffold(
                         when {
                             infinite -> controller.zoomToFit()
                             compact -> chrome.sheet = ChromeSheet.Pages
-                            else -> chrome.pagePanelOpen = !chrome.pagePanelOpen
+                            else -> showPages(!chrome.pagePanelOpen)
                         }
                     },
                     modifier = Modifier.graphicsLayer { alpha = secondaryAlpha() },
@@ -1359,7 +1383,7 @@ internal fun EditorScaffold(
                 isDrawing = controller.isDrawing,
                 drawnPage = { controller.drawnPageId },
                 currentIndex = pageIndex,
-                onClose = { chrome.pagePanelOpen = false },
+                onClose = { showPages(false) },
                 onJump = { index -> controller.scrollToPage(index) },
                 onExport = { ids -> chrome.sheet = ChromeSheet.Export(ids) },
                 onTransferred = ::announceTransfer,
@@ -1485,7 +1509,7 @@ internal fun EditorScaffold(
                                 },
                                 onPages = {
                                     chrome.popover = null
-                                    if (compact) chrome.sheet = ChromeSheet.Pages else chrome.pagePanelOpen = true
+                                    if (compact) chrome.sheet = ChromeSheet.Pages else showPages(true)
                                 },
                                 onPaper = {
                                     chrome.popover = null

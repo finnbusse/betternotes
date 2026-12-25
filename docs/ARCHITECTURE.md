@@ -120,7 +120,8 @@ feature-specific persistence (recordings) uses its DAO directly.
   Deleted pages and recordings (`trash/`), earlier states of pages (`earlier/`) and libraries that a
   restore replaced (`replaced/`) lie outside `docs/`.
 - Settings: `SettingsRepository.settings` (`AppSettings`) and `.toolState` (`ToolState`) are hot
-  `StateFlow`s persisted in DataStore.
+  `StateFlow`s persisted in DataStore. They hold the defaults until the file has been read (`isRead`);
+  the app reads it as it starts, and `LibraryGate` shows nothing before.
 
 ### Database schema changes
 
@@ -618,7 +619,8 @@ Other additions in 1.2 (all additive, with defaults):
 - Page panel (`feature/editor/chrome/PagePanel.kt`): the page overview as a side panel on
   windows of 600 dp and wider; EditorScreen only needs `rememberPagePanelLayout(open,
   windowWidth).space` (added to the canvas end padding and the chrome box) and
-  `PageOverviewPanel(…)`. `AppSettings.pagePanelExpanded`, `ChromeState.pagePanelOpen`.
+  `PageOverviewPanel(…)`. `AppSettings.pagePanelExpanded` and `.pagePanelOpen` (how it was left),
+  `ChromeState.pagePanelOpen` (how it is in this editor).
 - Pages to another notebook: `PageRepository.transferPages` / `undoTransfer` (files copied first,
   one transaction, source files deleted last; refuses pages whose latest ink cannot be saved; both
   run to their end when the caller is cancelled), `NotebookPicker`

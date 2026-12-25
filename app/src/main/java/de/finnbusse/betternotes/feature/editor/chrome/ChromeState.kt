@@ -187,16 +187,17 @@ internal class EditorChromeState(private val layout: EditorLayoutState = EditorL
 
 /**
  * How the editor is set up around the page. Every tab is an editor of its own; whoever keeps this
- * for all of them finds the page panel and a folded toolbar as they were left.
+ * for all of them finds the page panel and a folded toolbar as they were left. The panel is kept
+ * beyond that, in the settings.
  */
 @Stable
 class EditorLayoutState(pagePanelOpen: Boolean = false, toolbarCollapsed: Boolean = false) {
     var pagePanelOpen by mutableStateOf(pagePanelOpen)
     var toolbarCollapsed by mutableStateOf(toolbarCollapsed)
 
-    /** The editor was left: next time it starts as usual. */
-    fun reset() {
-        pagePanelOpen = false
+    /** The editor was left: next time it starts with its toolbar, and with the page panel if that is [pagePanelOpen]. */
+    fun reset(pagePanelOpen: Boolean) {
+        this.pagePanelOpen = pagePanelOpen
         toolbarCollapsed = false
     }
 

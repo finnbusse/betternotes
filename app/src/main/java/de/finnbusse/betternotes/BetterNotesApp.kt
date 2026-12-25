@@ -34,6 +34,8 @@ class BetterNotesApp : Application() {
         MlKitStarter.watchOwnActivities(this)
         // Before anything else can open the library: it is shown once it is whole (LibrarySafety).
         container.libraryState.value = LibraryState.RECOVERING
+        // The library is shown with the settings (LibraryGate): nobody shall have to wait for them.
+        container.scope.launch { container.settings.isRead.first { it } }
         startUp = container.scope.launch {
             // Once per process, before anything reads the library: finish or roll back a restore
             // that was interrupted by a process death. A sync that started the process does the same.

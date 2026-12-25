@@ -50,6 +50,7 @@ internal class SplitWindowTest : WindowWalk() {
 
     private fun open() {
         closeAll()
+        runBlocking { app.settings.update { it.copy(pagePanelOpen = false) } }
         hand(start(MainActivity.ACTION_NOTES))
         val id = library.id(PupilsLibrary.PHYSICS)
         hand(start(MainActivity.ACTION_OPEN, MainActivity.EXTRA_DOC_ID to id))
@@ -118,6 +119,8 @@ internal class SplitWindowTest : WindowWalk() {
             keep(709, "divider_two_thirds")
         }
         part("with the pages beside them", ::two) {
+            // The halves have said whose they are, and only the numbers are left.
+            letPass(3_000)
             tap(R.string.editor_pages)
             keep(711, "two_with_the_pages")
             tap(R.string.editor_tool_pen)

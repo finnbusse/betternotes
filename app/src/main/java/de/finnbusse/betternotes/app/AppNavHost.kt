@@ -83,7 +83,7 @@ fun AppNavHost(
     val scope = rememberCoroutineScope()
     val flights = remember { PageFlights() }
     // How the editor is set up: the page panel and a folded toolbar.
-    val layout = rememberSaveable(saver = EditorLayoutState.Saver) { EditorLayoutState() }
+    val layout = rememberSaveable(saver = EditorLayoutState.Saver) { EditorLayoutState(app.settings.settings.value.pagePanelOpen) }
 
     fun openEditor(docId: String, pageId: String?, query: String? = null) {
         scope.launch { app.library.openTab(docId) }
@@ -98,7 +98,7 @@ fun AppNavHost(
 
     fun forgetEditor() {
         split.close()
-        layout.reset()
+        layout.reset(app.settings.settings.value.pagePanelOpen)
     }
 
     NavHost(

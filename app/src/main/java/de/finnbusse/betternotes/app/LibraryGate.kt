@@ -30,17 +30,20 @@ import kotlinx.coroutines.launch
  * Shows [content] once the library may be opened ([AppContainer.libraryState]): at once, except
  * at a start after an interrupted restore. When the notes cannot be put back, it says so and
  * offers to try again; nothing can be written into the wrong library meanwhile.
+ *
+ * By then the settings have been read, too: everything lies where it was left from its first frame on.
  */
 @Composable
 fun LibraryGate(container: AppContainer, content: @Composable () -> Unit) {
     val state by container.libraryState.collectAsStateWithLifecycle()
-    if (state == LibraryState.READY) {
+    val knowsSettings by container.settings.isRead.collectAsStateWithLifecycle()
+    if (state == LibraryState.READY && knowsSettings) {
         content()
         return
     }
     // On the same pane as the library that comes after it.
     BnPane(Modifier.fillMaxSize().safeDrawingPadding().padding(8.dp)) {
-        if (state == LibraryState.RECOVERING) {
+        if (state != LibraryState.BLOCKED) {
             DelayedLoading(Modifier.fillMaxSize())
         } else {
             // Scrolls when large type does not fit: the button is the only way on.

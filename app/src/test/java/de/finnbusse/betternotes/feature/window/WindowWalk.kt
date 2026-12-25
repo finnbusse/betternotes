@@ -148,7 +148,7 @@ internal abstract class WindowWalk {
                 set(
                     it.copy(
                         themeMode = if (dark) ThemeMode.DARK else ThemeMode.LIGHT, dynamicColor = true, toolbarAnchor = ToolbarAnchor.TOP,
-                        stylusSeen = true, onboardingDone = true, displayName = NAME,
+                        stylusSeen = true, onboardingDone = true, displayName = NAME, pagePanelOpen = false,
                     ),
                 )
             }

@@ -257,6 +257,11 @@ Pressed states morph their shape (comes with the `shapes` parameters of the Mate
   title and the switch stand still and the tools come out from behind the title. Where the window is too
   narrow for that, the grid has its tools below the title too, and nothing but the pages changes. The
   buttons of the panel stand on the line of the pill beside it and are as neutral when they are on.
+- **The page panel is as it was left**, in the next notebook and also after the app was ended
+  (`AppSettings.pagePanelOpen`, one value for all notebooks). It is there with the first frame of the
+  notebook: nothing slides in and the page does not move. A window without room for it starts with the
+  sheet closed and says nothing about the panel. Back closes it too, but may only be the first step out
+  of the notebook, so that counts once one has stayed for two seconds. A folded toolbar unfolds.
 - **The overview of the pages is one thing** in the strip, in the grid and in the sheet of a phone.
   While pages are chosen, the number stands where the title stood, the tools stay where they are (only
   the one that ends it can be used), and what can be done with the pages floats in one pill at the lower

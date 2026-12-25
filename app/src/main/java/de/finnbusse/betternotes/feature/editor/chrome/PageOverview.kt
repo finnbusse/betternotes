@@ -549,7 +549,8 @@ private fun NotebookOverview(
 
     val all = remember { PagesView() }
     val marked = remember { PagesView() }
-    val shape = animateFloatAsState(remember(pages) { pictureShape(pages) }, MaterialTheme.motionScheme.fastSpatialSpec(), label = "card shape")
+    // The first pages come as they are: what a panel that opens with its notebook shows before is no shape to change from.
+    val shape = key(pages.isEmpty()) { animateFloatAsState(remember(pages) { pictureShape(pages) }, MaterialTheme.motionScheme.fastSpatialSpec(), label = "card shape") }
     // The pill lies over the end of the list, which goes on for as much as that takes; messages rise
     // above it. A sheet is as high as its list and has that room from the start.
     val pillShare = animateFloatAsState(if (selection != null) 1f else 0f, MaterialTheme.motionScheme.defaultSpatialSpec(), label = "pill")
@@ -608,7 +609,7 @@ private fun NotebookOverview(
                                 StepContent(PagesShown(bookmarksOnly, none)) { shown ->
                                     if (shown.none) {
                                         NoBookmarks()
-                                    } else {
+                                    } else if (pages.isNotEmpty()) {
                                         PageGrid(
                                             pages = if (shown.bookmarksOnly) pages.filter { it.bookmarked } else pages,
                                             currentPageId = pages.getOrNull(currentIndex)?.id,
