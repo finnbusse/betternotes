@@ -441,9 +441,35 @@ engine but drawn by Kotlin; payload formats are in `core/model/ElementPayloads.k
   `MeasurePill` of that canvas. What the screen has to know of the three tools (rows of the menus,
   the card of the graph and the room it takes, their keys) is in `PageTools.kt`; `EditorScreen` only
   asks it.
+- **A touch can be meant for a guest perhaps.** Where only the way of a finger can tell, `PageGuest.isUndecided`
+  says so right after `claim`. `GestureClassifier` then keeps the pointer and every event of it, and
+  asks `decide` once it has gone 8 dp, 14 dp when it would draw. Not meant: the page scrolls from
+  there without a jump, or a stroke begins with all points since the touch, their times and pressures
+  included (`UndecidedClaimTest` compares it with the stroke of a page without a guest). The pen is never
+  asked twice, and where nothing is claimed no point is kept.
+- **The sliders of finished graphs** are ink, and a finger can pull them (`graph/KnobGuest.kt`, one per
+  canvas). Which a page has is asked of the engine off the main thread after every change of it
+  (`refreshBoxes`, `NativeEngine.plotKnobs`); `KnobGuest` is a guest only while an open page has one, so a page
+  without costs a touch nothing. A touch lets the knob grow, a way to the side pulls it, and
+  `KnobPull` (`graph/SliderRange.kt`, pure) says which value that is. From then on the graph is
+  open on its page (`plotLift`), the tiles are drawn without it (`skipLifted`), and the overlay shows it with the
+  value of now: `PullDrawer` has the engine draw what the letter moves for every value, beside the main thread
+  and only the newest one when it falls behind, and the axes when the finger rests. `LiftedPlot` draws
+  it where the tiles in view do not have it, so it is never missing and never there twice on the way out and
+  back (`KnobFilmTest`). `plotReplace` ends it in one step of undo.
+- **A pull has one end** (`KnobGuest.over`). Whatever else happens to a page or its canvas calls
+  `KnobGuest.drop` first (undo, a change of the window, read mode, replay, going away, a page that is
+  closed or comes from another state), and what happens in another window goes through `SharedPages.dropPulls`. `drop`
+  returns when nothing of it is on its way any more: the value is the one before, or the one that was
+  let go. Only the arrival of the pen does not wait for the engine. New code that opens a graph on a
+  page or replaces its ink calls `drop` too: a page has one open graph at most.
+- What a keyboard has to know of it: `KnobGuest.isHeld` (no key answers), `isBlocked` (a key is
+  held, no knob answers) and `onType` (this value is to be typed).
 - **Where new things lie** is one question with one answer (`FreePlace` on an `InkMap`): of all crossings
   of the printed lines the one with the least ink below, and of those the nearest. The map has the
-  ink of the page, its boxes and the guests that lie there. `PlotPlace` asks it for the axes, first
+  ink of the page, its boxes, the guests that lie there and what is printed on the page of a PDF. Print
+  is what differs from the paper around it; of a filled area only the edge and what stands in it
+  count, or a coloured box would leave no place (`InkMap.addPdf`). `PlotPlace` asks it for the axes, first
   for the part of the page in view with ever smaller ones, then for the whole page; `SetSquares` for
   the set square, first with 3 mm around all ink. The drawing and the search run on workers, some
   milliseconds once per tap.

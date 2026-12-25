@@ -165,6 +165,7 @@ One exception: during the back gesture the finger is the clock. Only there `twee
 | It is let go | over a half the card grows into the place of the page, with the speed of the finger; a page that lies there already takes it in. Anywhere else it goes home and is a tab again |
 | A half asks for a notebook | the question comes in like a notebook; what is chosen fades in over it |
 | The name beside a page number | opens for two seconds and closes; the number does not move |
+| The knob of a slider on the page | grows and rises under the finger before it is known what the finger wants, hangs on it, and is small again 0.9 s after it. The curve is the real one in every frame and is never bent on the way |
 | The divider | both pages follow the finger, as in a pinch; let go it springs to a third, half or two thirds. A half that would close fades before one lets go |
 | Docked chrome moves to another edge | hangs on the finger; the page glides once, after release |
 | Page on the canvas | each axis by itself; every move ends at a place the page may rest at; far jumps show only the last screen |
@@ -172,7 +173,7 @@ One exception: during the back gesture the finger is the clock. Only there `twee
 
 Pressed states morph their shape (comes with the `shapes` parameters of the Material components).
 
-**Haptics.** One event, one haptic. *Tick*: a detent is passed, a choice changes. *Threshold*: letting go would now do something. *Toggle*: on / off. *Confirm*: it is done (page added, notebook in its folder). *Long press*: once, when the hold is recognised. On the canvas (`Tick`; the chrome has `ChromeHaptics`) two more: *Soft*: something is noticed, the pen meets an edge. *Reject*: it does not go on here.
+**Haptics.** One event, one haptic. *Tick*: a detent is passed, a choice changes. *Threshold*: letting go would now do something. *Toggle*: on / off. *Confirm*: it is done (page added, notebook in its folder). *Long press*: once, when the hold is recognised. On the canvas (`Tick`; the chrome has `ChromeHaptics`) two more: *Soft*: something is noticed, the pen meets an edge. *Reject*: it does not go on here. The knob of a slider is felt where it stands on a whole number or at its end and where its line goes no further; single steps are not.
 
 **Delight has five places and no more:** a notebook opens, a page is added by pulling, a pin goes in, a folder takes a notebook, a tool is picked up.
 
@@ -253,6 +254,11 @@ Pressed states morph their shape (comes with the `shapes` parameters of the Mate
   there. A graph becomes smaller, or takes the page to a free place further down, before it covers
   writing. On a phone, where it is as wide as the window, it stands right below the task and begins
   where that begins: all of the task stays in view.
+- **What is ink looks like ink.** The slider of a finished graph is a number line with a dot on it and its
+  value above, on the glass as on paper: no handle and no hint that it can be pulled. Knob, value and
+  the room between them become large only under a finger, on a ground of paper, and what they would touch gives way.
+- A finger that scrolls comes first. A knob takes it only when it goes clearly sideways, and rests before
+  where the page itself moves sideways. The pen always writes, on a knob too.
 - The page moves only for something that would not be seen otherwise, and goes back when the card it
   made way for is gone.
 - A button that cannot do its work yet is grey and says why when it is tapped, at the place where

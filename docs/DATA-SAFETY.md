@@ -970,6 +970,15 @@ the folder once.
 `ServerBackupLogTest.theServerGetsWhatOnlyTheLogHadAndNeverTheLog`, `TabletCopyPartsTest`,
 `PartsMeetTest`.
 
+### A slider that is being pulled
+
+While a finger pulls the slider of a graph the page does not change: its ink stays on the page, is only left
+out of the picture, and is what a save, an export, a backup and the log have. The new value is one
+change when the finger lets go, in the log like any other. Whatever ends the pull otherwise
+(undo, Back, the pen, a second finger, the app going away, a change of the window or of the page elsewhere)
+leaves the page byte for byte as it was; undo and redo of a new value lead to exactly the content
+before and after it. A process that ends meanwhile loses the pull and nothing else. *Tests:* `KnobEndsTest`, `KnobInkTest`.
+
 ### Text that is being typed
 
 An open text box or page text goes into the log as a *draft* 0.7 seconds after a key at the latest
