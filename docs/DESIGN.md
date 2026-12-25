@@ -162,6 +162,7 @@ Two exceptions:
 | Other content in the same place (section, grid/list, selection header, options of another tool) | `StepContent` without depth: the same fade, no shift |
 | A keyboard of the app | rises from the edge it belongs to and goes there again, measured once and only moved. Its keys can be pressed from the first frame |
 | A line comes into it | sign, formula and field glide to their new place together; what goes is gone in the first third, the new line comes in the second half. No key moves |
+| Its row between lines and keys says something else | the fade of `StepContent` without depth. A key brings it, so only what comes is composed, once (`InTurn`) |
 | Popover | grows out of its button from 0.82, goes back into it; a new one may open while the old one still goes |
 | Sheet | rises, and always leaves downwards, also after a choice: `SheetHost` + `rememberLeavingSheetState` |
 | Change in a list (sort, pin, move, delete, add) | `moving()`; what was acted on flies above the others |
