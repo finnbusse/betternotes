@@ -59,5 +59,5 @@ class FormulaKeyboardColorsTest {
     fun dark() = check(true, "#2D2B29", "#383633", "#504E49", "#43413D", "#383633", "#6F6D68", "#65635E", "#CAD6FF", "#444240")
 
     @Test
-    fun light() = check(false, "#E9E6E0", "#FFFFFF", "#FFFFFF", "#D3CFC6", "#E0DCD4", "#D2D1D1", "#AEABA3", "#1C1B19", "#E8E7E4")
+    fun light() = check(false, "#E9E6E0", "#FFFFFF", "#FFFFFF", "#D3CFC6", "#E0DCD4", "#D2D1D1", "#AEABA3", "#1C1B19", "#E0DCD4")
 }

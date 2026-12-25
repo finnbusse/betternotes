@@ -406,7 +406,7 @@ private fun Panel(
         }) {
             key(form.copy(hasKeys = true)) {
                 FormulaLines(
-                    session, form, rows, pale.takeIf { form.isRoomy }, state.held, state.pull, haptics,
+                    session, form, rows, pale.takeIf { form.showsNext(lines) }, state.held, state.pull, haptics,
                     asksForFocus = { state.toLine },
                     answers = !isLeaving, pen = pen, rejectsPalms = rejectsPalms,
                     onTouched = { state.wantsKeys = true },

@@ -34,11 +34,12 @@ internal enum class FitChip { GONE, OFF, ON }
  * What stands in the slot of the keyboard. While something is held ([GraphSession.isHeld]) it is not
  * asked: then the row stays as it is.
  *
- * @param isRoomy the next function has a line of its own, and the choices of units a row of their own
+ * @param isRoomy the choices of units have a row of their own
+ * @param showsNext the next function has a line of its own
  * @param isRested nothing has changed for a moment ([RESTS_MS]). Until then nobody is told that there is no
  *   value, so it does not flash up when a value goes through 0
  */
-internal fun slotOf(session: GraphSession, isRoomy: Boolean, isRested: Boolean): SlotContent {
+internal fun slotOf(session: GraphSession, isRoomy: Boolean, isRested: Boolean, showsNext: Boolean = isRoomy): SlotContent {
     session.coloring?.let { return SlotContent.Colors(it) }
     val line = session.current
     val state = if (line is GraphLine.Derivative) line.function.state else line.state
@@ -52,13 +53,16 @@ internal fun slotOf(session: GraphSession, isRoomy: Boolean, isRested: Boolean):
         state == LineState.OutOfRange -> SlotContent.Sentence(R.string.graph_outside)
         state == LineState.NoValues && isRested -> SlotContent.Sentence(R.string.graph_no_values)
         !line.function.isDrawn -> SlotContent.Nothing
-        else -> SlotContent.Chips(line.function, session.nextLetter.takeIf { !isRoomy }, !session.hasDerivative(line.function))
+        else -> SlotContent.Chips(line.function, session.nextLetter.takeIf { !showsNext }, !session.hasDerivative(line.function))
     }
 }
 
-/** Whether "Einpassen" is there: while units are typed always, where the choices leave it room. */
+/**
+ * Whether "Einpassen" is there: while units are typed always, where the choices leave it room. Beside a
+ * mistake it is of no use, and what is wrong needs the room.
+ */
 internal fun fitChipOf(session: GraphSession, isRoomy: Boolean): FitChip = when {
-    session.adding -> FitChip.GONE
+    session.adding || session.current.state is LineState.Mistake -> FitChip.GONE
     session.typesUnits -> if (!isRoomy) FitChip.GONE else if (session.fitChanges) FitChip.ON else FitChip.OFF
     session.offersFit -> FitChip.ON
     else -> FitChip.GONE

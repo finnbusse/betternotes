@@ -66,8 +66,13 @@ user-chosen accent. Build every screen from **four surface levels** (`BnTheme`):
 - Mathematics is set in the same serif wherever it stands: line, key, chip, pill (`SetFormula`). Letters
   are italic, digits, brackets and names of functions upright. That does not count as the one serif line
   of a view. Words around it stay Google Sans Flex.
+- From five digits on a number stands in groups of three (`SetFormula`). The space is drawn, never typed.
 - Numbers that matter (page counter, timers, zoom): `BnTheme.type.numeral`.
 - At most three text styles per card. Sentence case. German addresses the user with "du".
+- What says that something is wrong is read to its end: in two lines where one has no room, then smaller,
+  and a chip that is of no help beside it gives way. It never fades.
+- What goes on beyond an edge fades there over 16dp. Lines in a list with few places roll by whole lines,
+  and a bar 3dp wide beside them says where one is.
 
 ## Icons
 

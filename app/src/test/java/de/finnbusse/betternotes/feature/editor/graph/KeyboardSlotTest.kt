@@ -37,6 +37,26 @@ class KeyboardSlotTest {
     }
 
     @Test
+    fun whereAllLinesAreTakenTheNextFunctionIsAChipToo() {
+        val session = testSession().press("x")
+        assertEquals(SlotContent.Chips(session.f, 'g', derivative = true), slotOf(session, isRoomy = true, isRested = true, showsNext = false))
+        session.openUnits()
+        assertEquals("the units keep their row", SlotContent.Nothing, slotOf(session, isRoomy = true, isRested = true, showsNext = false))
+    }
+
+    @Test
+    fun whatIsWrongHasTheRoomOfEinpassen() {
+        val session = testSession().press("x² + 2 0")
+        session.answered(session.answerTo(session.fitQuestion!!))
+        assertEquals(FitChip.ON, fitChipOf(session, isRoomy = true))
+        session.press("+ · 2")
+        assertTrue(session.current.state is LineState.Mistake)
+        assertEquals(FitChip.GONE, fitChipOf(session, isRoomy = true))
+        session.press("⌫ ⌫ 2")
+        assertEquals("it comes back with the mistake gone", true, fitChipOf(session, isRoomy = true) != FitChip.GONE)
+    }
+
+    @Test
     fun aMistakeTakesThePlaceOfTheChipsAndTheColoursThatOfAMistake() {
         val session = testSession().press("x + · 2")
         val said = session.slot() as SlotContent.Sentence

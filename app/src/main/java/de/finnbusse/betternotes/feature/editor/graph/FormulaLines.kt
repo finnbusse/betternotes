@@ -73,6 +73,8 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -105,16 +107,18 @@ internal data class LinePlace(val middle: Dp, val field: Dp, val type: Dp, val l
  * All lines of the keyboard as they stand now.
  *
  * @property pale where the next function will stand; null where there is no room for it or no letter left
+ * @property height so much of them is in view; with [rolls] they go up and down in it by [pitch]
  */
 @Immutable
-internal data class LinesPlace(val rows: List<LinePlace>, val pale: LinePlace?, val rolls: Boolean)
+internal data class LinesPlace(val rows: List<LinePlace>, val pale: LinePlace?, val height: Dp, val pitch: Dp, val rolls: Dp)
 
 /**
  * Where [rows] stand in the form.
  *
  * @param next the next function stands below them
+ * @param value where the units stand behind their words
  */
-internal fun KeyboardForm.placeOf(rows: List<GraphLine>, next: Boolean): LinesPlace {
+internal fun KeyboardForm.placeOf(rows: List<GraphLine>, next: Boolean, value: Dp = this.value): LinesPlace {
     val isAlone = rows.size == 1 && rows[0] is GraphLine.Function
     val grid = grid(rows.size, next, isAlone)
     val first = grid.first
@@ -134,12 +138,12 @@ internal fun KeyboardForm.placeOf(rows: List<GraphLine>, next: Boolean): LinesPl
         sign = if (isAlone && isRoomy && at == 0) LargeSign else SmallSign,
         column = if (line == null || line is GraphLine.Axis) 0f else column,
     )
-    return LinesPlace(rows.mapIndexed(::place), if (next && isRoomy) place(rows.size, null) else null, grid.rolls)
+    val items = rows.size + if (next && isRoomy) 1 else 0
+    return LinesPlace(
+        rows.mapIndexed(::place), if (next && isRoomy) place(rows.size, null) else null,
+        linesHeight(items, isAlone), grid.pitch, grid.pitch * (items - linesInView).coerceAtLeast(0),
+    )
 }
-
-/** How high the lines are that can be seen at once. */
-internal fun KeyboardForm.linesHeight(lines: Int): Dp =
-    if (isRoomy) (capHeight(1) + gap) * 3 - gap else grid(lines.coerceAtMost(linesInView), isAlone = false).height(lines.coerceIn(1, linesInView))
 
 /** What a finger holds in a line, as the pill above the keyboard shows it. */
 @Stable
@@ -170,6 +174,9 @@ private class ShownLine(val line: GraphLine?, val letter: Char?, var place: Line
     lateinit var set: State<SetFormula>
 
     fun px(dp: Dp, density: Density) = dp.value * density.density
+
+    /** It has no room for all of its formula, or has been pushed. Whatever is beyond its field must not be seen beside it. */
+    fun isCut(room: Float): Boolean = roll.value > .5f || roll.targetValue > 0f || set.value.width > room + 1f
 }
 
 /** The lines that are there and those that go, and how far the change from the ones to the others is. */
@@ -257,7 +264,8 @@ internal fun FormulaLines(
     val density = LocalDensity.current
     val colors = keyColors()
     val type = rememberFormulaType()
-    val places = remember(form, rows, next != null) { form.placeOf(rows, next != null) }
+    val value = valueColumn(form)
+    val places = remember(form, rows, next != null, value) { form.placeOf(rows, next != null, value) }
     val stage = remember(session) { LinesStage() }
     val shown = remember(stage, places, next, density, stage.cleared) {
         stage.set(rows, next, places, density)
@@ -294,8 +302,8 @@ internal fun FormulaLines(
     }
 
     val rollY = remember(session) { Animatable(0f) }
-    val height = form.linesHeight(rows.size)
-    val most = with(density) { ((places.rows + listOfNotNull(places.pale)).last().let { it.middle + it.field / 2 } - height).toPx() }.coerceAtLeast(0f)
+    val height = places.height
+    val most = with(density) { places.rolls.toPx() }
     LaunchedEffect(session, places, most) {
         snapshotFlow { rows.indexOf(session.current) }.collectLatest { at ->
             val place = places.rows.getOrNull(at) ?: return@collectLatest
@@ -308,7 +316,7 @@ internal fun FormulaLines(
 
     val touched by rememberUpdatedState(onTouched)
     // whatever changes in a line while a finger is down, the finger goes on
-    val stand = rememberUpdatedState(LinesStand(form, most))
+    val stand = rememberUpdatedState(LinesStand(form, most, with(density) { places.pitch.toPx() }))
     val resources = LocalResources.current
     Box(
         modifier
@@ -317,15 +325,27 @@ internal fun FormulaLines(
             .semantics { isTraversalGroup = true }
             .onlyMeant(pen, rejectsPalms)
             .pointerInput(session, answers) {
-                val hand = LineHand(session, stand, stage, rollY, ground, pull, haptics, scope, this)
+                val hand = LineHand(session, stand, stage, rollY, spatial, ground, pull, haptics, scope, this)
                 awaitEachGesture {
                     val down = awaitFirstDown()
                     down.consume()
                     if (with(hand) { follow(down) }) touched()
                 }
-            },
+            }
+            .drawBehind { if (most > 0f) drawRolled(rollY.value, most, colors.ink) },
     ) {
-        Box(Modifier.fillMaxSize().graphicsLayer { clip = most > 0f }) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    clip = most > 0f
+                    compositingStrategy = if (most > 0f) CompositingStrategy.Offscreen else CompositingStrategy.Auto
+                }
+                .drawWithContent {
+                    drawContent()
+                    if (most > 0f) fadeEdges(rollY.value, most)
+                },
+        ) {
             CurrentField(session, form, rows, places, rollY, colors, spatial)
             for (line in shown) key(line) {
                 LineView(session, line, line.place, !line.goes, form, stage, type, rollY, blink, ground, colors, spatial)
@@ -448,14 +468,14 @@ private fun LineView(
                 .fillMaxSize()
                 .graphicsLayer {
                     translationX = shown.formula.value - start.toPx()
-                    val isCut = shown.roll.value > .5f || shown.roll.targetValue > 0f
+                    val isCut = shown.isCut(room)
                     clip = isCut
                     compositingStrategy = if (isCut) CompositingStrategy.Offscreen else CompositingStrategy.ModulateAlpha
                 }
                 .drawWithContent {
                     drawContent()
                     val rolled = shown.roll.value
-                    if (rolled > .5f || shown.roll.targetValue > 0f) fadeEnds(start.toPx(), start.toPx() + room, rolled, set.value.width - room > rolled + 1f)
+                    if (shown.isCut(room)) fadeEnds(start.toPx(), start.toPx() + room, rolled, goesOn = set.value.width - room > rolled + 1f)
                 },
         ) {
             Box(
@@ -506,6 +526,26 @@ private fun rolled(set: SetFormula, gap: Int?, now: Float, room: Float, density:
     val edge = with(density) { CursorEdge.toPx() }
     val least = (x + edge - room).coerceIn(0f, most)
     return now.coerceIn(least, max(least, (x - edge).coerceIn(0f, most)))
+}
+
+/**
+ * With more lines than are in view a short bar beside them says how many there are and which are seen. Only
+ * whole lines stand there, so the lines themselves do not tell.
+ */
+private fun DrawScope.drawRolled(rolled: Float, most: Float, ink: Color) {
+    val wide = 3.dp.toPx()
+    val room = size.height - RollInset.toPx() * 2
+    val high = room * size.height / (size.height + most)
+    val top = RollInset.toPx() + (room - high) * (rolled / most).coerceIn(0f, 1f)
+    drawRoundRect(ink.copy(alpha = .3f), Offset(size.width + 2.5f.dp.toPx(), top), Size(wide, high), CornerRadius(wide / 2))
+}
+
+/** Where more lines stand than are in view, the edge they are behind fades. */
+private fun DrawScope.fadeEdges(rolled: Float, most: Float) {
+    val fade = EndFade.toPx()
+    val low = size.height - fade
+    if (rolled > .5f) drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color.Black), 0f, fade), size = Size(size.width, fade), blendMode = BlendMode.DstIn)
+    if (rolled < most - .5f) drawRect(Brush.verticalGradient(listOf(Color.Black, Color.Transparent), low, size.height), Offset(0f, low), Size(size.width, fade), blendMode = BlendMode.DstIn)
 }
 
 /** A line that is cut off fades at the end where it goes on. */
@@ -578,9 +618,10 @@ private fun Cursor(session: GraphSession, line: GraphLine, set: State<SetFormula
 @Composable
 private fun Grips(session: GraphSession, line: GraphLine, set: State<SetFormula>, place: LinePlace) {
     val resources = LocalResources.current
-    val count by remember(session, line) { derivedStateOf { session.gripsIn(line).size } }
+    val grips = remember(session, line) { derivedStateOf { session.gripsIn(line) } }
+    val count by remember(grips) { derivedStateOf { grips.value.size } }
     repeat(count) { i ->
-        fun grip() = session.gripsIn(line).getOrNull(i)
+        fun grip() = grips.value.getOrNull(i)
         Spacer(
             Modifier
                 .layout { measurable, _ ->
@@ -608,20 +649,35 @@ private fun Grips(session: GraphSession, line: GraphLine, set: State<SetFormula>
     }
 }
 
+/** Where both units stand: behind the longer of their words, but never farther than the words of the design need. */
+@Composable
+private fun valueColumn(form: KeyboardForm): Dp {
+    val measurer = rememberTextMeasurer(cacheSize = 0)
+    val density = LocalDensity.current
+    val words = listOf(stringResource(R.string.graph_units_x), stringResource(R.string.graph_units_y))
+    return remember(measurer, density, form, words) {
+        val longest = words.maxOf { measurer.label(it, with(density) { form.label.toPx() }, density).size.width }
+        minOf(form.value, LabelStart + with(density) { longest.toDp() } + LabelEnd)
+    }
+}
+
+private val KeyboardForm.label: Dp get() = (if (isSmall) 15.dp else 17.dp) * words
+
+private fun TextMeasurer.label(text: String, px: Float, density: Density): TextLayoutResult =
+    measure(text, TextStyle(fontFamily = KeyFont400, fontSize = with(density) { px.toSp() }, textMotion = TextMotion.Animated), softWrap = false, maxLines = 1)
+
 /** "1 cm auf der x-Achse sind": what is typed behind it. */
 @Composable
 private fun AxisLabel(line: GraphLine.Axis, form: KeyboardForm, place: LinePlace, colors: KeyColors) {
     val text = stringResource(if (line.isX) R.string.graph_units_x else R.string.graph_units_y)
     val measurer = rememberTextMeasurer(cacheSize = 0)
     val density = LocalDensity.current
-    val size = (if (form.isSmall) 15.dp else 17.dp) * form.words
-    val layout = remember(measurer, text, density, size, place, form) {
+    val layout = remember(measurer, text, density, place, form) {
         // words that are too long for their place get smaller before they reach the number
         val room = with(density) { (place.formula - LabelStart - 6.dp).toPx() }
-        fun set(px: Float) = measurer.measure(text, TextStyle(fontFamily = KeyFont400, fontSize = with(density) { px.toSp() }, textMotion = TextMotion.Animated), softWrap = false, maxLines = 1)
-        val px = with(density) { size.toPx() }
-        val wide = set(px)
-        if (wide.size.width <= room) wide else set(px * room / wide.size.width)
+        val px = with(density) { form.label.toPx() }
+        val wide = measurer.label(text, px, density)
+        if (wide.size.width <= room) wide else measurer.label(text, px * room / wide.size.width, density)
     }
     Spacer(
         Modifier.fillMaxSize().drawBehind {
@@ -635,7 +691,14 @@ private fun AxisLabel(line: GraphLine.Axis, form: KeyboardForm, place: LinePlace
 private fun LineSign(session: GraphSession, shown: ShownLine, place: LinePlace, form: KeyboardForm, colors: KeyColors, isThere: Boolean) {
     val line = shown.line
     val paper = Color(session.paper)
-    val label = line?.let { stringResource(R.string.graph_color_of, it.function.letter.toString()) }
+    val label = line?.let {
+        val of = when (it) {
+            is GraphLine.Derivative -> R.string.graph_color_of_derivative
+            is GraphLine.Tangent -> R.string.graph_color_of_tangent
+            else -> R.string.graph_color_of
+        }
+        stringResource(of, it.function.letter.toString())
+    }
     Spacer(
         Modifier
             .absoluteOffset(form.sign - Target / 2)
@@ -686,8 +749,8 @@ private fun DrawScope.drawSign(line: GraphLine, paper: Color, ink: Color, u: Flo
     }
 }
 
-/** How the lines stand at the moment, and so far they can be rolled up, in px. */
-private class LinesStand(val form: KeyboardForm, val mostY: Float)
+/** How the lines stand at the moment, so far they can be rolled up and how far it is from one to the next, in px. */
+private class LinesStand(val form: KeyboardForm, val mostY: Float, val pitch: Float)
 
 /** What a finger or a pen does on the lines. */
 private class LineHand(
@@ -695,6 +758,7 @@ private class LineHand(
     stand: State<LinesStand>,
     private val stage: LinesStage,
     private val rollY: Animatable<Float, AnimationVector1D>,
+    private val rests: AnimationSpec<Float>,
     private val ground: GroundShown,
     private val pull: PullShown,
     private val haptics: ChromeHaptics,
@@ -801,6 +865,7 @@ private class LineHand(
             ground.touched = null
             // whatever has ended this, nothing stays held without a finger
             if (way == Way.PULL && session.pulled != null) session.drop()
+            if (way == Way.ROLL) scope.launch { rollY.animateTo(((rollY.value / now.pitch).roundToInt() * now.pitch).coerceIn(0f, now.mostY), rests) }
         }
     }
 
@@ -852,6 +917,8 @@ private val CursorRoom = 4.dp
 private val CursorEdge = 24.dp
 private val EndFade = 16.dp
 private val LabelStart = 20.dp
+private val LabelEnd = 24.dp
+private val RollInset = 12.dp
 private val MarkWidth = 2.dp
 
 private const val BLINK_MS = 500L

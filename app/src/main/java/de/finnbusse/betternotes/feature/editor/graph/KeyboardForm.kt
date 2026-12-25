@@ -102,19 +102,18 @@ internal enum class LetterRow(val lines: List<String>, val cellWidth: Dp, val ce
     /** With cells of [cell], narrower than usual in a narrow window. */
     fun width(cell: Dp): Dp = cell * lines.first().length + EDGE * 2
 
-    /** On a cap of [cap] in the wide block it is as high as that, so that it covers one row of keys. */
-    fun height(cap: Dp): Dp = if (this == WIDE) cap else cellHeight * lines.size + EDGE * 2
+    /** On a cap of [cap] in the wide block it is as high as that, so that it covers one row of keys. The other one has cells [high] high. */
+    fun height(cap: Dp, high: Dp = cellHeight): Dp = if (this == WIDE) cap else high * lines.size + EDGE * 2
 
     /**
-     * The letter chosen by a finger at ([x], [y]), seen from the upper left corner of the row; [cap] as
-     * in [height], [cell] as in [width]. What counts is a point above the finger, so that it never covers
-     * the letter it chooses. Null where nothing is: too far above the row or beside it.
+     * The letter chosen by a finger at ([x], [y]), seen from the upper left corner of the row; [cap] and
+     * [high] as in [height], [cell] as in [width]. What counts is a point above the finger, so that it never
+     * covers the letter it chooses. Null where nothing is: too far above the row or beside it.
      */
-    fun letterAt(x: Dp, y: Dp, cap: Dp, cell: Dp = cellWidth): Char? {
+    fun letterAt(x: Dp, y: Dp, cap: Dp, cell: Dp = cellWidth, high: Dp = cellHeight): Char? {
         val at = y - FINGER
         if (at < -BEYOND || x < EDGE - cell || x > width(cell) - EDGE + cell) return null
-        val high = (height(cap) - EDGE * 2) / lines.size
-        val line = lines[floor((at - EDGE) / high).toInt().coerceIn(lines.indices)]
+        val line = lines[floor((at - EDGE) / ((height(cap, high) - EDGE * 2) / lines.size)).toInt().coerceIn(lines.indices)]
         return line[floor((x - EDGE) / cell).toInt().coerceIn(line.indices)]
     }
 
@@ -196,7 +195,8 @@ internal data class KeyboardForm(
     val hasKeys: Boolean = true,
 ) {
     val shape: KeyboardShape = when {
-        height < LOW -> KeyboardShape.SIDE
+        // without keys a row at the lower edge leaves room for the page in every window
+        hasKeys && height < LOW -> KeyboardShape.SIDE
         width < PHONE -> KeyboardShape.PHONE
         width < BESIDE -> KeyboardShape.STACK
         else -> KeyboardShape.BESIDE
@@ -207,14 +207,27 @@ internal data class KeyboardForm(
 
     /** The next function has a line of its own, and the choices of units a row. */
     val isRoomy: Boolean get() = shape == KeyboardShape.BESIDE && hasKeys
+
+    /** Whether the next function has its line below [lines] others. Where all places are taken it is a chip, as in the small forms. */
+    fun showsNext(lines: Int): Boolean = isRoomy && lines < linesInView
+
+    /** A phone has no room for all chips in one row when there is no row of keys that has "Fertig" and "Abbrechen": what is about the whole graph then has a second one. */
+    val hasTwoSlots: Boolean get() = shape == KeyboardShape.PHONE && !hasKeys
+
+    /** From the middle of the first row of chips to that of the second one. */
+    val slotPitch: Dp get() = slot + 4.dp
+
     private val isWide = shape == KeyboardShape.BESIDE || shape == KeyboardShape.STACK
     private val isStacked get() = shape == KeyboardShape.STACK || shape == KeyboardShape.PHONE
 
     val block: KeyBlock = if (isWide) KeyBlock.WIDE else KeyBlock.NARROW
     val letters: LetterRow = if (isWide) LetterRow.WIDE else LetterRow.NARROW
 
-    /** The width of a letter in the row over a held key: narrower where the window has no room for it. */
-    val letterCell: Dp get() = min(letters.cellWidth, (width - TO_LETTERS * 2 - LetterRow.EDGE * 2) / letters.lines.first().length)
+    /** The width of a letter in the row over a held key: it grows with the type as far as the window has room for it. */
+    val letterCell: Dp get() = min(letters.cellWidth * words, (width - TO_LETTERS * 2 - LetterRow.EDGE * 2) / letters.lines.first().length)
+
+    /** The height of one where there are two lines of them. */
+    val letterHigh: Dp get() = letters.cellHeight * words
 
     /** Width of the surface. */
     val surface: Dp = if (shape == KeyboardShape.SIDE) min(SIDE, width) else width
@@ -254,8 +267,8 @@ internal data class KeyboardForm(
     /** … the word on "Fertig", … */
     val done: Float get() = typeScale.coerceAtMost(1.25f)
 
-    /** … and formulas. */
-    val formulas: Float get() = typeScale.coerceAtMost(1.14f)
+    /** … and formulas, but not at the side of a window that is so low that no line can be higher. */
+    val formulas: Float get() = typeScale.coerceAtMost(if (shape == KeyboardShape.SIDE) 1f else 1.14f)
     private val alone: Float get() = typeScale.coerceAtMost(1.05f)
 
     /**
@@ -277,6 +290,9 @@ internal data class KeyboardForm(
         shape == KeyboardShape.BESIDE || shape == KeyboardShape.STACK -> capHeight(lines) / 72.dp
         else -> least(.74f, capHeight(lines) / 64.dp)
     } * words
+
+    /** So far below the middle of a cap is the base line of all letters and digits: it goes with their size, so they stay in the middle. */
+    fun faceBase(lines: Int): Dp = (if (isWide) 9.dp else 8.1f.dp) * faces(lines)
 
     /** Corner of a cap. */
     fun corner(lines: Int): Dp = (16 * least(1f, capHeight(lines) / 72.dp) + 2).roundToInt().dp
@@ -301,11 +317,14 @@ internal data class KeyboardForm(
 
     /** Left edge of the lines in the window, and how wide they are. */
     val linesLeft: Dp get() = if (shape == KeyboardShape.BESIDE) EDGE else blockLeft
-    val linesWidth: Dp get() = if (shape == KeyboardShape.BESIDE && hasKeys) blockLeft - TO_KEYS - EDGE else if (shape == KeyboardShape.BESIDE) width - EDGE * 2 - CHIPS else blockWidth
+    val linesWidth: Dp get() = if (shape == KeyboardShape.BESIDE && hasKeys) blockLeft - TO_KEYS - EDGE else if (shape == KeyboardShape.BESIDE) width - EDGE * 2 - chips - TO_ROW else blockWidth
 
     /** Left edge of the row of the chips, and how wide it is. With a real keyboard it stands at the right of the last line. */
-    val slotLeft: Dp get() = if (shape == KeyboardShape.BESIDE && !hasKeys) width - EDGE - CHIPS else linesLeft
-    val slotWidth: Dp get() = if (shape == KeyboardShape.BESIDE && !hasKeys) CHIPS else linesWidth
+    val slotLeft: Dp get() = if (shape == KeyboardShape.BESIDE && !hasKeys) width - EDGE - chips else linesLeft
+    val slotWidth: Dp get() = if (shape == KeyboardShape.BESIDE && !hasKeys) chips else linesWidth
+
+    /** So much all chips of that row need, "Einpassen" too: a line is long enough without it. */
+    private val chips: Dp get() = CHIPS + CHIPS_LARGE * ((words.coerceAtLeast(1f) - 1f) / (MOST_WORDS - 1f))
 
     /** From the left edge of a line to the middle of its sign, … */
     val sign: Dp get() = if (isWide) 28.dp else 22.dp
@@ -343,16 +362,27 @@ internal data class KeyboardForm(
             else -> {
                 val row = capHeight(lines)
                 val sizes = if (row >= 72.dp) listOf(44.dp, 36.dp) else if (row >= 60.dp) listOf(38.dp, 32.dp) else listOf(32.dp, 30.dp)
-                if (pitch > 60.dp || pitch >= row + gap) sizes[0] else if (pitch > 48.dp) sizes[1] else 30.dp
+                if (pitch > 60.dp || pitch >= row + gap) sizes[0] else if (pitch > 48.dp) sizes[1] else DENSE
             }
         }
         val field = fieldOf(pitch)
         val single = if (!isAlone || !isRoomy) null else {
             val row = capHeight(1)
             val size = if (row >= 72.dp) 60.dp to 44.dp else if (row >= 60.dp) 50.dp to 38.dp else 40.dp to 32.dp
-            LineAlone(row * 2 + gap, size.first * alone, size.second * alone)
+            // in a narrow window a formula of the fourth degree still fits with its name
+            LineAlone(row * 2 + gap, size.first * alone, (if (linesWidth < TIGHT) FAR else size.second) * alone)
         }
         return LineGrid(pitch, field, type * formulas, type * formulas * .8f, single, rolls = lines > linesInView || single == null && isRoomy && pitch * items > rowsForLines)
+    }
+
+    /**
+     * How high the lines are that can be seen of [items]: as long as all have their place the whole of it,
+     * otherwise only whole ones. A line that is cut in half looks like a fault.
+     */
+    fun linesHeight(items: Int, isAlone: Boolean = false): Dp {
+        val grid = grid(items, isAlone = isAlone)
+        val seen = min(grid.height(items), grid.pitch * linesInView - (grid.pitch - grid.field))
+        return if (items > linesInView) seen else if (isRoomy) max(grid.height(items), rowsForLines - gap) else grid.height(items)
     }
 
     /** What the lines have beside the keys: three rows of them. The fourth is the slot. */
@@ -362,7 +392,7 @@ internal data class KeyboardForm(
     val linesInView: Int
         get() {
             if (isRoomy) return floor(rowsForLines / 48.dp).toInt()
-            if (shape == KeyboardShape.SIDE) return if (!hasKeys) MANY else (MANY downTo 1).firstOrNull { capHeightInSide(it) >= LEAST_CAP } ?: 1
+            if (shape == KeyboardShape.SIDE) return (MANY downTo 1).firstOrNull { capHeightInSide(it) >= LEAST_CAP } ?: 1
             // never higher than half the window, but one line is always there
             return (MANY downTo 1).firstOrNull { heightWith(it) <= height / 2 } ?: 1
         }
@@ -374,7 +404,7 @@ internal data class KeyboardForm(
             isRoomy -> blockHeight(lines)
             shape == KeyboardShape.BESIDE -> linePitch(lines).let { it * (lines - 1) + fieldOf(it) }
             hasKeys -> linePitch(lines) * lines + slot + TO_SLOT + blockHeight(lines)
-            else -> linePitch(lines) * lines + slot
+            else -> linePitch(lines) * lines + TO_CHIPS + slot + if (hasTwoSlots) slotPitch else 0.dp
         }
         return padding * 2 + body + inset
     }
@@ -387,7 +417,7 @@ internal data class KeyboardForm(
         isRoomy -> padding + rowsForLines
         // in the row of the last line, at its right
         shape == KeyboardShape.BESIDE -> heightInWindow(lines) - inset - padding - (fieldOf(linePitch(lines)) + slot) / 2
-        else -> padding + lines.coerceIn(1, linesInView).let { linePitch(it) * it }
+        else -> padding + lines.coerceIn(1, linesInView).let { linePitch(it) * it } + if (hasKeys) 0.dp else TO_CHIPS
     }
 
     /** From the upper edge of the keyboard to the middle of the chips: in the middle between what is above and below them. */
@@ -408,7 +438,7 @@ internal data class KeyboardForm(
     fun lettersAt(lines: Int): DpOffset {
         val key = block.caps.first { it.cap == Cap.Letter || it.cap == Cap.Write(GraphKey.C) }
         val left = blockLeft + columnStart(key.column)
-        val top = blockTop(lines) + (capHeight(lines) + gap) * key.row - TO_LETTERS - letters.height(capHeight(lines))
+        val top = blockTop(lines) + (capHeight(lines) + gap) * key.row - TO_LETTERS - letters.height(capHeight(lines), letterHigh)
         val over = if (letters == LetterRow.WIDE) left + (capWidth - letterCell) / 2 - LetterRow.EDGE else left
         return DpOffset(max(TO_LETTERS, min(over, width - TO_LETTERS - letters.width(letterCell))), top)
     }
@@ -441,7 +471,23 @@ internal data class KeyboardForm(
         private val TO_KEYS = 24.dp
         private val TO_SLOT = 8.dp
         private val CHIP = 44.dp
-        private val CHIPS = 640.dp
+
+        /** What the chips of a row without keys need, and how much more with the largest type. */
+        private val CHIPS = 712.dp
+        private val CHIPS_LARGE = 112.dp
+
+        /** Between them and the line beside them, or above them besides what lies between two lines. */
+        private val TO_ROW = 12.dp
+        private val TO_CHIPS = 6.dp
+
+        /** Lines narrower than this have less room around and between what stands there. */
+        val TIGHT = 640.dp
+
+        /** The type of lines that stand close. */
+        private val DENSE = 30.dp
+
+        /** How small a line that stands alone may become in a narrow window. */
+        private val FAR = 28.dp
 
         /** From the row of letters to its key, and to the edges of the window. */
         private val TO_LETTERS = 8.dp

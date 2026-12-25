@@ -115,7 +115,7 @@ internal data class KeyColors(
 internal fun keyColors(): KeyColors {
     val scheme = MaterialTheme.colorScheme
     val isDark = BnTheme.isDark
-    val (off, offInk) = if (isDark) OffOnDark else OffOnLight
+    val (off, offInk) = if (isDark) OffOnDark else BnTheme.keyOff to OffOnLight.second
     return KeyColors(
         isDark, BnTheme.keyboard, BnTheme.key, BnTheme.keyDigit, BnTheme.keyOff,
         scheme.onSurface, scheme.onSurfaceVariant, scheme.primary, scheme.onPrimary, off, offInk,
@@ -159,14 +159,15 @@ private class Piece(val text: TextLayoutResult, val x: Float, base: Float) {
 }
 
 /**
- * What stands on the caps, measured once. Everything that is written stands on one base line, in every
- * row at the same height; signs like + stand by their ink in the middle of the cap.
+ * What stands on the caps, measured once. Everything that is written stands on one base line, [below] dp
+ * under the middle of the cap; signs like + stand by their ink in the middle of it.
  */
 private class KeyFaces(
     private val measurer: TextMeasurer,
     private val density: Density,
     private val formulas: FormulaType,
     private val size: Float,
+    private val below: Float,
     private val done: Float,
     small: Float,
     private val decimal: Char,
@@ -180,22 +181,24 @@ private class KeyFaces(
         return pieces.getOrPut(cap) { build(cap, height) }
     }
 
+    private fun base(height: Float) = height / 2 + px(below)
+
     private fun build(cap: Cap, height: Float): List<Piece> = when (cap) {
         is Cap.Write -> when (val key = cap.key) {
             GraphKey.SQUARE -> power("2", FormulaType.Face.UPRIGHT, height)
             GraphKey.POWER -> power("n", FormulaType.Face.ITALIC, height)
             GraphKey.OPEN -> serif("(", 28, height)
             GraphKey.CLOSE -> serif(")", 28, height)
-            GraphKey.BAR -> bar(27 * size, height * BASE)
-            GraphKey.ROOT -> flex("√", 25f, KeyFont400, height * BASE)
-            GraphKey.PI -> row(height * BASE, formulas.glyph("π", FormulaType.Face.PI, px(28 * size)))
+            GraphKey.BAR -> bar(27 * size, base(height))
+            GraphKey.ROOT -> flex("√", 25f, KeyFont400, base(height))
+            GraphKey.PI -> row(base(height), formulas.glyph("π", FormulaType.Face.PI, px(28 * size)))
             GraphKey.SIN, GraphKey.COS, GraphKey.TAN, GraphKey.LN -> serif(key.opens!!, 25, height)
-            GraphKey.COMMA -> flex(decimal.toString(), 30f, KeyFont500, height * BASE)
+            GraphKey.COMMA -> flex(decimal.toString(), 30f, KeyFont500, base(height))
             GraphKey.PLUS, GraphKey.MINUS -> sign(key.char!!, 30f, KeyFont400, .31f, height)
             GraphKey.TIMES -> sign('·', 42f, KeyFont500, .312f, height)
             GraphKey.OVER -> sign('/', 27f, KeyFont400, .358f, height)
             GraphKey.DELETE, GraphKey.CLEAR -> emptyList()
-            else -> if (key.char!!.isDigit()) flex(key.char.toString(), 28f, KeyFont500, height * BASE) else italic(key.char.toString(), height)
+            else -> if (key.char!!.isDigit()) flex(key.char.toString(), 28f, KeyFont500, base(height)) else italic(key.char.toString(), height)
         }
         Cap.Letter, Cap.Cursor -> emptyList()
         Cap.Cancel -> word(words.getValue(cap), CANCEL, KeyFont500, height)
@@ -204,8 +207,8 @@ private class KeyFaces(
 
     private fun px(dp: Float) = dp * density.density
 
-    private fun italic(text: String, height: Float) = row(height * BASE, formulas.glyph(text, FormulaType.Face.ITALIC, px(30 * size)))
-    private fun serif(text: String, dp: Int, height: Float) = row(height * BASE, formulas.glyph(text, FormulaType.Face.UPRIGHT, px(dp * size)))
+    private fun italic(text: String, height: Float) = row(base(height), formulas.glyph(text, FormulaType.Face.ITALIC, px(30 * size)))
+    private fun serif(text: String, dp: Int, height: Float) = row(base(height), formulas.glyph(text, FormulaType.Face.UPRIGHT, px(dp * size)))
 
     private fun power(raised: String, face: FormulaType.Face, height: Float): List<Piece> {
         val em = px(30 * size)
@@ -213,7 +216,7 @@ private class KeyFaces(
         val small = formulas.glyph(raised, face, em * .62f)
         val gap = .07f * em * .62f
         val from = -(base.advance + gap + small.advance) / 2
-        return listOf(Piece(base.layout, from, height * BASE), Piece(small.layout, from + base.advance + gap, height * BASE - .56f * .62f * em))
+        return listOf(Piece(base.layout, from, base(height)), Piece(small.layout, from + base.advance + gap, base(height) - .56f * .62f * em))
     }
 
     /** |x|, also small in the corner of the bracket that becomes it, and over that one when it has. */
@@ -245,9 +248,6 @@ private class KeyFaces(
     }
 
     private companion object {
-        /** The base line of all letters and digits, in parts of the height of a cap. */
-        const val BASE = .625f
-
         /** The middle of small letters above the base line, in ems. */
         const val WORD_MIDDLE = .358f
         const val CANCEL = 15f
@@ -276,7 +276,7 @@ private class PressPlace(private val form: KeyboardForm, private val lines: Int,
     private val row = form.lettersAt(lines)
 
     fun capAt(x: Float, y: Float) = keys.capAt(x * keys.density, y * keys.density)
-    fun letterAt(x: Float, y: Float) = form.letters.letterAt(x.dp - row.x, y.dp - row.y, form.capHeight(lines), form.letterCell)
+    fun letterAt(x: Float, y: Float) = form.letters.letterAt(x.dp - row.x, y.dp - row.y, form.capHeight(lines), form.letterCell, form.letterHigh)
     fun middleOf(cap: Int) = keys.caps[cap].let { (it.left + it.right) / 2f / keys.density }
 }
 
@@ -358,7 +358,7 @@ internal fun FormulaKeys(
     val words = mapOf(Cap.Cancel to stringResource(R.string.action_cancel), Cap.Done to stringResource(R.string.action_done))
     val faces = remember(form, cap, formulas, measurer, session.decimal, words) {
         val scale = form.faces(lines)
-        KeyFaces(measurer, density, formulas, scale, scale / form.words * form.done, minOf(1f, form.capWidth / 44.dp), session.decimal, words)
+        KeyFaces(measurer, density, formulas, scale, form.faceBase(lines).value, scale / form.words * form.done, minOf(1f, form.capWidth / 44.dp), session.decimal, words)
     }
     val corner = form.corner(lines)
     val backspace = painterResource(R.drawable.ms_backspace)

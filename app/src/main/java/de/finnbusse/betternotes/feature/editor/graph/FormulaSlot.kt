@@ -10,11 +10,13 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -54,6 +56,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToDown
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
@@ -62,11 +65,13 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.getTextLayoutResult
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
@@ -74,7 +79,9 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextMotion
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -84,7 +91,6 @@ import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.core.ui.untouched
 import de.finnbusse.betternotes.feature.editor.chrome.ChromeHaptics
 import de.finnbusse.betternotes.feature.editor.chrome.colorToHex
-import kotlin.math.max
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
@@ -92,23 +98,37 @@ import kotlinx.coroutines.launch
 /** Sizes of what stands in the slot. They follow from the form alone. */
 @Stable
 private class SlotSizes(form: KeyboardForm) {
-    /** The lines are so narrow that everything comes closer. */
-    private val isTight = !form.isSmall && form.linesWidth < 520.dp
+    /** The row is so narrow that everything comes closer. */
+    private val isTight = form.isSmall || form.slotWidth < KeyboardForm.TIGHT
     val high = form.chip
-    val inside = if (form.isSmall) 10.dp else if (isTight) 12.dp else 16.dp
-    val gap = if (form.isSmall || isTight) 6.dp else 8.dp
-    val word = (if (form.isSmall || isTight) 14.dp else 15.dp) * form.words
+    val inside = if (isTight) 10.dp else 16.dp
+    val gap = if (isTight) 6.dp else 8.dp
+
+    /** A chip with a short word is still wider than high. */
+    val least = high + 8.dp
+
+    /** In the narrowest windows words on chips stay smaller: what is wrong has to be read beside them. */
+    val word = (if (isTight) 14.dp else 15.dp) * form.words.coerceAtMost(if (form.slotWidth < 340.dp) 1.1f else form.words)
     val maths = (if (form.isSmall) 17.dp else 18.dp) * form.words
 
     /** The middle of small letters stands in the middle of a chip. */
     val base = high / 2 + 5.4.dp * form.words
     val sentence = (if (form.isSmall) 15.dp else if (isTight) 14.dp else 16.dp) * form.words
-    val sentenceBase = high / 2 + 5.6.dp * form.words
+
+    /** The base line of a sentence in one line, under the middle of the row. */
+    val sentenceBase = 5.6.dp * form.words
+    val sentenceStart = if (isTight) 10.dp else 20.dp
+
+    /** From a sentence to the next chip. */
+    val sentenceEnd = 16.dp - gap
     val equation = (if (form.isSmall) 20.dp else 24.dp) * form.formulas
-    val start = if (form.isSmall || isTight) 14.dp else 20.dp
+    val equationStart = if (isTight) 14.dp else 20.dp
     val choice = (if (form.isRoomy) 17.dp else 14.dp) * form.words
-    val choiceWidth = if (form.isRoomy) 52.dp else 44.dp
+    val choiceWidth = if (form.isRoomy) least else maxOf(44.dp, high)
     val choiceInside = if (form.isRoomy) 8.dp else 6.dp
+
+    /** At the side of a window all six just fit. */
+    val choiceGap = if (form.isRoomy) 8.dp else if (form.shape == KeyboardShape.SIDE) 4.dp else gap
 }
 
 /**
@@ -144,7 +164,9 @@ internal fun FormulaSlot(
     val sizes = remember(form) { SlotSizes(form) }
     val type = rememberFormulaType(FormulaType.SMALL)
     val measurer = rememberTextMeasurer(cacheSize = 0)
-    val content by remember(session, form.isRoomy) { held(session, SlotContent.Nothing as SlotContent) { slotOf(session, form.isRoomy, isRested()).still() } }
+    val content by remember(session, form) {
+        held(session, SlotContent.Nothing as SlotContent) { slotOf(session, form.isRoomy, isRested(), form.showsNext(session.rows.size)).still() }
+    }
     val effects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
 
     val pressedNow by rememberUpdatedState(onPressed)
@@ -160,46 +182,41 @@ internal fun FormulaSlot(
     }
     // in the row of a real keyboard the lines go on at the left of it
     val isBesideLines = form.shape == KeyboardShape.BESIDE && !form.hasKeys
-    Row(
-        modifier.absoluteOffset(form.slotLeft, form.slotMiddle(lines) - Target / 2).size(form.slotWidth, Target).semantics { isTraversalGroup = true }.onlyMeant(pen, rejectsPalms),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        InTurn(content, Modifier.weight(1f).fillMaxHeight(), contentKey = { it::class }) { shown ->
-            Left(atEnd = isBesideLines, gap = if (shown is SlotContent.Colors) 0.dp else sizes.gap) {
-                when (shown) {
-                    SlotContent.Nothing -> Unit
-                    is SlotContent.Chips -> {
-                        if (shown.next != null) {
-                            val spoken = stringResource(R.string.graph_spoken_add, shown.next.toString())
-                            Chip(sizes, colors, maths(type, sizes, Lead.Function(shown.next, equals = false), plus = true), spoken, onClick = { press { session.addFunction() } })
+    val about: @Composable () -> Unit = { AboutTheGraph(session, form, sizes, colors, measurer, press, onCancel, onDone) }
+    Column(modifier.absoluteOffset(form.slotLeft, form.slotMiddle(lines) - Target / 2).width(form.slotWidth).semantics { isTraversalGroup = true }.onlyMeant(pen, rejectsPalms)) {
+        Row(Modifier.height(Target), verticalAlignment = Alignment.CenterVertically) {
+            InTurn(content, Modifier.weight(1f).fillMaxHeight(), contentKey = { it::class }) { shown ->
+                if (shown is SlotContent.Sentence) {
+                    Sentence(shown, sizes, colors, measurer, atEnd = isBesideLines)
+                    return@InTurn
+                }
+                val gap = if (shown is SlotContent.Colors) 0.dp else if (shown is SlotContent.Units) sizes.choiceGap else sizes.gap
+                Left(atEnd = isBesideLines, gap = gap) {
+                    when (shown) {
+                        SlotContent.Nothing, is SlotContent.Sentence -> Unit
+                        is SlotContent.Chips -> {
+                            if (shown.next != null) {
+                                val spoken = stringResource(R.string.graph_spoken_add, shown.next.toString())
+                                Chip(sizes, colors, maths(type, sizes, Lead.Function(shown.next, equals = false), plus = true), spoken, onClick = { press { session.addFunction() } })
+                            }
+                            val name = shown.function.letter
+                            if (shown.derivative) {
+                                val spoken = stringResource(R.string.graph_spoken_add_derivative, name.toString())
+                                Chip(sizes, colors, maths(type, sizes, Lead.Derivative(name, equals = false)), spoken, onClick = { press { session.addDerivative(shown.function) } })
+                            }
+                            val spoken = stringResource(R.string.graph_spoken_add_tangent, name.toString())
+                            Chip(sizes, colors, word(measurer, sizes, stringResource(R.string.graph_tangent)), spoken, onClick = { press { session.addTangent(shown.function) } })
                         }
-                        val name = shown.function.letter
-                        if (shown.derivative) {
-                            val spoken = stringResource(R.string.graph_spoken_add_derivative, name.toString())
-                            Chip(sizes, colors, maths(type, sizes, Lead.Derivative(name, equals = false)), spoken, onClick = { press { session.addDerivative(shown.function) } })
-                        }
-                        val spoken = stringResource(R.string.graph_spoken_add_tangent, name.toString())
-                        Chip(sizes, colors, word(measurer, sizes, stringResource(R.string.graph_tangent)), spoken, onClick = { press { session.addTangent(shown.function) } })
+                        is SlotContent.Equation -> Equation(session, sizes, colors)
+                        is SlotContent.Colors -> Choices(session, shown.line) { press { session.setColor(shown.line, it) } }
+                        is SlotContent.Units -> UnitChips(session, shown.line, shown.choices, sizes, colors, measurer) { press { session.chooseUnit(shown.line.isX, it) } }
                     }
-                    is SlotContent.Sentence -> Sentence(shown, sizes, colors, measurer)
-                    is SlotContent.Equation -> Equation(session, sizes, colors)
-                    is SlotContent.Colors -> Choices(session, shown.line) { press { session.setColor(shown.line, it) } }
-                    is SlotContent.Units -> UnitChips(session, shown.line, shown.choices, sizes, colors, measurer) { press { session.chooseUnit(shown.line.isX, it) } }
                 }
             }
+            Fit(session, form.isRoomy, sizes, colors, measurer, press)
+            if (!form.hasTwoSlots) about()
         }
-        Fit(session, form.isRoomy, sizes, colors, measurer, press)
-        val units = stringResource(R.string.graph_units)
-        // axes that are ink already have the units they have
-        if (!session.adding || session.asksForX || session.asksForY) {
-            Chip(sizes, colors, word(measurer, sizes, units), units, Modifier.padding(start = sizes.gap), isLit = { session.typesUnits }, onClick = { press { session.openUnits() } })
-        }
-        val cancel = stringResource(R.string.action_cancel)
-        if (!form.isSmall || !form.hasKeys) Chip(sizes, colors, word(measurer, sizes, cancel), cancel, Modifier.padding(start = sizes.gap), isBare = true, onClick = { press(onCancel) })
-        if (!form.hasKeys) {
-            val done = stringResource(R.string.action_done)
-            DoneChip(session, sizes, colors, word(measurer, sizes, done, KeyFont600), done, Modifier.padding(start = sizes.gap), onDone)
-        }
+        if (form.hasTwoSlots) Row(Modifier.padding(top = form.slotPitch - Target).fillMaxWidth().height(Target), Arrangement.End, Alignment.CenterVertically) { about() }
     }
     if (form.isRoomy) {
         val open by remember(session) { derivedStateOf { (session.current as? GraphLine.Axis)?.takeIf { session.typesUnits } } }
@@ -210,10 +227,28 @@ internal fun FormulaSlot(
             enter = fadeIn(effects), exit = fadeOut(effects),
         ) {
             val line = rememberLast(open)
-            Row(Modifier.height(Target), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+            Row(Modifier.height(Target), Arrangement.spacedBy(sizes.choiceGap), Alignment.CenterVertically) {
                 if (line != null) UnitChips(session, line, line.choices, sizes, colors, measurer) { press { session.chooseUnit(line.isX, it) } }
             }
         }
+    }
+}
+
+/** "Einheiten", "Abbrechen" and, where there are no keys, "Fertig": they stay where they are. */
+@Composable
+private fun AboutTheGraph(
+    session: GraphSession, form: KeyboardForm, sizes: SlotSizes, colors: KeyColors, measurer: TextMeasurer, press: (() -> Unit) -> Unit, onCancel: () -> Unit, onDone: () -> Unit,
+) {
+    val units = stringResource(R.string.graph_units)
+    // axes that are ink already have the units they have
+    if (!session.adding || session.asksForX || session.asksForY) {
+        Chip(sizes, colors, word(measurer, sizes, units), units, Modifier.padding(start = sizes.gap), isLit = { session.typesUnits }, onClick = { press { session.openUnits() } })
+    }
+    val cancel = stringResource(R.string.action_cancel)
+    if (!form.isSmall || !form.hasKeys) Chip(sizes, colors, word(measurer, sizes, cancel), cancel, Modifier.padding(start = sizes.gap), isBare = true, onClick = { press(onCancel) })
+    if (!form.hasKeys) {
+        val done = stringResource(R.string.action_done)
+        DoneChip(session, sizes, colors, word(measurer, sizes, done, KeyFont600), done, Modifier.padding(start = sizes.gap), onDone)
     }
 }
 
@@ -226,10 +261,11 @@ internal fun FormulaSlot(
 private fun Fit(session: GraphSession, isRoomy: Boolean, sizes: SlotSizes, colors: KeyColors, measurer: TextMeasurer, press: (() -> Unit) -> Unit) {
     val fit = remember(session, isRoomy) { held(session, FitChip.GONE) { fitChipOf(session, isRoomy) } }
     val seen = remember(fit) { Animatable(Snapshot.withoutReadObservation { if (fit.value == FitChip.GONE) 0f else 1f }) }
-    val hasPlace = remember(fit, seen) { derivedStateOf { fit.value != FitChip.GONE || seen.value > 0f } }
+    val isThere = remember(fit) { derivedStateOf { fit.value != FitChip.GONE } }
+    val hasPlace = remember(isThere, seen) { derivedStateOf { isThere.value || seen.value > 0f } }
     val effects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
     LaunchedEffect(fit, seen) {
-        snapshotFlow { fit.value != FitChip.GONE }.collectLatest { seen.animateTo(if (it) 1f else 0f, effects) }
+        snapshotFlow { isThere.value }.collectLatest { seen.animateTo(if (it) 1f else 0f, effects) }
     }
     val fits = stringResource(R.string.graph_fit)
     Layout({
@@ -246,7 +282,8 @@ private fun Fit(session: GraphSession, isRoomy: Boolean, sizes: SlotSizes, color
     }) { (measurable), constraints ->
         val gap = sizes.gap.roundToPx()
         val chip = measurable.measure(constraints.offset(-gap))
-        if (hasPlace.value) layout(gap + chip.width, chip.height) { chip.place(gap, 0) } else layout(0, chip.height) {}
+        // it gives its room away at once: what comes beside it is not set a second time when it has faded
+        if (isThere.value) layout(gap + chip.width, chip.height) { chip.place(gap, 0) } else layout(0, chip.height) { if (hasPlace.value) chip.place(-chip.width, 0) }
     }
 }
 
@@ -315,7 +352,7 @@ private class Turns<S : Any> {
 
     fun seen(at: Int): Float {
         val part = if (begun == count) part.value.coerceIn(0f, 1f) else 0f
-        return if (at == now) max(before[at], ((part - .25f) / .75f).coerceIn(0f, 1f)) else before[at] * (1f - part / .35f).coerceIn(0f, 1f)
+        return if (at == now) maxOf(before[at], ((part - .25f) / .75f).coerceIn(0f, 1f)) else before[at] * (1f - part / .35f).coerceIn(0f, 1f)
     }
 }
 
@@ -417,7 +454,7 @@ private fun Chip(
     isOn: () -> Boolean = { true },
     isBare: Boolean = false,
     isLit: () -> Boolean = { false },
-    least: Dp = 0.dp,
+    least: Dp = sizes.least,
     inside: Dp = sizes.inside,
     high: Dp = sizes.high,
     onClick: () -> Unit,
@@ -431,7 +468,7 @@ private fun Chip(
 /** "Fertig" where there are no keys. It waits as the key does, and leads to a mistake. */
 @Composable
 private fun DoneChip(session: GraphSession, sizes: SlotSizes, colors: KeyColors, face: ChipFace, spoken: String, modifier: Modifier, onDone: () -> Unit) =
-    Press(modifier, face, spoken, isOn = { true }, least = 0.dp, inside = 22.dp, onClick = onDone) { pressed ->
+    Press(modifier, face, spoken, isOn = { true }, least = sizes.least, inside = 22.dp, onClick = onDone) { pressed ->
         val isReady = session.canInsert
         chipGround(if (isReady) colors.pressed(colors.accent, colors.onAccent, pressed) else colors.doneOff, sizes.high, 1f)
         face.draw(this, (size.width - face.width) / 2, size.height / 2 + (sizes.base - sizes.high / 2).toPx(), if (isReady) colors.onAccent else colors.onDoneOff)
@@ -468,8 +505,9 @@ private fun Press(
                         val isHand = awaitPointerEvent(PointerEventPass.Initial).changes.all { it.isConsumed }
                         val event = awaitPointerEvent(PointerEventPass.Final)
                         val change = event.changes.first()
+                        // consumed on its way: the row has begun to roll and has taken the finger
                         val isIn = change.position.x in 0f..size.width.toFloat() && change.position.y in 0f..size.height.toFloat()
-                        val now = if (!on() || isHand) false else if (event.changes.any { it.changedToDown() || !it.previousPressed && it.pressed }) true else isDown && change.pressed && isIn && !scrolls(change.isConsumed)
+                        val now = if (!on() || isHand) false else if (event.changes.any { it.changedToDown() || !it.previousPressed && it.pressed }) true else isDown && change.pressed && isIn && !change.isConsumed
                         if (now != isDown) {
                             isDown = now
                             scope.launch(start = CoroutineStart.UNDISPATCHED) { if (now) pressed.snapTo(1f) else pressed.animateTo(0f, effects) }
@@ -493,15 +531,48 @@ private fun Press(
     )
 }
 
-/** A row that begins to roll has taken the finger. */
-private fun scrolls(isConsumed: Boolean) = isConsumed
+/**
+ * What is wrong has to be read to its end: where one line has no room for it there are two, and smaller
+ * type where these have none.
+ */
+private class SaidIn(private val said: AnnotatedString, private val measurer: TextMeasurer, private val density: Density, private val size: Dp) {
+    private var room = -1
+    var layout: TextLayoutResult = set(size, Constraints())
+        private set
 
+    private fun set(size: Dp, room: Constraints): TextLayoutResult {
+        val style = TextStyle(
+            fontFamily = KeyFont400, fontSize = with(density) { size.toSp() }, textMotion = TextMotion.Animated,
+            lineHeight = 1.16.em, lineBreak = LineBreak.Heading,
+        )
+        return measurer.measure(said, style, softWrap = room.hasBoundedWidth, maxLines = 2, constraints = room)
+    }
+
+    /** Sets it for [room] px. */
+    fun fit(room: Int): TextLayoutResult {
+        if (room == this.room) return layout
+        this.room = room
+        layout = set(size, Constraints())
+        if (layout.size.width <= room) return layout
+        var now = size
+        while (true) {
+            layout = set(now, Constraints(maxWidth = room))
+            if (!layout.hasVisualOverflow && layout.isWhole() || now < 10.dp) return layout
+            now *= .95f
+        }
+    }
+
+    /** No word is broken in its middle. */
+    private fun TextLayoutResult.isWhole() = (0 until lineCount - 1).all { said[getLineEnd(it) - 1].isWhitespace() || said[getLineEnd(it)].isWhitespace() }
+}
+
+/** @param atEnd it stands at the right end of its room */
 @Composable
-private fun Sentence(shown: SlotContent.Sentence, sizes: SlotSizes, colors: KeyColors, measurer: TextMeasurer) {
+private fun Sentence(shown: SlotContent.Sentence, sizes: SlotSizes, colors: KeyColors, measurer: TextMeasurer, atEnd: Boolean) {
     val text = stringResource(shown.text, *shown.words.toTypedArray())
     val density = LocalDensity.current
     val serif = rememberFormulaType().upright
-    val layout = remember(text, shown.words, density, sizes, serif, colors.ink) {
+    val set = remember(text, shown.words, density, sizes, serif, colors.ink) {
         val said = buildAnnotatedString {
             append(text)
             // in Flex a minus and a dot are hard to tell apart
@@ -514,19 +585,30 @@ private fun Sentence(shown: SlotContent.Sentence, sizes: SlotSizes, colors: KeyC
                 if (at > 0) addStyle(SpanStyle(letterSpacing = (CLEAR * LARGER).em), at - 1, at)
             }
         }
-        val style = TextStyle(fontFamily = KeyFont400, fontSize = with(density) { sizes.sentence.toSp() }, textMotion = TextMotion.Animated)
-        measurer.measure(said, style, softWrap = false, maxLines = 1)
+        SaidIn(said, measurer, density, sizes.sentence)
     }
-    val wide = with(density) { layout.wide().toDp() }
     Spacer(
-        Modifier.padding(start = sizes.start).width(wide).height(Target).semantics {
-            contentDescription = text
-            liveRegion = LiveRegionMode.Polite
-        }.drawBehind { drawText(layout, colors.soft, Offset(0f, wholeLine(baseOf(sizes.sentenceBase, sizes)) - layout.firstBaseline)) },
+        Modifier
+            .padding(start = sizes.sentenceStart, end = sizes.sentenceEnd)
+            .layout { measurable, constraints ->
+                val room = constraints.maxWidth
+                val said = set.fit(room)
+                val it = measurable.measure(Constraints.fixed(said.size.width.coerceAtMost(room), Target.roundToPx()))
+                layout(room, constraints.maxHeight) { it.place(if (atEnd) room - it.width else 0, (constraints.maxHeight - it.height) / 2) }
+            }
+            .semantics {
+                contentDescription = text
+                liveRegion = LiveRegionMode.Polite
+                getTextLayoutResult { it.add(set.layout) }
+            }
+            .drawBehind {
+                val said = set.layout
+                // one line stands on the line of the words beside it, two around it
+                val top = if (said.lineCount == 1) size.height / 2 + sizes.sentenceBase.toPx() - said.firstBaseline else (size.height - said.size.height) / 2
+                drawText(said, colors.soft, Offset(0f, wholeLine(top + said.firstBaseline) - said.firstBaseline))
+            },
     )
 }
-
-private fun DrawScope.baseOf(base: Dp, sizes: SlotSizes) = size.height / 2 + (base - sizes.high / 2).toPx()
 
 /** The tangent of the line with the cursor. It goes along while its place is pulled. */
 @Composable
@@ -546,9 +628,12 @@ private fun Equation(session: GraphSession, sizes: SlotSizes, colors: KeyColors)
     }
     val resources = LocalResources.current
     Spacer(
-        Modifier.padding(start = sizes.start).width(EquationRoom).height(Target).semantics {
+        Modifier.padding(start = sizes.equationStart).width(EquationRoom).height(Target).semantics {
             val line = session.current as? GraphLine.Tangent
-            if (line != null && !line.slope.isNaN()) contentDescription = "t(x) = " + tangentEquation(line.slope, line.intercept).first.spoken(resources, session.decimal)
+            if (line != null && !line.slope.isNaN()) {
+                val (formula, isExact) = tangentEquation(line.slope, line.intercept)
+                contentDescription = resources.getString(if (isExact) R.string.graph_spoken_equation else R.string.graph_spoken_equation_about, formula.spoken(resources, session.decimal))
+            }
         }.drawBehind {
             val formula = equation.value ?: return@drawBehind
             formula.draw(this, 0f, wholeLine(size.height / 2 + LineGrid.BASE * formula.size), colors.ink)

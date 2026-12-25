@@ -121,6 +121,20 @@ class FormulaKeyboardSpokenTest {
     }
 
     @Test
+    fun everyColourSaysWhoseItIs() = withKeyboard(session = testSession().press("x²").apply { addDerivative(f); addTangent(f) }) {
+        for (name in listOf("Farbe von f", "Farbe von f Strich", "Farbe der Tangente an f")) assertTrue(name, bounds(name).width > 0)
+    }
+
+    @Test
+    fun theEquationOfATangentIsReadAndSaysWhenItIsRounded() = withKeyboard(session = testSession().press("x²").apply { addTangent(f) }) {
+        val said = ui.onRoot().fetchSemanticsNode().all().mapNotNull { it.config.getOrNull(SemanticsProperties.ContentDescription)?.singleOrNull() }
+        assertEquals("$said", 1, said.count { it == "t von x gleich 4 x minus 4" })
+        session = testSession().press("sin x )").apply { addTangent(f) }
+        rest()
+        assertEquals(1, ui.onRoot().fetchSemanticsNode().all().mapNotNull { it.config.getOrNull(SemanticsProperties.ContentDescription)?.singleOrNull() }.count { it.startsWith("t von x ungefähr minus 0,4") })
+    }
+
+    @Test
     fun theColoursOfALineAreAChoice() = withKeyboard(session = testSession().press("x²")) {
         tapOn("Farbe von f")
         val chosen = ui.onRoot().fetchSemanticsNode().all().filter { it.config.getOrNull(SemanticsProperties.Selected) == true }.mapNotNull { it.config.getOrNull(SemanticsProperties.ContentDescription)?.single() }

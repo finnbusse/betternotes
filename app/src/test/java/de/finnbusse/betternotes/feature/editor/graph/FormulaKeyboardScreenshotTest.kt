@@ -218,6 +218,45 @@ class FormulaKeyboardScreenshotTest {
     @Config(qualifiers = "en-w412dp-h915dp-port-xxhdpi")
     fun inEnglishOnAPhone() = shot("en_c") { press("x² − 3").openUnits() }
 
+    /** What has no room: a long formula, more lines than are in view, a sentence beside chips. */
+    @Test
+    @Config(qualifiers = TABLET)
+    fun whatHasNoRoom() {
+        shot("room_a") { press("2 x xⁿ 4").moveCursor(1); press("− 3 x xⁿ 3").moveCursor(1); press("+ 5 x² − 7 x + 1 2").moveCursor(-100) }
+        shot("room_b") {
+            press("x² − 3").addDerivative(f)
+            addTangent(f)
+            press("⌫ 1").addFunction()
+            press("k x + 1").addFunction()
+            press("5 0 0 0 0 0 x")
+        }
+        shot("room_c", dark = false) { press("x² − · 3") }
+        shot("room_d", typeScale = 2f) { press("x² + 4 0") }
+    }
+
+    @Test
+    @Config(qualifiers = TABLET)
+    fun aRealKeyboardAtASmallTablet() = shot("real_a", dark = false, hasRealKeyboard = true) { press("x² + 4 0").addFunction(); press("2 x + 1 0 0") }
+
+    @Test
+    @Config(qualifiers = PHONE_LYING)
+    fun aRealKeyboardAtAPhoneLyingDown() = shot("real_b", hasRealKeyboard = true) { press("a x² − 3") }
+
+    @Test
+    @Config(qualifiers = PHONE)
+    fun aRealKeyboardAtAPhone() = shot("real_c", inset = 24.dp, hasRealKeyboard = true) { press("x² − · 3") }
+
+    @Test
+    @Config(qualifiers = WINDOW)
+    fun aHeldLetterInLargeType() = shot("27_letters", typeScale = 2f, act = {
+        hold("c", 700)
+        overLetter('k', "c")
+    }) { press("x² −") }
+
+    @Test
+    @Config(qualifiers = PHONE)
+    fun largeTypeOnAPhone() = shot("27_phone", typeScale = 2f) { press("x² − 3").addFunction(); press("2 x + 1").addFunction(); press("5") }
+
     /** Windows between those of the design, the last ones with type of 200 %. */
     @Test
     @Config(qualifiers = "de-w1300dp-h960dp-land-hdpi")
@@ -247,8 +286,8 @@ class FormulaKeyboardScreenshotTest {
         val top = form.height - form.heightInWindow(1)
         val i = row.lines.first().indexOf(letter)
         val density = ui.density.density
-        val x = (at.x + LetterRow.EDGE + row.cellWidth * i + row.cellWidth / 2).value * density
-        val y = (top + at.y + row.height(form.capHeight(1)) / 2).value * density
+        val x = (at.x + LetterRow.EDGE + form.letterCell * i + form.letterCell / 2).value * density
+        val y = (top + at.y + row.height(form.capHeight(1), form.letterHigh) / 2).value * density
         val node = node(key).fetchSemanticsNode().positionInRoot
         touch(key) { moveTo(Offset(x, y) - node) }
         ui.mainClock.advanceTimeBy(400)

@@ -3,6 +3,7 @@ package de.finnbusse.betternotes.feature.editor.graph
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -197,8 +198,51 @@ class KeyboardFormTest {
         assertNull(form.grid(1).first)
         assertEquals(44.dp, form.grid(1).type)
         val stack = KeyboardForm(1067.dp, 1610.dp, hasKeys = false)
-        assertEquals("the lines, and the chips below them", 32.dp + 64.dp + 48.dp, stack.heightInWindow(1))
-        assertEquals("beside a page on a phone lying down it stays as high as the window", 412.dp, KeyboardForm(915.dp, 412.dp, hasKeys = false).heightInWindow(1))
+        assertEquals("the lines, and the chips 12 below their field", 32.dp + 64.dp + 48.dp + 6.dp, stack.heightInWindow(1))
+        val low = KeyboardForm(915.dp, 412.dp, hasKeys = false)
+        assertEquals("the page is above it on a phone lying down too", KeyboardShape.STACK, low.shape)
+        assertEquals(915.dp to 142.dp, low.surface to low.heightInWindow(1))
+        for (width in 1279..2600 step 7) for (scale in listOf(1f, 1.3f, 2f)) KeyboardForm(width.dp, 800.dp, typeScale = scale, hasKeys = false).let {
+            assertEquals("$width: between the field and the chips", 12f, (it.slotLeft - it.linesLeft - it.linesWidth).value, .01f)
+            assertTrue("$width at $scale: ${it.linesWidth}", it.linesWidth >= 400.dp)
+        }
+    }
+
+    /** With a line that is cut in half, half of a sign of the line above would stand over the first one. */
+    @Test
+    fun whatIsInViewAreWholeLines() {
+        for (row in table) for (scale in listOf(1f, 2f)) for (items in 1..14) {
+            val form = row.form.copy(typeScale = scale)
+            val grid = form.grid(items, isAlone = false)
+            val name = "${row.width} x ${row.height}, $items lines at $scale"
+            val seen = form.linesHeight(items)
+            if (items <= form.linesInView) assertTrue(name, seen >= grid.height(items) - .01.dp) else {
+                val lines = (seen - grid.field) / grid.pitch + 1
+                assertEquals("$name: $lines", lines.roundToInt().toFloat(), lines, .001f)
+            }
+            assertTrue("$name: they end above the chips", form.padding + seen <= form.slotMiddle(items) - form.chip / 2)
+        }
+    }
+
+    @Test
+    fun theNextFunctionHasALineAsLongAsThereIsRoomForOne() {
+        val large = KeyboardForm(1707.dp, 971.dp)
+        assertEquals(listOf(true, true, true, true, false, false), (1..6).map { large.showsNext(it) })
+        assertEquals(listOf(true, true, true, false), (1..4).map { KeyboardForm(1280.dp, 800.dp).showsNext(it) })
+        assertFalse(KeyboardForm(412.dp, 915.dp).showsNext(1))
+        assertFalse(large.copy(hasKeys = false).showsNext(1))
+    }
+
+    /** The middle of digits lies a little above that of the cap, by the same part of their size everywhere. */
+    @Test
+    fun facesStayInTheMiddleOfTheirCapsHoweverLargeTheyAre() {
+        for (row in table) for (scale in listOf(1f, 1.3f, 2f)) for (lines in 1..row.form.linesInView) {
+            val form = row.form.copy(typeScale = scale)
+            // a digit has 30 dp on a cap 72 dp high and is .7 of that high
+            val above = 30 * .35f * form.faces(lines) - form.faceBase(lines).value
+            assertEquals("${row.width} x ${row.height}, $lines, $scale", (if (form.isSmall) 2.4f else 1.5f) * form.faces(lines), above, 0.01f)
+        }
+        assertEquals("in the window of a large tablet they stand where they were drawn", .625f * 72, 36 + KeyboardForm(1707.dp, 971.dp).faceBase(1).value, .01f)
     }
 
     @Test
@@ -213,6 +257,25 @@ class KeyboardFormTest {
         assertEquals(44 * 1.14f, large.grid(2).type.value, 0.01f)
         val phone = KeyboardForm(412.dp, 915.dp, 24.dp)
         assertEquals("a line and the chips take 8 dp more", phone.heightInWindow(1) + 16.dp, phone.copy(typeScale = 2f).heightInWindow(1))
+        assertEquals("where no line can be higher formulas stay as they are", 30.dp, KeyboardForm(915.dp, 412.dp, typeScale = 2f).grid(1).type)
+    }
+
+    @Test
+    fun theLettersOverAKeyGrowWithTheTypeAsFarAsTheWindowHasRoom() {
+        val large = KeyboardForm(1707.dp, 971.dp, typeScale = 2f)
+        assertEquals(48 * 1.3f, large.letterCell.value, .01f)
+        val phone = KeyboardForm(412.dp, 915.dp, typeScale = 2f)
+        assertEquals("five of them and the edges fill the window", 412f - 16 - 8, phone.letterCell.value * 5, .01f)
+        assertEquals(48 * 1.3f, phone.letterHigh.value, .01f)
+        for (form in listOf(large, phone, KeyboardForm(1280.dp, 800.dp, typeScale = 2f), KeyboardForm(915.dp, 412.dp, typeScale = 2f))) {
+            val at = form.lettersAt(1)
+            assertTrue("$form", at.x >= 7.99.dp && at.x + form.letters.width(form.letterCell) <= form.width - 7.99.dp)
+            assertTrue("$form", form.height - form.heightInWindow(1) + at.y >= 0.dp)
+            // the finger is over the middle of a cell of the lowest line
+            val row = form.letters
+            val y = row.height(form.capHeight(1), form.letterHigh) - 10.dp + LetterRow.FINGER
+            assertEquals(row.lines.last()[2], row.letterAt(LetterRow.EDGE + form.letterCell * 2.5f, y, form.capHeight(1), form.letterCell, form.letterHigh))
+        }
     }
 
     @Test

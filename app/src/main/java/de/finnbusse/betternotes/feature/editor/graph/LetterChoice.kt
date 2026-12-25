@@ -43,18 +43,19 @@ internal fun LetterChoice(form: KeyboardForm, lines: Int, held: KeysHeld, modifi
     val cap = form.capHeight(lines)
     val row = form.letters
     val cell = form.letterCell
+    val high = if (row == LetterRow.WIDE) cap else form.letterHigh
+    val grown = form.words
     val at = form.lettersAt(lines)
     val formulas = rememberFormulaType()
     val scheme = MaterialTheme.colorScheme
     Box(modifier) {
-        Above(at, row.width(cell), row.height(cap), row.corner, isThere = { held.letters != null }) {
+        Above(at, row.width(cell), row.height(cap, high), row.corner, isThere = { held.letters != null }) {
             // what was chosen stays to be seen while the row goes
             val now = remember { arrayOfNulls<LettersHeld>(1) }
             Spacer(
-                Modifier.size(row.width(cell), row.height(cap)).drawBehind {
+                Modifier.size(row.width(cell), row.height(cap, high)).drawBehind {
                     held.letters?.let { now[0] = it }
                     val shown = now[0] ?: return@drawBehind
-                    val high = ((row.height(cap) - LetterRow.EDGE * 2) / row.lines.size).takeIf { row != LetterRow.WIDE } ?: cap
                     val top = if (row == LetterRow.WIDE) 0.dp else LetterRow.EDGE
                     row.lines.forEachIndexed { j, letters ->
                         letters.forEachIndexed { i, letter ->
@@ -62,9 +63,9 @@ internal fun LetterChoice(form: KeyboardForm, lines: Int, held: KeysHeld, modifi
                             val y = (top + high * j).toPx()
                             val isChosen = letter == shown.chosen
                             val seen = if (letter in shown.offered) 1f else OFF
-                            if (isChosen) drawCircle(scheme.primary, Chosen.toPx() / 2, Offset(middle, y + high.toPx() / 2))
-                            val base = y + if (row == LetterRow.WIDE) high.toPx() * .625f else high.toPx() / 2 + 6.5f.dp.toPx()
-                            val glyph = formulas.glyph(letter.toString(), FormulaType.Face.ITALIC, Letter.toPx())
+                            if (isChosen) drawCircle(scheme.primary, minOf(Chosen * grown, high - 4.dp, cell).toPx() / 2, Offset(middle, y + high.toPx() / 2))
+                            val base = y + (high / 2 + if (row == LetterRow.WIDE) form.faceBase(lines) else 6.5f.dp * grown).toPx()
+                            val glyph = formulas.glyph(letter.toString(), FormulaType.Face.ITALIC, Letter.toPx() * grown)
                             val ink = if (isChosen) scheme.onPrimary else scheme.onSurface
                             drawText(glyph.layout, ink, Offset(middle - glyph.advance / 2, base - glyph.layout.firstBaseline), alpha = seen)
                             if (letter in shown.used) {
@@ -79,11 +80,11 @@ internal fun LetterChoice(form: KeyboardForm, lines: Int, held: KeysHeld, modifi
         val open = form.block.caps.indexOfFirst { it.cap == Cap.Write(GraphKey.OPEN) }
         if (form.block == KeyBlock.NARROW) {
             val key = form.capsIn(1f, lines)[open]
-            val x = form.blockLeft + ((key.left + key.right) / 2f).dp - BarWidth / 2
-            Above(DpOffset(x, form.blockTop(lines) + key.top.dp - 8.dp - BarHeight), BarWidth, BarHeight, BarHeight / 2, isThere = { held.isBar }) {
+            val x = form.blockLeft + ((key.left + key.right) / 2f).dp - BarWidth * grown / 2
+            Above(DpOffset(x, form.blockTop(lines) + key.top.dp - 8.dp - BarHeight * grown), BarWidth * grown, BarHeight * grown, BarHeight * grown / 2, isThere = { held.isBar }) {
                 Spacer(
-                    Modifier.size(BarWidth, BarHeight).drawBehind {
-                        val size = 24.dp.toPx()
+                    Modifier.size(BarWidth * grown, BarHeight * grown).drawBehind {
+                        val size = 24.dp.toPx() * grown
                         val line = formulas.glyph("|", FormulaType.Face.UPRIGHT, size)
                         val x = formulas.glyph("x", FormulaType.Face.ITALIC, size)
                         var left = (this.size.width - line.advance * 2 - x.advance) / 2
