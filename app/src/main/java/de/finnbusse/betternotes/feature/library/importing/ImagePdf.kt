@@ -13,6 +13,7 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FilterOutputStream
 import java.io.IOException
+import java.io.InputStream
 import java.io.OutputStream
 import java.util.Locale
 import kotlin.math.max
@@ -29,18 +30,24 @@ internal object ImagePdf {
      * Writes the pictures at [uris] into [target], in this order; returns false when none of them
      * can be read. [workDir] holds one picture at a time. Blocking; call on an I/O dispatcher.
      */
-    suspend fun write(context: Context, uris: List<Uri>, target: File, workDir: File, onProgress: (Float) -> Unit = {}): Boolean {
+    suspend fun write(context: Context, uris: List<Uri>, target: File, workDir: File, onProgress: (Float) -> Unit = {}): Boolean =
+        write(uris, target, workDir, onProgress) { PickedFiles.open(context, it) }
+
+    /** Writes one [picture], a file the app has copied itself, into [target]. */
+    suspend fun write(picture: File, target: File, workDir: File): Boolean = write(listOf(picture), target, workDir, {}) { it.inputStream() }
+
+    private suspend fun <T> write(pictures: List<T>, target: File, workDir: File, onProgress: (Float) -> Unit, open: (T) -> InputStream): Boolean {
         workDir.mkdirs()
         var pages = 0
         target.outputStream().buffered().use { out ->
             val pdf = Writer(out)
-            uris.forEachIndexed { index, uri ->
+            pictures.forEachIndexed { index, picture ->
                 currentCoroutineContext().ensureActive()
-                jpeg(context, uri, workDir)?.let { (bytes, width, height) ->
+                jpeg(workDir) { open(picture) }?.let { (bytes, width, height) ->
                     pdf.page(bytes, width, height)
                     pages++
                 }
-                onProgress((index + 1f) / uris.size)
+                onProgress((index + 1f) / pictures.size)
             }
             pdf.finish()
         }
@@ -48,11 +55,11 @@ internal object ImagePdf {
     }
 
     /** The picture upright, at a size that stays sharp when zoomed in, on white. */
-    private fun jpeg(context: Context, uri: Uri, workDir: File): Triple<ByteArray, Int, Int>? {
+    private fun jpeg(workDir: File, open: () -> InputStream): Triple<ByteArray, Int, Int>? {
         val raw = File.createTempFile("picture", null, workDir)
         var upright: File? = null
         try {
-            PickedFiles.open(context, uri).use { input -> raw.outputStream().use { input.copyTo(it) } }
+            open().use { input -> raw.outputStream().use { input.copyTo(it) } }
             upright = ImageImport.importFile(raw, workDir)?.let { File(workDir, it.name) } ?: return null
             val picture = BitmapFactory.decodeFile(upright.absolutePath) ?: return null
             val flat = if (picture.hasAlpha()) {

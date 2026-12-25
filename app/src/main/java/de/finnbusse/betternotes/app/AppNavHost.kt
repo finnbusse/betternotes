@@ -64,7 +64,11 @@ suspend fun NavHostController.openFromOutside(app: AppContainer, route: EditorRo
         }
         split.close()
     }
-    if (route.pageId == null && open == route.docId) return
+    if (open == route.docId) {
+        // Its editor stays, with everything that can be undone there, and only turns to the page.
+        if (route.pageId != null) split.wanted = SplitViewState.Wanted(route.docId, route.pageId)
+        return
+    }
     navigate(route) {
         popUpTo<EditorRoute> { inclusive = true }
         launchSingleTop = true

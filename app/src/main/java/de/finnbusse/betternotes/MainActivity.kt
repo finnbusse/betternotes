@@ -1,6 +1,7 @@
 package de.finnbusse.betternotes
 
 import android.app.UiModeManager
+import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
@@ -157,7 +158,8 @@ class MainActivity : ComponentActivity() {
             make(ACTION_NEW_PAGE + docId) { EditorRoute(docId, runCatching { QuickCreate.freshPage(appContainer, docId) }.getOrNull()) }
             return
         }
-        if (docId != null) pending = EditorRoute(docId)
+        // A page only for whoever has just asked for it, not for the recent apps.
+        if (docId != null) pending = EditorRoute(docId, intent.getStringExtra(EXTRA_PAGE_ID).takeIf { intent.action == ACTION_OPEN })
         libraryRequest(intent)?.let {
             intent.action = Intent.ACTION_MAIN
             request = it
@@ -169,12 +171,8 @@ class MainActivity : ComponentActivity() {
             make(type.name) { runCatching { EditorRoute(QuickCreate.create(appContainer, type)) }.getOrNull() }
             return
         }
-        val uri: Uri? = when (intent.action) {
-            Intent.ACTION_VIEW -> intent.data
-            Intent.ACTION_SEND -> @Suppress("DEPRECATION") intent.getParcelableExtra(Intent.EXTRA_STREAM)
-            else -> null
-        }
-        if (uri != null) importPdfUri = uri
+        // "Open with". What is shared with the app arrives in ShareActivity.
+        if (intent.action == Intent.ACTION_VIEW) intent.data?.let { importPdfUri = it }
     }
 
     private class Making(val what: String, val since: Long, val job: Job)
@@ -210,6 +208,9 @@ class MainActivity : ComponentActivity() {
 
         const val EXTRA_DOC_ID = "de.finnbusse.betternotes.DOC_ID"
 
+        /** With [ACTION_OPEN]: the page of the notebook to turn to. */
+        const val EXTRA_PAGE_ID = "de.finnbusse.betternotes.PAGE_ID"
+
         /** Launcher shortcut actions (`res/xml/shortcuts.xml`). */
         const val ACTION_NEW_NOTEBOOK = "de.finnbusse.betternotes.action.NEW_NOTEBOOK"
         const val ACTION_NEW_WHITEBOARD = "de.finnbusse.betternotes.action.NEW_WHITEBOARD"
@@ -223,6 +224,13 @@ class MainActivity : ComponentActivity() {
         const val ACTION_IMPORT = "de.finnbusse.betternotes.action.IMPORT"
         const val ACTION_SEARCH = "de.finnbusse.betternotes.action.SEARCH"
         const val EXTRA_FOLDER_ID = "de.finnbusse.betternotes.FOLDER_ID"
+
+        /** Opens [docId], at [pageId] or where it was left. An app that is already open is told instead of started a second time. */
+        fun open(context: Context, docId: String, pageId: String?): Intent = Intent(context, MainActivity::class.java)
+            .setAction(ACTION_OPEN)
+            .putExtra(EXTRA_DOC_ID, docId)
+            .putExtra(EXTRA_PAGE_ID, pageId)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
 
         /** What [intent] asks of the library, or null. */
         fun libraryRequest(intent: Intent): LibraryRequest? = when (intent.action) {

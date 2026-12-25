@@ -31,17 +31,22 @@ object QuickCreate {
 
     suspend fun create(app: AppContainer, type: DocumentType): String {
         val settings = app.settings.settings.value
-        val base = app.context.getString(if (type == DocumentType.WHITEBOARD) R.string.type_whiteboard else R.string.type_notebook)
-        val taken = app.library.observeDocuments().first().map { it.title } + app.library.observeTrash().first().map { it.title }
         val doc = app.library.createDocument(
             type = type,
-            title = LibraryLogic.nextTitle(base, taken),
+            title = freeTitle(app, type),
             folderId = null,
             spec = specFor(type, settings),
             coverColor = DEFAULT_COVER_COLOR,
             scrollMode = if (type == DocumentType.WHITEBOARD) ScrollMode.VERTICAL else settings.defaultScrollMode,
         )
         return doc.id
+    }
+
+    /** The default title of a document of [type] that no other one has. */
+    suspend fun freeTitle(app: AppContainer, type: DocumentType): String {
+        val base = app.context.getString(if (type == DocumentType.WHITEBOARD) R.string.type_whiteboard else R.string.type_notebook)
+        val taken = app.library.observeDocuments().first().map { it.title } + app.library.observeTrash().first().map { it.title }
+        return LibraryLogic.nextTitle(base, taken)
     }
 
     /**

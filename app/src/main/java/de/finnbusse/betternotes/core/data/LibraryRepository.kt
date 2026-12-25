@@ -128,7 +128,8 @@ class LibraryRepository(
 
     /**
      * Creates a document with its first page. Whiteboards get one infinite page; PDF documents
-     * start without pages (the importer adds one per PDF page).
+     * start without pages (the importer adds one per PDF page). Whoever has to find the document
+     * again after a process death gives it an [id] of its own ([newId]).
      */
     suspend fun createDocument(
         type: DocumentType,
@@ -137,11 +138,12 @@ class LibraryRepository(
         spec: PageSpec = PageSpec(595f, 842f, PaperTemplate.RULED, 0xFFFFFFFF.toInt()),
         coverColor: Int = 0,
         scrollMode: ScrollMode = ScrollMode.VERTICAL,
+        id: String = newId(),
     ): DocumentEntity = db.withTransaction {
         val now = System.currentTimeMillis()
         val infinite = type == DocumentType.WHITEBOARD
         val doc = DocumentEntity(
-            id = newId(),
+            id = id,
             folderId = folderId,
             type = type,
             title = title.trim(),

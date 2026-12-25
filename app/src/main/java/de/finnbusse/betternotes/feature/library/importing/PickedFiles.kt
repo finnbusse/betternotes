@@ -127,6 +127,9 @@ object PickedFiles {
         return context.contentResolver.openInputStream(uri) ?: throw IOException("cannot open")
     }
 
+    /** What the file at [uri] is called; its provider may say anything. Blocking. */
+    fun nameOf(context: Context, uri: Uri): String = describe(context, uri).first
+
     private fun describe(context: Context, uri: Uri): Pair<String, Long> {
         val fallback = uri.lastPathSegment?.substringAfterLast('/').orEmpty().ifBlank { "Import" }
         if (uri.scheme == ContentResolver.SCHEME_FILE || uri.scheme == null) return fallback to File(uri.path.orEmpty()).length()

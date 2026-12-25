@@ -264,17 +264,7 @@ internal fun NotebookPicker(
                                         headline = doc.title.ifBlank { stringResource(R.string.editor_untitled) },
                                         supporting = entry.folderName?.let { "$it · $pages" } ?: pages,
                                         onClick = { onPick(doc) },
-                                    ) {
-                                        DocumentThumbnail(
-                                            doc.id,
-                                            Modifier
-                                                .size(width = 30.dp, height = 40.dp)
-                                                .shadow(1.dp, RoundedCornerShape(6.dp), ambientColor = Color.Black.copy(alpha = 0.08f), spotColor = Color.Black.copy(alpha = 0.08f))
-                                                .clip(RoundedCornerShape(6.dp))
-                                                .background(Color(doc.defaultPaperColor)),
-                                            widthPx = 120,
-                                        )
-                                    }
+                                    ) { NotebookThumbnail(doc) }
                                 }
                             }
                         }
@@ -288,8 +278,24 @@ internal fun NotebookPicker(
     }
 }
 
+/** What [document] looks like, at the start of a [PickerRow]. */
 @Composable
-private fun PickerRow(shape: Shape, headline: String, supporting: String?, onClick: () -> Unit, leading: @Composable () -> Unit) {
+internal fun NotebookThumbnail(document: DocumentEntity) {
+    val shape = RoundedCornerShape(6.dp)
+    DocumentThumbnail(
+        document.id,
+        Modifier
+            .size(width = 30.dp, height = 40.dp)
+            .shadow(1.dp, shape, ambientColor = Color.Black.copy(alpha = 0.08f), spotColor = Color.Black.copy(alpha = 0.08f))
+            .clip(shape)
+            .background(Color(document.defaultPaperColor)),
+        widthPx = 120,
+    )
+}
+
+/** A place something can go to: a notebook, a folder, or a way there. */
+@Composable
+internal fun PickerRow(shape: Shape, headline: String, supporting: String?, onClick: () -> Unit, leading: @Composable () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()

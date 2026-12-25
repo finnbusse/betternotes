@@ -5,6 +5,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -251,13 +252,14 @@ internal fun currentItemScrollTarget(index: Int, fullyVisible: IntRange?): Int? 
     if (index < 0 || (fullyVisible != null && index in fullyVisible)) null else index
 
 @Composable
-internal fun importFailureMessage(reason: ImportFailure): String = stringResource(
-    when (reason) {
-        ImportFailure.PASSWORD_PROTECTED -> R.string.editor_pdf_failed_password
-        ImportFailure.UNREADABLE -> R.string.editor_pdf_failed_unreadable
-        ImportFailure.IO -> R.string.editor_pdf_failed_io
-    },
-)
+internal fun importFailureMessage(reason: ImportFailure): String = stringResource(importFailureText(reason))
+
+@StringRes
+internal fun importFailureText(reason: ImportFailure): Int = when (reason) {
+    ImportFailure.PASSWORD_PROTECTED -> R.string.editor_pdf_failed_password
+    ImportFailure.UNREADABLE -> R.string.editor_pdf_failed_unreadable
+    ImportFailure.IO -> R.string.editor_pdf_failed_io
+}
 
 private sealed interface OverviewMode {
     data object Grid : OverviewMode

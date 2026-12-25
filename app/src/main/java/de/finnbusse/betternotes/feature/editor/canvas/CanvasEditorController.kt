@@ -1580,14 +1580,20 @@ class CanvasEditorController internal constructor(
     // ------------------------------------------------------------------ insert API
 
     override fun insertImage(uri: Uri, position: Offset?) {
-        scope.launch {
-            val imported = withContext(Dispatchers.IO) { ImageImport.importUri(context, uri, app.files.assetsDir(docId)) }
-            // The system may have closed the editor while the picker or the camera was open.
-            val placed = imported != null && withTimeoutOrNull(OPEN_TIMEOUT_MS) { opened.await() } != null &&
-                placePicture(ImagePayload(asset = imported.name), imported.width.toFloat(), imported.height.toFloat(), position)
-            if (!placed) message(R.string.canvas_image_import_failed)
-        }
+        scope.launch { if (!layPicture(uri) { _, _ -> position }) message(R.string.canvas_image_import_failed) }
     }
+
+    /** What [insertImage] does, no larger than [maxSide]; false when the picture could not be read or placed. [at] is asked once its width and height are known. */
+    internal suspend fun layPicture(uri: Uri, maxSide: Float = 0f, at: suspend (width: Int, height: Int) -> Offset?): Boolean {
+        val imported = withContext(Dispatchers.IO) { ImageImport.importUri(context, uri, app.files.assetsDir(docId)) } ?: return false
+        // The system may have closed the editor while the picker or the camera was open.
+        if (!awaitOpened()) return false
+        val place = at(imported.width, imported.height)
+        return !disposed && placePicture(ImagePayload(asset = imported.name), imported.width.toFloat(), imported.height.toFloat(), place, maxSide)
+    }
+
+    /** Waits until [isOpened]; false when that takes too long. */
+    internal suspend fun awaitOpened(): Boolean = withTimeoutOrNull(OPEN_TIMEOUT_MS) { opened.await() } != null
 
     override fun insertSticker(assetOrPath: String) {
         if (assetOrPath.startsWith(ImagePayload.STICKER_PREFIX)) {
@@ -1612,13 +1618,13 @@ class CanvasEditorController internal constructor(
     }
 
     /** A picture that was picked or taken for this place is never dropped: its page is opened at once. */
-    private fun placePicture(payload: ImagePayload, w: Float, h: Float, at: Offset?): Boolean {
+    private fun placePicture(payload: ImagePayload, w: Float, h: Float, at: Offset?, maxSide: Float = 0f): Boolean {
         val vp = viewport
         val sx = at?.x ?: vp.focusX
         val sy = at?.y ?: vp.focusY
         val ps = slotNear(vp.docX(sx), vp.docY(sy)) ?: return false
         val ep = loadNow(ps) ?: return false
-        return placeImage(ps, ep, payload, w, h, toPageX(ps, sx), toPageY(ps, sy))
+        return placeImage(ps, ep, payload, w, h, toPageX(ps, sx), toPageY(ps, sy), maxSide)
     }
 
     /** Adds an image element of source size [w] x [h] centred on ([x], [y]) of [ps] and selects it; false when it could not be placed. */
