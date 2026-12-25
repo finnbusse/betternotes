@@ -101,6 +101,20 @@ internal class KnobInkTest : KnobPage() {
     }
 
     @Test
+    fun whatWasRubbedOutOfACurveStaysAwayInThePullAndAfterIt() {
+        open(spec = spec().replace("a*x^(2)-2\n", "a*x^(2)-2\ngap -0.8 0.6\n").replace("name ff1b4fd8 f a*x^(2)-2\n", ""))
+        // at the lowest point of the curve, and beside it
+        fun blue(left: Float, right: Float) = h.countPixels(h.renderScreen(), left, 340f, right, 362f) { Color.blue(it) > 170 && Color.red(it) < 90 }
+        assertEquals(0, blue(192f, 208f))
+        take(ticks = -1f)
+        assertEquals(0, blue(192f, 208f))
+        assertTrue("the rest is there", blue(160f, 175f) > 20)
+        lift()
+        assertEquals(0, blue(192f, 208f))
+        assertTrue("gap " in text())
+    }
+
+    @Test
     fun inAnExponentThereAreOnlyWholeNumbers() {
         open(spec = spec(a = "2").replace("a*x^(2)-2", "x^(a)-2").replace("a -3 3 1", "a 0 6 1"))
         take(ticks = 1.2f)
