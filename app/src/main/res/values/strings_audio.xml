@@ -14,6 +14,8 @@
     <!-- Audio bar -->
     <string name="audio_recording">Recording</string>
     <string name="audio_paused">Paused</string>
+    <!-- What the bar shows, and the notebook it belongs to -->
+    <string name="audio_of" translatable="false">%1$s · %2$s</string>
     <string name="audio_pause_recording">Pause recording</string>
     <string name="audio_resume_recording">Resume recording</string>
     <string name="audio_stop_recording">Stop recording</string>
