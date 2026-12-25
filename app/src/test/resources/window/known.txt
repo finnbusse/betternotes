@@ -1,46 +1,8 @@
 # What the walks through the app find and what is known: the rule, for REACH the dp that are asked for
 # (44, on the phone 48), and the thing; # stands for every number and every colour. Whoever repairs
 # something takes its line out, and the walks see to it that it stays repaired.
-NAMED Clay
-NAMED Colour #
-NAMED Farbe #
-NAMED Forest
-NAMED Indigo
-NAMED Ink
-NAMED Ocean
-NAMED Ozean
-NAMED Pflaume
-NAMED Plum
-NAMED Tinte
-NAMED Ton
-NAMED Wald
-NAMED beside „Automatic backup“
-NAMED beside „Automatisches Backup“
-NAMED beside „Bildschirm anlassen“
-NAMED beside „Draw with a finger“
-NAMED beside „Dynamic colour“
-NAMED beside „Dynamische Farben“
-NAMED beside „Handballenerkennung“
-NAMED beside „Handschrift durchsuchbar machen“
-NAMED beside „Haptic feedback“
-NAMED beside „Haptisches Feedback“
-NAMED beside „Keep screen on“
-NAMED beside „Kopie aktuell halten“
-NAMED beside „Make handwriting searchable“
-NAMED beside „Match ink to what is under it“
-NAMED beside „Mit dem Finger zeichnen“
-NAMED beside „Nur im WLAN“
-NAMED beside „Only on Wi-Fi“
-NAMED beside „Palm rejection“
 NAMED beside „Papier einbeziehen“
-NAMED beside „Strichvorhersage“
-NAMED beside „Stroke prediction“
-NAMED beside „Tinte an den Untergrund anpassen“
 NAMED nothing beside it
-NAMED under „Benutzername“
-NAMED under „Password“
-NAMED under „Passwort“
-NAMED under „User name“
 REACH 44 Arrow
 REACH 44 Collapse toolbar (drag to move)
 REACH 44 Colour #
@@ -69,8 +31,6 @@ REACH 44 Tags verwalten
 REACH 44 Text
 REACH 44 Textmarker
 REACH 44 Werkzeugleiste einklappen (ziehen zum Verschieben)
-REACH 48 Alle endgültig löschen
-REACH 48 Alle wiederherstellen
 REACH 48 Anpinnen
 REACH 48 Aufnahme beenden
 REACH 48 Ausrichtung
@@ -141,4 +101,3 @@ REACH 48 Zettelfarbe
 REACH 48 Zurück
 REACH 48 Zuschneiden
 WHOLE #:#
-WHOLE Import abgeschlossen

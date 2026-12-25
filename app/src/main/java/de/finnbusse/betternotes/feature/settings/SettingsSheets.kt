@@ -1,19 +1,22 @@
 package de.finnbusse.betternotes.feature.settings
 
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import de.finnbusse.betternotes.core.ui.SheetHost
+import de.finnbusse.betternotes.core.ui.StepContent
+import de.finnbusse.betternotes.core.ui.components.BnIcon
 import de.finnbusse.betternotes.feature.library.components.LibrarySheetPadding
 import android.content.Context
 import android.content.Intent
 import android.icu.text.ListFormatter
-import android.text.format.DateFormat
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -26,7 +29,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -45,18 +47,18 @@ import de.finnbusse.betternotes.feature.handwriting.HwrLanguage
 import de.finnbusse.betternotes.feature.library.components.ConfirmDialog
 import de.finnbusse.betternotes.feature.library.components.FieldLabel
 import de.finnbusse.betternotes.feature.library.components.LibrarySheet
+import de.finnbusse.betternotes.feature.library.components.sheetScroll
 import de.finnbusse.betternotes.feature.library.create.ChoiceRow
 import de.finnbusse.betternotes.feature.settings.backup.BackupContent
 import de.finnbusse.betternotes.feature.settings.backup.RestoreFailure
 import de.finnbusse.betternotes.feature.settings.backup.RestoreGaps
-import java.util.Date
 
 /** Paper new notebooks start with: the shared paper picker plus the scroll direction. */
 @Composable
 internal fun DefaultPaperSheet(settings: AppSettings, update: ((AppSettings) -> AppSettings) -> Unit, onDismiss: () -> Unit) {
     val spec = settings.defaultPageSpec()
     LibrarySheet(stringResource(R.string.settings_paper_default), onDismiss) {
-        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+        Column(Modifier.weight(1f, fill = false).sheetScroll()) {
             PaperPicker(
                 spec = spec,
                 onSpecChange = { changed -> update { current -> current.withDefaultPaper(changed) } },
@@ -77,10 +79,7 @@ internal fun DefaultPaperSheet(settings: AppSettings, update: ((AppSettings) -> 
                 modifier = Modifier.widthIn(max = 420.dp),
             )
         }
-        Spacer(Modifier.height(20.dp))
-        Button(onClick = onDismiss, shapes = ButtonDefaults.shapes(), modifier = Modifier.align(Alignment.End)) {
-            Text(stringResource(R.string.action_done))
-        }
+        MainAction(R.string.action_done, onClick = onDismiss)
     }
 }
 
@@ -93,18 +92,19 @@ internal fun LanguageSheet(languages: List<HwrLanguage>, selected: String, onSel
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(16.dp))
-        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+        Column(Modifier.weight(1f, fill = false).sheetScroll()) {
             BnListGroup {
                 languages.forEach { language ->
                     val isSelected = language.tag == selected
                     BnListRow(
                         headline = language.displayName,
-                        icon = if (isSelected) R.drawable.ms_check else R.drawable.ms_language,
+                        modifier = Modifier.semantics { this.selected = isSelected },
                         selected = isSelected,
                         onClick = {
                             onSelect(language.tag)
                             onDismiss()
                         },
+                        trailing = if (isSelected) ({ BnIcon(R.drawable.ms_check, null, Modifier.size(20.dp), MaterialTheme.colorScheme.onSurface) }) else null,
                     )
                 }
             }
@@ -134,28 +134,28 @@ private val Licenses = listOf(
 internal fun LicensesSheet(onDismiss: () -> Unit) {
     val context = LocalContext.current
     var showing by remember { mutableStateOf<License?>(null) }
-    LibrarySheet(stringResource(R.string.settings_licenses), onDismiss) {
-        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
-            BnListGroup {
-                Licenses.forEach { license ->
-                    BnListRow(
-                        headline = license.name,
-                        supporting = license.license,
-                        onClick = if (license.text != null) ({ showing = license }) else null,
-                    )
+    val list = rememberScrollState()
+    LibrarySheet(showing?.name ?: stringResource(R.string.settings_licenses), onDismiss, onBack = if (showing == null) null else ({ showing = null })) {
+        StepContent(showing, Modifier.weight(1f, fill = false), depth = { if (it == null) 0 else 1 }) { license ->
+            if (license == null) {
+                BnListGroup(Modifier.sheetScroll(list)) {
+                    Licenses.forEach { license ->
+                        BnListRow(
+                            headline = license.name,
+                            supporting = license.license,
+                            onClick = if (license.text != null) ({ showing = license }) else null,
+                        )
+                    }
                 }
+            } else {
+                val text = remember(license) { license.text?.let { id -> context.resources.openRawResource(id).bufferedReader().use { it.readText() } } }
+                Text(
+                    text.orEmpty(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth().sheetScroll(),
+                )
             }
-        }
-    }
-    SheetHost(showing) { license ->
-        val text = remember(license) { license.text?.let { id -> context.resources.openRawResource(id).bufferedReader().use { it.readText() } } }
-        LibrarySheet(license.name, onDismiss = { showing = null }) {
-            Text(
-                text.orEmpty(),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
-            )
         }
     }
 }
@@ -164,7 +164,6 @@ internal fun LicensesSheet(onDismiss: () -> Unit) {
 @Composable
 internal fun BackupDialogs(vm: SettingsViewModel) {
     val state by vm.backup.collectAsStateWithLifecycle()
-    val context = LocalContext.current
     // Done, it slides out behind the dialog that says so.
     SheetHost(state.takeIf { it is BackupState.Exporting || it is BackupState.Restoring }) { current ->
         when (current) {
@@ -185,16 +184,13 @@ internal fun BackupDialogs(vm: SettingsViewModel) {
             vm::dismissBackup,
         )
         BackupState.ExportFailed -> InfoDialog(R.string.settings_backup_failed_title, stringResource(R.string.settings_backup_failed_text), vm::dismissBackup)
-        is BackupState.Confirm -> {
-            val date = remember(current) { DateFormat.getMediumDateFormat(context).format(Date(current.manifest.createdAt)) }
-            ConfirmDialog(
-                title = stringResource(R.string.settings_restore_confirm_title),
-                message = restoreConfirmText(date, current.manifest.documents, current.replaced),
-                confirmLabel = stringResource(R.string.settings_restore_confirm_action),
-                onDismiss = vm::dismissBackup,
-                onConfirm = { vm.restoreBackup(current.uri, current.replaced) },
-            )
-        }
+        is BackupState.Confirm -> ConfirmDialog(
+            title = stringResource(R.string.settings_restore_confirm_title),
+            message = restoreConfirmText(dateTime(current.manifest.createdAt), current.manifest.documents, current.replaced),
+            confirmLabel = stringResource(R.string.settings_restore_confirm_action),
+            onDismiss = vm::dismissBackup,
+            onConfirm = { vm.restoreBackup(current.uri, current.replaced) },
+        )
         is BackupState.Restored -> RestoredDialog(title = if (current.back) R.string.copy_replaced_done else R.string.settings_restore_done_title)
         is BackupState.RestoreFailed -> InfoDialog(
             title = R.string.settings_restore_failed_title,

@@ -9,6 +9,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -145,6 +146,11 @@ class WidgetsSheetTest {
         settle()
         assertTrue(launcher.ids(WidgetKind.NOTEBOOK).isEmpty())
         compose.onNodeWithText("Welches Heft?").assertExists()
+        compose.onNodeWithContentDescription("Zurück").performClick()
+        settle()
+        compose.onNodeWithText("Auf den Startbildschirm").assertExists()
+        compose.onNodeWithText("Heft").performClick()
+        settle()
         compose.onAllNodesWithText("Physik").onLast().performClick()
         compose.waitFor("the notebook") { launcher.ids(WidgetKind.NOTEBOOK).any { launcher.sent(it) != null } }
         assertEquals(WidgetSource.Notebook(docId), app.widgets.sourceOf(launcher.ids(WidgetKind.NOTEBOOK).single(), WidgetKind.NOTEBOOK))

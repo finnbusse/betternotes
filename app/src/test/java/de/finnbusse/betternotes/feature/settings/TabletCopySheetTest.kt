@@ -11,6 +11,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
@@ -38,7 +39,7 @@ class TabletCopySheetTest {
         open = true
         compose.waitForIdle()
         compose.onNode(hasText("Hefte zurückholen") and hasClickAction()).performClick()
-        compose.onNodeWithText("Kopie auf diesem Tablet").assertDoesNotExist()
+        compose.onNodeWithText("Kopie auf diesem Gerät").assertDoesNotExist()
     }
 
     /** Back leads one page back; tapped away, the whole sheet is closed and not left empty at the lower edge. */
@@ -49,8 +50,13 @@ class TabletCopySheetTest {
         showRestore()
         compose.runOnUiThread { (ShadowDialog.getLatestDialog() as ComponentDialog).onBackPressedDispatcher.onBackPressed() }
         compose.waitForIdle()
-        compose.onNodeWithText("Kopie auf diesem Tablet").assertExists()
+        compose.onNodeWithText("Kopie auf diesem Gerät").assertExists()
         assertTrue(open)
+        showRestore()
+        compose.onNodeWithContentDescription("Zurück").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Kopie auf diesem Gerät").assertExists()
+        compose.onNodeWithContentDescription("Zurück").assertDoesNotExist()
         showRestore()
         compose.onAllNodes(isRoot()).onLast().performTouchInput {
             down(Offset(40f, 700f))

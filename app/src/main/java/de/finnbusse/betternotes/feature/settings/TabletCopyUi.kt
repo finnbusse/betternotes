@@ -4,8 +4,6 @@ import android.Manifest
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.text.format.DateUtils
-import android.text.format.Formatter
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -15,12 +13,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -30,7 +25,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
@@ -40,13 +34,15 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.app.LocalAppContainer
-import de.finnbusse.betternotes.core.ui.SheetHost
+import de.finnbusse.betternotes.core.ui.StepContent
 import de.finnbusse.betternotes.core.ui.components.BnListGroup
 import de.finnbusse.betternotes.core.ui.components.BnListRow
+import de.finnbusse.betternotes.feature.library.components.ActionBelow
 import de.finnbusse.betternotes.feature.library.components.ConfirmDialog
 import de.finnbusse.betternotes.feature.library.components.LibrarySheet
-import de.finnbusse.betternotes.feature.library.components.rememberHaptics
+import de.finnbusse.betternotes.feature.library.components.sheetScroll
 import de.finnbusse.betternotes.feature.settings.backup.CopyProblem
+import de.finnbusse.betternotes.feature.settings.backup.RemoteDocument
 import de.finnbusse.betternotes.feature.settings.backup.RemoteIndex
 import de.finnbusse.betternotes.feature.settings.backup.ServerProblem
 import de.finnbusse.betternotes.feature.settings.backup.TabletCopyStatus
@@ -60,6 +56,10 @@ import java.time.ZoneId
 
 @Composable
 private fun notebooks(count: Int) = pluralStringResource(R.plurals.copy_notebooks, count, count)
+
+/** "mit 23 Heften": as it stands in the middle of a sentence. */
+@Composable
+internal fun withNotebooks(count: Int) = pluralStringResource(R.plurals.copy_with_notebooks, count, count)
 
 /** "Last copied today, 14:32". */
 @Composable
@@ -144,41 +144,51 @@ internal fun TabletCopySheet(offer: Boolean = false, onUseFolder: (() -> Unit)? 
         vm.refresh()
         origin?.let(vm::look)
     }
-    val back = { if (origin == null || offer) onDismiss() else origin = null }
+    val open = (restore as? CopyRestoreState.Open)?.takeIf { origin != null }
+    val picking = open?.state as? ServerRestoreState.PickVersion
+    val shown = CopyPage(origin, open?.choice?.takeIf { picking != null }, picking?.document)
+    val title = shown.document?.title ?: stringResource(if (origin == null) R.string.copy_title else R.string.copy_restore)
+    val back = { if (shown.choice != null) vm.open(shown.choice) else origin = null }
+    // Back from one notebook the list stands where it was.
+    val notebooks = rememberScrollState()
 
     // Pulled down the sheet is closed, whatever page it shows; back goes one page back.
-    LibrarySheet(stringResource(if (origin == null) R.string.copy_title else R.string.copy_restore), onDismiss, dismissible = !restoring) {
-        BackHandler(enabled = origin != null && !offer && !restoring) { back() }
-        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
-            if (origin == null) {
-                TabletCopyOverview(
-                    status = status,
-                    onEnabled = { on -> if (on && !status.allowed) permission.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE) else vm.setEnabled(on) },
-                    onUseFolder = onUseFolder,
-                    onConfirmMissing = vm::confirmMissing,
-                    onRestore = {
-                        origin = it
-                        vm.look(it)
-                    },
-                )
-            } else {
-                CopyRestoreContent(restore, vm, own = origin == CopyOrigin.OWN, pickFolder)
-            }
-        }
-        Spacer(Modifier.height(20.dp))
-        val nothing = restore as? CopyRestoreState.Nothing
-        if (nothing != null && origin != null && origin != CopyOrigin.OWN) {
-            Row(Modifier.align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(onClick = { back() }, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.action_cancel)) }
-                Button(onClick = pickFolder, shapes = ButtonDefaults.shapes()) {
-                    Text(stringResource(if (nothing.picked) R.string.copy_pick_again else R.string.copy_pick))
+    LibrarySheet(title, onDismiss, dismissible = !restoring, onBack = if (shown.depth == 0 || offer && shown.depth == 1) null else back) {
+        StepContent(shown, Modifier.weight(1f, fill = false), depth = CopyPage::depth, contentKey = CopyPage::depth) { mine ->
+            Column(Modifier.fillMaxWidth()) {
+                Column(Modifier.weight(1f, fill = false).sheetScroll(if (mine.depth == 1) notebooks else rememberScrollState())) {
+                    if (mine.origin == null) {
+                        TabletCopyOverview(
+                            status = status,
+                            onEnabled = { on -> if (on && !status.allowed) permission.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE) else vm.setEnabled(on) },
+                            onUseFolder = onUseFolder,
+                            onConfirmMissing = vm::confirmMissing,
+                            onRestore = {
+                                origin = it
+                                vm.look(it)
+                            },
+                        )
+                    } else if (mine.choice != null && mine.document != null) {
+                        VersionList(mine.document) { version -> vm.restoreNotebook(mine.choice, mine.document, version) }
+                    } else {
+                        CopyRestoreContent(restore, vm, own = mine.origin == CopyOrigin.OWN, pickFolder)
+                    }
+                }
+                val nothing = restore as? CopyRestoreState.Nothing
+                if (mine.depth == 1 && mine.origin != CopyOrigin.OWN && nothing != null) {
+                    MainAction(if (nothing.picked) R.string.copy_pick_again else R.string.copy_pick, onClick = pickFolder)
+                } else if (mine.depth == 0 || mine.depth == 1 && offer && !restoring) {
+                    MainAction(R.string.action_done, onClick = onDismiss)
                 }
             }
-        } else if (!restoring) {
-            Button(onClick = { back() }, shapes = ButtonDefaults.shapes(), modifier = Modifier.align(Alignment.End)) { Text(stringResource(R.string.action_done)) }
         }
     }
     CopyRestoreDialogs(restore, vm)
+}
+
+/** A page of the sheet: the overview, what there is to bring back, or the versions of one notebook. */
+private data class CopyPage(val origin: CopyOrigin?, val choice: CopyChoice?, val document: RemoteDocument?) {
+    val depth get() = if (origin == null) 0 else if (document == null) 1 else 2
 }
 
 /** Where the picker starts: the folder the copies are in. */
@@ -194,27 +204,23 @@ internal fun TabletCopyOverview(
     onConfirmMissing: () -> Unit,
     onRestore: (CopyOrigin) -> Unit,
 ) {
-    val haptics = rememberHaptics()
     val context = LocalContext.current
     val on = status.enabled && status.allowed
-    val toggle = { value: Boolean ->
-        haptics.toggle(value)
-        onEnabled(value)
-    }
     Explainer(R.string.copy_text)
     Explainer(R.string.copy_limits)
     BnListGroup {
-        BnListRow(
+        SwitchRow(
             headline = stringResource(R.string.copy_switch),
             supporting = tabletCopyStatus(status),
+            checked = on,
             supportingMaxLines = if (tellsMore(status)) Int.MAX_VALUE else 3,
-            onClick = { toggle(!on) },
-            trailing = { Switch(checked = on, onCheckedChange = toggle) },
+            keepsIconPlace = true,
+            onChange = onEnabled,
         )
         BnListRow(
             headline = stringResource(R.string.copy_restore),
             supporting = if (status.bytes > 0) {
-                stringResource(R.string.copy_restore_size, notebooks(status.copied), Formatter.formatShortFileSize(context, status.bytes))
+                stringResource(R.string.copy_restore_size, notebooks(status.copied), dataSize(context, status.bytes))
             } else {
                 stringResource(R.string.copy_restore_text)
             },
@@ -237,7 +243,7 @@ internal fun TabletCopyOverview(
         }
     } else if (on && status.problem == null && status.missing > 0 && !status.running) {
         Spacer(Modifier.height(8.dp))
-        TextButton(onClick = onConfirmMissing, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.copy_confirm_missing)) }
+        ActionBelow(stringResource(R.string.copy_confirm_missing), onConfirmMissing)
     }
 }
 
@@ -291,14 +297,14 @@ internal fun CopyChoices(copies: List<RemoteIndex>, onPickFolder: () -> Unit, on
         copies.forEachIndexed { i, index ->
             BnListRow(
                 headline = stringResource(R.string.copy_state_of, dateTime(index.createdAt)),
-                supporting = stringResource(R.string.copy_summary, notebooks(index.liveDocuments.size), Formatter.formatShortFileSize(context, index.size)),
+                supporting = stringResource(R.string.copy_summary, notebooks(index.liveDocuments.size), dataSize(context, index.size)),
                 icon = R.drawable.ms_folder_copy,
                 onClick = { onOpen(i) },
             )
         }
     }
     Spacer(Modifier.height(8.dp))
-    TextButton(onClick = onPickFolder, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.copy_pick_again)) }
+    ActionBelow(stringResource(R.string.copy_pick_again), onPickFolder)
 }
 
 /** An earlier copy stays until the user does not want it any more. */
@@ -307,13 +313,11 @@ private fun DeleteEarlier(index: RemoteIndex, failed: Boolean, onDelete: () -> U
     var asking by remember { mutableStateOf(false) }
     Spacer(Modifier.height(16.dp))
     if (failed) Message(stringResource(R.string.copy_delete_failed), error = true) else Message(stringResource(R.string.copy_earlier_stays))
-    TextButton(onClick = { asking = true }, shapes = ButtonDefaults.shapes()) {
-        Text(stringResource(R.string.copy_delete_earlier), color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
+    ActionBelow(stringResource(R.string.copy_delete_earlier), { asking = true }, color = MaterialTheme.colorScheme.onSurfaceVariant)
     if (asking) {
         ConfirmDialog(
             title = stringResource(R.string.copy_delete_earlier_title),
-            message = stringResource(R.string.copy_delete_earlier_text, dateTime(index.createdAt), notebooks(index.liveDocuments.size)),
+            message = stringResource(R.string.copy_delete_earlier_text, dateTime(index.createdAt), withNotebooks(index.liveDocuments.size)),
             confirmLabel = stringResource(R.string.action_delete),
             onDismiss = { asking = false },
             onConfirm = {
@@ -326,17 +330,8 @@ private fun DeleteEarlier(index: RemoteIndex, failed: Boolean, onDelete: () -> U
 
 @Composable
 private fun CopyRestoreDialogs(restore: CopyRestoreState, vm: TabletCopyViewModel) {
-    val open = restore as? CopyRestoreState.Open
-    SheetHost(open?.takeIf { it.state is ServerRestoreState.PickVersion }) { (choice, state) ->
-        if (state is ServerRestoreState.PickVersion) {
-            VersionSheet(
-                document = state.document,
-                onDismiss = { vm.open(choice) },
-                onPick = { version -> vm.restoreNotebook(choice, state.document, version) },
-            )
-        }
-    }
-    val choice = open?.choice ?: return
+    val open = restore as? CopyRestoreState.Open ?: return
+    val choice = open.choice
     when (val state = open.state) {
         is ServerRestoreState.Confirm -> ConfirmDialog(
             title = stringResource(R.string.settings_restore_confirm_title),

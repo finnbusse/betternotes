@@ -96,6 +96,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -113,6 +114,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.offset
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.app.LocalAppContainer
@@ -690,27 +692,32 @@ fun LibrarySheet(
             Modifier
                 .fillMaxWidth()
                 .windowInsetsPadding(if (toTheEdge) WindowInsets.ime else WindowInsets.navigationBars.union(WindowInsets.ime))
+                // What changes its size is cut at its edges: the round behind a pressed arrow has its room up in the foot of the handle.
+                .layout { measurable, constraints ->
+                    val room = ArrowRoom.roundToPx()
+                    val content = measurable.measure(constraints.offset(vertical = room))
+                    layout(content.width, content.height - room) { content.place(0, -room) }
+                }
                 .animateContentSize(MaterialTheme.motionScheme.slowEffectsSpec())
                 .padding(horizontal = LibrarySheetPadding)
-                .padding(bottom = if (toTheEdge) 0.dp else 24.dp),
+                .padding(top = ArrowRoom, bottom = if (toTheEdge) 0.dp else 24.dp),
         ) {
             BackHandler(enabled = onBack != null && dismissible) { onBack?.invoke() }
             StepContent(SheetTitle(title, onBack != null), depth = { if (it.deeper) 1 else 0 }) { shown ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row {
                     if (shown.deeper) {
-                        // Its arrow stands where the content begins, and the line is no higher for it.
-                        BnIconButton(
-                            R.drawable.ms_arrow_back,
-                            stringResource(R.string.action_back),
-                            { onBack?.invoke() },
-                            Modifier.layout { measurable, constraints ->
+                        // Its arrow stands where the content begins, level with the capitals of the first line, and the line is no higher for it.
+                        val capitals = with(LocalDensity.current) { (BnTheme.type.headlineSerif.fontSize * CAPITALS).roundToPx() }
+                        Box(
+                            Modifier.alignBy { capitals / 2 }.layout { measurable, constraints ->
                                 val button = measurable.measure(constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity))
                                 layout(button.width - 4.dp.roundToPx(), 0) { button.place(-16.dp.roundToPx(), -button.height / 2) }
                             },
-                            enabled = dismissible,
-                        )
+                        ) {
+                            BnIconButton(R.drawable.ms_arrow_back, stringResource(R.string.action_back), { onBack?.invoke() }, enabled = dismissible)
+                        }
                     }
-                    Text(shown.text, style = BnTheme.type.headlineSerif, color = MaterialTheme.colorScheme.onSurface)
+                    Text(shown.text, Modifier.alignByBaseline(), style = BnTheme.type.headlineSerif, color = MaterialTheme.colorScheme.onSurface)
                 }
             }
             Spacer(Modifier.size(16.dp))
@@ -718,6 +725,12 @@ fun LibrarySheet(
         }
     }
 }
+
+/** How far the arrow in front of a title reaches over the line it stands in. */
+private val ArrowRoom = 12.dp
+
+/** How high the capitals of the serif are, as a part of its size. */
+private const val CAPITALS = 0.7f
 
 private data class SheetTitle(val text: String, val deeper: Boolean)
 

@@ -1,5 +1,6 @@
 package de.finnbusse.betternotes.feature.widget
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,7 +22,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -36,7 +36,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import de.finnbusse.betternotes.R
@@ -49,15 +48,16 @@ import de.finnbusse.betternotes.core.ui.components.BnIcon
 import de.finnbusse.betternotes.core.ui.components.BnListGroup
 import de.finnbusse.betternotes.core.ui.components.DelayedLoading
 import de.finnbusse.betternotes.core.ui.components.EmptyState
+import de.finnbusse.betternotes.core.ui.moving
 import de.finnbusse.betternotes.core.ui.rememberLeavingSheetState
 import de.finnbusse.betternotes.core.ui.theme.BnPalette
 import de.finnbusse.betternotes.feature.library.LibraryData
 import de.finnbusse.betternotes.feature.library.LibraryLogic
 import de.finnbusse.betternotes.feature.library.QuickCreate
 import de.finnbusse.betternotes.feature.library.components.DocumentCard
+import de.finnbusse.betternotes.feature.library.components.LibrarySearchField
 import de.finnbusse.betternotes.feature.library.components.LibrarySheet
 import de.finnbusse.betternotes.feature.library.components.LibrarySheetPadding
-import de.finnbusse.betternotes.feature.library.components.LibraryTextField
 import de.finnbusse.betternotes.feature.library.components.LocalLibraryClock
 import de.finnbusse.betternotes.feature.library.components.LocalNow
 import de.finnbusse.betternotes.feature.library.components.rememberNameOrder
@@ -72,9 +72,7 @@ import kotlinx.coroutines.launch
 /**
  * The sheet that asks what a widget of [kind] shall show; [current] is what it shows now.
  *
- * @param foldersOnly a widget for a folder is about to be placed: only which one is the question
  * @param onDismiss the user chose nothing
- * @param onGone something was chosen and the sheet is out of sight
  */
 @Composable
 internal fun WidgetChooser(
@@ -82,11 +80,7 @@ internal fun WidgetChooser(
     current: WidgetSource?,
     onChoose: (WidgetSource) -> Unit,
     onDismiss: () -> Unit,
-    foldersOnly: Boolean = false,
-    onGone: () -> Unit = {},
 ) {
-    val app = LocalAppContainer.current
-    val data by remember(app) { libraryOnceReady(app) }.collectAsState(LibraryData())
     val scope = rememberCoroutineScope()
     var chosen by remember { mutableStateOf(false) }
     val sheet = rememberLeavingSheetState { if (!chosen) onDismiss() }
@@ -95,37 +89,49 @@ internal fun WidgetChooser(
         if (!chosen) {
             chosen = true
             onChoose(source)
-            scope.launch { sheet.hide() }.invokeOnCompletion { onGone() }
+            scope.launch { sheet.hide() }
         }
     }
+    LibrarySheet(stringResource(question(kind, foldersOnly = false)), onDismiss = { if (!chosen) onDismiss() }, state = sheet, toTheEdge = true) {
+        WidgetChoice(kind, current, foldersOnly = false, choose)
+    }
+}
+
+@StringRes
+internal fun question(kind: WidgetKind, foldersOnly: Boolean): Int = when {
+    kind == WidgetKind.NOTEBOOK -> R.string.widget_choose_notebook
+    foldersOnly -> R.string.widget_choose_folder
+    else -> R.string.widget_choose_shelf
+}
+
+/**
+ * What a widget of [kind] can show; the content of a sheet that reaches the edge.
+ *
+ * @param foldersOnly a widget for a folder is about to be placed: only which one is the question
+ */
+@Composable
+internal fun ColumnScope.WidgetChoice(kind: WidgetKind, current: WidgetSource?, foldersOnly: Boolean, onChoose: (WidgetSource) -> Unit) {
+    val app = LocalAppContainer.current
+    val data by remember(app) { libraryOnceReady(app) }.collectAsState(LibraryData())
+    val scope = rememberCoroutineScope()
     // For someone without a notebook: the first one, and the widget shows it. Made to the end even when the sheet goes.
     var making by remember { mutableStateOf(false) }
     val make = {
-        if (!making && !chosen) {
+        if (!making) {
             making = true
             scope.launch {
                 val made = app.scope.async { runCatching { QuickCreate.create(app, DocumentType.NOTEBOOK) }.getOrNull() }.await()
                 making = false
-                if (made != null) choose(WidgetSource.Notebook(made))
+                if (made != null) onChoose(WidgetSource.Notebook(made))
             }
         }
     }
     val now = LocalLibraryClock.current.millis()
     CompositionLocalProvider(LocalNow provides now) {
-        val single = kind == WidgetKind.NOTEBOOK
-        val title = stringResource(
-            when {
-                single -> R.string.widget_choose_notebook
-                foldersOnly -> R.string.widget_choose_folder
-                else -> R.string.widget_choose_shelf
-            },
-        )
-        LibrarySheet(title, onDismiss = { if (!chosen) onDismiss() }, state = sheet, toTheEdge = true) {
-            when {
-                !data.loaded -> DelayedLoading(Modifier.fillMaxWidth().height(240.dp))
-                single -> NotebookChoice(data, (current as? WidgetSource.Notebook)?.docId, onCreate = { make() }) { choose(WidgetSource.Notebook(it.id)) }
-                else -> ShelfChoice(data, current, foldersOnly, choose)
-            }
+        when {
+            !data.loaded -> DelayedLoading(Modifier.fillMaxWidth().height(240.dp))
+            kind == WidgetKind.NOTEBOOK -> NotebookChoice(data, (current as? WidgetSource.Notebook)?.docId, onCreate = { make() }) { onChoose(WidgetSource.Notebook(it.id)) }
+            else -> ShelfChoice(data, current, foldersOnly, onChoose)
         }
     }
 }
@@ -133,13 +139,13 @@ internal fun WidgetChooser(
 /** The notebooks as the library shows them, pinned ones first; with a search once there are many. */
 @Composable
 private fun ColumnScope.NotebookChoice(data: LibraryData, current: String?, onCreate: () -> Unit, onChoose: (DocumentEntity) -> Unit) {
-    var query by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }
+    var query by rememberSaveable { mutableStateOf("") }
     val all = remember(data) { LibraryLogic.pinnedFirst(LibraryLogic.startDocuments(data.documents, null, StartSort.OPENED)) }
     val foot = sheetFoot()
-    val shown = remember(all, query.text) { all.filter { it.title.contains(query.text.trim(), ignoreCase = true) } }
+    val shown = remember(all, query) { all.filter { it.title.contains(query.trim(), ignoreCase = true) } }
     val many = all.size > SEARCH_FROM
     if (many) {
-        LibraryTextField(query, { query = it }, placeholder = stringResource(R.string.editor_pages_picker_search))
+        LibrarySearchField(query, { query = it }, stringResource(R.string.editor_pages_picker_search), Modifier.fillMaxWidth())
         Spacer(Modifier.height(12.dp))
     }
     when {
@@ -166,7 +172,7 @@ private fun ColumnScope.NotebookChoice(data: LibraryData, current: String?, onCr
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             items(shown, key = { it.id }) { doc ->
-                DocumentCard(doc, data.tagsOf(doc.id), onClick = { onChoose(doc) }, modifier = Modifier.animateItem(), selected = doc.id == current)
+                DocumentCard(doc, data.tagsOf(doc.id), onClick = { onChoose(doc) }, modifier = moving(), selected = doc.id == current)
             }
         }
     }

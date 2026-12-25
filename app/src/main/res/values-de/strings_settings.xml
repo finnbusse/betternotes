@@ -83,7 +83,7 @@
     <string name="settings_backup_failed_title">Backup fehlgeschlagen</string>
     <string name="settings_backup_failed_text">Die Datei konnte nicht geschrieben werden. Prüfe den freien Speicher am gewählten Ort.</string>
     <string name="settings_restore_confirm_title">Bibliothek ersetzen?</string>
-    <string name="settings_restore_confirm_text">Das Backup vom %1$s mit %2$s ersetzt alles, was gerade in BetterNotes ist.</string>
+    <string name="settings_restore_confirm_text">Das Backup vom %1$s %2$s ersetzt alles, was gerade in BetterNotes ist.</string>
     <string name="settings_restore_confirm_action">Ersetzen</string>
     <string name="settings_restore_done_title">Backup wiederhergestellt</string>
     <string name="settings_restore_done_text">BetterNotes startet jetzt neu, damit alles frisch geladen wird.</string>
@@ -106,7 +106,6 @@
     <string name="settings_accent_text">Färbt die Hauptschaltfläche, Schalter und das aktive Werkzeug</string>
     <string name="settings_accent_dynamic_text">Kommt vom Hintergrundbild, solange dynamische Farben an sind</string>
     <string name="settings_auto_backup">Automatisches Backup</string>
-    <string name="settings_auto_backup_off">Täglich in einen Ordner deiner Wahl, drei bleiben</string>
     <string name="settings_auto_backup_running">Backup läuft …</string>
     <string name="settings_auto_backup_folder_gone">Der Ordner ist nicht mehr erreichbar. Wähle ihn neu.</string>
     <string name="settings_auto_backup_failed">Der Versuch am %s ist fehlgeschlagen und wird wiederholt</string>
@@ -116,13 +115,12 @@
     <string name="settings_auto_backup_folder">Backup-Ordner</string>
     <string name="settings_auto_backup_folder_none">Kein Ordner gewählt</string>
     <!-- Backup destinations (1.2) -->
-    <string name="settings_folder_backup">Automatisch in einen Ordner</string>
+    <string name="settings_folder_backup">Backup in einen Ordner</string>
     <string name="settings_folder_backup_text">Einmal am Tag, wenn sich die Bibliothek geändert hat, landet ein vollständiges Backup in einem Ordner deiner Wahl. Die neuesten drei bleiben.</string>
-    <string name="settings_server_backup">Automatisch auf einen Server</string>
+    <string name="settings_server_backup">Backup auf einen Server</string>
     <string name="settings_server_backup_text">Sichert geänderte Notizhefte auf deinem Schulserver (IServ) oder einem anderen WebDAV-Server wie Nextcloud. Hochgeladen wird nur, was sich geändert hat, und die Version davor bleibt auf dem Server.</string>
     <string name="settings_backup_off">Aus</string>
-    <string name="settings_server_off">Aus. Möglich sind zum Beispiel IServ oder Nextcloud.</string>
-    <string name="settings_server_running">Backup läuft … %d %%</string>
+    <string name="settings_server_running">Backup läuft … %d\u00A0%%</string>
     <string name="settings_server_running_plain">Backup läuft …</string>
     <string name="settings_server_last">Letztes Backup: %s</string>
     <string name="settings_server_pending">Das erste Backup entsteht, sobald du die App verlässt</string>
@@ -139,13 +137,14 @@
     <string name="settings_server_problem_password">Gib dein Passwort noch einmal ein</string>
     <string name="settings_server_problem_wrong_password">Benutzername oder Passwort stimmen nicht</string>
     <string name="settings_server_problem_address">Die Serveradresse wurde nicht gefunden</string>
-    <string name="settings_server_problem_connection">Keine Verbindung zum Server. Es wird erneut versucht.</string>
+    <string name="settings_server_problem_connection">Keine Verbindung zum Server</string>
+    <string name="settings_server_again">%s. Es wird erneut versucht.</string>
     <string name="settings_server_problem_certificate">Dem Zertifikat des Servers wird nicht vertraut</string>
     <string name="settings_server_problem_insecure">Nur verschlüsselte Adressen (https://) sind erlaubt</string>
     <string name="settings_server_problem_webdav">Unter dieser Adresse gibt es keinen WebDAV-Zugang</string>
     <string name="settings_server_problem_permission">Du darfst in diesen Ordner nicht schreiben</string>
     <string name="settings_server_problem_quota">Dein Speicher auf dem Server ist voll</string>
-    <string name="settings_server_problem_locked">Der Ordner ist auf dem Server gesperrt. Es wird erneut versucht.</string>
+    <string name="settings_server_problem_locked">Der Ordner ist auf dem Server gesperrt</string>
     <string name="settings_server_problem_other_device">Ein anderes Gerät sichert in diesen Ordner. Es wurde nichts überschrieben. Wenn dieses Gerät weitermacht, bleiben die Notizhefte des anderen Geräts auf dem Server. Unterscheidet sich ein Notizheft, gilt die neuere Version, und die andere bleibt 30 Tage erhalten.</string>
     <string name="settings_server_problem_empty">Deine Bibliothek ist leer, deshalb blieb das Backup auf dem Server, wie es ist</string>
     <string name="settings_server_problem_index_lost">Die Liste der Notizhefte auf dem Server fehlt oder ist nicht lesbar, deshalb wurde dort nichts geändert. Sie lässt sich aus den Notizheften im Ordner neu aufbauen; gelöscht wird keines.</string>
@@ -165,7 +164,7 @@
     <string name="settings_server_problem_storage">Die Bibliothek konnte nicht gelesen werden, oder der Speicher dieses Geräts ist voll</string>
     <string name="settings_server_problem_no_backup">In diesem Ordner gibt es noch kein Backup</string>
     <string name="settings_server_problem_damaged">Das Backup auf dem Server ist unvollständig oder stammt aus einer neueren App-Version</string>
-    <string name="settings_server_problem_server">Der Server hat einen Fehler gemeldet. Es wird erneut versucht.</string>
+    <string name="settings_server_problem_server">Der Server hat einen Fehler gemeldet</string>
 
     <string name="settings_server_kind_iserv">IServ</string>
     <string name="settings_server_kind_webdav">WebDAV</string>
@@ -203,6 +202,6 @@
     <string name="settings_server_copy_kept">Weitere Version</string>
     <string name="settings_server_copy_text">Das Notizheft kommt als Kopie in deine Bibliothek; es wird nichts ersetzt.</string>
     <string name="settings_server_copy_done">„%s“ ist jetzt in deiner Bibliothek</string>
-    <string name="settings_server_copy_failed">Das Notizheft konnte nicht wiederhergestellt werden</string>
+    <string name="settings_server_copy_failed">Das Notizheft konnte nicht wiederhergestellt werden. %s</string>
     <string name="settings_server_restore_failed">Es wurde nichts geändert. %s</string>
 </resources>
