@@ -8,6 +8,7 @@
 
 use std::f64::consts::E;
 
+use super::letters::Parameter;
 use super::near::{self, Near};
 
 /// How far beside a place its slope is taken when the derivative has no value there, compared to
@@ -79,6 +80,9 @@ impl Function {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Op {
     Const(f64),
+    /// A letter with its value, where the letter itself is of interest ([`super::formula`]). Everywhere
+    /// else it is a constant.
+    Letter(Parameter, f64),
     X,
     Neg(Ref),
     Add(Ref, Ref),
@@ -127,7 +131,7 @@ impl Program {
 
     fn push(&mut self, op: Op) -> Ref {
         let loose = match op {
-            Op::Const(value) if value.fract() != 0.0 || value.abs() > EVERY_INTEGER => value.abs() * f64::EPSILON,
+            Op::Const(value) | Op::Letter(_, value) if value.fract() != 0.0 || value.abs() > EVERY_INTEGER => value.abs() * f64::EPSILON,
             _ => 0.0,
         };
         self.push_loose(op, loose)
@@ -162,6 +166,11 @@ impl Program {
 
     pub fn constant(&mut self, value: f64) -> Ref {
         self.push(Op::Const(value))
+    }
+
+    /// A letter that is kept: nothing that depends on it is worked out.
+    pub fn letter(&mut self, letter: Parameter, value: f64) -> Ref {
+        self.push(Op::Letter(letter, value))
     }
 
     pub fn x(&mut self) -> Ref {
@@ -304,7 +313,7 @@ impl Program {
         let mut d: Vec<Ref> = Vec::with_capacity(len);
         for i in 0..len {
             let derivative = match self.ops[i] {
-                Op::Const(_) => zero,
+                Op::Const(_) | Op::Letter(..) => zero,
                 Op::X => one,
                 Op::Neg(a) => self.neg(d[a]),
                 Op::Add(a, b) => self.sum(d[a], d[b]),
@@ -408,7 +417,7 @@ impl Term {
         room.clear();
         for (op, loose) in self.program.ops.iter().zip(&self.program.loose) {
             let near = match *op {
-                Op::Const(v) => constant_near(v, *loose),
+                Op::Const(v) | Op::Letter(_, v) => constant_near(v, *loose),
                 Op::X => Near { v: x, e: dx },
                 op => near::apply(op, |at| room[at]),
             };
@@ -482,7 +491,7 @@ impl Evaluator<'_> {
         let v = &mut self.values;
         for (i, op) in self.term.program.ops.iter().enumerate() {
             v[i] = match *op {
-                Op::Const(value) => value,
+                Op::Const(value) | Op::Letter(_, value) => value,
                 Op::X => x,
                 Op::Neg(a) => -v[a],
                 Op::Add(a, b) => v[a] + v[b],

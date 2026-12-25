@@ -94,6 +94,7 @@ mod facts;
 pub mod fit;
 mod formula;
 mod ink;
+mod letters;
 mod memory;
 mod near;
 pub mod nearest;
@@ -144,6 +145,13 @@ pub fn check(term: &str) -> i32 {
         Ok(_) => 0,
         Err(TermError { fault, at }) => fault as i32 | (at.min(i32::MAX as usize >> 8) as i32) << 8,
     }
+}
+
+/// The letters of a term that stand for numbers, in the order of their first appearance
+/// (`NativeEngine.plotLetters`). Empty for a term that cannot be read.
+pub fn letters(term: &str) -> String {
+    let (values, term) = letters::Values::split(term);
+    Term::read(&values, term, false).map(|(_, letters)| letters.into_iter().map(letters::Parameter::symbol).collect()).unwrap_or_default()
 }
 
 /// The outlines of a plot (`NativeEngine.plotPreview`) in the layout of [`export_outlines`], as

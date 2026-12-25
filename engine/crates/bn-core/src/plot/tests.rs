@@ -84,7 +84,7 @@ fn a_plot_is_described_line_by_line() {
         (usual() + "graph ff000000 1e30 solid x + +", "Incomplete at 5"),
         (usual() + "graph ff000000 1 dotted x", "neither"),
         (usual() + "graph ff000000 1 solid", "Empty at 0"),
-        (usual() + "graph ff000000 1 solid ax²+bx+c", "Name at 0"),
+        (usual() + "graph ff000000 1 solid ux²+vx+w", "Name at 0"),
         (usual() + "tangent ff000000 1 solid x²", "no place"),
         (usual() + "tangent ff000000 1 solid ; x²", "Empty at 0"),
         (usual() + "avoid x²", "no number"),
@@ -131,7 +131,7 @@ fn faults_of_terms_carry_code_and_place() {
         ("(x+1", 3),
         ("2(x+1", 3 | 1 << 8),
         ("x $ 2", 4 | 2 << 8),
-        ("ax²+bx+c", 5),
+        ("ux²+vx+w", 5),
         ("x+1,2,3", 6 | 5 << 8),
     ] {
         assert_eq!(check(term), expected, "{term:?}");

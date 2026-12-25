@@ -252,7 +252,7 @@ pub(super) fn apply(op: Op, at: impl Fn(usize) -> Near) -> Near {
         }
     };
     match op {
-        Op::Const(v) => Near::exact(v),
+        Op::Const(v) | Op::Letter(_, v) => Near::exact(v),
         Op::X => Near::UNKNOWN,
         Op::Neg(a) => {
             let a = at(a);

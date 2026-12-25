@@ -41,12 +41,12 @@ pub fn is_everywhere(term: &str) -> bool {
     let Ok(term) = Term::parse(term) else { return false };
     let (steps, _) = term.steps();
     let constant = |at: usize| match steps[at] {
-        Op::Const(value) => Some(value),
+        Op::Const(value) | Op::Letter(_, value) => Some(value),
         _ => None,
     };
     // What depends on no x has been worked out already, so every other step has one.
     steps.iter().all(|step| match *step {
-        Op::Const(value) => value.is_finite(),
+        Op::Const(value) | Op::Letter(_, value) => value.is_finite(),
         Op::X | Op::Neg(_) | Op::Add(..) | Op::Sub(..) | Op::Mul(..) => true,
         Op::Div(_, divisor) => constant(divisor).is_some_and(|v| v != 0.0),
         Op::Pow(base, exponent) => match constant(exponent) {

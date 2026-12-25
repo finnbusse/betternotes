@@ -6,13 +6,13 @@
 //! signed   = { "+" | "-" } power
 //! power    = raised [ "^" signed ]                      2^3^x = 2^(3^x), -x^2 = -(x^2)
 //! raised   = primary { "²" | "⁻¹" | "ˣ" | … }
-//! primary  = number | "x" | "e" | "π" | "(" sum ")" | "|" sum "|" | function
+//! primary  = number | "x" | "e" | "π" | letter | "(" sum ")" | "|" sum "|" | function
 //! function = name [ exponent ] ( "(" sum ")" | factors )
 //! ```
 //!
 //! What a book leaves to the eye is settled like this:
 //! - A product without a sign binds like one with it: `1/2x` is `(1/2)·x`.
-//! - Without brackets a function reaches over the numbers, constants and x that follow
+//! - Without brackets a function reaches over the numbers, constants, letters and x that follow
 //!   (`sin 2πx`, `ln x²`), and over brackets and roots right behind them (`sin 2(x+1)`). A space
 //!   ends it: `sin x (x+1)` is a product. Only behind a number nobody can tell what that means
 //!   (`sin 2 (x+1)`), so the bracket is a mistake there. A root reaches over one factor (`√2x` is
@@ -20,8 +20,11 @@
 //! - `sin²(x)` is `(sin x)²`, `sin⁻¹(x)` the inverse function.
 //! - A `|` closes the innermost open `|` wherever that is possible.
 //! - A number never follows a factor without a sign: `x2` is a mistake, not `2x`.
+//! - A letter such as `a` stands for a number, which it gets in front of the term: `a=1.5|a*x^2`. Names win:
+//!   `asin(x)` is the arcsine, `a*sin(x)` a product.
 
 use super::expr::{Function, Program, Ref, Term};
+use super::letters::{Parameter, Values, MOST};
 use super::token::{Lexer, Token};
 
 /// Deepest nesting of brackets, functions and exponents.
@@ -47,6 +50,8 @@ pub enum Fault {
     Number = 6,
     /// The term is nested too deeply, or endless.
     TooDeep = 7,
+    /// A sixth letter that stands for a number.
+    Letters = 8,
 }
 
 /// The first fault in a term.
@@ -54,7 +59,8 @@ pub enum Fault {
 pub struct TermError {
     /// What is wrong.
     pub fault: Fault,
-    /// The character it is about, counted like a Java string (UTF-16 units).
+    /// The character it is about, counted like a Java string (UTF-16 units) and from behind the values in
+    /// front of the term.
     pub at: usize,
 }
 
@@ -66,6 +72,11 @@ struct Parser<'a> {
     token: Token,
     at: usize,
     program: Program,
+    values: Values,
+    /// The letters so far, in the order in which they appeared.
+    letters: Vec<Parameter>,
+    /// Letters stay what they are instead of becoming their values.
+    keeps: bool,
     depth: usize,
     /// Brackets open at the moment.
     open: usize,
@@ -74,17 +85,30 @@ struct Parser<'a> {
 }
 
 impl Term {
-    /// Reads a term in x.
+    /// Reads a term in x, which may have the values of its letters in front.
     pub fn parse(text: &str) -> Parsed<Term> {
+        let (values, term) = Values::split(text);
+        Term::with(&values, term)
+    }
+
+    /// Reads a term in x whose letters have these values.
+    pub(super) fn with(values: &Values, text: &str) -> Parsed<Term> {
+        Term::read(values, text, false).map(|(term, _)| term)
+    }
+
+    /// Reads a term in x whose letters have these values, and says which letters there are, in the order of
+    /// their first appearance. When it `keeps` them they are still letters in it.
+    pub(super) fn read(values: &Values, text: &str, keeps: bool) -> Parsed<(Term, Vec<Parameter>)> {
         if text.trim().is_empty() {
             return Err(TermError { fault: Fault::Empty, at: 0 });
         }
         let mut lexer = Lexer::new(text);
         let (token, at) = lexer.next()?;
-        let mut parser = Parser { lexer, token, at, program: Program::default(), depth: 0, open: 0, in_bars: false };
+        let mut parser =
+            Parser { lexer, token, at, program: Program::default(), values: *values, letters: Vec::new(), keeps, depth: 0, open: 0, in_bars: false };
         let value = parser.sum()?;
         match parser.token {
-            Token::End => Ok(Term::new(parser.program, value)),
+            Token::End => Ok((Term::new(parser.program, value), parser.letters)),
             Token::Close(_) => parser.fault(Fault::Bracket),
             _ => parser.fault(Fault::Unexpected),
         }
@@ -146,7 +170,7 @@ impl Parser<'_> {
                     left = self.program.div(left, right);
                 }
                 Token::Bar if self.in_bars => return Ok(left),
-                Token::X | Token::Constant(_) | Token::Function(_) | Token::Log(_) | Token::Open(_) | Token::Bar => {
+                Token::X | Token::Constant(_) | Token::Letter(_) | Token::Function(_) | Token::Log(_) | Token::Open(_) | Token::Bar => {
                     let right = self.power()?;
                     left = self.program.mul(left, right);
                 }
@@ -221,6 +245,7 @@ impl Parser<'_> {
                 self.advance()?;
                 Ok(self.program.x())
             }
+            Token::Letter(letter) => self.letter(letter),
             Token::Open(_) | Token::Bar => self.bracketed(),
             Token::Function(function) => self.application(Some(function), None),
             Token::Log(base) => self.application(None, Some(base)),
@@ -229,6 +254,19 @@ impl Parser<'_> {
             Token::Close(_) => self.fault(if self.open > 0 { Fault::Incomplete } else { Fault::Bracket }),
             _ => self.fault(Fault::Unexpected),
         }
+    }
+
+    /// A letter, as itself or as the number it stands for.
+    fn letter(&mut self, letter: Parameter) -> Parsed<Ref> {
+        if !self.letters.contains(&letter) {
+            if self.letters.len() == MOST {
+                return self.fault(Fault::Letters);
+            }
+            self.letters.push(letter);
+        }
+        self.advance()?;
+        let value = self.values.of(letter);
+        Ok(if self.keeps { self.program.letter(letter, value) } else { self.program.constant(value) })
     }
 
     /// A sum in brackets or between two `|`.
@@ -292,7 +330,7 @@ impl Parser<'_> {
         let mut left = self.power()?;
         while !function.is_root() {
             match self.token {
-                Token::X | Token::Constant(_) => {}
+                Token::X | Token::Constant(_) | Token::Letter(_) => {}
                 Token::Bar if self.in_bars => break,
                 Token::Function(next) if !next.is_root() => break,
                 Token::Open(_) | Token::Bar | Token::Function(_) => {
@@ -328,10 +366,10 @@ mod tests {
         assert!(fits, "{term} at {x}: {got}, expected {expected}");
     }
 
-    #[test]
-    fn terms_of_a_maths_book_have_the_right_values() {
+    /// Terms as they stand in a maths book, with their values at 0.7.
+    fn terms_and_values() -> Vec<(&'static str, f64)> {
         let x: f64 = 0.7;
-        let cases: &[(&str, f64)] = &[
+        vec![
             ("7", 7.0),
             ("x", x),
             ("0,5x", 0.5 * x),
@@ -437,9 +475,13 @@ mod tests {
             ("f'(x)=2x", 2.0 * x),
             ("y=2x", 2.0 * x),
             ("2·x × 3 ÷ 4", 1.5 * x),
-        ];
-        for (term, expected) in cases {
-            assert_value(term, x, *expected);
+        ]
+    }
+
+    #[test]
+    fn terms_of_a_maths_book_have_the_right_values() {
+        for (term, expected) in terms_and_values() {
+            assert_value(term, 0.7, expected);
         }
     }
 
@@ -498,11 +540,20 @@ mod tests {
             ("ln 2 |x|", Unexpected, 5),
             ("cos π √x", Unexpected, 6),
             ("log_x", Unexpected, 4),
-            ("ax²+bx+c", Name, 0),
-            ("x²+bx+c", Name, 3),
-            ("2x+c", Name, 3),
+            ("ux²+vx+w", Name, 0),
+            ("x²+vx+w", Name, 3),
+            ("2x+w", Name, 3),
             ("xy", Name, 1),
-            ("sim(x)", Name, 0),
+            ("sim(x)", Name, 1),
+            ("ax²+bx+c+dx+kx+mx", Letters, 15),
+            ("a=2|2x+w", Name, 3),
+            ("a=2|b=-1.5|ax+b)", Bracket, 4),
+            ("a=2|", Empty, 0),
+            ("a=2|f(x)=ax+", Incomplete, 8),
+            ("a=2,5|x", Unexpected, 1),
+            ("a=2|ax=2", Unexpected, 2),
+            ("a2", Unexpected, 1),
+            ("log_a(x)", Unexpected, 4),
             ("xäx", Name, 1),
             ("1,2,3", Number, 3),
             ("1.2.3x", Number, 3),
@@ -517,6 +568,87 @@ mod tests {
         // The first fault counts, and positions are those of a Java string.
         assert_eq!(Term::parse("x+*2$").err(), Some(TermError { fault: Unexpected, at: 2 }));
         assert_eq!(Term::parse("f(x)=2x+😀").err(), Some(TermError { fault: Unexpected, at: 8 }));
+    }
+
+    /// Whatever a number does in a term, a letter that stands for it does the same to the last bit.
+    #[test]
+    fn letters_are_their_values() {
+        for (term, expected) in terms_and_values() {
+            // Every number becomes a letter. A name behind one would become part of another name.
+            let (mut prefix, mut with_letters, mut numbers) = (String::new(), String::new(), String::new());
+            let mut rest = term;
+            let mut count = 0;
+            while let Some(c) = rest.chars().next() {
+                let digits = rest.len() - rest.trim_start_matches(|c: char| c.is_ascii_digit() || matches!(c, ',' | '.')).len();
+                let is_base = with_letters.ends_with("log") || with_letters.ends_with('_');
+                if digits == 0 || is_base || count == MOST {
+                    let len = digits.max(c.len_utf8());
+                    (with_letters, numbers) = (with_letters + &rest[..len], numbers + &rest[..len]);
+                    rest = &rest[len..];
+                    continue;
+                }
+                let letter = ["a", "b", "k", "n", "t"][count];
+                count += 1;
+                let number = rest[..digits].replace(',', ".");
+                let number = if number.starts_with('.') { format!("0{number}") } else { number };
+                prefix += &format!("{letter}={number}|");
+                let sign = if rest[digits..].starts_with(|c: char| c.is_ascii_alphabetic() && !matches!(c, 'x' | 'e' | 'p')) { "*" } else { "" };
+                (with_letters, numbers) = (with_letters + letter + sign, numbers + &rest[..digits] + sign);
+                rest = &rest[digits..];
+            }
+            let term = prefix + &with_letters;
+            assert_value(&term, 0.7, expected);
+            let (with_letters, numbers) = (Term::parse(&term).expect(&term), Term::parse(&numbers).expect(&numbers));
+            assert_eq!(with_letters, numbers, "{term}");
+            let (mut a, mut b) = (with_letters.derivative(), numbers.derivative());
+            assert_eq!(a.evaluator().at(0.7).to_bits(), b.evaluator().at(0.7).to_bits(), "{term}");
+            (a, b) = (a.derivative(), b.derivative());
+            assert_eq!(a, b, "{term}");
+        }
+        assert_value("a=-1.5|b=-2|a*x^2+b", 0.7, -1.5 * 0.49 - 2.0);
+        assert_value("a=-2|a^2+x", 0.7, 4.7);
+        assert_value("a*x^2+b", 0.7, 1.49);
+        assert_value("a=3|A·X", 0.7, 3.0 * 0.7);
+        assert_value("a=3|f(x)=ax", 0.7, 3.0 * 0.7);
+        assert_value("k=2|sin kx", 0.7, 1.4f64.sin());
+        assert_value("k=2|sin k(x+1)", 0.7, 3.4f64.sin());
+        assert_value("n=0.5|x^n", 0.7, 0.7f64.sqrt());
+        assert_value("n=3|x^n", 0.7, 0.7 * 0.7 * 0.7);
+        assert!(Term::parse("a=0|x/a").is_ok());
+    }
+
+    #[test]
+    fn names_win_over_letters() {
+        let x: f64 = 0.7;
+        let (a, b, k, n, s, t): (f64, f64, f64, f64, f64, f64) = (1.5, 0.25, 3.0, 2.0, -1.0, 0.5);
+        for (term, letters, expected) in [
+            ("asin(x)", "", x.asin()),
+            ("a*sin(x)", "a", a * x.sin()),
+            ("abs(x)", "", x),
+            ("abs x", "", x),
+            ("a*b*s", "abs", a * b * s),
+            ("abx", "ab", a * b * x),
+            ("bsx", "bs", b * s * x),
+            ("tan(x)", "", x.tan()),
+            ("t*a*n", "tan", t * a * n),
+            ("tax", "ta", t * a * x),
+            ("exp(x)", "", x.exp()),
+            ("ex", "", E * x),
+            ("cbrt(x)", "", x.cbrt()),
+            ("sqrt(x)", "", x.sqrt()),
+            ("atan(x)", "", x.atan()),
+            ("tank", "k", k.tan()),
+            ("cost", "t", t.cos()),
+            ("2pix", "", 2.0 * PI * x),
+            ("e^(-k*x)", "k", (-k * x).exp()),
+            ("b*x+a*x^2+b", "ba", b * x + a * x * x + b),
+            ("K*x+k", "k", k * x + k),
+        ] {
+            let term = format!("a={a}|b={b}|k={k}|n={n}|s={s}|t={t}|{term}");
+            assert_value(&term, x, expected);
+            assert_eq!(crate::plot::letters(&term), letters, "{term}");
+        }
+        assert_eq!(["a+b+c+d+k", "a+b+c+d+k+m", "a+", "", "x"].map(crate::plot::letters), ["abcdk", "", "", "", ""]);
     }
 
     #[test]
@@ -540,7 +672,7 @@ mod tests {
     /// Whatever is typed, reading it ends, never panics and points into the text.
     #[test]
     fn any_text_is_a_term_or_has_a_fault() {
-        let pieces: Vec<&str> = "0 1 9 , . x X e π pi sin cos tan ln log log_ √ ∛ exp abs wurzel ( ) [ ] | + - − * · / ^ ² ⁻ ¹ ˣ ½ = y f(x)= a ä 😀 _ ₂"
+        let pieces: Vec<&str> = "0 1 9 , . x X e π pi a b n K a=2| sin cos tan ln log log_ √ ∛ exp abs wurzel ( ) [ ] | + - − * · / ^ ² ⁻ ¹ ˣ ½ = y f(x)= a ä 😀 _ ₂"
             .split(' ')
             .chain([" ", "\n", "\u{0}", "\u{301}"])
             .collect();
