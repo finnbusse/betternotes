@@ -403,7 +403,7 @@ class LibraryScreenshotTest {
     @Config(qualifiers = PHONE_DE)
     fun phoneSearch() {
         show(seeded(), section(LibrarySection.SEARCH))
-        compose.onNodeWithText("Titel, Text und Handschrift durchsuchen").performTextInput("Ableitung")
+        compose.onNodeWithText("Titel, Text, Handschrift").performTextInput("Ableitung")
         capture("library_search_phone")
     }
 
