@@ -72,7 +72,7 @@ fn a_text_says_all_there_is_to_draw() {
 fn every_unit_of_the_app_is_drawn_and_remembered() {
     use std::f64::consts::PI;
     let parts = (1..=12).flat_map(|k| (1..=12).map(move |m| (f64::from(k) * PI / f64::from(m), Some((k, m)))));
-    let decimals = [0.001, 0.0015, 0.3927, 1.2345, 4_999_999.9999, 5_000_000.0].map(|unit| (unit, None));
+    let decimals = [0.001, 0.0015, 0.6283, 1.2345, 4_999_999.999_9, 5_000_000.0].map(|unit| (unit, None));
     for (unit, part) in parts.chain(decimals) {
         let spec = parse(&(usual().replace("units 1 1", &format!("units {unit} 1")) + AXES + "graph ff1f1f1f 1.4 solid x/2\n"));
         assert_eq!(spec.frame.unit.x, unit);
@@ -83,7 +83,7 @@ fn every_unit_of_the_app_is_drawn_and_remembered() {
         // Twelfths are written as ever.
         if let Some((k, m)) = part {
             let word = text.split(' ').nth(3).expect("a unit");
-            assert_eq!(word.ends_with('p'), 12 * k % m == 0, "{k}π/{m}: {word}");
+            assert_eq!(word.ends_with('p'), (12 * k) % m == 0, "{k}π/{m}: {word}");
         }
     }
     for other in ["0.00015", "0.123456", "1000000000", "0"] {
