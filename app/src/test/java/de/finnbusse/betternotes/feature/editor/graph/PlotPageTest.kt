@@ -20,6 +20,7 @@ import de.finnbusse.betternotes.core.model.PaperTemplate
 import de.finnbusse.betternotes.feature.editor.canvas.BackdropCanvas
 import de.finnbusse.betternotes.feature.editor.canvas.CanvasHarness
 import de.finnbusse.betternotes.feature.editor.canvas.PageGuests
+import de.finnbusse.betternotes.feature.editor.canvas.PageView
 import de.finnbusse.betternotes.feature.editor.canvas.PointerKind
 import de.finnbusse.betternotes.feature.editor.canvas.PrintedGrid
 import de.finnbusse.betternotes.feature.editor.canvas.differentPixels
@@ -396,7 +397,7 @@ internal class PlotPageTest : BackdropCanvas() {
         lay(page.scale, page.screenX(0f) - 60f, page.screenY(0f))
         val moved = c.viewOf(h.slot())
         desk.closed(animate = false)
-        assertEquals(moved, c.viewOf(h.slot()))
+        assertStays("where the hand has put it", moved, c.viewOf(h.slot()))
     }
 
     /** With every line the card grows upwards by 48 dp. */
@@ -425,7 +426,7 @@ internal class PlotPageTest : BackdropCanvas() {
         }
         val there = c.viewOf(h.slot())
         grow(493f)
-        assertEquals("with more room it stays", there, c.viewOf(h.slot()))
+        assertStays("with more room it stays", there, c.viewOf(h.slot()))
         desk.closed(animate = false)
         assertEquals(before.left, c.viewOf(h.slot()).left, 0.5f)
         assertEquals(before.top, c.viewOf(h.slot()).top, 0.5f)
@@ -436,7 +437,14 @@ internal class PlotPageTest : BackdropCanvas() {
         val moved = c.viewOf(h.slot())
         desk.cardIs(phone(445f), isPhone = true, animate = false)
         desk.closed(animate = false)
-        assertEquals(moved, c.viewOf(h.slot()))
+        assertStays("where the hand has put it", moved, c.viewOf(h.slot()))
+    }
+
+    /** The canvas may work out anew where a page lies, and the last bit of a float is no movement. */
+    private fun assertStays(what: String, there: PageView, now: PageView) {
+        assertEquals(what, there.scale, now.scale, 1e-6f)
+        assertEquals(what, there.left, now.left, 0.01f)
+        assertEquals(what, there.top, now.top, 0.01f)
     }
 
     // -------------------------------------------------------------- from the row to the ink
