@@ -536,7 +536,6 @@ fn without_textures(places: &[Place], step: f64) -> (Vec<Place>, Vec<(f64, f64)>
 
 /// The single points between `from` and `to` where `term` has no value although both sides lead to
 /// the same height, with that height.
-#[cfg_attr(not(test), expect(dead_code, reason = "the rings that come next need it"))]
 pub(super) fn holes_between(term: &Term, from: f64, to: f64, steps: usize) -> Vec<(f64, f64)> {
     match Ruler::new(from, to, steps.clamp(STEPS.0, STEPS.1)) {
         Some(ruler) => holes(term, &ruler, &ruler.grid()),

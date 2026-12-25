@@ -46,6 +46,69 @@ pub(super) fn clip(points: &[DVec2], top: f64, bottom: f64, pieces: &mut Vec<Vec
     }
 }
 
+/// The pieces of the line that lie between `from` and `to` in x, added to `pieces`.
+fn clip_beside(points: &[DVec2], from: f64, to: f64, pieces: &mut Vec<Vec<DVec2>>) {
+    let turned = |points: &[DVec2]| points.iter().map(|p| dvec2(p.y, p.x)).collect::<Vec<_>>();
+    let mut found = Vec::new();
+    clip(&turned(points), from, to, &mut found);
+    pieces.extend(found.iter().map(|piece| turned(piece)));
+}
+
+/// What is left of the line without the stretches `gaps` of x.
+pub(super) fn without_gaps(points: &[DVec2], gaps: &[[f64; 2]]) -> Vec<Vec<DVec2>> {
+    let mut gaps = gaps.to_vec();
+    gaps.sort_by(|a, b| a[0].total_cmp(&b[0]));
+    let mut pieces = Vec::new();
+    let mut from = f64::NEG_INFINITY;
+    for [start, end] in gaps {
+        if start > from {
+            clip_beside(points, from, start, &mut pieces);
+        }
+        from = from.max(end);
+    }
+    clip_beside(points, from, f64::INFINITY, &mut pieces);
+    pieces.retain(|piece| length(piece) > 0.0);
+    pieces
+}
+
+/// What is left of the line outside the circle around `centre`.
+pub(super) fn outside(points: &[DVec2], centre: DVec2, radius: f64) -> Vec<Vec<DVec2>> {
+    let mut pieces: Vec<Vec<DVec2>> = Vec::new();
+    let mut piece: Vec<DVec2> = Vec::new();
+    for w in points.windows(2) {
+        let (from, way) = (w[0] - centre, w[1] - w[0]);
+        // Where the segment is on the circle: way² t² + 2 from·way t + from² = radius².
+        let (a, b, c) = (way.dot(way), from.dot(way), from.dot(from) - radius * radius);
+        let root = b * b - a * c;
+        let (enters, leaves) = if a > 0.0 && root > 0.0 { ((-b - root.sqrt()) / a, (-b + root.sqrt()) / a) } else { (1.0, 1.0) };
+        let is_beside = enters >= 1.0 || leaves <= 0.0;
+        if is_beside {
+            if piece.is_empty() {
+                piece.push(w[0]);
+            }
+            piece.push(w[1]);
+            continue;
+        }
+        if enters > 0.0 {
+            if piece.is_empty() {
+                piece.push(w[0]);
+            }
+            piece.push(w[0].lerp(w[1], enters));
+        }
+        if !piece.is_empty() {
+            pieces.push(std::mem::take(&mut piece));
+        }
+        if leaves < 1.0 {
+            piece.extend([w[0].lerp(w[1], leaves), w[1]]);
+        }
+    }
+    if !piece.is_empty() {
+        pieces.push(piece);
+    }
+    pieces.retain(|piece| length(piece) > 0.0);
+    pieces
+}
+
 /// The directions in which a line can leave its anchor and still pass all points so far:
 /// between `low` and `high`, counterclockwise.
 #[derive(Clone, Copy)]
@@ -174,6 +237,33 @@ mod tests {
 
     fn distance(p: DVec2, line: &[DVec2]) -> f64 {
         line.windows(2).map(|w| p.distance_to_segment(w[0], w[1])).fold(f64::INFINITY, f64::min)
+    }
+
+    #[test]
+    fn gaps_are_left_out() {
+        let line = [dvec2(0.0, 0.0), dvec2(10.0, 10.0), dvec2(20.0, 0.0), dvec2(30.0, 0.0)];
+        assert_eq!(without_gaps(&line, &[]), [line.to_vec()]);
+        let left = without_gaps(&line, &[[15.0, 25.0], [2.0, 4.0], [3.0, 5.0]]);
+        let expected = [vec![dvec2(0.0, 0.0), dvec2(2.0, 2.0)], vec![dvec2(5.0, 5.0), dvec2(10.0, 10.0), dvec2(15.0, 5.0)], vec![dvec2(25.0, 0.0), dvec2(30.0, 0.0)]];
+        assert_eq!(left, expected);
+        assert_eq!(without_gaps(&line, &[[-5.0, 50.0]]), [[]; 0]);
+        assert_eq!(without_gaps(&line, &[[-5.0, 12.0], [30.0, 40.0]]), [vec![dvec2(12.0, 8.0), dvec2(20.0, 0.0), dvec2(30.0, 0.0)]]);
+        // Straight up there is no x to cut at, so it is there or it is not.
+        let up = [dvec2(5.0, 0.0), dvec2(5.0, 9.0)];
+        assert_eq!((without_gaps(&up, &[[4.0, 6.0]]).len(), without_gaps(&up, &[[6.0, 7.0]]).len()), (0, 1));
+    }
+
+    #[test]
+    fn a_circle_is_left_out() {
+        let near = |a: DVec2, x: f64, y: f64| a.distance(dvec2(x, y)) < 1e-12;
+        let line = [dvec2(-10.0, 0.0), dvec2(1.0, 0.0), dvec2(1.0, 10.0)];
+        let left = outside(&line, dvec2(0.0, 0.0), 2.0);
+        assert_eq!(left.len(), 2);
+        assert!(near(left[0][1], -2.0, 0.0) && near(left[1][0], 1.0, 3f64.sqrt()) && near(left[1][1], 1.0, 10.0), "{left:?}");
+        assert_eq!(outside(&line, dvec2(0.0, 5.0), 0.5), [line.to_vec()], "beside it");
+        assert_eq!(outside(&line, dvec2(-5.0, 0.0), 1.0).len(), 2, "within one segment");
+        assert_eq!(outside(&line, dvec2(0.0, 0.0), 50.0), [[]; 0], "all of it");
+        assert_eq!(outside(&line[..1], dvec2(0.0, 0.0), 1.0), [[]; 0]);
     }
 
     #[test]

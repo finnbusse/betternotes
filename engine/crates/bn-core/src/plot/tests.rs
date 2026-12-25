@@ -2,24 +2,27 @@
 
 use std::f32::consts::PI;
 
+use super::draw::{Pen, MAX_STROKE_POINTS, NAME_WIDTH};
+use super::spec::Ink;
 use super::*;
 use crate::erase::{EraseMode, EraseSession};
-use crate::geom::{dvec2, vec2};
-use crate::model::kind;
+use crate::geom::{dvec2, vec2, DVec2, Vec2};
+use crate::model::{kind, Brush, Sample, ShapeKind, ShapeMeta, STROKE_POLYLINE};
 use crate::render::{fill_contours, render_tile, Viewport};
 use crate::render_tests::{viewport, write_png};
+use crate::shapes::shape_samples;
 use crate::storage::{decode, encode, FORMAT_VERSION};
 use crate::stroke::{polyline_contours, CapStyle};
 use crate::testutil::{open_page, stored, Rng};
 
 /// Two printed squares of 5 mm.
-const CM: f32 = 28.34;
+pub(super) const CM: f32 = 28.34;
 
-const AXES: &str = "axes ff1f1f1f 0.9\n";
+pub(super) const AXES: &str = "axes ff1f1f1f 0.9\n";
 const PARABOLA: &str = "graph ff1f1f1f 1.4 solid 0,5x^2 - 3x + 1\n";
 
 /// The first lines of a plot of `extent` ticks to the left, up, right and down of its origin.
-fn frame(origin: Vec2, tick: Vec2, units: &str, extent: [f32; 4]) -> String {
+pub(super) fn frame(origin: Vec2, tick: Vec2, units: &str, extent: [f32; 4]) -> String {
     let [l, t, r, b] = extent;
     let area = [origin.x - l * tick.x, origin.y - t * tick.y, origin.x + r * tick.x, origin.y + b * tick.y];
     format!(
@@ -29,13 +32,13 @@ fn frame(origin: Vec2, tick: Vec2, units: &str, extent: [f32; 4]) -> String {
 }
 
 /// 12 by 8 cm, one unit per cm.
-fn usual() -> String {
+pub(super) fn usual() -> String {
     frame(vec2(7.0 * CM, 5.0 * CM), vec2(CM, CM), "1 1", [6.0, 4.0, 6.0, 4.0])
 }
 
 /// Axes with `extent` ticks to the left, up, right and down as the app draws them: 14 pt from the
 /// last tick to the tip, 5 pt behind the first one.
-fn sheet(origin: Vec2, tick: Vec2, units: &str, extent: [f32; 4]) -> String {
+pub(super) fn sheet(origin: Vec2, tick: Vec2, units: &str, extent: [f32; 4]) -> String {
     let [l, t, r, b] = extent;
     frame(origin, tick, units, [l + 5.0 / tick.x, t + 14.0 / tick.y, r + 14.0 / tick.x, b + 5.0 / tick.y])
 }
@@ -718,7 +721,7 @@ fn numbers_are_read_at_each_of_their_places() {
                 let page = open_page("plot-each-place");
                 // The arrows and ticks, and some numbers of each axis at the place in question, later any.
                 let shapes: Vec<StrokeData> = strokes(&spec).expect("strokes").into_iter().filter(|s| s.shape.is_some()).collect();
-                let mut pen = Pen { origin: spec.frame.origin, flags: 0, strokes: shapes };
+                let mut pen = Pen { frame: &spec.frame, flags: 0, strokes: shapes };
                 let k = extent as i64;
                 for (axis, scale) in scales.into_iter().enumerate() {
                     for k in [-k, -k / 2, k].into_iter().filter(|k| *k != 0) {
@@ -754,7 +757,7 @@ fn numbers_side_by_side_are_told_apart() {
     let tick = vec2(12.5, 12.5);
     let spec = Spec::parse(&(sheet(vec2(300.0, 300.0), tick, "1 1", [12.0, 12.0, 12.0, 12.0]) + AXES)).expect("plot");
     let layout = axes::Layout::new(spec.frame.tick);
-    let mut pen = Pen { origin: spec.frame.origin, flags: 0, strokes: strokes(&spec).expect("strokes").into_iter().filter(|s| s.shape.is_some()).collect() };
+    let mut pen = Pen { frame: &spec.frame, flags: 0, strokes: strokes(&spec).expect("strokes").into_iter().filter(|s| s.shape.is_some()).collect() };
     let mut write = |text: &str, at: DVec2| digits::write(text, at, layout.height).iter().for_each(|line| pen.line(Ink { argb: 0xFF00_0000, width: 0.7 }, line));
     write("-2", layout.at_y("-2", -2)[0]);
     write("3", layout.at_y("3", 3)[0]);
@@ -890,8 +893,9 @@ fn axes_with_larger_digits_are_read() {
     let tick = dvec2(f64::from(CM), f64::from(CM));
     let layout = axes::Layout::with_digits(tick, 0.27);
     assert!(layout.height > axes::Layout::new(tick).height + 0.4);
-    let shapes = strokes(&Spec::parse(&(usual() + AXES)).expect("plot")).expect("strokes").into_iter().filter(|s| s.shape.is_some());
-    let mut pen = Pen { origin, flags: 0, strokes: shapes.collect() };
+    let spec = Spec::parse(&(usual() + AXES)).expect("plot");
+    let shapes = strokes(&spec).expect("strokes").into_iter().filter(|s| s.shape.is_some());
+    let mut pen = Pen { frame: &spec.frame, flags: 0, strokes: shapes.collect() };
     let ink = Ink { argb: 0xFF1F_1F1F, width: 0.9 };
     let mut write = |text: &str, at: DVec2, height: f64| digits::write(text, at, height).iter().for_each(|line| pen.line(ink, line));
     for k in (-5..=5i64).filter(|k| *k != 0) {
@@ -1256,9 +1260,31 @@ fn plots_to_look_at() {
     let vp = viewport(Rect { l: 0.0, t: 0.0, r: 26.0 * CM, b: 40.0 * CM }, 2.0);
     write_png("plot-crowded.png", &vp, &picture(&page, &vp, CM / 2.0));
 
+    // Rings, crosses, names with a prime, axes from 0, and what has been rubbed out.
+    let page = open_page("plot-look-parts");
+    let at = |i: usize, j: usize| vec2((6.0 + 13.0 * i as f32) * CM, (5.0 + 10.0 * j as f32) * CM);
+    let usual = |i: usize, j: usize| sheet(at(i, j), vec2(CM, CM), "1 1", [5.0, 4.0, 5.0, 4.0]) + "axes ff1f1f1f 0.7\n";
+    let cubic = "graph ff1f1f1f 1.4 solid x^3-3x\nderivative ff1b4fd8 1.4 dashed x^3-3x\nname ff1f1f1f f x^3-3x\nname ff1b4fd8 f' x^3-3x\n";
+    let crosses = ["-sqrt(3)", "-1", "0", "1", "sqrt(3)", "2"].map(|x| format!("mark ff1f1f1f 1.1 {x}; x^3-3x\n")).concat();
+    for plot in [
+        usual(0, 0) + cubic + &crosses + "mark-derivative ff1b4fd8 1.1 1; x^3-3x\n",
+        usual(1, 0) + "graph ff1f1f1f 1.4 solid (x^2-1)/(x-1)\ngraph ffd9483b 1.4 dashed (0,25x^3-x)/(x-2)-3\ngraph ff1b4fd8 0.9 solid sin(x)/x-2\n",
+        sheet(at(0, 1) - vec2(5.0 * CM, -4.0 * CM), vec2(CM, CM), "1 10", [0.0, 8.0, 10.0, 0.0]) + "axes ff1f1f1f 0.7\ngraph ff1f1f1f 1.4 solid 60-0,9(x-5)^2\ngraph ff1b4fd8 1.4 solid 7x+3\nmark ff1b4fd8 1.1 0; 7x+3\n",
+        usual(1, 1) + &cubic.replace("dashed x^3-3x\n", "dashed x^3-3x\ngap -0.5 0.75\n").replace("solid x^3-3x\n", "solid x^3-3x\ngap 1.2 2\n") + "without x 2\nwithout y -3\nwithout f\n",
+    ] {
+        page.add_plot(&plot, 1).expect("plot");
+    }
+    let vp = viewport(Rect { l: 0.0, t: 0.0, r: 26.0 * CM, b: 20.0 * CM }, 2.0);
+    write_png("plot-parts.png", &vp, &picture(&page, &vp, CM / 2.0));
+    let vp = viewport(Rect { l: 4.0 * CM, t: 1.0 * CM, r: 10.0 * CM, b: 8.0 * CM }, 7.0);
+    write_png("plot-parts-large.png", &vp, &picture(&page, &vp, CM / 2.0));
+    let vp = viewport(Rect { l: 17.0 * CM, t: 1.0 * CM, r: 23.0 * CM, b: 8.0 * CM }, 7.0);
+    write_png("plot-rings-large.png", &vp, &picture(&page, &vp, CM / 2.0));
+
     // The alphabet, small as on the page and large.
     let page = open_page("plot-look-digits");
-    let mut pen = Pen { origin: dvec2(0.0, 0.0), flags: 0, strokes: Vec::new() };
+    let frame = Spec::parse(&sheet(vec2(0.0, 0.0), vec2(CM, CM), "1 1", [1.0, 1.0, 1.0, 1.0])).expect("plot").frame;
+    let mut pen = Pen { frame: &frame, flags: 0, strokes: Vec::new() };
     let ink = |width: f32| Ink { argb: 0xFF1F_1F1F, width };
     for (text, x, y, height, width) in [
         ("0123456789", 14.0, 30.0, 7.1, 0.9),
@@ -1266,6 +1292,8 @@ fn plots_to_look_at() {
         ("0123456789", 14.0, 80.0, 28.0, 3.0),
         ("-,.πxy", 14.0, 124.0, 28.0, 3.0),
         ("fgh", 150.0, 124.0, 28.0, 3.0),
+        ("f′g′h′", 14.0, 160.0, 28.0, 3.8),
+        ("f′g′h′", 150.0, 160.0, 8.2, 1.1),
         ("361", 230.0, 124.0, 28.0, 3.0),
     ] {
         for line in digits::write(text, dvec2(x, y), height) {
@@ -1275,7 +1303,7 @@ fn plots_to_look_at() {
     for data in pen.strokes {
         page.add_stroke(|id| Stroke::new(StrokeData { id, ..data }));
     }
-    let vp = viewport(Rect { l: 0.0, t: 10.0, r: 320.0, b: 142.0 }, 5.0);
+    let vp = viewport(Rect { l: 0.0, t: 10.0, r: 320.0, b: 178.0 }, 5.0);
     write_png("plot-digits.png", &vp, &picture(&page, &vp, CM / 2.0));
 }
 

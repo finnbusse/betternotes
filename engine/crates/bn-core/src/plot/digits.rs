@@ -1,6 +1,6 @@
 //! A small single-stroke alphabet, so that the numbers of a coordinate system are ink like
-//! everything else: digits, signs, `π`, the names of axes and functions, in the manner of
-//! technical lettering.
+//! everything else: digits, signs, `π`, the names of axes and functions with the prime of a
+//! derivative, in the manner of technical lettering.
 //!
 //! Glyphs are drawn on a grid in which a digit is 1 high, with the baseline at 0 and y pointing
 //! up. Each one is a list of strokes, each stroke straight lines and arcs drawn in one go.
@@ -34,7 +34,7 @@ pub(super) const MAX_POINTS: usize = 80;
 /// Space between two characters.
 const SPACING: f64 = 0.24;
 
-const GLYPHS: [Glyph; 19] = [
+const GLYPHS: [Glyph; 20] = [
     Glyph { symbol: '0', width: 0.58, strokes: &[&[Arc(0.29, 0.5, 0.29, 0.5, 90.0, 450.0)]] },
     Glyph { symbol: '1', width: 0.3, strokes: &[&[To(0.0, 0.72), To(0.3, 1.0), To(0.3, 0.0)]] },
     Glyph { symbol: '2', width: 0.56, strokes: &[&[Arc(0.28, 0.71, 0.27, 0.29, 165.0, -38.0), To(0.0, 0.0), To(0.56, 0.0)]] },
@@ -81,6 +81,7 @@ const GLYPHS: [Glyph; 19] = [
         width: 0.5,
         strokes: &[&[Arc(0.25, 0.35, 0.25, 0.31, 40.0, 400.0)], &[To(0.5, 0.66), To(0.5, -0.06), Arc(0.25, -0.06, 0.25, 0.24, 0.0, -140.0)]],
     },
+    Glyph { symbol: '′', width: 0.16, strokes: &[&[To(0.16, 1.02), To(0.03, 0.68)]] },
     Glyph { symbol: 'h', width: 0.48, strokes: &[&[To(0.0, 1.0), To(0.0, 0.0)], &[To(0.0, 0.4), Arc(0.24, 0.4, 0.24, 0.26, 180.0, 0.0), To(0.48, 0.0)]] },
 ];
 
