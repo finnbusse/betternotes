@@ -199,6 +199,51 @@ class FormulaKeyboardTest {
         assertEquals("78", line)
     }
 
+    @Test
+    fun aHandThatRestsAnywhereOnItDoesNothing() = withKeyboard(session = testSession().press("x² − 3")) {
+        val seven = bounds("7").center
+        val three = bounds("−3, Zahl in f(x)").center
+        val aside = three + Offset(60f * ui.density.density, 0f)
+        fun touchAll(wide: Float, ms: Long = 60) {
+            contact(seven, wide, ms = ms)
+            contact(three, wide, to = aside, ms = ms)
+            contact(bounds("f von x gleich x Quadrat minus 3").let { Offset(it.left + 120f, it.center.y) }, wide, ms = ms)
+            contact(bounds("Einheiten").center, wide, ms = ms)
+            contact(bounds("Abbrechen").center, wide, ms = ms)
+            rest()
+        }
+        fun assertUntouched(what: String) {
+            assertEquals(what, "x{2}−3", line)
+            assertEquals(what, session!!.f.formula.signs.size, session!!.f.formula.cursor)
+            assertFalse(what, session!!.typesUnits)
+            assertEquals(what, 0, cancelled)
+        }
+        touchAll(wide = 30f)
+        assertUntouched("a palm")
+        pen = PenNear.WRITES
+        touchAll(wide = 9f)
+        assertUntouched("a hand beside the pen that writes")
+        pen = PenNear.HOVERS
+        touchAll(wide = 16f)
+        assertUntouched("a hand beside the pen over the glass")
+        touchAll(wide = 9f, ms = 400)
+        assertUntouched("a finger that stays while the pen is over the glass")
+        // a short one is meant, and without the setting every one is
+        contact(bounds("Einheiten").center, 9f)
+        rest()
+        assertTrue(session!!.typesUnits)
+        contact(bounds("Einheiten").center, 9f)
+        rest()
+        assertFalse(session!!.typesUnits)
+        pen = PenNear.WRITES
+        rejectsPalms = false
+        contact(three, 30f, to = aside)
+        rest()
+        assertEquals("x{2}+1", line)
+        contact(bounds("Abbrechen").center, 30f)
+        assertEquals(1, cancelled)
+    }
+
     // --------------------------------------------------------------------------------- lines
 
     @Test

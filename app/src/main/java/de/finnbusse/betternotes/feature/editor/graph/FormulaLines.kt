@@ -54,7 +54,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerInputChange
-import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
@@ -231,7 +230,8 @@ private class LinesStage {
  * @param rows the lines, as [GraphSession.rows]
  * @param next the letter of the next function, which stands pale below them
  * @param pull told where the finger is that holds a number
- * @param senses whether a touch is meant at all, or is a hand that writes above
+ * @param pen where the pen is, asked at every touch: a hand that writes above does nothing here
+ * @param rejectsPalms the setting of the app, asked at every touch
  * @param onTouch a finger has come down on the lines: with a real keyboard the keys come then
  * @param asksForFocus when this changes the line with the cursor takes the focus
  */
@@ -246,7 +246,8 @@ internal fun FormulaLines(
     pull: PullShown,
     haptics: ChromeHaptics,
     modifier: Modifier = Modifier,
-    senses: (isFinger: Boolean) -> Boolean = { true },
+    pen: () -> PenNear = { PenNear.AWAY },
+    rejectsPalms: () -> Boolean = { true },
     onTouch: () -> Unit = {},
     asksForFocus: () -> Int = { 0 },
 ) {
@@ -302,7 +303,6 @@ internal fun FormulaLines(
         }
     }
 
-    val senseNow by rememberUpdatedState(senses)
     val touched by rememberUpdatedState(onTouch)
     val resources = LocalResources.current
     Box(
@@ -310,17 +310,14 @@ internal fun FormulaLines(
             .absoluteOffset(form.linesLeft, form.padding)
             .size(form.linesWidth, height)
             .semantics { isTraversalGroup = true }
+            .onlyMeant(pen, rejectsPalms)
             .pointerInput(session, form, places, type) {
                 val hand = LineHand(session, form, stage, rollY, most, ground, pull, haptics, scope, this, form.linesLeft.toPx())
                 awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val down = awaitFirstDown()
                     down.consume()
-                    if (!senseNow(down.type == PointerType.Touch)) {
-                        letAllGo()
-                    } else {
-                        touched()
-                        with(hand) { follow(down) }
-                    }
+                    touched()
+                    with(hand) { follow(down) }
                 }
             },
     ) {
@@ -749,7 +746,7 @@ private class LineHand(
                 event.changes.forEach { it.consume() }
                 if (isLost) {
                     if (way == Way.PULL) session.drop()
-                    return letAllGo()
+                    return if (change.pressed) letAllGo() else Unit
                 }
                 val dx = change.position.x - down.position.x
                 val dy = change.position.y - down.position.y

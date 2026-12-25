@@ -32,7 +32,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.snapshots.Snapshot
@@ -355,8 +354,6 @@ private fun Panel(
         }
     }
     val title = stringResource(R.string.graph_keyboard)
-    val penNow by rememberUpdatedState(pen)
-    val rejects by rememberUpdatedState(rejectsPalms)
     val finish = {
         if (!session.isHeld && session.finish()) {
             haptics.confirm()
@@ -381,7 +378,7 @@ private fun Panel(
                 FormulaLines(
                     session, form, rows, pale.takeIf { form.isRoomy }, state.held, state.pull, haptics,
                     asksForFocus = { state.toLine },
-                    senses = { isFinger -> TouchSense.of(isFinger, 0f, penNow(), rejects()) != TouchSense.HAND },
+                    pen = pen, rejectsPalms = rejectsPalms,
                     onTouch = { state.wantsKeys = true },
                 )
             }
@@ -395,6 +392,7 @@ private fun Panel(
                     translationY = by.y
                 }
                 .onFocusChanged { state.isInChips = it.hasFocus },
+            pen = pen, rejectsPalms = rejectsPalms,
             onPressed = { state.toLine++ },
         )
         if (form.hasKeys) {

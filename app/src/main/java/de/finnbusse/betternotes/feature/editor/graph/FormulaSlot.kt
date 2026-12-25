@@ -119,6 +119,8 @@ private class SlotSizes(form: KeyboardForm) {
  * It lies at its place in a parent that begins at the left edge of the window and at the upper edge of
  * the keyboard.
  *
+ * @param pen where the pen is, asked at every touch: a hand that writes above does nothing here
+ * @param rejectsPalms the setting of the app, asked at every touch
  * @param isRested nothing has changed for [RESTS_MS]
  * @param onDone where there are no keys this row has "Fertig" too
  * @param onPressed something here was pressed; it may be gone after that
@@ -134,6 +136,8 @@ internal fun FormulaSlot(
     onCancel: () -> Unit,
     onDone: () -> Unit,
     modifier: Modifier = Modifier,
+    pen: () -> PenNear = { PenNear.AWAY },
+    rejectsPalms: () -> Boolean = { true },
     onPressed: () -> Unit = {},
 ) {
     val colors = keyColors()
@@ -157,7 +161,7 @@ internal fun FormulaSlot(
     // in the row of a real keyboard the lines go on at the left of it
     val isBesideLines = form.shape == KeyboardShape.BESIDE && !form.hasKeys
     Row(
-        modifier.absoluteOffset(form.slotLeft, form.slotMiddle(lines) - Target / 2).size(form.slotWidth, Target).semantics { isTraversalGroup = true },
+        modifier.absoluteOffset(form.slotLeft, form.slotMiddle(lines) - Target / 2).size(form.slotWidth, Target).semantics { isTraversalGroup = true }.onlyMeant(pen, rejectsPalms),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         InTurn(content, Modifier.weight(1f).fillMaxHeight(), contentKey = { it::class }) { shown ->
@@ -202,7 +206,7 @@ internal fun FormulaSlot(
         val row = remember(form) { form.grid(2, pale = true, isAlone = false).middle(2) }
         AnimatedVisibility(
             open != null,
-            Modifier.absoluteOffset(form.linesLeft, form.padding + row - Target / 2),
+            Modifier.absoluteOffset(form.linesLeft, form.padding + row - Target / 2).onlyMeant(pen, rejectsPalms),
             enter = fadeIn(effects), exit = fadeOut(effects),
         ) {
             val line = rememberLast(open)
@@ -284,7 +288,7 @@ private fun <S : Any> InTurn(state: S, modifier: Modifier, contentKey: (S) -> An
 /** The two places of [InTurn]: at [now] is what is there, at the other one what was there before it. */
 @Stable
 private class Turns<S : Any> {
-    val things = arrayOfNulls<Any>(2) as Array<S?>
+    val things = mutableListOf<S?>(null, null)
     var now = 0
 
     /** How much of each was to be seen when the present turn began. */
@@ -460,10 +464,12 @@ private fun Press(
                 awaitPointerEventScope {
                     var isDown = false
                     while (true) {
+                        // what is consumed before anything here has seen it is a hand
+                        val isHand = awaitPointerEvent(PointerEventPass.Initial).changes.all { it.isConsumed }
                         val event = awaitPointerEvent(PointerEventPass.Final)
                         val change = event.changes.first()
                         val isIn = change.position.x in 0f..size.width.toFloat() && change.position.y in 0f..size.height.toFloat()
-                        val now = if (!on()) false else if (event.changes.any { it.changedToDown() || !it.previousPressed && it.pressed }) true else isDown && change.pressed && isIn && !scrolls(change.isConsumed)
+                        val now = if (!on() || isHand) false else if (event.changes.any { it.changedToDown() || !it.previousPressed && it.pressed }) true else isDown && change.pressed && isIn && !scrolls(change.isConsumed)
                         if (now != isDown) {
                             isDown = now
                             scope.launch(start = CoroutineStart.UNDISPATCHED) { if (now) pressed.snapTo(1f) else pressed.animateTo(0f, effects) }

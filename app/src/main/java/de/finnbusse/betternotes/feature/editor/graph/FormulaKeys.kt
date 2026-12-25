@@ -1,6 +1,5 @@
 package de.finnbusse.betternotes.feature.editor.graph
 
-import android.view.MotionEvent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.absoluteOffset
@@ -40,7 +39,6 @@ import androidx.compose.ui.input.pointer.motionEventSpy
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.res.painterResource
@@ -395,8 +393,7 @@ internal fun FormulaKeys(
     presses.longPressMs = max(KeyPresses.LONG_PRESS_MS, longPress)
     DisposableEffect(presses) { onDispose { presses.cancelAll() } }
 
-    val touch = remember { ContactWidth() }
-    touch.pxPerMm = LocalContext.current.resources.displayMetrics.xdpi / 25.4f
+    val touch = rememberContactWidth()
     val penNow by rememberUpdatedState(pen)
     val rejects by rememberUpdatedState(rejectsPalms)
     val icon = 32 * form.faces(lines)
@@ -454,22 +451,6 @@ internal fun FormulaKeys(
         layout(place.reach.width, place.reach.height) {
             nodes.forEachIndexed { i, node -> node.place(place.caps[i].left - place.reach.left, place.caps[i].top - place.reach.top) }
         }
-    }
-}
-
-/** How wide the last contact was: Compose keeps that to itself. */
-private class ContactWidth {
-    var pxPerMm = 1f
-    var millimetres = 0f
-        private set
-
-    fun look(event: MotionEvent) {
-        val at = when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> event.actionIndex
-            MotionEvent.ACTION_MOVE -> if (event.pointerCount == 1) 0 else return
-            else -> return
-        }
-        millimetres = event.getTouchMajor(at) / pxPerMm
     }
 }
 

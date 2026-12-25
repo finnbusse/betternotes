@@ -1,5 +1,8 @@
 package de.finnbusse.betternotes.feature.editor.graph
 
+import android.os.SystemClock
+import android.view.InputDevice
+import android.view.MotionEvent
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
@@ -157,6 +160,29 @@ internal class KeyboardOnTable(
     /** A finger at places of the window in dp. */
     fun window(act: TouchInjectionScope.(at: (Float, Float) -> Offset) -> Unit) =
         ui.onRoot().performTouchInput { act { x, y -> Offset(x * density, y * density) } }
+
+    /** A contact as the glass reports it, [wide] mm across: down at [from], [ms] later up at [to]. */
+    fun contact(from: Offset, wide: Float, to: Offset = from, ms: Long = 60) {
+        val began = SystemClock.uptimeMillis()
+        fun send(action: Int, at: Offset, after: Long) = ui.runOnUiThread {
+            val root = ui.activity!!.window.decorView
+            val coords = MotionEvent.PointerCoords().apply {
+                x = at.x
+                y = at.y
+                pressure = 1f
+                touchMajor = wide * root.resources.displayMetrics.xdpi / 25.4f
+                touchMinor = touchMajor
+            }
+            val finger = MotionEvent.PointerProperties().apply { toolType = MotionEvent.TOOL_TYPE_FINGER }
+            val event = MotionEvent.obtain(began, began + after, action, 1, arrayOf(finger), arrayOf(coords), 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0)
+            root.dispatchTouchEvent(event)
+            event.recycle()
+        }
+        send(MotionEvent.ACTION_DOWN, from, 0)
+        for (part in 1..4) if (to != from) send(MotionEvent.ACTION_MOVE, from + (to - from) * (part / 4f), ms * part / 5)
+        send(MotionEvent.ACTION_UP, to, ms)
+        ui.waitForIdle()
+    }
 
     fun keys(act: KeyInjectionScope.() -> Unit) {
         ui.onRoot().performKeyInput(act)
