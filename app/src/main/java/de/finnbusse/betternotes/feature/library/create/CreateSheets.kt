@@ -1,5 +1,7 @@
 package de.finnbusse.betternotes.feature.library.create
 
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.offset
 import androidx.compose.runtime.rememberUpdatedState
 import de.finnbusse.betternotes.core.ui.SheetHost
 import de.finnbusse.betternotes.feature.editor.chrome.ChromeDefaults
@@ -274,7 +276,8 @@ fun NewWhiteboardSheet(
                 onSelect = { template = it },
             )
             FieldLabel(stringResource(R.string.library_field_paper_color))
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            // The first colour, not the room around it, stands on the edge of the label above.
+            FlowRow(Modifier.offset(x = (-9).dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 PaperColors.all.forEach { argb ->
                     ColorSwatch(
                         color = argb,

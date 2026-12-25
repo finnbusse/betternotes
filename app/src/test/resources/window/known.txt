@@ -140,6 +140,5 @@ REACH 48 Werkzeugleiste einklappen (ziehen zum Verschieben)
 REACH 48 Zettelfarbe
 REACH 48 Zurück
 REACH 48 Zuschneiden
-REACH 48 no room for Farbe #
 WHOLE #:#
 WHOLE Import abgeschlossen
