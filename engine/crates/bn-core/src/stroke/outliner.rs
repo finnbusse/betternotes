@@ -324,7 +324,8 @@ impl Outliner {
 
 /// Outline of a uniform-width polyline (shapes): round joins, `cap` at open ends.
 pub fn polyline_contours(points: &[Vec2], radius: f32, cap: CapStyle) -> Contours {
-    let mut out = Contours::new();
+    // What a line without corners takes, as most of the many dashes of a graph are.
+    let mut out = Contours::with_room(2 * (points.len() + arc_segments(radius, PI)));
     let mut outliner = Outliner::new(cap);
     for &p in points {
         outliner.push(p, radius, &mut out);

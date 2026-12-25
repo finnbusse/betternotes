@@ -19,8 +19,10 @@ use super::letters::{Parameter, Values, MOST};
 const MAX_SIGNS: usize = 24;
 /// Sums and products that are formed before a term counts as too large for a text.
 const MAX_STEPS: usize = 4_000;
-/// Highest power of a bracket that is multiplied out.
+/// Highest power of a bracket that is multiplied out, and most parts of what comes of it: nothing with
+/// more of them gets short again, and each new part is compared with all of them.
 const MAX_EXPANDED: f64 = 8.0;
+const MAX_PARTS: usize = 64;
 /// Most decimals of a number, and the largest number, that are written.
 const DECIMALS: usize = 4;
 const LARGEST: f64 = 1e9;
@@ -214,6 +216,9 @@ impl Algebra {
             for (g, q) in &right {
                 self.step()?;
                 result = result.plus(Sum::from_product(snapped(f * g), merged(p.clone(), q.clone())));
+                if result.parts.len() > MAX_PARTS {
+                    return None;
+                }
             }
         }
         Some(result)
@@ -689,44 +694,50 @@ fn signs(text: &str) -> usize {
     count
 }
 
-/// Whether `text` has the values of the derivative of `term` wherever that has any, with these values of
-/// the letters in both. `None` when it has none anywhere.
-fn is_true(text: &str, term: &str, values: &Values) -> Option<bool> {
-    let (Ok(written), Ok(drawn)) = (Term::with(values, text), Term::with(values, term).map(|term| term.derivative())) else {
-        return Some(false);
-    };
+/// At how many places `text` has the value of the derivative of `term`, and at how many only the
+/// derivative has one, with these values of the letters in both. `None` when they differ anywhere.
+fn compared(text: &str, term: &str, values: &Values) -> Option<(usize, usize)> {
+    let (written, drawn) = (Term::with(values, text).ok()?, Term::with(values, term).ok()?.derivative());
     let (mut written, mut drawn) = (written.evaluator(), drawn.evaluator());
-    let mut compared = 0;
+    let (mut alike, mut missing) = (0, 0);
     // Places near the origin and further out that are no round numbers.
     for i in 0..60 {
         let x = 0.013 * f64::from(i + 1).powf(1.7) * if i % 2 == 0 { 1.0 } else { -1.0 };
         let (a, b) = (written.at(x), drawn.at(x));
         if b.is_finite() {
-            compared += 1;
-            if (a - b).abs() > TRUE * b.abs().max(1.0) || a.is_nan() {
-                return Some(false);
+            if !a.is_finite() {
+                missing += 1;
+            } else if (a - b).abs() <= TRUE * b.abs().max(1.0) {
+                alike += 1;
+            } else {
+                return None;
             }
         }
     }
-    (compared > 0).then_some(true)
+    Some((alike, missing))
 }
 
-/// Whether `text` is the derivative of `term` for the values the letters have and for others.
+/// Whether `text` is the derivative of `term`, for the values the letters have and for others. Letters
+/// may have values for which the text has none: `a^(2)*x/abs(ax)` stays the derivative of `abs(ax)`
+/// while a slider passes 0.
 fn is_always_true(text: &str, term: &str, values: &Values, letters: &[Parameter]) -> bool {
-    if is_true(text, term, values) != Some(true) {
+    let Some((alike, missing)) = compared(text, term, values) else {
         return false;
+    };
+    if letters.is_empty() {
+        return alike > 0 && missing == 0;
     }
     let mut telling = 0;
-    for start in (0..PROBES.len()).filter(|_| !letters.is_empty()) {
+    for start in 0..PROBES.len() {
         let mut probe = *values;
         letters.iter().enumerate().for_each(|(i, letter)| probe.set(*letter, PROBES[(start + i) % PROBES.len()]));
-        match is_true(text, term, &probe) {
-            Some(true) => telling += 1,
-            Some(false) => return false,
-            None => {}
+        match compared(text, term, &probe) {
+            Some((0, _)) => {}
+            Some((_, 0)) => telling += 1,
+            _ => return false,
         }
     }
-    letters.is_empty() || telling >= TELLING
+    telling >= TELLING
 }
 
 /// The derivative of a term as a term, with the letters that stand for numbers in it. `None` when it would
@@ -851,7 +862,24 @@ mod tests {
         }
         assert_eq!(derivative("a=2|a^(x)").as_deref(), Some("a^(x)*ln(a)"));
         assert_eq!(derivative("n=2|x^(n)").as_deref(), Some("n*x^(n-1)"), "2x is true for this value alone");
-        for none in ["a=-1|ln(a)*x", "a=-2|a^(x)", "a+b+c+d+k+m", "a=0|x/a", "a*x+", "a=1|", "sin(a*x)*cos(b*x)*e^(c*x)"] {
+        // The text is the same for all values, also for those at which one of the two has none.
+        for (term, expected) in [
+            ("ln(a)*x", "ln(a)"),
+            ("a^(x)", "a^(x)*ln(a)"),
+            ("x/a", "1/a"),
+            ("x^(2)/(a-1)", "2x/(a-1)"),
+            ("x/ln(a)", "1/ln(a)"),
+            ("abs(a*x)", "a^(2)*x/abs(ax)"),
+            ("sqrt(a*x)", "a/(2sqrt(ax))"),
+            ("sin(x)^(a)", "a*cos(x)*sin(x)^(a-1)"),
+            ("sin^(a)(x)", "a*cos(x)*sin(x)^(a-1)"),
+            ("ln^(a)(x)", "a*ln(x)^(a-1)/x"),
+        ] {
+            for a in ["-2", "-1", "0", "0.5", "1", "2", "3"] {
+                assert_eq!(derivative(&format!("a={a}|{term}")).as_deref(), Some(expected), "the derivative of {term} with a = {a}");
+            }
+        }
+        for none in ["a+b+c+d+k+m", "a*x+", "a=1|", "sin(a*x)*cos(b*x)*e^(c*x)", "ln(-a^(2)-1)", "a/0"] {
             assert_eq!(derivative(none), None, "{none}");
         }
     }

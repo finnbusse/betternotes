@@ -20,6 +20,10 @@ const HALF_HEAD: f64 = 3.0;
 const BEYOND: (f64, f64) = (14.0, 6.0);
 /// Depth of the letter g below its baseline, in heights of a name.
 const DESCENT: f64 = 0.3;
+/// So many segments of a graph are passed over together where they are far away. A graph that swings
+/// a hundred times has thousands of them, and every number and name looks at all graphs for each of
+/// its places.
+const STRETCH: usize = 16;
 
 /// The lines of a graph and their width.
 pub(super) struct Curve {
@@ -37,6 +41,17 @@ struct Area {
 }
 
 impl Area {
+    /// The box around `points`.
+    fn around(points: &[DVec2]) -> Area {
+        let nothing = Area { left: f64::INFINITY, top: f64::INFINITY, right: f64::NEG_INFINITY, bottom: f64::NEG_INFINITY };
+        points.iter().fold(nothing, |area, p| Area {
+            left: area.left.min(p.x),
+            top: area.top.min(p.y),
+            right: area.right.max(p.x),
+            bottom: area.bottom.max(p.y),
+        })
+    }
+
     /// The box of `text` with its baseline starting at `at`.
     fn of(text: &str, at: DVec2, height: f64) -> Area {
         Area { left: at.x, top: at.y - height, right: at.x + digits::width(text) * height, bottom: at.y }
@@ -48,6 +63,12 @@ impl Area {
 
     fn touches(&self, other: &Area) -> bool {
         self.left < other.right && self.right > other.left && self.top < other.bottom && self.bottom > other.top
+    }
+
+    /// Whether the boxes have a point in common, be it one of their edges: a level line has a box
+    /// without a height.
+    fn reaches(&self, other: &Area) -> bool {
+        self.left <= other.right && self.right >= other.left && self.top <= other.bottom && self.bottom >= other.top
     }
 
     /// Whether the segment `a`-`b` runs through the box.
@@ -92,15 +113,28 @@ pub(super) fn name_places(end: DVec2, width: f64, height: f64) -> [DVec2; 11] {
     .map(|(x, y)| dvec2(end.x + x, end.y + y))
 }
 
+/// At most [`STRETCH`] segments of a line, and the box around them.
+struct Stretch<'a> {
+    points: &'a [DVec2],
+    around: Area,
+}
+
 /// The graphs of a plot, and everything that has been written so far.
 pub(super) struct Places<'a> {
-    curves: &'a [Curve],
+    /// The stretches of each graph, and by how much a box is grown for it: half the width of its
+    /// line and the gap.
+    curves: Vec<(f64, Vec<Stretch<'a>>)>,
     taken: Vec<Area>,
 }
 
 impl<'a> Places<'a> {
     pub fn new(curves: &'a [Curve]) -> Places<'a> {
-        Places { curves, taken: Vec::new() }
+        let stretches = |line: &'a Vec<DVec2>| {
+            let starts = (0..line.len().saturating_sub(1)).step_by(STRETCH);
+            starts.map(|i| &line[i..line.len().min(i + STRETCH + 1)]).map(|points| Stretch { points, around: Area::around(points) })
+        };
+        let curves = curves.iter().map(|curve| (0.5 * curve.width + GRAPH_GAP, curve.lines.iter().flat_map(stretches).collect()));
+        Places { curves: curves.collect(), taken: Vec::new() }
     }
 
     /// Whether nothing that has been written is closer to `area` than `gap`.
@@ -109,11 +143,13 @@ impl<'a> Places<'a> {
         self.taken.iter().all(|other| !apart.touches(other))
     }
 
-    /// The segments of all graphs with `area` as it is for them: grown by their width and the gap.
+    /// The segments of all graphs that may run through `area`, with `area` as it is for them: grown
+    /// by their width and the gap.
     fn segments(&self, area: Area) -> impl Iterator<Item = (Area, DVec2, DVec2)> + '_ {
-        self.curves.iter().flat_map(move |curve| {
-            let grown = area.grown(0.5 * curve.width + GRAPH_GAP);
-            curve.lines.iter().flat_map(|line| line.windows(2)).map(move |w| (grown, w[0], w[1]))
+        self.curves.iter().flat_map(move |(by, stretches)| {
+            let grown = area.grown(*by);
+            let near = stretches.iter().filter(move |stretch| stretch.around.reaches(&grown));
+            near.flat_map(|stretch| stretch.points.windows(2)).map(move |w| (grown, w[0], w[1]))
         })
     }
 
@@ -122,9 +158,15 @@ impl<'a> Places<'a> {
         self.segments(*area).all(|(grown, a, b)| !grown.is_crossed(a, b))
     }
 
-    /// How much of the graphs lies in `area`, in pt.
-    fn covered(&self, area: &Area) -> f64 {
-        self.segments(*area).map(|(grown, a, b)| grown.share_of(a, b) * a.distance(b)).sum()
+    /// The one of `areas` that covers the least of the graphs, and how much that is in pt: the first
+    /// of them, and none without one below `least`.
+    fn least_covered(&self, areas: impl Iterator<Item = (DVec2, Area)>, least: f64) -> Option<(f64, DVec2)> {
+        areas.fold(None, |best, (at, area)| {
+            let least = best.map_or(least, |(covered, _)| covered);
+            let mut parts = self.segments(area).map(|(grown, a, b)| grown.share_of(a, b) * a.distance(b));
+            let covered = parts.try_fold(0.0, |sum, part| (sum < least).then_some(sum + part));
+            covered.filter(|covered| *covered < least).map(|covered| (covered, at)).or(best)
+        })
     }
 
     /// Writes `text` at the place `at`, free or not.
@@ -145,14 +187,11 @@ impl<'a> Places<'a> {
         }
     }
 
-    /// The one of `places` at which `text` covers the least of the graphs, and how much that is.
-    /// Places on other writing count as covered without end.
-    pub fn clearest(&self, text: &str, places: &[DVec2], height: f64) -> (f64, DVec2) {
-        let covered = |at: &DVec2| {
-            let area = Area::of(text, *at, height);
-            (if self.is_apart(&area, WRITING_GAP) { self.covered(&area) } else { f64::INFINITY }, *at)
-        };
-        places.iter().map(covered).min_by(|(a, _), (b, _)| a.total_cmp(b)).unwrap_or_default()
+    /// The one of `places` clear of other writing at which `text` covers the least of the graphs, and
+    /// how much that is. `None` when it is nowhere less than `least`.
+    pub fn clearest(&self, text: &str, places: &[DVec2], height: f64, least: f64) -> Option<(f64, DVec2)> {
+        let areas = places.iter().map(|at| (*at, Area::of(text, *at, height)));
+        self.least_covered(areas.filter(|(_, area)| self.is_apart(area, WRITING_GAP)), least)
     }
 
     /// Writes the name of the graph that consists of `lines` beside its right end, at the first
@@ -180,8 +219,8 @@ impl<'a> Places<'a> {
             inside && !axes.iter().any(|axis| axis.touches(&area)) && self.is_apart(&area, NAME_GAP)
         };
         let clear: Vec<DVec2> = places.iter().copied().filter(fits).collect();
-        let least = || clear.iter().min_by(|a, b| self.covered(&area(a)).total_cmp(&self.covered(&area(b))));
-        let at = *clear.iter().find(|at| self.is_clear(&area(at))).or_else(least).unwrap_or(&places[0]);
+        let least = || self.least_covered(clear.iter().map(|at| (*at, area(at))), f64::INFINITY).map(|(_, at)| at);
+        let at = clear.iter().copied().find(|at| self.is_clear(&area(at))).or_else(least).unwrap_or(places[0]);
         self.write(letter, at, height)
     }
 }
@@ -208,6 +247,29 @@ mod tests {
             let (a, b) = (dvec2(a.0, a.1), dvec2(b.0, b.1));
             assert_eq!((area.is_crossed(a, b), area.is_crossed(b, a)), (crossed, crossed), "{a:?} {b:?}");
         }
+    }
+
+    #[test]
+    fn segments_that_are_passed_over_would_not_change_anything() {
+        // A wave of 1,001 points, its last stretch shorter than the others, and lines of one and no segment.
+        let wave: Vec<DVec2> = (0..=1000).map(|i| dvec2(0.3 * f64::from(i), 40.0 * (0.9 * f64::from(i)).sin())).collect();
+        let level = vec![dvec2(-20.0, 7.0), dvec2(-5.0, 7.0)];
+        let curves = [Curve { lines: vec![wave.clone(), level.clone(), vec![dvec2(0.0, 0.0)]], width: 1.4 }, Curve { lines: vec![wave[..34].to_vec()], width: 0.0 }];
+        let places = Places::new(&curves);
+        let mut clear = 0;
+        for i in 0..6000 {
+            let (x, y) = (f64::from(i % 97) * 3.9 - 30.0, f64::from(i % 61) * 2.3 - 70.0);
+            let area = Area { left: x, top: y, right: x + 4.0, bottom: y + 6.0 };
+            let all = || curves.iter().flat_map(|c| c.lines.iter().flat_map(|l| l.windows(2)).map(|w| (area.grown(0.5 * c.width + GRAPH_GAP), w[0], w[1])));
+            assert_eq!(places.is_clear(&area), all().all(|(grown, a, b)| !grown.is_crossed(a, b)), "{area:?}");
+            let covered = all().map(|(grown, a, b)| grown.share_of(a, b) * a.distance(b)).sum::<f64>();
+            let least = |limit: f64| places.least_covered([(dvec2(x, y), area)].into_iter(), limit);
+            assert_eq!(least(f64::INFINITY), Some((covered, dvec2(x, y))), "{area:?}");
+            assert_eq!(least(covered), None);
+            assert_eq!(least(covered + 1e-9), Some((covered, dvec2(x, y))));
+            clear += usize::from(places.is_clear(&area));
+        }
+        assert!((1000..5000).contains(&clear), "{clear}");
     }
 
     #[test]

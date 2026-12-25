@@ -17,7 +17,8 @@
 //!   ends it: `sin x (x+1)` is a product. Only behind a number nobody can tell what that means
 //!   (`sin 2 (x+1)`), so the bracket is a mistake there. A root reaches over one factor (`√2x` is
 //!   `√2·x`).
-//! - `sin²(x)` is `(sin x)²`, `sin⁻¹(x)` the inverse function.
+//! - `sin²(x)` is `(sin x)²`, `sin⁻¹(x)` the inverse function. A letter that stands for -1 makes it the
+//!   power that it is for all its other values.
 //! - A `|` closes the innermost open `|` wherever that is possible.
 //! - A number never follows a factor without a sign: `x2` is a mistake, not `2x`.
 //! - A letter such as `a` stands for a number, which it gets in front of the term: `a=1.5|a*x^2`. Names win:
@@ -73,8 +74,9 @@ struct Parser<'a> {
     at: usize,
     program: Program,
     values: Values,
-    /// The letters so far, in the order in which they appeared.
+    /// The letters so far, in the order in which they appeared, and how often one was read.
     letters: Vec<Parameter>,
+    letters_read: usize,
     /// Letters stay what they are instead of becoming their values.
     keeps: bool,
     depth: usize,
@@ -105,7 +107,7 @@ impl Term {
         let mut lexer = Lexer::new(text);
         let (token, at) = lexer.next()?;
         let mut parser =
-            Parser { lexer, token, at, program: Program::default(), values: *values, letters: Vec::new(), keeps, depth: 0, open: 0, in_bars: false };
+            Parser { lexer, token, at, program: Program::default(), values: *values, letters: Vec::new(), letters_read: 0, keeps, depth: 0, open: 0, in_bars: false };
         let value = parser.sum()?;
         match parser.token {
             Token::End => Ok((Term::new(parser.program, value), parser.letters)),
@@ -264,6 +266,7 @@ impl Parser<'_> {
             }
             self.letters.push(letter);
         }
+        self.letters_read += 1;
         self.advance()?;
         let value = self.values.of(letter);
         Ok(if self.keeps { self.program.letter(letter, value) } else { self.program.constant(value) })
@@ -292,7 +295,7 @@ impl Parser<'_> {
     /// A function, or the logarithm to `base`, with its argument: `sin(x)`, `sin²(x)`, `ln 2x`.
     fn application(&mut self, function: Option<Function>, base: Option<f64>) -> Parsed<Ref> {
         self.advance()?;
-        let exponent_at = self.at;
+        let (exponent_at, letters_read) = (self.at, self.letters_read);
         let exponent = match self.token {
             Token::Raised { factor, x } => {
                 self.advance()?;
@@ -306,7 +309,9 @@ impl Parser<'_> {
         };
         let mut function = function.unwrap_or(Function::Ln);
         let mut exponent = exponent;
-        if exponent.and_then(|e| self.program.constant_value(e)) == Some(-1.0) {
+        // Only a -1 that is written means the inverse: with a letter that is pulled through -1, `sin^a(x)`
+        // stays the power it is beside it.
+        if letters_read == self.letters_read && exponent.and_then(|e| self.program.constant_value(e)) == Some(-1.0) {
             function = function.inverse().ok_or(TermError { fault: Fault::Unexpected, at: exponent_at })?;
             exponent = None;
         }
@@ -573,8 +578,9 @@ mod tests {
     /// Whatever a number does in a term, a letter that stands for it does the same to the last bit.
     #[test]
     fn letters_are_their_values() {
-        for (term, expected) in terms_and_values() {
-            // Every number becomes a letter. A name behind one would become part of another name.
+        // Every number becomes a letter, but for the -1 that means the inverse of a function: no letter does.
+        for (term, expected) in terms_and_values().into_iter().filter(|(term, _)| !term.contains("tan^-1")) {
+            // A name behind a letter would become part of another name.
             let (mut prefix, mut with_letters, mut numbers) = (String::new(), String::new(), String::new());
             let mut rest = term;
             let mut count = 0;
@@ -615,6 +621,13 @@ mod tests {
         assert_value("n=0.5|x^n", 0.7, 0.7f64.sqrt());
         assert_value("n=3|x^n", 0.7, 0.7 * 0.7 * 0.7);
         assert!(Term::parse("a=0|x/a").is_ok());
+        for sine in ["sin^(a)(x)", "sin^a(x)", "sin^(b*a)(x)", "sin^(b+a-1)(x)"] {
+            for (a, expected) in [("-1.001", 0.7f64.sin().powf(-1.001)), ("-1", 1.0 / 0.7f64.sin()), ("-0.999", 0.7f64.sin().powf(-0.999))] {
+                assert_value(&format!("a={a}|{sine}"), 0.7, expected);
+            }
+        }
+        assert_value("a=-1|ln^(a)(x)", 0.7, 1.0 / 0.7f64.ln());
+        assert_value("a=-1|a+sin^-1(x)", 0.7, 0.7f64.asin() - 1.0);
     }
 
     #[test]

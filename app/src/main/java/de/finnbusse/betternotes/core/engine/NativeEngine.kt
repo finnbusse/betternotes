@@ -1253,9 +1253,9 @@ object NativeEngine {
 
     // The letters a b c d k m n p q r s t stand for numbers in every term, as in `a*x^(2)+b`. All functions
     // here that take a term take their values in front of it, `a=1.5|b=-2|a*x^(2)+b`: each a letter, `=`,
-    // a number with a decimal point and a `|`, without spaces and in any order. A letter without a value
-    // counts 1, one that is not in the term does no harm. Only in the text of a plot (plotPreview,
-    // plotCommit, plotReplace) the values have lines of their own, `let a 1.5`.
+    // a number with a decimal point as Kotlin writes it (`5.0E-4` too) and a `|`, without spaces and in any
+    // order. A letter without a value counts 1, one that is not in the term does no harm. Only in the text
+    // of a plot (plotPreview, plotCommit, plotReplace) the values have lines of their own, `let a 1.5`.
 
     /**
      * Checks a term in x as it is typed (`0,5x^2 - 3x + 1`, `2sin(x)`, `|x|`, `√x`, `e^(-x²)`,
@@ -1300,7 +1300,9 @@ object NativeEngine {
      * so that a formula can be built from it: digits with a decimal comma, `x`, `e`, `π`, `+`, `-`,
      * `*`, `/`, `(`, `)`, `sqrt(…)`, `abs(…)` and the names of functions with their brackets (`sin(…)`).
      * Letters stay what they are and lose their values: `2ax` for `a=1.5|a*x^(2)+b`. So the text needs the
-     * same values in front to be drawn, and says the same whatever they are.
+     * same values in front to be drawn, and is the same whatever they are, also where it has no value
+     * itself (`a^(2)*x/abs(ax)` for `a=0|abs(a*x)`): it can be asked for once and stands while a slider is
+     * pulled.
      * Exponents stand in brackets (`x^(2)`, `e^(-x)`), behind a function they belong to its value
      * (`cos(x)^(2)`). Signs of multiplication are left out behind a number and before a bracket
      * where a book does so.
