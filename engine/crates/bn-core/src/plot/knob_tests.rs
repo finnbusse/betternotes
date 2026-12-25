@@ -924,3 +924,78 @@ fn a_text_that_says_nothing_is_no_slider() {
     other.copy_elements(&page, &sliders, &Affine::IDENTITY).expect("copied");
     assert!(knobs(&other).is_empty() && !slider_ids(&other).is_empty());
 }
+
+#[test]
+#[ignore = "benchmark: cargo test -p bn-core --release -- --ignored --nocapture bench"]
+fn bench_sliders() {
+    let time = |what: &str, times: usize, f: &mut dyn FnMut(usize)| {
+        let begin = std::time::Instant::now();
+        (0..times).for_each(&mut *f);
+        println!("{what}: {:.3} ms", begin.elapsed().as_secs_f64() * 1e3 / times as f64);
+    };
+    // Two functions, a derivative, a tangent, crosses, names, two sliders.
+    let whole = "let a 0.5\nlet b -2\ngraph ff1f1f1f 1.4 solid a*x^2+b\ngraph ff2563eb 1.4 solid a*sin(b*x)\nderivative ffd9483b 1.4 dashed a*x^2+b\n\
+        tangent ff1f1f1f 0.9 solid 1; a*x^2+b\nmark ff1f1f1f 1.1 1; a*x^2+b\nmark ff1f1f1f 1.1 0; a*x^2+b\nmark ff2563eb 1.1 2; a*sin(b*x)\n\
+        name ff1f1f1f f a*x^2+b\nname ff2563eb g a*sin(b*x)\nname ffd9483b f' a*x^2+b\n\
+        slider ff1f1f1f 1.4 a -3 3 1 480 100\nslider ff1f1f1f 1.4 b -3 3 1 480 142.52\nkeep h1@0 t1@0\n";
+    let with = |i: usize| whole.replace("let a 0.5", &format!("let a {}", (i % 600) as f64 / 100.0 - 3.0));
+    let all: Vec<String> = (0..600).map(|i| plot(&with(i))).collect();
+    let moved: Vec<String> = all.iter().map(|text| text.lines().filter(|line| !line.starts_with("axes")).map(|line| format!("{line}\n")).collect()).collect();
+    time("preview of a frame with axes", 600, &mut |i| drop(preview(&all[i]).expect("a picture")));
+    time("preview of a frame without axes", 600, &mut |i| drop(preview(&moved[i]).expect("a picture")));
+    let three = |i: usize| plot(&with(i)).replace("derivative", "graph ffd9483b 1.4 solid 1/(x-a)\nderivative");
+    time("preview of three functions with axes", 600, &mut |i| drop(preview(&three(i)).expect("a picture")));
+
+    let page = page_with("knob-bench", &all[350]);
+    let mut rng = crate::testutil::Rng(7);
+    let mut stroke = |page: &Page| {
+        let (x, y) = (rng.range(0.0, 500.0), rng.range(0.0, 700.0));
+        let samples = crate::testutil::line_samples(vec2(x, y), vec2(x + 20.0, y + 3.0), 0.7);
+        page.add_stroke(|id| Stroke::new(stroke_data(id, Brush::Ballpoint, 1.5, samples)));
+    };
+    for _ in 0..5000 {
+        stroke(&page);
+    }
+    time("a stroke and plotKnobs, 5,000 strokes and one plot", 50, &mut |_| {
+        stroke(&page);
+        assert_eq!(page.view().plot_knobs().len(), 22);
+    });
+    time("a stroke alone", 50, &mut |_| stroke(&page));
+    time("plotKnobs once more", 1000, &mut |_| assert_eq!(page.view().plot_knobs().len(), 22));
+    let place = Some(centre(&knob(&page, 'a')));
+    time("plotAt at a knob", 50, &mut |_| drop(page.plot_at(place, 0.0).expect("a plot")));
+    time("plotLift", 50, &mut |_| assert!(page.lift_plot(place, 0.0).is_some()));
+    let text = opened(&page, centre(&knob(&page, 'a')));
+    let other = text.replace("let a 0.5", "let a -1.5");
+    time("plotReplace", 50, &mut |i| {
+        page.lift_plot(Some(centre(&knob(&page, 'a'))), 0.0).expect("lifted");
+        assert!(page.replace_plot(if i % 2 == 0 { &other } else { &text }, 1).expect("replaced").0 > 0);
+    });
+
+    // As many strokes as that, all of them of plots with sliders: of different ones, and of copies of one.
+    for is_same in [false, true] {
+        let page = open_page(if is_same { "knob-bench-copies" } else { "knob-bench-many" });
+        let mut i = 0;
+        while page.view().elements.len() < 5000 {
+            let down = (i / 2) as f64 * 230.0;
+            let right = (i % 2) as f64 * 700.0;
+            let text = plot(&with(if is_same { 350 } else { 330 + i }));
+            let lines = text.lines().map(|line| {
+                let words: Vec<&str> = line.split(' ').collect();
+                let by = |k: usize, d: f64| (words[k].parse::<f64>().expect("a number") + d).to_string();
+                match words[0] {
+                    "origin" => format!("origin {} {}", by(1, right), by(2, down)),
+                    "area" => format!("area {} {} {} {}", by(1, right), by(2, down), by(3, right), by(4, down)),
+                    "slider" => format!("{} {} {}", words[..7].join(" "), by(7, right), by(8, down)),
+                    _ => line.to_owned(),
+                }
+            });
+            page.add_plot(&lines.collect::<Vec<_>>().join("\n"), 1).expect("plot");
+            i += 1;
+        }
+        let count = page.view().plot_knobs().len() / 11;
+        time(&format!("plotKnobs after a change, 5,000 strokes of {i} plots with {count} sliders"), 20, &mut |_| {
+            assert_eq!(super::knobs::find(&page.view().elements).len(), count);
+        });
+    }
+}

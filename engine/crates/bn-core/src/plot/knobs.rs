@@ -224,6 +224,14 @@ impl Drawing {
             if !is_near || piece.is_some_and(|piece| piece != line.piece) || !is_free(i) {
                 return None;
             }
+            // Usually it is all of the line.
+            if line.line.points.len() == trace.points.len() {
+                let distance = |(p, q): (&DVec2, &DVec2)| p.distance(place.back(*q));
+                let farthest = line.line.points.iter().zip(&trace.points).map(distance).fold(0.0, f64::max);
+                if farthest <= limit {
+                    return Some((farthest, Stretch { line: i, from: 0.0, to: line.line.length() }));
+                }
+            }
             let (mut farthest, mut from, mut to) = (0.0f64, f64::INFINITY, f64::NEG_INFINITY);
             for p in &trace.points {
                 let (distance, s) = line.line.nearest(place.back(*p), limit)?;
