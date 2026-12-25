@@ -272,8 +272,14 @@ fn write_numbers(places: &mut Places, numbers: &Numbers, height: f64) -> Vec<(i6
         }
     }
     for _ in writing.len()..MIN_NUMBERS {
-        let clearest = left_out.iter().enumerate().map(|(i, (_, text, at))| (i, places.clearest(text, *at, height)));
-        let Some((i, (_, at))) = clearest.min_by(|(_, (a, _)), (_, (b, _))| a.total_cmp(b)) else {
+        let mut clearest = None;
+        for (i, (_, text, at)) in left_out.iter().enumerate() {
+            let least = clearest.map_or(f64::INFINITY, |(_, (covered, _))| covered);
+            clearest = places.clearest(text, *at, height, least).map(|found| (i, found)).or(clearest);
+        }
+        // With other writing at all of them the first place of the first number is as good as any.
+        let first = || left_out.first().map(|(_, _, at)| (0, (0.0, at[0])));
+        let Some((i, (_, at))) = clearest.or_else(first) else {
             break;
         };
         let (k, text, _) = left_out.remove(i);
