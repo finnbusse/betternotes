@@ -103,10 +103,30 @@ class RoomCommitTest {
     /** The elements in the file of a page, or in its log, as the app finds them when it starts. */
     private fun onDisk(pageId: String): Int {
         val file = app.files.pageFile(docId, pageId)
-        val folder = File(app.context.cacheDir, "disk-${System.nanoTime()}").apply { mkdirs() }
-        file.parentFile!!.listFiles { f -> f.name.startsWith(file.name) }.orEmpty().forEach { it.copyTo(File(folder, it.name)) }
+        val folder = copyOfTheDisk(file)
         val handle = NativeEngine.pageOpen(File(folder, file.name).path)
         return NativeEngine.pageElementCount(handle, NativeEngine.KIND_ALL).also { NativeEngine.pageClose(handle) }
+    }
+
+    /**
+     * The files of a page as they are at one moment. The engine goes on writing and puts a new log in
+     * the place of the old one, so only a copy during which no file came, went or changed is a state
+     * the disk really had.
+     */
+    private fun copyOfTheDisk(file: File): File {
+        fun files() = file.parentFile!!.listFiles { f -> f.name.startsWith(file.name) }.orEmpty().sortedBy { it.name }
+        fun state() = files().map { Triple(it.name, it.length(), it.lastModified()) }
+        repeat(400) {
+            val before = state()
+            val folder = File(app.context.cacheDir, "disk-${System.nanoTime()}").apply { mkdirs() }
+            val whole = runCatching { files().forEach { it.copyTo(File(folder, it.name)) } }
+            val gone = whole.exceptionOrNull()
+            if (gone != null && gone !is IOException) throw gone
+            if (gone == null && state() == before) return folder
+            folder.deleteRecursively()
+            Thread.sleep(5)
+        }
+        error("the files of ${file.name} never stand still")
     }
 
     private fun bounds(page: EnginePage, ids: LongArray): FloatArray {
