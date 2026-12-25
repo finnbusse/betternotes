@@ -65,6 +65,13 @@ internal abstract class SplitTouchBase(motion: Float = 1f) : SplitMotionBase(mot
         }
     }
 
+    /** [frames] pass as on a device: for Compose and for the views, and each of them is drawn. */
+    protected fun pass(frames: Int) = repeat(frames) {
+        shot().recycle()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16))
+        frame()
+    }
+
     protected fun release(tool: Int = MotionEvent.TOOL_TYPE_FINGER) = touch(MotionEvent.ACTION_UP, at.x, at.y, tool)
 }
 
