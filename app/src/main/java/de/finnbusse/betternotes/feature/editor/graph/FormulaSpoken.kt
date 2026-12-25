@@ -29,6 +29,7 @@ internal fun Formula.spoken(resources: Resources, decimal: Char): String {
             words += number.toString()
             number.clear()
         }
+        if (isTimesBefore(i)) say(R.string.graph_key_times)
         when (sign) {
             is Sign.Plain -> when (sign.char) {
                 '+' -> say(R.string.graph_key_plus)

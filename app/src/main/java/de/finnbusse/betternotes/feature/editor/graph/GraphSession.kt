@@ -348,6 +348,17 @@ internal class GraphSession(
         return true
     }
 
+    /** Time has passed since the last sign: letters that could have become a name are what they are now. */
+    fun settle() {
+        val line = current
+        val formula = when (line) {
+            is GraphLine.Function -> line.formula
+            is GraphLine.Tangent -> line.formula
+            is GraphLine.Derivative -> return
+        }
+        if (formula.isNaming) edit(line, formula.settled())
+    }
+
     private fun removes(key: GraphKey, formula: Formula) = key == GraphKey.DELETE && formula.isEmpty
 
     /** A place on the x axis is a number: nothing in it may depend on x. */
@@ -632,7 +643,7 @@ internal class GraphSession(
     private fun fault(formula: Formula): LineState? {
         val found = engine.check(formula.term)
         val code = found and 0xFF
-        if (code == NativeEngine.PLOT_OK) return null
+        if (code == NativeEngine.PLOT_OK) return if (formula.isNaming) LineState.Unfinished else null
         val place = found ushr 8
         val signs = formula.signs
         val at = formula.signAt(place)
@@ -645,7 +656,7 @@ internal class GraphSession(
                 val alone = signs.indices.firstOrNull { signs[it] is Sign.Close && formula.partner(it) < 0 } ?: at
                 mistake(R.string.graph_mistake_bracket, of = alone..alone)
             }
-            NativeEngine.PLOT_NAME -> formula.nameFrom(at).let { mistake(R.string.graph_mistake_name, formula.text(it), of = it) }
+            NativeEngine.PLOT_NAME -> formula.wordAround(at).let { mistake(R.string.graph_mistake_name, formula.text(it), of = it) }
             NativeEngine.PLOT_NUMBER -> mistake(R.string.graph_mistake_number)
             NativeEngine.PLOT_TOO_DEEP -> mistake(R.string.graph_mistake_long)
             else -> {
@@ -670,6 +681,9 @@ internal class GraphSession(
 
     companion object {
         const val CENTIMETRE = 28.3465f
+
+        /** After so long without a sign the beginning of a name is a letter ([settle]). */
+        const val NAME_RESTS_MS = 400L
 
         /** With more signs than this a graph that was cancelled can be brought back. */
         const val WORTH_KEEPING = 3

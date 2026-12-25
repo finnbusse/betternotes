@@ -17,6 +17,9 @@ class FormulaTest {
 
     private fun write(text: String): Formula = text.fold(Formula.EMPTY) { formula, char -> formula.typed(char) ?: formula }
 
+    /** What a line of the table of letters says: the line, the text for the engine, and the line after one ⌫. */
+    private class Row(val keys: String, val shown: String, val term: String, val deleted: String)
+
     @Test
     fun keysWriteWhatAMathsBookShows() {
         for ((keys, shown) in KEY_TABLE) assertEquals(keys, shown, seen(type(keys)))
@@ -54,6 +57,7 @@ class FormulaTest {
             Triple("ln x", "ln(x)", "ln(x)"),
             Triple("x )", "x", "x"),
             Triple("π x", "πx", "πx"),
+            Triple("x sin x", "xsin(x)", "x*sin(x)"),
         )
         for ((keys, shown, term) in cases) {
             val formula = type(keys)
@@ -117,7 +121,7 @@ class FormulaTest {
         assertEquals(1, formula.openAt(formula.signs.lastIndex).size)
         assertEquals(0, formula.openAt(formula.signs.size).size)
         val outer = type("3 ( 2 | x + 1")
-        assertEquals("3(2abs(x+1))", outer.term)
+        assertEquals("3(2*abs(x+1))", outer.term)
         assertEquals(listOf(Sign.Open(Formula.BAR), Sign.Open("")), outer.openAt(outer.signs.size))
     }
 
@@ -162,10 +166,104 @@ class FormulaTest {
     fun aTermOfTheEngineBecomesTheSameFormula() {
         for (typed in listOf("x² − 3", "e xⁿ − 0 , 5 x", "2 xⁿ ( x + 1 )", "| x ) − 1", "√ x ) sin x ) x²", "( x + 1 ) x²")) {
             val formula = type(typed)
-            assertEquals(typed, seen(formula), seen(Formula.of(formula.term)))
+            assertEquals(typed, seen(formula), seen(Formula.reopened(formula.term)))
         }
         assertEquals("−0,5", seen(Formula.of("-0,5")))
         assertEquals("0,5", seen(Formula.of("0.5")))
+    }
+
+    @Test
+    fun theTimesBesideALetterIsWrittenAndDeletedWithTheSignBehindIt() {
+        val rows = listOf(
+            Row("a x²", "a·x{2}", "a*x^(2)", "a"),
+            Row("b x", "b·x", "b*x", "b"),
+            Row("a b", "a·b", "a*b", "a"),
+            Row("2 a", "2a", "2*a", "2"),
+            Row("a 2", "a·2", "a*2", "a"),
+            Row("x a", "x·a", "x*a", "x"),
+            Row("( x + 1 ) a", "(x+1)·a", "(x+1)*a", "(x+1)"),
+            Row("a (", "a·()", "a*()", "a"),
+            Row("a sin", "a·sin()", "a*sin()", "a"),
+            Row("2 sin", "2sin()", "2*sin()", "2"),
+            Row("a xⁿ 2", "a{2}", "a^(2)", "a{}"),
+            Row("k xⁿ x", "k{x}", "k^(x)", "k{}"),
+            Row("e xⁿ − k x", "e{−k·x}", "e^(-k*x)", "e{−k}"),
+            // and what follows from the same rule
+            Row("a xⁿ 2 + a xⁿ 2 xⁿ x", "a{2}+a{2}·x", "a^(2)+a^(2)*x", "a{2}+a{2}"),
+            Row("a √", "a·√()", "a*sqrt()", "a"),
+            Row("a |", "a·||", "a*abs()", "a"),
+            Row("a π", "a·π", "a*π", "a"),
+            Row("π a", "πa", "π*a", "π"),
+            Row("e a", "e·a", "e*a", "e"),
+            Row("a / b", "a/b", "a/b", "a/"),
+            Row("a − b", "a−b", "a-b", "a−"),
+        )
+        for (row in rows) {
+            val formula = type(row.keys)
+            assertEquals(row.keys, row.shown, seen(formula))
+            assertEquals(row.keys, row.term, formula.term)
+            assertEquals("${row.keys} ⌫", row.deleted, seen(formula.typed(GraphKey.DELETE)))
+        }
+    }
+
+    @Test
+    fun theCursorStandsBehindTheTimesNobodyHasTyped() {
+        val formula = type("a x")
+        assertEquals("a·x is two signs with three gaps", 2, formula.signs.size)
+        assertEquals("a·2x", seen(formula.at(1).typed(GraphKey.D2)))
+        assertEquals("a+x", seen(formula.at(1).typed(GraphKey.PLUS)))
+        assertEquals("the · goes with the letter in front of it too", "x", seen(formula.at(1).typed(GraphKey.DELETE)))
+        assertEquals("a·x", seen(type("a · x")))
+        assertEquals("a typed one is a sign", 3, type("a · x").signs.size)
+    }
+
+    @Test
+    fun theLettersAreCountedInTheOrderInWhichTheyAppear() {
+        assertEquals("", type("x² − e").letters)
+        assertEquals("ba", type("b x + a b").letters)
+        assertEquals("abcdkmnpqrst", type("a b c d k m n p q r s t").letters)
+    }
+
+    @Test
+    fun lettersTypedOneAfterTheOtherAreReadTogether() {
+        val cases = mapOf(
+            "tan" to "tan()", "a tan" to "a·tan()", "atan(" to "a·tan()", "asin(" to "a·sin()", "acos(x" to "a·cos(x)",
+            "arcsin" to "arcsin()", "arcsin(x)" to "arcsin(x)", "arccos(x)" to "arccos(x)", "arctan(" to "arctan()",
+            "sin^-1(x)" to "arcsin(x)", "tan^-1(" to "arctan()", "2cos^-1(x)+1" to "2arccos(x)+1",
+            "abs" to "||", "exp" to "exp()", "exp(" to "exp()", "sqrt" to "√()", "sqrt(2" to "√(2)",
+            "pi" to "π", "2pi" to "2π", "p" to "p", "t" to "t", "pq" to "p·q", "tt" to "t·t",
+            "sinhx" to "sinh(x)", "cosh(x)" to "cosh(x)", "tanh(x)" to "tanh(x)",
+            "log(x)" to "log(x)", "log10(x)" to "log10(x)", "ln(x)" to "ln(x)",
+            "ax^2+bx+c" to "a·x{2}+b·x+c", "a*x" to "a·x", "ab" to "a·b", "k^x" to "k{x}", "st" to "s·t",
+            "sin x" to "sin(x)", "ASIN(" to "a·sin()", "xsinx" to "xsin(x)", "xtanx" to "xtan(x)",
+        )
+        for ((typed, shown) in cases) assertEquals(typed, shown, seen(write(typed).settled()))
+        assertEquals("a and sin, not the inverse", "a*sin(x)", write("asin(x)").term)
+    }
+
+    @Test
+    fun aLetterThatBeginsANameIsNoneYet() {
+        for ((typed, isNaming) in listOf("t" to true, "ta" to true, "tan" to false, "tx" to false, "t+" to false, "t " to false, "a" to true, "ax" to false, "k" to false, "m" to false, "2s" to true, "kt" to true, "tk" to false)) {
+            assertEquals(typed, isNaming, write(typed).isNaming)
+        }
+        assertFalse("after a rest it is a letter", write("t").settled().isNaming)
+        assertEquals("nothing else changes", "k·t", seen(write("kt").settled()))
+        assertEquals("the name shows no · in it", "k·ta", seen(write("kta")))
+        assertEquals("t·a", seen(write("ta").settled()))
+        assertFalse("from the row of letters it is one at once", type("t").isNaming)
+        assertEquals("and never becomes a name", "t·a·n", seen(type("t a n")))
+        assertEquals("a slip in the middle of a name", "tan()", seen(write("tb").typed(GraphKey.DELETE).typed('a')!!.typed('n')!!))
+        assertFalse("what was typed after a tap elsewhere begins anew", write("ta").at(0).at(2).typed('n')!!.isNaming)
+    }
+
+    @Test
+    fun aFormulaComesBackAsItWas() {
+        for (typed in listOf("a x² + b x + c", "2 a sin b x", "2 · a", "x · sin x", "e xⁿ − k x ( x − 1", "| x ) + √ a", "π a / 2", "a xⁿ 2 xⁿ x")) {
+            val formula = type(typed)
+            assertEquals(typed, seen(formula), seen(Formula.reopened(formula.term)))
+            assertEquals(typed, formula, Formula.restored(formula.saved(), formula.cursor))
+        }
+        assertEquals("a term from elsewhere may call the inverse asin", listOf<Sign>(Sign.Open("asin")), Formula.of("asin(").signs)
     }
 
     /** Whatever is typed: no key throws, the engine takes the text or says what is missing, and it can all be deleted. */
@@ -199,6 +297,10 @@ class FormulaTest {
                 if (found == NativeEngine.PLOT_OK) complete++ else check("the engine points into the term", found ushr 8 <= formula.term.length)
             }
             formula = formula.at(formula.signs.size)
+            check("it can be saved in any state", Formula.restored(formula.saved(), formula.cursor) == formula)
+            if (NativeEngine.plotCheck(formula.term) == NativeEngine.PLOT_OK) {
+                check("it is the same when it is opened again", seen(Formula.reopened(formula.term)) == seen(formula))
+            }
             // an exponent that was entered by a tap is one more thing to go back out of
             if (jumps) typed += formula.signs.count { it == Sign.Up }
             repeat(typed) { formula = formula.typed(GraphKey.DELETE) }

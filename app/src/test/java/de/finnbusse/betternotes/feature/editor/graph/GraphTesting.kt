@@ -14,7 +14,7 @@ internal val KEYS = mapOf(
     "+" to GraphKey.PLUS, "−" to GraphKey.MINUS, "·" to GraphKey.TIMES, "/" to GraphKey.OVER,
     "0" to GraphKey.D0, "1" to GraphKey.D1, "2" to GraphKey.D2, "3" to GraphKey.D3, "4" to GraphKey.D4,
     "5" to GraphKey.D5, "6" to GraphKey.D6, "7" to GraphKey.D7, "8" to GraphKey.D8, "9" to GraphKey.D9,
-)
+) + Formula.LETTERS.associate { it.toString() to GraphKey.of(it) }
 
 internal fun keys(text: String): List<GraphKey> = text.split(' ').filter { it.isNotEmpty() }.map { KEYS.getValue(it) }
 
@@ -37,10 +37,11 @@ internal val KEY_TABLE = listOf(
     "| x ) − 1" to "|x|−1",
 )
 
-/** The formula as it is seen, with exponents in `{ }` and the brackets the card adds. */
+/** The formula as it is seen, with exponents in `{ }` and the brackets and the · nobody has typed. */
 internal fun seen(formula: Formula) = buildString {
     fun close(open: List<Sign.Open>) = open.forEach { append(if (it.name == Formula.BAR) "|" else ")") }
     formula.signs.forEachIndexed { i, sign ->
+        if (formula.isTimesBefore(i)) append('·')
         when (sign) {
             is Sign.Plain -> append(sign.char)
             is Sign.Open -> append(if (sign.name == Formula.BAR) "|" else "${sign.name}(")

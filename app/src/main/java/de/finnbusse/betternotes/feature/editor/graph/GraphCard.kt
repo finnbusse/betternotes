@@ -51,6 +51,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -103,6 +104,8 @@ import de.finnbusse.betternotes.feature.editor.chrome.ConnectedChoice
 import de.finnbusse.betternotes.feature.editor.chrome.colorToHex
 import de.finnbusse.betternotes.feature.editor.chrome.rememberChromeHaptics
 import de.finnbusse.betternotes.feature.editor.chrome.rememberLastNonNull
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 
 /**
  * What the card shows beside its [session]: the second level with the units, or the colours of a
@@ -292,6 +295,12 @@ internal fun BoxScope.GraphCardHost(card: GraphCardState?, place: GraphCardPlace
 @Composable
 internal fun GraphCard(card: GraphCardState, place: GraphCardPlace, onInsert: () -> Unit, onCancel: () -> Unit, modifier: Modifier = Modifier) {
     val title = stringResource(R.string.graph_axes_title)
+    LaunchedEffect(card) {
+        snapshotFlow { card.session.typedSigns }.collectLatest {
+            delay(GraphSession.NAME_RESTS_MS)
+            card.session.settle()
+        }
+    }
     BnFloatingSurface(modifier.width(place.width).semantics { paneTitle = title }, ChromeDefaults.PopoverShape) {
         val density = LocalDensity.current
         val largest = if (place.width < RoomForLargeType) 1f else LARGEST_TYPE

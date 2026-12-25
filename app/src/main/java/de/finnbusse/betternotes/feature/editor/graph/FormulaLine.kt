@@ -223,18 +223,21 @@ internal class SetFormula(
         var em = size
         var raise = 0f
         for (i in signs.indices) {
+            // the · that comes with a sign stands in front of its gap
+            if (formula.isTimesBefore(i)) times(em, raise)
             gaps[i] = x
             levels[i] = level
             when (val sign = signs[i]) {
                 is Sign.Plain -> when (val char = sign.char) {
-                    'x', 'e' -> put(char.toString(), FormulaType.Face.ITALIC, em, raise)
+                    'x', 'e', in Formula.LETTERS -> put(char.toString(), FormulaType.Face.ITALIC, em, raise)
                     'π' -> put("π", FormulaType.Face.PI, em, raise)
                     ',' -> put(decimal.toString(), FormulaType.Face.UPRIGHT, em, raise)
-                    '+', '−', '·' -> {
+                    '·' -> times(em, raise)
+                    '+', '−' -> {
                         val before = signs.getOrNull(i - 1)
                         // the sign of a number or a term stands close to it
-                        val alone = char != '·' && (before == null || before == Sign.Up || before is Sign.Open || Formula.isOperator(before))
-                        val space = em * if (alone) 0f else if (char == '·') TIMES_SPACE else if (level > 0) SPACE_RAISED else SPACE
+                        val alone = before == null || before == Sign.Up || before is Sign.Open || Formula.isOperator(before)
+                        val space = em * if (alone) 0f else if (level > 0) SPACE_RAISED else SPACE
                         x += space
                         put(char.toString(), FormulaType.Face.UPRIGHT, em, raise)
                         x += space
@@ -260,6 +263,12 @@ internal class SetFormula(
         gaps[signs.size] = x
         levels[signs.size] = 0
         missing(formula.openAt(signs.size), em, raise)
+    }
+
+    private fun times(em: Float, raise: Float) {
+        x += em * TIMES_SPACE
+        put("·", FormulaType.Face.UPRIGHT, em, raise)
+        x += em * TIMES_SPACE
     }
 
     private fun open(name: String, em: Float, raise: Float) {
@@ -363,7 +372,7 @@ internal fun FormulaLine(
     onTap: ((gap: Int) -> Unit)? = null,
 ) {
     val room = with(type.density) { width.toPx() }
-    val set = remember(type, lead, formula?.signs, decimal, room, size, least, cursor) {
+    val set = remember(type, lead, formula?.signs, formula?.isNaming, decimal, room, size, least, cursor) {
         with(type.density) {
             var set = SetFormula(type, size.sp.toPx(), lead, formula, decimal, cursor)
             var sp = size
