@@ -6,16 +6,18 @@
 //! lies on the drawing is the slider, wherever it has been moved and however long it has been made. A
 //! slider whose parts have been torn from each other, and one without its plot, is ordinary ink.
 
+use std::cell::OnceCell;
 use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
-use super::draw::NAME_WIDTH;
-use super::ink::{crossings, points, without, Crossing, Stretch, Track, AROUND, CLOSE, ROUNDED};
+use super::draw::{parts, NAME_WIDTH};
+use super::ink::{crossings, points, without, Crossing, Stretch, Track, AROUND, CLOSE, ROUNDED, STRAY};
 use super::letters::Parameter;
 use super::link::{is_linked, Link, Piece};
 use super::memory::{agrees, carries, spec_of, words, Index};
 use super::slider::{Slider, CM, KNOB_WIDTH, RADIUS};
-use super::spec::{is_stretch, Frame, Ink, Key, Spec};
+use super::spec::{is_stretch, Frame, Graph, Ink, Key, Spec};
 use crate::geom::{dvec2, DVec2, Rect, Vec2};
 use crate::model::{ElementList, StrokeData};
 
@@ -41,6 +43,12 @@ const TORN_RING: f64 = 0.25;
 const BESIDE: f32 = 2.0;
 /// Where the slider lies as remembered, up to this, it is there to the last digit, in pt.
 const EXACT: f64 = 0.02;
+/// Axes show a text when so much ink that carries it lies where the text draws something, in pt.
+const LEAST_SHOWN: f64 = 10.0;
+/// Places along a stroke at which it is compared with a graph, ...
+const GRAPH_LOOKS: usize = 5;
+/// ... and by how much of it the thickness may be another one when it is as thick as that.
+const OTHER_THICKNESS: f32 = 0.1;
 /// Copies made together lie alike up to this, in pt.
 const ALIKE: f64 = 0.05;
 /// Four times as much as a coordinate is usually off after it has been rounded, in pt.
@@ -52,8 +60,8 @@ pub(crate) struct Knob {
     /// Where it is, in the colour it has now, and what has been rubbed out of its line.
     pub(super) slider: Slider,
     pub(super) value: f64,
-    /// The checksum of the text of its plot, and the places of the arrows of that on the page.
-    pub(super) sum: u32,
+    /// The text of its plot, and the places of the arrows of that on the page.
+    pub(super) text: Arc<str>,
     pub(super) axes: (usize, usize),
     /// Its strokes from the bottom to the top: their places on the page and what they are.
     pub(super) strokes: Vec<(usize, Key)>,
@@ -164,6 +172,12 @@ impl Place {
     /// How much longer lengths are that have no direction.
     fn scale(&self) -> f64 {
         (self.stretch.x * self.stretch.y).sqrt()
+    }
+
+    /// An area of the drawing on the page.
+    fn covers(&self, area: &Rect) -> Rect {
+        let corner = |x: f32, y: f32| self.on_page(dvec2(f64::from(x), f64::from(y))).rounded();
+        Rect::from_points([corner(area.l, area.t), corner(area.r, area.b)])
     }
 
     /// An area of the page in the drawing.
@@ -289,9 +303,9 @@ impl Group<'_> {
     fn copy(&self, place: Place, is_used: &[bool], looks: &mut usize) -> Copy {
         let mut left: Vec<f64> = self.drawing.lines.iter().map(|line| line.line.length() * (1.0 + LONGER.0) + LONGER.1).collect();
         let mut copy = Copy { place, lines: Vec::new() };
-        let area = self.drawing.bounds.inflate(BESIDE);
+        let area = place.covers(&self.drawing.bounds.inflate(BESIDE));
         for (i, (trace, piece)) in self.traces.iter().enumerate().filter(|(i, _)| !is_used[*i]) {
-            if *looks == 0 || !place.area(&trace.bounds).intersects(&area) {
+            if *looks == 0 || !trace.bounds.intersects(&area) {
                 continue;
             }
             *looks -= 1;
@@ -369,10 +383,10 @@ impl Group<'_> {
         let mut is_known = vec![false; self.traces.len()];
         let known = copies.iter().filter(|other| std::ptr::eq(*other, copy) || is_slider(other));
         known.flat_map(|copy| &copy.lines).for_each(|line| is_known[line.trace] = true);
-        let area = self.drawing.bounds.inflate(BESIDE);
+        let area = copy.place.covers(&self.drawing.bounds.inflate(BESIDE));
         let mut beside: HashMap<Piece, f64> = HashMap::new();
         for ((trace, piece), _) in self.traces.iter().zip(&is_known).filter(|(_, is_known)| !**is_known) {
-            if copy.place.area(&trace.bounds).intersects(&area) {
+            if trace.bounds.intersects(&area) {
                 *beside.entry(*piece).or_default() += trace.length(&copy.place);
             }
         }
@@ -384,7 +398,7 @@ impl Group<'_> {
     }
 
     /// The slider with what has been rubbed out of it, for this plot.
-    fn knob(&self, copy: &Copy, plot: &Plot, sum: u32) -> Knob {
+    fn knob(&self, copy: &Copy, plot: &Plot, text: &Text) -> Knob {
         let drawing = &self.drawing;
         let drawn = &drawing.slider;
         let size = dvec2(f64::from(drawing.bounds.r - drawing.bounds.l), f64::from(drawing.bounds.b - drawing.bounds.t));
@@ -412,15 +426,11 @@ impl Group<'_> {
             gaps: self.gaps(copy),
             ..drawn.clone()
         };
-        let corners = |area: Rect| {
-            let corner = |x: f32, y: f32| copy.place.on_page(dvec2(f64::from(x), f64::from(y))).rounded();
-            Rect::from_points([corner(area.l, area.t), corner(area.r, area.b)])
-        };
         Knob {
-            name: there(Key::Value(drawn.letter)).next().map(|_| corners(drawing.name)),
+            name: there(Key::Value(drawn.letter)).next().map(|_| copy.place.covers(&drawing.name)),
             slider,
             value: drawing.value,
-            sum,
+            text: text.text.clone(),
             axes: plot.axes,
             strokes: copy.lines.iter().map(|line| (self.trace(line).index, drawing.lines[line.on.line].key)).collect(),
             without: Vec::new(),
@@ -443,7 +453,7 @@ impl Group<'_> {
     }
 }
 
-/// Axes on the page with ink that carries the text of a plot.
+/// Axes on the page in which a text shows a plot.
 struct Plot {
     axes: (usize, usize),
     frame: Frame,
@@ -452,20 +462,190 @@ struct Plot {
     created_ms: i64,
 }
 
-/// All plots on the page that show this text.
-fn plots(crossings: &[Crossing], frame: &Frame, ink: &[Rect], elements: &ElementList) -> Vec<Plot> {
-    let has_ink = |axes: &Crossing| {
-        let area = axes.area(AROUND);
-        ink.iter().any(|bounds| area.contains(Vec2 { x: bounds.l, y: bounds.t }) && area.contains(Vec2 { x: bounds.r, y: bounds.b }))
-    };
-    let mut fitting: Vec<(&Crossing, Frame)> = crossings.iter().filter_map(|axes| Some((axes, axes.frame(frame)?))).filter(|(axes, _)| has_ink(axes)).collect();
-    // Arrows that were drawn together before those that only cross.
-    fitting.sort_by_key(|(axes, _)| axes.x.abs_diff(axes.y));
-    let mut plots: Vec<Plot> = Vec::new();
-    for (axes, frame) in fitting {
-        if !plots.iter().any(|plot| plot.axes.0 == axes.x || plot.axes.1 == axes.y) {
-            let [x, y] = [axes.x, axes.y].map(|i| &elements[i]);
-            plots.push(Plot { axes: (axes.x, axes.y), frame, id: x.id().max(y.id()), created_ms: y.created_ms() });
+/// A stroke on the page that carries a text.
+struct Written<'a> {
+    /// Its place on the page.
+    index: usize,
+    stroke: &'a StrokeData,
+    bounds: Rect,
+}
+
+impl Written<'_> {
+    fn length(&self) -> f64 {
+        self.stroke.samples.windows(2).map(|w| f64::from(w[0].pos().distance(w[1].pos()))).sum()
+    }
+}
+
+/// A text on the page.
+struct Text<'a> {
+    text: Arc<str>,
+    sum: u32,
+    spec: Spec,
+    /// The strokes that carry it.
+    ink: Vec<Written<'a>>,
+    /// All its lines with the origin of the axes at 0, drawn when somebody asks for them.
+    lines: OnceCell<Vec<(Key, Track)>>,
+}
+
+/// Axes in which a text may show a plot, and what of its ink lies there where it belongs.
+struct Fit<'a> {
+    axes: &'a Crossing,
+    frame: Frame,
+    area: Rect,
+    /// Length of the ink that lies on the plot, and of that which is around but lies on nothing.
+    shown: f64,
+    stray: f64,
+    /// The graphs without ink.
+    is_missing: Vec<bool>,
+    /// Whether they are the axes of a plot with this text.
+    is_own: bool,
+}
+
+impl Fit<'_> {
+    fn has_around(&self, bounds: &Rect) -> bool {
+        self.area.contains(Vec2 { x: bounds.l, y: bounds.t }) && self.area.contains(Vec2 { x: bounds.r, y: bounds.b })
+    }
+
+    /// How far above the axes a stroke comes in the order of the page. Below them it is not theirs, unless
+    /// there are no others.
+    fn way_to(&self, index: usize) -> [usize; 2] {
+        let Crossing { x, y, .. } = *self.axes;
+        [x.max(y), x.min(y)].map(|arrow| index.checked_sub(arrow).unwrap_or(usize::MAX))
+    }
+
+    /// Whether the ink shows the plot: enough lies where it belongs, and no graph has been moved away.
+    fn is_plot(&self) -> bool {
+        let scale = self.frame.scale();
+        self.shown >= LEAST_SHOWN * scale && (self.stray <= STRAY * scale || !self.is_missing.contains(&true))
+    }
+}
+
+impl<'a> Text<'a> {
+    /// The text with this checksum. `places` are those of the strokes of the index on the page.
+    fn new(sum: u32, index: &Index<'a>, places: &[usize]) -> Option<Text<'a>> {
+        let text = index.text(sum)?;
+        let spec = spec_of(&text)?;
+        let words = words(&text);
+        let written = |n: usize| Written { index: places[n], stroke: index.stroke(n), bounds: index.stroke(n).path_bounds() };
+        let ink = index.numbers(sum).filter(|n| agrees(index.stroke(*n), &words)).map(written).collect();
+        Some(Text { text: text.into(), sum, spec, ink, lines: OnceCell::new() })
+    }
+
+    /// All axes that are as large as those of the text, with the ink that lies on its graphs there and
+    /// is as thick as they are.
+    fn fits<'b>(&self, crossings: &'b [Crossing]) -> Vec<Fit<'b>> {
+        let fit = |axes: &'b Crossing| {
+            let frame = axes.frame(&self.spec.frame)?;
+            Some(Fit { axes, frame, area: axes.area(AROUND), shown: 0.0, stray: 0.0, is_missing: Vec::new(), is_own: false })
+        };
+        let mut fits: Vec<Fit> = crossings.iter().filter_map(fit).collect();
+        self.weigh(&mut fits, &vec![true; self.spec.graphs.len()], |frame, stroke| {
+            let is_like = |graph: &Graph| (stroke.width / (graph.ink.width * frame.scale() as f32) - 1.0).abs() < OTHER_THICKNESS;
+            self.graphs_at(frame, stroke, is_like)
+        });
+        fits
+    }
+
+    /// Finds out what of the ink lies where the text draws something, in all of these axes.
+    fn compare(&self, fits: &mut [Fit]) {
+        let is_drawn = |i: usize| self.lines().iter().any(|(key, _)| *key == Key::Curve(i));
+        let is_missing: Vec<bool> = (0..self.spec.graphs.len()).map(is_drawn).collect();
+        self.weigh(fits, &is_missing, |frame, stroke| self.graphs_at(frame, stroke, |_| true).or_else(|| self.part_at(frame, stroke)));
+    }
+
+    /// Gives each stroke to the axes in which it lies on something. When there are several, it is the ones
+    /// right below it: they were drawn with it. `lies_on` says on what: some graphs, or none of them.
+    fn weigh(&self, fits: &mut [Fit], is_missing: &[bool], lies_on: impl Fn(&Frame, &StrokeData) -> Option<Vec<usize>>) {
+        for fit in fits.iter_mut() {
+            (fit.shown, fit.stray, fit.is_missing) = (0.0, 0.0, is_missing.to_vec());
+        }
+        for written in &self.ink {
+            let around = fits.iter().enumerate().filter(|(_, fit)| fit.has_around(&written.bounds));
+            let on = around.filter_map(|(i, fit)| Some((fit.way_to(written.index), i, lies_on(&fit.frame, written.stroke)?)));
+            match on.min() {
+                Some((_, i, graphs)) => {
+                    fits[i].shown += written.length();
+                    graphs.into_iter().for_each(|graph| fits[i].is_missing[graph] = false);
+                }
+                None => fits.iter_mut().filter(|fit| fit.has_around(&written.bounds)).for_each(|fit| fit.stray += written.length()),
+            }
+        }
+    }
+
+    /// The graphs among those that `may` be it on which the stroke lies in this frame, by a few of its points.
+    fn graphs_at(&self, frame: &Frame, stroke: &StrokeData, may: impl Fn(&Graph) -> bool) -> Option<Vec<usize>> {
+        let place = Place::of(frame);
+        let near = CLOSE * place.scale().min(1.0) / place.scale();
+        let last = stroke.samples.len() - 1;
+        let is_on = |graph: &Graph| {
+            let mut term = graph.function.term.evaluator();
+            (0..GRAPH_LOOKS.min(last + 1)).all(|i| {
+                let p = stroke.samples[i * last / (GRAPH_LOOKS - 1).min(last).max(1)].pos();
+                let p = place.back(dvec2(f64::from(p.x), f64::from(p.y)));
+                let heights = [p.x - near, p.x, p.x + near].map(|x| -term.at(x / frame.tick.x * frame.unit.x) / frame.unit.y * frame.tick.y);
+                let (top, bottom) = heights.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(top, bottom), y| (top.min(*y), bottom.max(*y)));
+                (top - near..=bottom + near).contains(&p.y)
+            })
+        };
+        let graphs: Vec<usize> = self.spec.graphs.iter().enumerate().filter(|(_, graph)| may(graph) && is_on(graph)).map(|(i, _)| i).collect();
+        (!graphs.is_empty()).then_some(graphs)
+    }
+
+    fn lines(&self) -> &[(Key, Track)] {
+        self.lines.get_or_init(|| {
+            let bare = Spec { sliders: Vec::new(), ..self.spec.clone() };
+            let drawn = parts(&bare).unwrap_or_default();
+            let lines = drawn.into_iter().flat_map(|part| {
+                let strokes: Vec<Vec<DVec2>> = part.strokes.iter().filter(|stroke| stroke.shape.is_none()).map(points).collect();
+                part.lines.into_iter().chain(strokes).filter(|line| line.len() > 1).map(move |line| (part.key, Track::new(line)))
+            });
+            lines.collect()
+        })
+    }
+
+    /// The part of the drawing on which all of the stroke lies in this frame, when it is a graph.
+    fn part_at(&self, frame: &Frame, stroke: &StrokeData) -> Option<Vec<usize>> {
+        let place = Place::of(frame);
+        let near = CLOSE * place.scale().min(1.0) / place.scale();
+        let points: Vec<DVec2> = points(stroke).into_iter().map(|p| place.back(p)).collect();
+        let (key, _) = self.lines().iter().find(|(_, line)| points.iter().all(|p| line.nearest(*p, near).is_some()))?;
+        Some(if let Key::Curve(i) = key { vec![*i] } else { Vec::new() })
+    }
+}
+
+/// The plots on the page that show the texts. Every arrow belongs to one of them, to the one of which the
+/// most ink lies in its axes. Where all graphs have ink nothing has to be drawn to know that.
+fn plots(crossings: &[Crossing], texts: &[Text], elements: &ElementList, has_rival: impl Fn(&Fit) -> bool) -> Vec<Vec<Plot>> {
+    let mut plots: Vec<Vec<Plot>> = texts.iter().map(|_| Vec::new()).collect();
+    let mut used: HashSet<usize> = HashSet::new();
+    let mut fits: Vec<Vec<Fit>> = texts.iter().map(|text| text.fits(crossings)).collect();
+    for is_drawn in [false, true] {
+        if is_drawn {
+            for (text, fits) in texts.iter().zip(&mut fits) {
+                let is_open = |fit: &Fit| !fit.is_own && text.ink.iter().any(|written| fit.has_around(&written.bounds));
+                if fits.iter().any(is_open) {
+                    text.compare(fits);
+                }
+            }
+        }
+        let is_plot = |fit: &Fit| !fit.is_own && fit.is_plot() && (is_drawn || !fit.is_missing.contains(&true));
+        let mut found: Vec<(f64, usize, usize)> = Vec::new();
+        for (t, fits) in fits.iter().enumerate() {
+            found.extend(fits.iter().enumerate().filter(|(_, fit)| is_plot(fit)).map(|(i, fit)| (fit.shown, t, i)));
+        }
+        found.sort_by(|a, b| b.0.total_cmp(&a.0));
+        for (_, t, i) in found {
+            let Crossing { x, y, .. } = *fits[t][i].axes;
+            if !used.contains(&x) && !used.contains(&y) {
+                used.extend([x, y]);
+                if !has_rival(&fits[t][i]) {
+                    fits[t][i].is_own = true;
+                    plots[t].push(Plot { axes: (x, y), frame: fits[t][i].frame, id: elements[x].id().max(elements[y].id()), created_ms: elements[y].created_ms() });
+                }
+            }
+        }
+        for fits in &mut fits {
+            fits.retain(|fit| fit.is_own || !used.contains(&fit.axes.x) && !used.contains(&fit.axes.y));
         }
     }
     plots
@@ -530,25 +710,33 @@ pub(super) fn find(elements: &ElementList) -> Vec<Knob> {
         return Vec::new();
     };
 
-    let index = Index::new(strokes.iter().map(|(_, stroke)| *stroke).filter(|stroke| carries(stroke)).collect());
+    let (places, carrying): (Vec<usize>, Vec<&StrokeData>) = strokes.iter().filter(|(_, stroke)| carries(stroke)).copied().unzip();
+    let index = Index::new(carrying);
+    let mut seen = HashSet::new();
+    let sums = sums.into_iter().rev().filter(|sum| seen.insert(*sum) && index.numbers(*sum).next().is_some()).take(MAX_PLOTS);
+    let texts: Vec<Text> = sums.filter_map(|sum| Text::new(sum, &index, &places)).collect();
+    // Axes may belong to a plot without sliders: the ink right above them says to which one.
+    let has_rival = |fit: &Fit| {
+        let above = places.partition_point(|place| *place < fit.axes.x.max(fit.axes.y));
+        let sum = (above < places.len()).then(|| index.sum(above).whole()).flatten().filter(|sum| !texts.iter().any(|text| text.sum == *sum));
+        sum.and_then(|sum| Text::new(sum, &index, &places)).is_some_and(|other| {
+            let mut fits = other.fits(std::slice::from_ref(fit.axes));
+            other.compare(&mut fits);
+            fits.iter().any(|rival| rival.is_plot() && rival.shown > fit.shown)
+        })
+    };
     let mut groups: Vec<Group> = Vec::new();
     let mut found: Vec<(Knob, usize, Place)> = Vec::new();
     let mut looks = MAX_LOOKS;
-    let mut seen = HashSet::new();
-    for sum in sums.into_iter().rev().filter(|sum| seen.insert(*sum) && index.with(*sum).next().is_some()).take(MAX_PLOTS) {
-        let Some((spec, words)) = index.text(sum).and_then(|text| Some((spec_of(&text)?, words(&text)))) else {
-            continue;
-        };
-        let ink: Vec<Rect> = index.with(sum).filter(|stroke| agrees(stroke, &words)).map(StrokeData::path_bounds).collect();
-        let plots = plots(&crossings, &spec.frame, &ink, elements);
-        for slider in spec.sliders.iter().filter(|_| !plots.is_empty()) {
-            let Some(traces) = linked.remove(&(sum, slider.letter)) else {
+    for (text, plots) in texts.iter().zip(plots(&crossings, &texts, elements, has_rival)) {
+        for slider in text.spec.sliders.iter().filter(|_| !plots.is_empty()) {
+            let Some(traces) = linked.remove(&(text.sum, slider.letter)) else {
                 continue;
             };
-            let group = Group { traces, drawing: Drawing::new(&spec, slider) };
+            let group = Group { traces, drawing: Drawing::new(&text.spec, slider) };
             let copies = group.copies(&plots, &mut looks);
             let pairs = pairs(&group, &plots, &copies, elements);
-            found.extend(pairs.into_iter().map(|(plot, copy)| (group.knob(&copies[copy], &plots[plot], sum), groups.len(), copies[copy].place)));
+            found.extend(pairs.into_iter().map(|(plot, copy)| (group.knob(&copies[copy], &plots[plot], text), groups.len(), copies[copy].place)));
             groups.push(group);
         }
     }

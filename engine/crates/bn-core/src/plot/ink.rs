@@ -13,14 +13,14 @@ use super::digits;
 use super::expr::Term;
 use super::draw::{parts, Part, NAME_WIDTH};
 use super::knobs::Knob;
-use super::memory::{self, agrees, carries, spec_of};
+use super::memory::{self, carries, spec_of, Index};
 use super::places::name_places;
 use super::read::Span;
 use super::slider::Slider;
 use super::special;
 use super::spec::{Frame, Ink, Key, Kind, Name, Side, Spec};
 use crate::geom::{dvec2, DVec2, Rect, Vec2};
-use crate::model::{ElementList, ShapeKind, StrokeData, STROKE_EXACT_COLOR};
+use crate::model::{ElementList, ShapeKind, StrokeData, STROKE_CUT_END, STROKE_CUT_START, STROKE_EXACT_COLOR};
 use crate::page::PageView;
 
 /// A line belongs to a part of the plot when it is nowhere farther away from it than this, in pt, ...
@@ -40,7 +40,7 @@ pub(super) const ROUNDED: f64 = 0.04;
 /// How far around the axes something of the plot may be, in pt: the names of its graphs.
 pub(super) const AROUND: f64 = 22.0;
 /// More ink than this that remembers the plot but lies beside it is a graph that has been moved, in pt.
-const STRAY: f64 = 40.0;
+pub(super) const STRAY: f64 = 40.0;
 /// Pieces of a graph that are shorter are not missed, in pt, ...
 const LEAST_GAP: f64 = 0.3;
 /// ... and the ends of what is there are as exact as this.
@@ -202,7 +202,7 @@ struct Line<'a> {
     length: f64,
     /// Places along it at which it is compared.
     looks: Vec<DVec2>,
-    /// The texts whose words it carries.
+    /// The texts to which it may belong.
     texts: Vec<usize>,
 }
 
@@ -240,10 +240,14 @@ impl<'a> Line<'a> {
         Line { index, stroke, length, looks, texts: Vec::new() }
     }
 
-    /// Whether it may be a part of the plot with this text: it carries its words, or it carries none at
-    /// all because an eraser was at both of its ends.
+    /// Whether it may be a part of the plot with this text, whose words it should carry.
     fn is_of(&self, text: usize) -> bool {
-        self.texts.contains(&text) || self.texts.is_empty() && self.stroke.samples.len() <= CUT_POINTS
+        self.texts.contains(&text)
+    }
+
+    /// Whether so little is left of it that an eraser may have taken all its words.
+    fn is_scrap(&self) -> bool {
+        self.stroke.samples.len() <= CUT_POINTS && self.stroke.flags & (STROKE_CUT_START | STROKE_CUT_END) != 0
     }
 }
 
@@ -488,15 +492,14 @@ pub(super) fn find(view: &PageView, wanted: &Wanted) -> Option<Found> {
 
     // The ink around them, what it says, and all axes in it that fit to that.
     let around = near.iter().fold(Rect::EMPTY, |area, axes| area.union(&axes.area(2.0 * AROUND)));
-    let mut lines: Vec<Line> = strokes
-        .iter()
-        .filter(|(_, stroke)| carries(stroke) && stroke.samples.iter().all(|s| around.contains(s.pos())))
-        .map(|(i, stroke)| Line::new(*i, stroke))
-        .collect();
-    let texts = memory::texts(&lines.iter().map(|line| line.stroke).collect::<Vec<_>>());
-    let words: Vec<Vec<u16>> = texts.iter().map(|text| memory::words(text)).collect();
-    for line in &mut lines {
-        line.texts = (0..words.len()).filter(|i| agrees(line.stroke, &words[*i])).collect();
+    let (places, carrying): (Vec<usize>, Vec<&StrokeData>) = strokes.iter().filter(|(_, stroke)| carries(stroke)).copied().unzip();
+    let index = Index::new(carrying);
+    let numbers: Vec<usize> = (0..places.len()).filter(|n| index.stroke(*n).samples.iter().all(|s| around.contains(s.pos()))).collect();
+    let mut lines: Vec<Line> = numbers.iter().map(|n| Line::new(places[*n], index.stroke(*n))).collect();
+    let texts = index.texts(&numbers);
+    let words: Vec<(u32, Vec<u16>)> = texts.iter().map(|text| (memory::sum(text), memory::words(text))).collect();
+    for (line, n) in lines.iter_mut().zip(&numbers) {
+        line.texts = index.sum(*n).texts_of(line.stroke, line.is_scrap(), &words);
     }
     let remembered: Vec<(usize, Spec)> = texts.iter().enumerate().filter_map(|(i, text)| Some((i, spec_of(text)?))).collect();
     let mut systems: Vec<System> = Vec::new();
@@ -517,19 +520,18 @@ pub(super) fn find(view: &PageView, wanted: &Wanted) -> Option<Found> {
             systems.extend(System::new(*axes, spec, text, &lines).filter(|system| system.length > 0.0));
         }
     }
-    each_arrow_once(&mut systems, &lines);
+    let own = |system: &System| -> Vec<&Knob> {
+        knobs.iter().filter(|knob| knob.axes == (system.axes.x, system.axes.y) && *knob.text == texts[system.text]).collect()
+    };
+    each_arrow_once(&mut systems, &lines, &|system| !own(system).is_empty());
     each_line_once(&mut systems, &lines);
 
     let mut best: Option<(f64, &System)> = None;
-    let own = |system: &System| -> Vec<&Knob> {
-        let sum = memory::sum(&texts[system.text]);
-        knobs.iter().filter(|knob| knob.sum == sum && knob.axes == (system.axes.x, system.axes.y)).collect()
-    };
     for system in systems.iter().filter(|system| is_wanted(&system.axes)) {
         let distance = match wanted {
-            Wanted::At(..) if touched.is_some() => match own(system).is_empty() {
-                false => 0.0,
-                true => continue,
+            Wanted::At(..) if touched.is_some() => match own(system).iter().any(|knob| touched.is_some_and(|touched| std::ptr::eq(*knob, touched))) {
+                true => 0.0,
+                false => continue,
             },
             Wanted::At(p, reach) => match system.distance(&lines, elements, *p).filter(|distance| distance <= reach) {
                 Some(distance) => distance,
@@ -548,9 +550,10 @@ pub(super) fn find(view: &PageView, wanted: &Wanted) -> Option<Found> {
     system.found(&strokes, &lines, &others, &own(system))
 }
 
-/// Every arrow belongs to one plot: to the one of which it shows the most. A line on which two texts agree
-/// counts for both of them when they are drawn in the same axes.
-fn each_arrow_once(systems: &mut Vec<System>, lines: &[Line]) {
+/// Every arrow belongs to one plot: to the one to whose sliders it belongs already, or else to the one of
+/// which it shows the most. A line on which two texts agree counts for both of them when they are drawn in
+/// the same axes.
+fn each_arrow_once(systems: &mut Vec<System>, lines: &[Line], has_sliders: &dyn Fn(&System) -> bool) {
     if systems.len() < 2 {
         return;
     }
@@ -566,12 +569,13 @@ fn each_arrow_once(systems: &mut Vec<System>, lines: &[Line]) {
         }
     }
     let mut order: Vec<usize> = (0..systems.len()).collect();
-    order.sort_by(|a, b| shown[*b].total_cmp(&shown[*a]));
+    let is_first: Vec<bool> = systems.iter().map(has_sliders).collect();
+    order.sort_by(|a, b| is_first[*b].cmp(&is_first[*a]).then(shown[*b].total_cmp(&shown[*a])));
     let mut used = HashSet::new();
     let mut is_kept = vec![false; systems.len()];
     for i in order {
         let Crossing { x, y, .. } = systems[i].axes;
-        if shown[i] > 0.0 && !used.contains(&x) && !used.contains(&y) {
+        if (shown[i] > 0.0 || is_first[i]) && !used.contains(&x) && !used.contains(&y) {
             used.extend([x, y]);
             is_kept[i] = true;
         }
@@ -614,7 +618,8 @@ impl System {
         to_curve.or_else(|| [self.axes.x, self.axes.y].into_iter().filter_map(arrow).min_by(f64::total_cmp))
     }
 
-    /// Whether so much of its ink lies beside it that one of its graphs has been moved.
+    /// Whether so much of its ink lies beside it that one of its graphs has been moved. A plot with a slider
+    /// has been looked at already ([`super::knobs`]).
     fn is_torn(&self, lines: &[Line], others: &[&System]) -> bool {
         if (0..self.spec.graphs.len()).map(Key::Curve).all(|key| self.has(key) || !self.is_drawn(key)) {
             return false;
@@ -631,17 +636,18 @@ impl System {
 
     /// What is left of the plot.
     fn found(&self, strokes: &[(usize, &StrokeData)], lines: &[Line], others: &[&System], knobs: &[&Knob]) -> Option<Found> {
-        if self.is_torn(lines, others) {
+        if knobs.is_empty() && self.is_torn(lines, others) {
             return None;
         }
         let of = |key: Key| self.lines.iter().filter(move |(_, target, _)| self.targets[*target].key == key);
         let mut spec = self.spec.clone();
 
-        // The colours it has now. Lines of several colours have the one that most of them have.
+        // The colours it has now. Lines of several colours have the one that most of them have, and the width
+        // of the longest of these.
         let ink = |key: Key, before: Ink| {
             let curve: Vec<&Line> = of(key).filter(|(_, target, _)| self.targets[*target].ring.is_none()).map(|(i, ..)| &lines[*i]).collect();
             let longest = |line: &&Line| curve.iter().filter(|other| other.stroke.argb == line.stroke.argb).map(|other| other.length).sum::<f64>();
-            match curve.iter().max_by(|a, b| longest(a).total_cmp(&longest(b))) {
+            match curve.iter().max_by(|a, b| longest(a).total_cmp(&longest(b)).then(a.length.total_cmp(&b.length))) {
                 Some(line) => Ink { argb: line.stroke.argb, width: line.stroke.width },
                 // Of a graph there may be a ring only.
                 None => Ink { argb: of(key).next().map_or(before.argb, |(i, ..)| lines[*i].stroke.argb), ..before },

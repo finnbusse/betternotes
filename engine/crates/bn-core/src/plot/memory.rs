@@ -38,7 +38,7 @@ use super::link::{Link, Piece};
 use super::slider::Slider;
 use super::spec::{place_of, Graph, Ink, Key, Kind, Letter, Mark, Name, Shown, Spec, LENGTH_DECIMALS, LETTERS, TICK_DECIMALS, VALUE_DECIMALS};
 use crate::geom::dvec2;
-use crate::model::{Sample, StrokeData};
+use crate::model::{Sample, StrokeData, STROKE_CUT_END, STROKE_CUT_START};
 
 /// The texts this version writes and reads begin with this.
 const VERSION: &str = "1 ";
@@ -510,39 +510,180 @@ fn complete(strokes: &[&StrokeData], mut group: Vec<usize>, is_it: impl Fn(&str)
     None
 }
 
-/// The strokes that carry texts, by the checksums of these.
+/// The numbers of the two words of the checksum.
+const SUM_WORDS: [usize; 2] = [1, 2];
+
+/// What is known about the checksum of the text to which a stroke belongs: its two words.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(super) struct Sum([Option<u16>; 2]);
+
+impl Sum {
+    /// What the stroke itself says, and its first and its last word. What an eraser made of the times at its
+    /// cuts does not count.
+    fn of(stroke: &StrokeData) -> (Sum, Option<[(usize, u16); 2]>) {
+        let is_cut = |flag: u8| usize::from(stroke.flags & flag != 0);
+        let samples = stroke.samples.get(is_cut(STROKE_CUT_START)..stroke.samples.len().saturating_sub(is_cut(STROKE_CUT_END))).unwrap_or_default();
+        let mut sum = Sum::default();
+        for (i, word) in samples.iter().filter_map(carried) {
+            if let Some(n) = SUM_WORDS.iter().position(|number| *number == i) {
+                sum.0[n] = Some(word);
+                if sum.whole().is_some() {
+                    break;
+                }
+            }
+        }
+        (sum, samples.first().and_then(carried).zip(samples.last().and_then(carried)).map(<[_; 2]>::from))
+    }
+
+    /// All of it.
+    pub fn whole(self) -> Option<u32> {
+        let [low, high] = self.0;
+        Some(u32::from(low?) | u32::from(high?) << 16)
+    }
+
+    /// Both together, `None` when they are not of the same text.
+    fn with(self, other: Sum) -> Option<Sum> {
+        let mut sum = self;
+        for (word, other) in sum.0.iter_mut().zip(other.0) {
+            if word.is_some() && other.is_some() && *word != other {
+                return None;
+            }
+            *word = word.or(other);
+        }
+        Some(sum)
+    }
+
+    /// The numbers of those of `texts`, given with their checksums, to which a stroke with this one may belong:
+    /// it carries their words, or none at all when it is a scrap. Strokes of several plots that have been
+    /// put on top of each other may seem to go on from one another. Then only their words count.
+    pub fn texts_of(self, stroke: &StrokeData, is_scrap: bool, texts: &[(u32, Vec<u16>)]) -> Vec<usize> {
+        let agreeing: Vec<usize> = (0..texts.len()).filter(|i| agrees(stroke, &texts[*i].1)).collect();
+        let fitting = |i: &usize| self.is_unknown() || self.is(texts[*i].0);
+        let own: Vec<usize> = (0..texts.len()).filter(fitting).collect();
+        let both: Vec<usize> = agreeing.iter().copied().filter(fitting).collect();
+        match (both.is_empty(), own.is_empty()) {
+            (false, _) => both,
+            // Of a text that is not among them.
+            (true, true) => Vec::new(),
+            (true, false) if agreeing.is_empty() && is_scrap => own,
+            (true, false) => agreeing,
+        }
+    }
+
+    /// Whether nothing is known about it.
+    pub fn is_unknown(self) -> bool {
+        self == Sum::default()
+    }
+
+    /// Whether it is that of the text with this checksum, as far as it is known.
+    pub fn is(self, checksum: u32) -> bool {
+        !self.is_unknown() && self.with(Sum([Some(checksum as u16), Some((checksum >> 16) as u16)])).is_some()
+    }
+}
+
+/// Words by their numbers.
+#[derive(Default)]
+struct Said(Vec<Option<u16>>);
+
+impl Said {
+    /// Adds the words of a stroke, unless as many of them are others as the same.
+    fn add(&mut self, stroke: &StrokeData) -> bool {
+        let (same, other) = compare(stroke, |i| self.0.get(i).copied().flatten());
+        if other > 0 && other >= same {
+            return false;
+        }
+        for (i, word) in stroke.samples.iter().filter_map(carried) {
+            if self.0.len() <= i {
+                self.0.resize(i + 1, None);
+            }
+            self.0[i].get_or_insert(word);
+        }
+        true
+    }
+}
+
+/// The checksums of the strokes of a page, which are in their order there. A plot writes its text from
+/// stroke to stroke: one that is too short for a checksum goes on where the one before it ends. Where
+/// strokes are missing in between, those before and after it tell when both are of the same text.
+fn sums(strokes: &[&StrokeData]) -> Vec<Sum> {
+    let mut sums: Vec<Sum> = Vec::with_capacity(strokes.len());
+    // Where the strokes begin that go on from each other, what is known of them, and their last word.
+    let (mut start, mut known, mut last) = (0, Sum::default(), None);
+    // The last of them with a checksum, and the words that all of them carry.
+    let (mut certain, mut said) = (0, Said::default());
+    for (n, stroke) in strokes.iter().enumerate() {
+        let (own, ends) = Sum::of(stroke);
+        // The first word is the length: it says which word is the last one.
+        let begins = ends.filter(|[(i, _), _]| *i == 0).map(|[(_, length), _]| (HEAD + usize::from(length)).div_ceil(2));
+        let goes_on = last.zip(ends).is_some_and(|(last, [(first, _), _]): (usize, _)| last + 1 == begins.unwrap_or(first));
+        let both = known.with(own).filter(|_| goes_on);
+        if let Some(both) = both.filter(|_| said.add(stroke)) {
+            known = both;
+        } else {
+            // When strokes of two texts only seemed to go on from each other, those of the second one begin
+            // somewhere behind the last checksum. It is here when this is where a text begins.
+            let is_here = !goes_on || begins.is_some();
+            sums[start..if is_here { n } else { certain + 1 }].fill(known);
+            (start, known, certain) = (n, own, n);
+            said = Said::default();
+            said.add(stroke);
+        }
+        if !own.is_unknown() {
+            certain = n;
+        }
+        sums.push(own);
+        last = ends.map(|[_, (last, _)]| last);
+    }
+    sums[start..].fill(known);
+
+    let mut before = None;
+    for n in 0..sums.len() {
+        let sum = sums[n];
+        if !sum.is_unknown() {
+            if let Some(before) = before.replace(n).filter(|before| sums[*before] == sum) {
+                sums[before..n].fill(sum);
+            }
+        }
+    }
+    sums
+}
+
+/// The strokes of a page that carry texts, by the checksums of these.
 pub(super) struct Index<'a> {
     strokes: Vec<&'a StrokeData>,
-    /// Those that say this about one of the two words of the checksum.
-    with: HashMap<(usize, u16), Vec<usize>>,
+    sums: Vec<Sum>,
+    with: HashMap<u32, Vec<usize>>,
+    /// Those of which only one word of it is known.
+    partly: Vec<usize>,
 }
 
 impl<'a> Index<'a> {
     pub fn new(strokes: Vec<&'a StrokeData>) -> Index<'a> {
-        let mut with: HashMap<(usize, u16), Vec<usize>> = HashMap::new();
-        for (n, stroke) in strokes.iter().enumerate() {
-            for word in stroke.samples.iter().filter_map(carried).filter(|(i, _)| (1..=2).contains(i)) {
-                let those = with.entry(word).or_default();
-                if those.last() != Some(&n) {
-                    those.push(n);
-                }
+        let sums = sums(&strokes);
+        let (mut with, mut partly): (HashMap<u32, Vec<usize>>, _) = (HashMap::new(), Vec::new());
+        for (n, sum) in sums.iter().enumerate() {
+            match sum.whole() {
+                Some(checksum) => with.entry(checksum).or_default().push(n),
+                None if sum.is_unknown() => {}
+                None => partly.push(n),
             }
         }
-        Index { strokes, with }
+        Index { strokes, sums, with, partly }
     }
 
-    /// The strokes that carry both words of this checksum, or one of them and nothing about the other.
-    pub fn with(&self, sum: u32) -> impl Iterator<Item = &'a StrokeData> + '_ {
-        self.numbers(sum).map(|n| self.strokes[n])
+    pub fn stroke(&self, number: usize) -> &'a StrokeData {
+        self.strokes[number]
     }
 
-    fn numbers(&self, sum: u32) -> impl Iterator<Item = usize> + '_ {
-        let words = [(1, sum as u16), (2, (sum >> 16) as u16)];
-        let [first, second] = words.map(|word| self.with.get(&word).map_or(&[][..], |those| &those[..]));
-        let is_silent = |n: usize, i: usize| !self.strokes[n].samples.iter().filter_map(carried).any(|(other, _)| other == i);
-        let one = first.iter().filter(move |n| second.binary_search(n).is_ok() || is_silent(**n, 2));
-        let other = second.iter().filter(move |n| first.binary_search(n).is_err() && is_silent(**n, 1));
-        one.chain(other).copied()
+    /// What is known of the checksum of the text to which a stroke belongs.
+    pub fn sum(&self, number: usize) -> Sum {
+        self.sums[number]
+    }
+
+    /// The numbers of the strokes that belong to the text with this checksum.
+    pub fn numbers(&self, checksum: u32) -> impl Iterator<Item = usize> + '_ {
+        let partly = self.partly.iter().filter(move |n| self.sums[**n].is(checksum));
+        self.with.get(&checksum).into_iter().flatten().chain(partly).copied()
     }
 
     /// The text with this checksum.
@@ -551,5 +692,32 @@ impl<'a> Index<'a> {
         let mut group: Vec<usize> = self.numbers(checksum).collect();
         group.sort_unstable();
         complete(&self.strokes, group, is_it).filter(|text| is_it(text))
+    }
+
+    /// The texts of these strokes, those that most of their points have first.
+    pub fn texts(&self, numbers: &[usize]) -> Vec<String> {
+        let mut counts: Vec<(u32, usize)> = Vec::new();
+        for n in numbers {
+            let Some(checksum) = self.sums[*n].whole() else {
+                continue;
+            };
+            let count = self.strokes[*n].samples.len();
+            match counts.iter_mut().find(|(other, _)| *other == checksum) {
+                Some((_, all)) => *all += count,
+                None => counts.push((checksum, count)),
+            }
+        }
+        counts.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
+        let mut found: Vec<String> = counts.iter().take(MAX_TEXTS).filter_map(|(checksum, _)| self.text(*checksum)).collect();
+        // What nobody can tell of the others may still come out of all of them together.
+        let is_known = |n: &usize| found.iter().any(|text| self.sums[*n].is(sum(text)));
+        if !numbers.iter().all(is_known) {
+            for text in texts(&numbers.iter().map(|n| self.strokes[*n]).collect::<Vec<_>>()) {
+                if !found.contains(&text) {
+                    found.push(text);
+                }
+            }
+        }
+        found
     }
 }

@@ -6,7 +6,7 @@ use super::link::{is_linked, Link};
 use super::memory;
 use super::slider::CM;
 use super::spec::Key;
-use super::tests::{usual, AXES};
+use super::tests::{frame, usual, AXES};
 use super::*;
 use crate::erase::{EraseMode, EraseSession};
 use crate::geom::{vec2, Vec2};
@@ -494,6 +494,69 @@ fn a_copy_of_the_slider_exactly_on_it_stays() {
     }
 }
 
+/// A plot as large as the usual one, so much farther to the right and down.
+fn plot_beside(way: Vec2, lines: &str) -> String {
+    let cm = CM as f32;
+    frame(vec2(7.0 * cm, 5.0 * cm) + way, vec2(cm, cm), "1 1", [6.0, 4.0, 6.0, 4.0]) + AXES + lines
+}
+
+#[test]
+fn a_ring_opens_no_other_plot_of_the_same_size() {
+    // Both reach into each other, so there is ink of the one around the axes of the other.
+    for way in [vec2(0.0, 215.0), vec2(0.0, 150.0), vec2(-300.0, 0.0), vec2(-90.0, 100.0), vec2(0.0, 0.0), vec2(CM as f32, 0.0)] {
+        let page = usual_page("knob-same-size");
+        let line = format!("let a 0.5\ngraph ff1f1f1f 1.4 solid a*x-1\nslider ff1f1f1f 1.4 a -3 3 1 {} {}\n", 480.0 + way.x, 600.0 + way.y);
+        page.add_plot(&plot_beside(way, &line), 2).expect("plot");
+        assert_eq!(knobs(&page).len(), 3, "{way:?}");
+        assert_rings_open(&page);
+
+        // The slider alone is copied: the copy belongs to neither of them.
+        let slider = ids(&page, knobs(&page).iter().find(|knob| knob.value == 1.5).expect("a slider"));
+        duplicate(&page, &slider, 0.0, 700.0);
+        assert_eq!(knobs(&page).len(), 3, "{way:?}");
+        assert_rings_open(&page);
+        page.undo().expect("undone");
+
+        // The upper axis of the first one is cut, and its sliders are ordinary ink. When both lie on each
+        // other, there are other axes in the same place.
+        if way != vec2(0.0, 0.0) {
+            let top = 5.0 * CM as f32 - 3.9 * CM as f32;
+            erase(&page, 1.0, &[vec2(7.0 * CM as f32 - 5.0, top), vec2(7.0 * CM as f32 + 5.0, top)]);
+            assert_eq!(knobs(&page).iter().map(|knob| knob.value).collect::<Vec<_>>(), [0.5], "{way:?}");
+            assert_rings_open(&page);
+        }
+    }
+}
+
+#[test]
+fn a_pull_takes_nothing_of_another_plot() {
+    // The minus of a number of the one graph lies on the curve of the other.
+    let own = "origin 255 619\nticks 28.34 28.34\nunits 0.5 2\narea 164.98 519.98 354.02 680.68\naxes ff1f1f1f 0.9\nlet a -1.5\nlet b 5\n\
+        graph ff1f1f1f 1.4 solid a*x^(2)+b\nmark ff1f1f1f 1.1 0; a*x^(2)+b\nname ff1f1f1f f a*x^(2)+b\nslider ff1f1f1f 1.4 b 0 6 5 380 777\n";
+    for (x, y) in [(302.0, 499.0), (324.0, 525.0)] {
+        let other = format!(
+            "origin {x} {y}\nticks 28.34 28.34\nunits 1.5707963267948966 1\narea {} {} {} {}\naxes ff1f1f1f 0.9\nlet a -0.029\nlet b -0.009\nlet c 0.7\n\
+             graph ff2563eb 1.4 solid a*sin(b*x)+c\nname ff2563eb f a*sin(b*x)+c\nslider ff1f1f1f 1.4 a -3 3 0.01 565 477\n",
+            x - 146.7, y - 99.02, x + 155.7, y + 61.68
+        );
+        for texts in [[own, &other], [&other, own]] {
+            let page = open_page("knob-overlap");
+            page.add_plot(texts[0], 1).expect("plot");
+            let first = page.view().elements.len();
+            page.add_plot(texts[1], 2).expect("plot");
+            let all: Vec<u64> = page.view().elements.iter().map(|e| e.id()).collect();
+            let others = if texts[0] == own { &all[first..] } else { &all[..first] };
+            for value in ["22.5", "10", "5"] {
+                pull(&page, 'b', value);
+                let now: Vec<u64> = page.view().elements.iter().map(|e| e.id()).collect();
+                assert!(others.iter().all(|id| now.contains(id)), "b = {value} at {x} {y}");
+                let text = opened(&page, centre(&knob(&page, 'b')));
+                assert!(text.contains("graph ff1f1f1f 1.4 solid a*x^(2)+b\n") && !text.contains("without"), "{text}");
+            }
+        }
+    }
+}
+
 #[test]
 fn a_recoloured_slider_keeps_its_colour() {
     let page = usual_page("knob-colour");
@@ -663,6 +726,33 @@ fn torn_parts_are_no_slider() {
     assert!(!knob(&page, 'a').is_whole);
     change(&page, name(&knob(&page, 'a')), 'a', "0.5");
     assert!(data(&page).iter().any(|stroke| stroke.id == ring[0]), "it stays where it was put");
+}
+
+#[test]
+fn a_ring_that_opens_nothing_is_not_said_to_be_there() {
+    // Whatever becomes of the graph: a ring that is found opens the plot.
+    let parts = |page: &Page, wanted: fn(&StrokeData) -> bool| -> Vec<u64> {
+        let is_it = |stroke: &StrokeData| !is_linked(stroke) && wanted(stroke);
+        page.view().elements.iter().filter(|e| e.as_stroke().is_some_and(|s| is_it(s.data()))).map(|e| e.id()).collect()
+    };
+    let curve = |stroke: &StrokeData| stroke.shape.is_none() && stroke.path_bounds().height() > 40.0;
+    let small = |stroke: &StrokeData| stroke.shape.is_none() && stroke.path_bounds().height() <= 40.0;
+    let shift = |x: f32, y: f32| [1.0, 0.0, 0.0, 1.0, x, y];
+    for (what, count) in [("curve beside", 0), ("curve far", 2), ("curve gone", 2), ("numbers gone", 2), ("all gone", 0), ("numbers beside", 2), ("arrows and curve moved", 2)] {
+        let page = usual_page("knob-listed");
+        let (curves, numbers, arrows) = (parts(&page, curve), parts(&page, small), parts(&page, |stroke| stroke.shape.is_some()));
+        match what {
+            "curve beside" => transform(&page, &curves, shift(40.0, 0.0)),
+            "curve far" => transform(&page, &curves, shift(0.0, 400.0)),
+            "curve gone" => delete(&page, &curves),
+            "numbers gone" => delete(&page, &numbers),
+            "numbers beside" => transform(&page, &numbers, shift(12.0, 0.0)),
+            "arrows and curve moved" => transform(&page, &[arrows, curves].concat(), shift(12.0, 0.0)),
+            _ => delete(&page, &[numbers, curves].concat()),
+        }
+        assert_eq!(knobs(&page).len(), count, "{what}");
+        assert_rings_open(&page);
+    }
 }
 
 #[test]
@@ -996,8 +1086,8 @@ fn a_text_that_says_nothing_is_no_slider() {
     // Lines with the right link on a page whose plot has another text.
     let page = usual_page("knob-other-text");
     let text = opened(&page, centre(&knob(&page, 'a')));
-    let sum = memory::sum(&memory::text_of(&Spec::parse(&text).expect("a plot")).expect("a text"));
-    assert_eq!(knob(&page, 'a').sum, sum);
+    let remembered = memory::text_of(&Spec::parse(&text).expect("a plot")).expect("a text");
+    assert_eq!(*knob(&page, 'a').text, *remembered);
     let sliders = slider_ids(&page);
     let other = page_with("knob-other-text-b", &plot(&PARABOLA.replace("1.5", "1.6")));
     other.copy_elements(&page, &sliders, &Affine::IDENTITY).expect("copied");
