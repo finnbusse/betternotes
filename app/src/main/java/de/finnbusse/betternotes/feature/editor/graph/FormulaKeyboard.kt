@@ -126,6 +126,9 @@ internal class FormulaKeyboardState(internal val computing: CoroutineContext = D
     /** The chips have the keys of a real keyboard, he has gone there with Tab. */
     internal var isInChips by mutableStateOf(false)
 
+    /** Counted up when a chip was pressed: it may be gone after that, and the writing goes on in the line. */
+    internal var toLine by mutableIntStateOf(0)
+
     private var session: GraphSession? = null
     private var onDone: () -> Unit = {}
     private var onCancel: () -> Unit = {}
@@ -377,6 +380,7 @@ private fun Panel(
             key(form.copy(hasKeys = true)) {
                 FormulaLines(
                     session, form, rows, pale.takeIf { form.isRoomy }, state.held, state.pull, haptics,
+                    asksForFocus = { state.toLine },
                     senses = { isFinger -> TouchSense.of(isFinger, 0f, penNow(), rejects()) != TouchSense.HAND },
                     onTouch = { state.wantsKeys = true },
                 )
@@ -391,6 +395,7 @@ private fun Panel(
                     translationY = by.y
                 }
                 .onFocusChanged { state.isInChips = it.hasFocus },
+            onPressed = { state.toLine++ },
         )
         if (form.hasKeys) {
             FormulaKeys(session, form, lines, state.held, haptics, onDone, onCancel, pen = pen, rejectsPalms = rejectsPalms, shift = slideKeys)

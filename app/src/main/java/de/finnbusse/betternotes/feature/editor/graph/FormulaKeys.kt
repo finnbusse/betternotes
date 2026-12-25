@@ -15,6 +15,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
@@ -351,7 +352,7 @@ internal fun FormulaKeys(
     val corner = form.corner(lines)
     val backspace = painterResource(R.drawable.ms_backspace)
 
-    val motion = remember(session, form.block) { block.map { CapMotion(!session.can(it.cap)) } }
+    val motion = remember(session, form.block) { Snapshot.withoutReadObservation { block.map { CapMotion(!session.can(it.cap)) } } }
     val scope = rememberCoroutineScope()
     val scheme = MaterialTheme.motionScheme
     val spatial = scheme.fastSpatialSpec<Float>()

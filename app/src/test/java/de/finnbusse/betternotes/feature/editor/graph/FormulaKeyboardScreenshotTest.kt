@@ -1,5 +1,6 @@
 package de.finnbusse.betternotes.feature.editor.graph
 
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.Dp
@@ -68,15 +69,15 @@ class FormulaKeyboardScreenshotTest {
     @Test
     @Config(qualifiers = WINDOW)
     fun aHeldLetter() = shot("09", act = {
-        hold("Buchstabe c", 700)
-        overLetter('k', "Buchstabe c")
+        hold("c", 700)
+        overLetter('k', "c")
     }) { press("x xⁿ 3").moveCursor(1); press("−") }
 
     @Test
     @Config(qualifiers = TABLET)
     fun aHeldLetterInTheLight() = shot("09b", dark = false, act = {
-        hold("Buchstabe c", 700)
-        overLetter('k', "Buchstabe c")
+        hold("c", 700)
+        overLetter('k', "c")
     }) { press("x xⁿ 3").moveCursor(1); press("−") }
 
     @Test
@@ -126,12 +127,7 @@ class FormulaKeyboardScreenshotTest {
         val x = (at.x + LetterRow.EDGE + row.cellWidth * i + row.cellWidth / 2).value * density
         val y = (top + at.y + row.height(form.capHeight(1)) / 2).value * density
         val node = node(key).fetchSemanticsNode().positionInRoot
-        touch(key) { moveTo(androidx.compose.ui.geometry.Offset(x, y) - node) }
+        touch(key) { moveTo(Offset(x, y) - node) }
         ui.mainClock.advanceTimeBy(400)
-    }
-
-    private fun KeyboardOnTable.form(): KeyboardForm {
-        val size = ui.onRoot().fetchSemanticsNode().size
-        return with(ui.density) { KeyboardForm(size.width.toDp(), size.height.toDp()) }
     }
 }

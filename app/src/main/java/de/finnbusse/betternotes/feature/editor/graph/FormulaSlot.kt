@@ -72,6 +72,7 @@ import androidx.compose.ui.unit.em
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.core.ui.StepContent
 import de.finnbusse.betternotes.feature.editor.chrome.ChromeHaptics
+import de.finnbusse.betternotes.feature.editor.chrome.colorToHex
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 
@@ -107,6 +108,7 @@ private class SlotSizes(form: KeyboardForm) {
  *
  * @param isRested nothing has changed for [RESTS_MS]
  * @param onDone where there are no keys this row has "Fertig" too
+ * @param onPressed something here was pressed; it may be gone after that
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -119,6 +121,7 @@ internal fun FormulaSlot(
     onCancel: () -> Unit,
     onDone: () -> Unit,
     modifier: Modifier = Modifier,
+    onPressed: () -> Unit = {},
 ) {
     val colors = keyColors()
     val sizes = remember(form) { SlotSizes(form) }
@@ -132,6 +135,7 @@ internal fun FormulaSlot(
         if (!session.isHeld) {
             haptics.tick()
             what()
+            onPressed()
         }
     }
     // in the row of a real keyboard the lines go on at the left of it
@@ -163,8 +167,8 @@ internal fun FormulaSlot(
                     }
                     is SlotContent.Sentence -> Sentence(shown, sizes, colors, measurer)
                     is SlotContent.Equation -> Equation(session, sizes, colors)
-                    is SlotContent.Colors -> Choices(session, shown.line, haptics)
-                    is SlotContent.Units -> UnitChips(session, shown.line, shown.choices, sizes, colors, measurer, haptics)
+                    is SlotContent.Colors -> Choices(session, shown.line) { act { session.setColor(shown.line, it) }() }
+                    is SlotContent.Units -> UnitChips(session, shown.line, shown.choices, sizes, colors, measurer) { act { session.chooseUnit(shown.line.isX, it) }() }
                 }
             }
         }
@@ -196,7 +200,7 @@ internal fun FormulaSlot(
         ) {
             val line = rememberLast(open)
             Row(Modifier.height(Target), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-                if (line != null) UnitChips(session, line, line.choices, sizes, colors, measurer, haptics)
+                if (line != null) UnitChips(session, line, line.choices, sizes, colors, measurer) { act { session.chooseUnit(line.isX, it) }() }
             }
         }
     }
@@ -437,18 +441,15 @@ private fun Equation(session: GraphSession, sizes: SlotSizes, colors: KeyColors)
 
 /** The colours a function can have, as ink on the paper. */
 @Composable
-private fun Choices(session: GraphSession, line: GraphLine, haptics: ChromeHaptics) {
+private fun Choices(session: GraphSession, line: GraphLine, choose: (argb: Int) -> Unit) {
     val outline = MaterialTheme.colorScheme.outline
     val paper = Color(session.paper)
     session.colors.forEachIndexed { i, argb ->
-        val name = stringResource(R.string.editor_color_value, "#%06X".format(session.shown(argb) and 0xFFFFFF))
+        val name = stringResource(R.string.editor_color_value, colorToHex(session.shown(argb)))
         Spacer(
             Modifier
                 .size(Target)
-                .clickable(remember { MutableInteractionSource() }, indication = null, role = Role.RadioButton) {
-                    haptics.tick()
-                    session.setColor(line, argb)
-                }
+                .clickable(remember { MutableInteractionSource() }, indication = null, role = Role.RadioButton) { choose(argb) }
                 .semantics {
                     contentDescription = name
                     selected = session.shown(line.function.argb) == session.shown(argb)
@@ -468,17 +469,14 @@ private fun Choices(session: GraphSession, line: GraphLine, haptics: ChromeHapti
 
 /** What 1 cm of an axis can be without typing. */
 @Composable
-private fun UnitChips(session: GraphSession, line: GraphLine.Axis, choices: List<TickUnit>, sizes: SlotSizes, colors: KeyColors, measurer: TextMeasurer, haptics: ChromeHaptics) {
+private fun UnitChips(session: GraphSession, line: GraphLine.Axis, choices: List<TickUnit>, sizes: SlotSizes, colors: KeyColors, measurer: TextMeasurer, choose: (TickUnit) -> Unit) {
     for (unit in choices) {
         val text = unit.written(session.decimal)
         Chip(
             sizes, colors, word(measurer, sizes, text, size = sizes.choice), text,
             isLit = { (if (line.isX) session.unitX else session.unitY) == unit },
             least = sizes.choiceWidth, inside = sizes.choiceInside,
-        ) {
-            haptics.tick()
-            session.chooseUnit(line.isX, unit)
-        }
+        ) { choose(unit) }
     }
 }
 

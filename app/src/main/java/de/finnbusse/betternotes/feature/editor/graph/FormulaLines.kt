@@ -233,6 +233,7 @@ private class LinesStage {
  * @param pull told where the finger is that holds a number
  * @param senses whether a touch is meant at all, or is a hand that writes above
  * @param onTouch a finger has come down on the lines: with a real keyboard the keys come then
+ * @param asksForFocus when this changes the line with the cursor takes the focus
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -247,6 +248,7 @@ internal fun FormulaLines(
     modifier: Modifier = Modifier,
     senses: (isFinger: Boolean) -> Boolean = { true },
     onTouch: () -> Unit = {},
+    asksForFocus: () -> Int = { 0 },
 ) {
     val density = LocalDensity.current
     val colors = keyColors()
@@ -326,7 +328,7 @@ internal fun FormulaLines(
         Box(Modifier.fillMaxSize().graphicsLayer { clip = most > 0f }) {
             CurrentField(session, form, rows, places, rollY, colors, spatial)
             for (line in shown) key(line) {
-                LineView(session, line, !line.goes, form, stage, type, rollY, blink, ground, colors, spatial)
+                LineView(session, line, line.place, !line.goes, form, stage, type, rollY, blink, ground, colors, spatial)
             }
         }
         // what stands in front of the cursor now: said after every key
@@ -340,9 +342,13 @@ internal fun FormulaLines(
                 if (spoken.value.isEmpty()) hideFromAccessibility()
             },
         )
-        LaunchedEffect(session) {
-            // whoever hears the screen begins where the writing goes on
-            stage.shown.firstOrNull { it.line === session.current }?.focus?.requestFocus()
+        val askedNow by rememberUpdatedState(asksForFocus)
+        LaunchedEffect(session, places) {
+            // Whoever hears the screen is where the writing goes on. It also keeps the focus from getting
+            // lost with a line or a chip that goes: without one, no key of a real keyboard arrives.
+            snapshotFlow { session.current to askedNow() }.collect { (line, _) ->
+                stage.shown.firstOrNull { !it.goes && it.line === line }?.focus?.requestFocus()
+            }
         }
     }
 }
@@ -383,11 +389,10 @@ private fun CurrentField(
 
 @Composable
 private fun LineView(
-    session: GraphSession, shown: ShownLine, isThere: Boolean, form: KeyboardForm, stage: LinesStage, type: FormulaType, rollY: Animatable<Float, AnimationVector1D>,
+    session: GraphSession, shown: ShownLine, place: LinePlace, isThere: Boolean, form: KeyboardForm, stage: LinesStage, type: FormulaType, rollY: Animatable<Float, AnimationVector1D>,
     blink: State<Boolean>, ground: GroundShown, colors: KeyColors, spatial: AnimationSpec<Float>,
 ) {
     val density = LocalDensity.current
-    val place = shown.place
     val line = shown.line
     val room = with(density) { (form.linesWidth - place.formula - EndRoom).toPx() }
     val set = remember(shown, place, type, room) {
@@ -436,7 +441,7 @@ private fun LineView(
                 },
             ),
     ) {
-        if (line is GraphLine.Axis) AxisLabel(line, form, place, colors) else LineSign(session, shown, form, colors, isThere)
+        if (line is GraphLine.Axis) AxisLabel(line, form, place, colors) else LineSign(session, shown, place, form, colors, isThere)
         val start = Bleed
         Box(
             Modifier
@@ -627,7 +632,7 @@ private fun AxisLabel(line: GraphLine.Axis, form: KeyboardForm, place: LinePlace
 
 /** What a line draws, as ink on a small sheet of the paper it lies on; for the next function a plus. */
 @Composable
-private fun LineSign(session: GraphSession, shown: ShownLine, form: KeyboardForm, colors: KeyColors, isThere: Boolean) {
+private fun LineSign(session: GraphSession, shown: ShownLine, place: LinePlace, form: KeyboardForm, colors: KeyColors, isThere: Boolean) {
     val line = shown.line
     val paper = Color(session.paper)
     val label = line?.let { stringResource(R.string.graph_color_of, it.function.letter.toString()) }
@@ -635,7 +640,7 @@ private fun LineSign(session: GraphSession, shown: ShownLine, form: KeyboardForm
         Modifier
             .absoluteOffset(form.sign - Target / 2)
             .width(Target)
-            .height(shown.place.field)
+            .height(place.field)
             .graphicsLayer {
                 scaleX = if (line == null) 1f else shown.sign.value
                 scaleY = scaleX
