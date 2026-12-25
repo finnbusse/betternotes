@@ -92,7 +92,7 @@ internal class MakeRoom(
     private val dp = c.density
     private val words = RoomWords(c.context.resources)
     private val rows = RoomRows(c.docId, c.app.pages, c.app.trash, c.app.integrity)
-    private val commit = RoomCommit(c.docId, c.app.pageStore, Pages(), c.app.files.arrivals)
+    private val commit = RoomCommit(c.docId, c.app.pageStore, Pages(), c.app.files.arrivals, c.history)
 
     /** The line as it is seen, also while it goes: at the height [split] of the page [on] (pt), between [left] and [right] (NaN: over all of it). */
     private var on: PageSlot? = null

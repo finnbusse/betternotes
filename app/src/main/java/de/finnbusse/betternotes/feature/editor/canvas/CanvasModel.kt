@@ -13,6 +13,7 @@ import de.finnbusse.betternotes.feature.editor.render.InkGround
 import de.finnbusse.betternotes.feature.editor.render.InkTone
 import de.finnbusse.betternotes.feature.pdf.PdfLink
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.sync.Mutex
 
 /** Editor-side state of one page of the open document. Main thread only unless noted. */
 class PageSlot(var entity: PageEntity, val slot: Int) {
@@ -65,10 +66,22 @@ class History {
     /** One undo step: [steps] engine steps on [pageId], a page-text [group] spanning pages, or lines that went to a new page ([room]). */
     class Entry internal constructor(val pageId: String, val steps: Int, internal val group: FlowGroup?, internal val room: RoomStep? = null) {
         constructor(pageId: String, steps: Int) : this(pageId, steps, null)
+
+        /** The higher, the later it was done. */
+        internal var number = 0
+
+        internal fun isOn(page: String?) = pageId == page && group == null && room == null
     }
 
     private val undo = ArrayList<Entry>()
     private val redo = ArrayList<Entry>()
+    private var count = 0
+
+    /** [count] when lines came to a page for the last time ([mark]). */
+    private var marked = 0
+
+    /** Whoever moves lines between two pages of the document holds it: one at a time, in whichever window. */
+    internal val turn = Mutex()
 
     /** Called after every change (several controllers of one document share a history). */
     val listeners = ArrayList<() -> Unit>()
@@ -80,20 +93,21 @@ class History {
         for (l in listeners.toList()) l()
     }
 
-    fun push(pageId: String, steps: Int) {
-        if (steps <= 0) return
-        undo += Entry(pageId, steps)
+    private fun add(entry: Entry) {
+        entry.number = ++count
+        undo += entry
         if (undo.size > MAX) undo.removeAt(0)
         redo.clear()
         changed()
     }
 
+    fun push(pageId: String, steps: Int) {
+        if (steps > 0) add(Entry(pageId, steps))
+    }
+
     /** Pushes one page-text undo step covering several pages. */
     internal fun pushGroup(group: FlowGroup) {
-        undo += Entry(group.parts.first().pageId, 0, group)
-        if (undo.size > MAX) undo.removeAt(0)
-        redo.clear()
-        changed()
+        add(Entry(group.parts.first().pageId, 0, group))
     }
 
     /** A page was re-created under a new id (page-text undo): entries follow it. */
@@ -105,11 +119,48 @@ class History {
     }
 
     /** Pushes the step that took lines to a new page. */
-    internal fun pushRoom(step: RoomStep) {
-        undo += Entry(step.source, 0, null, step)
-        if (undo.size > MAX) undo.removeAt(0)
-        redo.clear()
-        changed()
+    internal fun pushRoom(step: RoomStep) = add(Entry(step.source, 0, null, step))
+
+    /** Lines come to a page in this moment: what is done from now on is later than this, and an entry of its own. */
+    internal fun mark(): Int {
+        marked = count
+        return count
+    }
+
+    /**
+     * Puts [step] where the page its lines went to has it: behind what was done there before they
+     * came ([RoomStep.mark]), in front of what was done there since. It is recorded only when they
+     * are on the disk, and until then somebody may write there in another window.
+     */
+    internal fun order(step: RoomStep) {
+        val at = undo.indexOfFirst { it.room === step }
+        if (at < 0) return
+        val later = undo.subList(0, at).filter { it.isOn(step.target) && it.number > step.mark }
+        val earlier = undo.subList(at + 1, undo.size).filter { it.isOn(step.target) && it.number <= step.mark }
+        if (later.isEmpty() && earlier.isEmpty()) return
+        val entry = undo[at]
+        undo.removeAll(later + earlier)
+        undo.addAll(undo.indexOf(entry) + 1, later)
+        undo.addAll(undo.indexOf(entry), earlier)
+    }
+
+    /**
+     * The lines of [step] were taken from [pageId] again. When that took a step of its own ([over])
+     * because something else was done there since, undo of that something goes back to before the
+     * lines came, all at once: between the two they would be seen there again.
+     */
+    internal fun cleared(step: RoomStep, pageId: String, over: Boolean) {
+        val since = undo.filter { it.isOn(pageId) && it.number > step.mark }
+        if (over && since.isNotEmpty()) {
+            val last = since.last()
+            undo[undo.indexOf(last)] = Entry(pageId, since.sumOf { it.steps } + 2).also { it.number = last.number }
+            undo.removeAll(since)
+        }
+        // what was taken back there since can be brought back only after the lines
+        val at = redo.indexOfFirst { it.room === step }
+        val before = redo.size
+        redo.removeAll(redo.subList(at + 1, redo.size).filter { it.isOn(pageId) && it.number > step.mark })
+        if (redo.size != before) changed()
     }
 
     /** [entry] could not be done again just now: it waits for the next try, unless something new came after it. */
@@ -130,8 +181,8 @@ class History {
     /** Adds steps to the latest entry of [pageId] (grouping), or pushes a new one. */
     fun extendLast(pageId: String, steps: Int) {
         val last = undo.lastOrNull()
-        if (last != null && last.pageId == pageId && last.group == null && last.room == null) {
-            undo[undo.size - 1] = Entry(pageId, last.steps + steps)
+        if (last != null && last.isOn(pageId) && last.number > marked) {
+            undo[undo.size - 1] = Entry(pageId, last.steps + steps).also { it.number = last.number }
             redo.clear()
             changed()
         } else {

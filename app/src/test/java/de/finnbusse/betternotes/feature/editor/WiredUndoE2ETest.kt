@@ -299,6 +299,73 @@ internal class WiredUndoE2ETest : WiredEditorBase() {
         assertEquals(all + 1, everything(c) + everything(c, 1))
     }
 
+    /**
+     * The same notebook is open in both halves. The right one shows the new page at once, and the pen
+     * writes there before the lines have come for good; then they stay there, or the disk is [full].
+     */
+    private fun writtenInTheOtherHalf(full: Boolean) {
+        val disk = TestDisk()
+        setUp(container = disk.under(testContainer()))
+        val all = writtenNotebook(3, written).values.sumOf { it.size }
+        show(SplitViewState(a.id, secondActive = false))
+        rest()
+        val c = left().controller
+        val other = right().controller
+        c.view(0, HandwrittenPage.line(12), scale = 0.9f)
+        val before = files(c)
+        val source = page(c).handle
+        val slow = CountDownLatch(1)
+        disk.beforeSave = { if (it != source) slow.await() }
+        disk.full = { full && it != source }
+        toNewPage(c)
+        waitUntil(message = "the new page in the other half") { other.slots.size == 4 }
+        val slot = other.slots[1]
+        compose.runOnUiThread {
+            other.viewport.scale = 0.9f * other.density
+            other.viewport.tx = 10f
+            other.viewport.ty = 92f * other.density - other.pageTop(slot) * other.viewport.scale
+            other.onViewportChanged()
+        }
+        waitUntil(message = "the page is open there") { slot.engine != null }
+        assertFalse("the lines are being written", c.makeRoom.isIdle)
+        val x = other.toScreenX(slot, 380f)
+        val y = other.toScreenY(slot, 500f)
+        pen(right(), x, y, x + 100f, y + 4f)
+        val lines = everything(other, 1) - 1
+        disk.beforeSave = {}
+        slow.countDown()
+        rest()
+        disk.full = { false }
+        fun sheets() = c.slots.map { everything(c, it.index) }
+        val heading = count(before[1]!!)
+        val done = if (full) listOf(all, 1, heading, 0) else listOf(all - lines, lines + 1, heading, 0)
+        assertEquals("every line once, and the stroke", done, sheets())
+        c.undo()
+        rest()
+        assertEquals("the stroke is the latest step", if (full) listOf(all, 0, heading, 0) else listOf(all - lines, lines, heading, 0), sheets())
+        if (!full) {
+            c.undo()
+            rest()
+            assertEquals("the lines are back; redo still has something for their page", listOf(all, 0, heading, 0), sheets())
+            c.redo()
+            rest()
+        }
+        c.redo()
+        rest()
+        assertEquals("and all of it again", done, sheets())
+        repeat(if (full) 1 else 2) { other.undo() }
+        rest()
+        assertEquals("from the other half as well", all, everything(c))
+        assertEquals(all + heading, sheets().sum())
+        assertFalse(c.history.canUndo)
+    }
+
+    @Test
+    fun theOtherHalfWritesOnTheNewPageBeforeTheLinesAreThere() = writtenInTheOtherHalf(full = false)
+
+    @Test
+    fun theOtherHalfWritesOnANewPageThatFindsNoRoomOnTheDisk() = writtenInTheOtherHalf(full = true)
+
     // ---------------------------------------------------------------- written on while it goes
 
     /**

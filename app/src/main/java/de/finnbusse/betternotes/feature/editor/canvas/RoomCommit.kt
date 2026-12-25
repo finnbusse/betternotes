@@ -18,7 +18,6 @@ import de.finnbusse.betternotes.core.model.PaperTemplate
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
@@ -86,6 +85,9 @@ internal class RoomStep internal constructor(
     /** The lines there. */
     internal var copies = LongArray(0)
 
+    /** When they came there, see [History.mark]. */
+    internal var mark = 0
+
     /** Undo took the copies from the page with a step of the engine, and its redo brings them back. */
     internal var takenBack = false
 
@@ -117,15 +119,15 @@ internal class RoomCommit(
     private val store: PageStore,
     private val pages: RoomPages,
     private val arrivals: ArrivalNotes,
+    /** The steps of the document. The pen can be on the page the lines go to before they are there for good, in another window. */
+    private val history: History = History(),
     private val io: CoroutineDispatcher = Dispatchers.IO,
 ) {
     /** Test hook: called at each [RoomStage]; throwing an Error is the end of the app at that point. */
     internal var fault: ((RoomStage) -> Unit)? = null
 
-    /** One step at a time; and nobody takes a note away while the next one is written. */
-    private val turn = Mutex()
-
-    private suspend fun <T> inTurn(block: suspend () -> T): T = withContext(NonCancellable) { turn.withLock { block() } }
+    /** One step at a time in the document; and nobody takes a note away while the next one is written. */
+    private suspend fun <T> inTurn(block: suspend () -> T): T = withContext(NonCancellable) { history.turn.withLock { block() } }
 
     /** Pages whose note could not go yet, because they or the page the lines came from could not be written; with that page. */
     private val unsettled = HashMap<String, String>()
@@ -174,6 +176,7 @@ internal class RoomCommit(
             copies = NONE
             step.goes = step.goes.filter { isOn(source, it) }.toLongArray()
             val dirty = FloatArray(4)
+            step.mark = history.mark()
             attempt { copies = NativeEngine.pageCopyElements(source.handle, step.goes, target.handle, floatArrayOf(1f, 0f, 0f, 1f, 0f, -step.rise), dirty) }
             if (copies.isEmpty()) return
             if (existing == null) pages.copied(target, copies)
@@ -188,7 +191,7 @@ internal class RoomCommit(
                 store.moveContent(listOf(source, target)) {
                     if (step.goes.any { !isOn(source, it) }) {
                         // somebody was faster than the disk
-                        clear(target, copies, FloatArray(4))
+                        clear(step, target, copies, FloatArray(4))
                         copy(target)
                     }
                     done = copies.size == step.goes.size && copies.isNotEmpty() && attempt { take(dirty) && hasLeft(step, source) } ?: false
@@ -202,11 +205,12 @@ internal class RoomCommit(
             step.copies = copies
             step.takenBack = false
             moved(step)
+            history.order(step)
             fault?.invoke(RoomStage.SOURCE_CHANGED)
             if (existing == null) pages.taken(id)
             inOnePlace(source.pageId, id)
         } else {
-            withdraw(source.pageId, id, target, copies, new = existing == null)
+            withdraw(step, id, target, copies, new = existing == null)
         }
         if (existing == null && target != null) store.release(target)
         return done
@@ -234,11 +238,11 @@ internal class RoomCommit(
 
     /** Everything is being saved: the disk may have room again for what could not be written. A step under way looks after itself. */
     suspend fun settle() {
-        if (unsettled.isEmpty() || !turn.tryLock()) return
+        if (unsettled.isEmpty() || !history.turn.tryLock()) return
         try {
             for ((target, source) in unsettled.toMap()) inOnePlace(source, target)
         } finally {
-            turn.unlock()
+            history.turn.unlock()
         }
     }
 
@@ -250,10 +254,10 @@ internal class RoomCommit(
     }
 
     /** Nothing was moved: the page the lines were to go to is as it was before, and is gone if it was [new]. */
-    private suspend fun withdraw(source: String, id: String, target: EnginePage?, copies: LongArray, new: Boolean) {
+    private suspend fun withdraw(step: RoomStep, id: String, target: EnginePage?, copies: LongArray, new: Boolean) {
         val dirty = FloatArray(4)
         if (target != null && copies.isNotEmpty()) {
-            attempt { clear(target, copies, dirty) }
+            attempt { clear(step, target, copies, dirty) }
             show(target, dirty)
         }
         if (new) {
@@ -266,7 +270,7 @@ internal class RoomCommit(
             store.revive(id)
         }
         // the lines never left the page they are on
-        inOnePlace(source, id)
+        inOnePlace(step.source, id)
     }
 
     /** True for as long as there is nothing on [page], and nothing was written there and taken back either. */
@@ -298,7 +302,7 @@ internal class RoomCommit(
                 // written there and taken back since: redo can still bring it
                 written = attempt { NativeEngine.canRedo(target.handle) } ?: true
                 back = attempt { NativeEngine.undo(source.handle, dirty) } ?: false
-                if (back) step.takenBack = attempt { clear(target, step.copies, left) } ?: false
+                if (back) step.takenBack = attempt { clear(step, target, step.copies, left) } ?: false
                 listOf(source, target)
             }
             if (back) {
@@ -318,15 +322,17 @@ internal class RoomCommit(
         }
     }
 
-    /** Takes the [copies] from [target], and nothing else that lies there. True when the engine's redo brings them back. */
-    private fun clear(target: EnginePage, copies: LongArray, dirty: FloatArray): Boolean {
-        if (NativeEngine.undo(target.handle, dirty)) {
-            if (copies.none { isOn(target, it) }) return true
+    /** Takes the [copies] of [step] from [target], and nothing else that lies there. True when the engine's redo brings them back. */
+    private fun clear(step: RoomStep, target: EnginePage, copies: LongArray, dirty: FloatArray): Boolean {
+        val undone = NativeEngine.undo(target.handle, dirty)
+        val gone = undone && copies.none { isOn(target, it) }
+        if (!gone) {
             // that was the step of something else
-            NativeEngine.redo(target.handle, dirty)
+            if (undone) NativeEngine.redo(target.handle, dirty)
+            NativeEngine.spreadApply(target.handle, NONE, 0f, copies, dirty)
         }
-        NativeEngine.spreadApply(target.handle, NONE, 0f, copies, dirty)
-        return false
+        history.cleared(step, target.pageId, over = !gone)
+        return gone
     }
 
     /** Brings [step] back after [undo], on a new page when the old one is gone. Unless that is done, nothing has changed. */
@@ -358,6 +364,7 @@ internal class RoomCommit(
         var done = false
         val note = noteOf(step, target)
         store.moveContent(listOf(source, target), first = { arrivals.coming(target.pageId, note) }) {
+            step.mark = history.mark()
             val came = attempt { NativeEngine.redo(target.handle, there) } ?: false
             step.takenBack = came && step.copies.all { isOn(target, it) }
             done = step.takenBack && attempt { NativeEngine.redo(source.handle, dirty) && hasLeft(step, source) } ?: false
@@ -366,6 +373,7 @@ internal class RoomCommit(
         }
         if (done) {
             step.takenBack = false
+            history.order(step)
             show(target, there)
             show(source, dirty)
         }
