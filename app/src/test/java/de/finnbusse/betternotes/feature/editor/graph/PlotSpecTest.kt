@@ -53,18 +53,18 @@ class PlotSpecTest {
             decimal ,
 
         """.trimIndent()
-        val names = "name ff1f1f1f f x^(2)-3\nname ff1b4fd8 g 0,5x+1\n"
+        val names = "name ff1f1f1f f x^(2)-3\nname ff1f1f1f f' x^(2)-3\nname ff1b4fd8 g 0,5x+1\n"
         assertEquals(
             frame + "axes ff1f1f1f 0.7\ngraph ff1f1f1f 1.4 solid x^(2)-3\nderivative ff1f1f1f 1.4 dashed x^(2)-3\n" +
-                "tangent ff1f1f1f 1.4 dashed 1; x^(2)-3\ngraph ff1b4fd8 1.4 solid 0,5x+1\n" + names,
+                "tangent ff1f1f1f 0.9 solid 1; x^(2)-3\ngraph ff1b4fd8 1.4 solid 0,5x+1\n" + names,
             s.inkText(),
         )
         assertEquals(
-            frame + "avoid 1.4 x^(2)-3\navoid-derivative 1.4 x^(2)-3\navoid-tangent 1.4 1; x^(2)-3\navoid 1.4 0,5x+1\naxes ff1f1f1f 0.7\n" + "name fe1f1f1f f x^(2)-3\nname fd1b4fd8 g 0,5x+1\n",
+            frame + "avoid 1.4 x^(2)-3\navoid-derivative 1.4 x^(2)-3\navoid-tangent 0.9 1; x^(2)-3\navoid 1.4 0,5x+1\naxes ff1f1f1f 0.7\n" + "name fe1f1f1f f x^(2)-3\nname fd1f1f1f f' x^(2)-3\nname fc1b4fd8 g 0,5x+1\n",
             s.axesText(),
         )
-        assertEquals(frame + "tangent ff1f1f1f 1.4 dashed 0.5; (1-0.250)*(x)+0.250*(x^(2)-3)\n", s.curveText(s.curves[2], PlotTerms.mixed("x", "x^(2)-3", 250), "0.5"))
-        assertEquals("their strokes are told apart", listOf(-1, 0, 1), listOf(0xFF1F1F1F, 0xFE1F1F1F, 0xFD1B4FD8).map { PlotSheet.nameOf(it.toInt()) })
+        assertEquals(frame + "tangent ff1f1f1f 0.9 solid 0.5; (1-0.250)*(x)+0.250*(x^(2)-3)\n", s.curveText(s.curves[2], PlotTerms.mixed("x", "x^(2)-3", 250), "0.5"))
+        assertEquals("their strokes are told apart", listOf(-1, 0, 2), listOf(0xFF1F1F1F, 0xFE1F1F1F, 0xFC1B4FD8).map { PlotSheet.nameOf(it.toInt()) })
         val before = s.area.copy(right = 300f)
         assertTrue(s.axesText(before).contains("\nwithin ${before.left} ${before.top} 300.0 ${before.bottom}\n"))
         assertFalse("nothing is new", s.axesText(s.area).contains("within"))
@@ -117,7 +117,7 @@ class PlotSpecTest {
         val added = PlotSheet.of(testSession(drawn = 1).press("x"), PlotArea(1f, 2f, 303.5f, 404f))!!
         assertNull(added.axes)
         assertEquals(PlotArea(1f, 2f, 303.5f, 404f), added.area)
-        assertEquals(listOf('g'), added.names.map { it.function.letter })
+        assertEquals(listOf('g'), added.names.map { it.line.function.letter })
         assertNull("nobody knows what a tick is", PlotSheet.of(testSession(drawn = 1, unitX = null).press("x")))
     }
 
@@ -134,7 +134,7 @@ class PlotSpecTest {
         assertArrayEquals("as one picture", ink, NativeEngine.plotPreview(s.inkText()))
         // and as it is seen: the axes once, each curve by itself
         val strokes = ByteBuffer.wrap(ink).also { it.position(4) }.let { b -> ByteArray(b.remaining()).also(b::get) }
-        val opaque = s.names.fold(s.axesText()) { text, n -> text.replaceFirst(Regex("name f[0-9a-e]"), "name ff").also { assertTrue("${n.function.letter}", it != text) } }
+        val opaque = s.names.fold(s.axesText()) { text, n -> text.replaceFirst(Regex("name f[0-9a-e]"), "name ff").also { assertTrue("${n.word}", it != text) } }
         val parts = listOf(opaque) + s.curves.map { s.curveText(it) }
         val seen = parts.map { NativeEngine.plotPreview(it).drop(4).toByteArray() }
         // names of graphs come last on the page and with the axes in the preview

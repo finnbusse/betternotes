@@ -97,7 +97,7 @@ internal sealed class GraphLine {
         override val isDrawn get() = function.isDrawn
     }
 
-    /** `x₀ = …`: a tangent, dashed in the colour of its function. */
+    /** `x₀ = …`: a tangent, a thin line in the colour of its function. */
     @Stable
     class Tangent internal constructor(override val function: Function) : GraphLine() {
         /** The place as it is typed or as the finger moves it, with the cursor. */
@@ -107,7 +107,15 @@ internal sealed class GraphLine {
         /** The place that is drawn: the last one that was complete. */
         var drawn: Formula? by mutableStateOf(null)
             internal set
-        val term: String? get() = drawn?.term
+
+        /**
+         * The place a finger has caught on the curve, with all its digits: that is where it is drawn while
+         * [formula] says it rounded ("x₀ ≈ 0,82"). Null when what is written is the place; the first key or
+         * pull in the line makes it so.
+         */
+        var exact: ExactPlace? by mutableStateOf(null)
+            internal set
+        val term: String? get() = exact?.term ?: drawn?.term
 
         /** The same as a number; NaN while there is none. */
         var x0 by mutableStateOf(Double.NaN)
@@ -159,6 +167,10 @@ internal sealed class GraphLine {
     }
 }
 
+/** A place on the x axis with more digits than a line shows: [x0], and the same as a [term]. */
+@Immutable
+internal data class ExactPlace(val x0: Double, val term: String)
+
 /** Where the 0 mark of a slider lies, in pt from the origin of the axes. y grows downwards. */
 @Immutable
 internal data class SliderPlace(val x: Float, val y: Float, val isByHand: Boolean = false)
@@ -185,6 +197,10 @@ internal class Slider internal constructor(val letter: Char) {
 
     /** Null until the page has found a place for it. */
     var place: SliderPlace? by mutableStateOf(null)
+        internal set
+
+    /** How much longer than it was drawn it lies on the page, when somebody has stretched its ink. */
+    var stretch = 1f
         internal set
 
     /** Its value was pulled or typed. Before that it follows from where the letter stands in the term. */

@@ -319,15 +319,21 @@ internal class PlotGlide(private val isEverywhere: (String) -> Boolean) {
      * @param keepsAxes see [PlotFrame.keepsAxes]
      * @param movedX and
      * @param movedY how far the graph has been moved by hand since the first picture, in pt
+     * @param letters the sliders as they are now
+     * @param riding see [PlotFrame.riding]
+     * @param steps how many dots of the screen the x axis is long
      */
-    fun frame(numbersOf: PlotArea? = null, keepsAxes: Boolean = false, fades: Boolean = true, movedX: Float = 0f, movedY: Float = 0f): PlotFrame? {
+    fun frame(
+        numbersOf: PlotArea? = null, keepsAxes: Boolean = false, fades: Boolean = true, movedX: Float = 0f, movedY: Float = 0f,
+        letters: List<LetterFrame> = emptyList(), riding: List<GraphLine> = emptyList(), steps: Int = LEAST_STEPS,
+    ): PlotFrame? {
         val sheet = sheet ?: return null
         val now = curves.map { m ->
             val f = m.function
             CurveFrame(m.curve, f.generation, if (f.isLeaving) null else f.term, m.place?.place, m.place?.x0 ?: Double.NaN)
         }
-        val names = sheet.names.map { n -> NameOf(n.function, functions.first { it.function === n.function }.nextGeneration) }
-        return PlotFrame(sheet, numbersOf, keepsAxes, now, names, fades, movedX, movedY)
+        val names = sheet.names.map { n -> NameOf(n.line, functions.first { it.function === n.line.function }.nextGeneration) }
+        return PlotFrame(sheet, numbersOf, keepsAxes, now, names, fades, movedX, movedY, letters, riding, steps, isSettled = isResting && riding.isEmpty())
     }
 
     private fun clean() {
@@ -350,6 +356,9 @@ internal class PlotGlide(private val isEverywhere: (String) -> Boolean) {
     }
 
     private companion object {
+        /** Nobody asks for the places of a curve with less of the screen. */
+        const val LEAST_STEPS = 256
+
         /** What the ends of axes can differ by when they were only worked out again, in pt. */
         const val SAME_PT = 0.01f
     }

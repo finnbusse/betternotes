@@ -149,7 +149,7 @@ class GraphSessionTest {
         assertEquals("blue cannot be read on black paper", listOf(BLACK, RED, GREEN, VIOLET), testSession(PaperColors.INK).colors)
         assertEquals("nor violet on slate", listOf(BLACK, RED, GREEN), testSession(PaperColors.SLATE).colors)
         val dark = testSession(PaperColors.INK).press("x").apply { addFunction() }
-        assertEquals(RED, dark.current.function.argb)
+        assertEquals("a warm red comes last there", GREEN, dark.current.function.argb)
         assertEquals(0xFFF1EFEA.toInt(), dark.shown(BLACK))
     }
 

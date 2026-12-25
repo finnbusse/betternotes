@@ -44,7 +44,7 @@ internal class KnobSize(private val density: Float) {
     fun set(slider: SliderInk, scale: Float, grown: Float) {
         val inkRadius = KnobSpot.RADIUS * slider.stretchX.toFloat() * scale
         val inkHeight = HEIGHT_PT * slider.stretchY.toFloat() * scale
-        val inkRise = PullDrawer.NAME_PT * slider.stretchY.toFloat() * scale
+        val inkRise = SliderStrokes.NAME_PT * slider.stretchY.toFloat() * scale
         radius = max(0f, lerp(inkRadius, max(RADIUS_DP * density, inkRadius * LARGER), grown))
         rim = max(0f, RIM_DP * density * grown)
         writing = lerp(1f, max(HEIGHT_DP * density, inkHeight * LARGER) / inkHeight, grown)

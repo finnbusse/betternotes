@@ -16,7 +16,7 @@ import kotlin.math.roundToInt
 internal enum class CurveKind(val word: String, val style: String) {
     FUNCTION("graph", "solid"),
     DERIVATIVE("derivative", "dashed"),
-    TANGENT("tangent", "dashed"),
+    TANGENT("tangent", "solid"),
 }
 
 /**
@@ -29,6 +29,9 @@ internal enum class CurveKind(val word: String, val style: String) {
  * @property x0 the same as a number
  * @property exists false for a tangent where there is none: only its point is shown
  * @property isPale something typed is wrong, and this is what was there before
+ * @property width of its line, in pt
+ * @property own the term of the curve itself, by which a finger finds it; null when it has no places a finger can find
+ * @property gaps what has been rubbed out of its ink
  */
 @Immutable
 internal data class PlotCurve(
@@ -40,11 +43,23 @@ internal data class PlotCurve(
     val x0: Double = Double.NaN,
     val exists: Boolean = true,
     val isPale: Boolean = false,
+    val width: Float = 1.4f,
+    val own: String? = term.takeIf { kind == CurveKind.FUNCTION },
+    val gaps: List<Gap> = emptyList(),
 )
 
-/** The name of [function], to be written at the end of the graph of [term]. */
+/** The name of the curve of [line], to be written at its end: f, or f′ when that is the derivative of the function [term]. */
 @Immutable
-internal data class CurveName(val function: GraphLine.Function, val argb: Int, val term: String)
+internal data class CurveName(val line: GraphLine, val argb: Int, val term: String) {
+    /** As the engine takes it. */
+    val word: String get() = line.function.letter + if (line is GraphLine.Derivative) "'" else ""
+}
+
+/** A cross on the curve of [GraphCross.line], which has the function [term]. */
+@Immutable
+internal data class PlotMark(val cross: GraphCross, val argb: Int, val term: String) {
+    val isOnDerivative: Boolean get() = cross.line is GraphLine.Derivative
+}
 
 /** The ends of both axes on the page, arrows included, in pt. */
 @Immutable
@@ -61,11 +76,12 @@ internal data class PlotArea(val left: Float, val top: Float, val right: Float, 
         /** So far it goes on beyond its first one. */
         const val TAIL_PT = 5f
 
-        fun of(originX: Float, originY: Float, tickX: Float, tickY: Float, range: GraphRange) = PlotArea(
-            left = originX + range.left * tickX - TAIL_PT,
-            top = originY - range.top * tickY - HEAD_PT,
-            right = originX + range.right * tickX + HEAD_PT,
-            bottom = originY - range.bottom * tickY + TAIL_PT,
+        /** @param stretchX how much longer the axes lie on the page than they were drawn, and [stretchY] how much higher */
+        fun of(originX: Float, originY: Float, tickX: Float, tickY: Float, range: GraphRange, stretchX: Float = 1f, stretchY: Float = 1f) = PlotArea(
+            left = originX + range.left * tickX - TAIL_PT * stretchX,
+            top = originY - range.top * tickY - HEAD_PT * stretchY,
+            right = originX + range.right * tickX + HEAD_PT * stretchX,
+            bottom = originY - range.bottom * tickY + TAIL_PT * stretchY,
         )
     }
 }
@@ -75,9 +91,18 @@ internal data class PlotArea(val left: Float, val top: Float, val right: Float, 
  *
  * @property x and
  * @property y the 0 mark of the slider in pt from the origin; null when it has no place yet
+ * @property argb its colour as it is stored
+ * @property width the width of its lines as the ink had it; null for that of the axes
+ * @property parts the lines `gap` and `without` of what has been rubbed out of it
  */
 @Immutable
-internal data class PlotLetter(val letter: Char, val value: Exact, val line: SliderLine, val x: Float?, val y: Float?)
+internal data class PlotLetter(
+    val letter: Char, val value: Exact, val line: SliderLine, val x: Float?, val y: Float?,
+    val argb: Int = 0, val width: String? = null, val stretchX: Double = 1.0, val stretchY: Double = 1.0, val parts: List<String> = emptyList(),
+) {
+    /** All of it has been rubbed out: nobody sees it, and its line only says where it was. */
+    val isAway: Boolean get() = "without $letter slider" in parts
+}
 
 /** What a graph looks like at one moment. Two that are equal look the same. */
 @Immutable
@@ -98,8 +123,15 @@ internal data class PlotSheet(
     val curves: List<PlotCurve>,
     val names: List<CurveName>,
     val letters: List<PlotLetter> = emptyList(),
-    /** Colour of the sliders: the one of the axes. */
-    val pen: Int = 0,
+    val marks: List<PlotMark> = emptyList(),
+    /** Width of the axes and all that is written, and of a cross. */
+    val axesWidth: Float = axesWidth(penWidth),
+    val markWidth: Float = MARK_PT,
+    /** How much longer and higher ink lies on the page than it was drawn, as the engine has written it. */
+    val stretch: String? = null,
+    /** The lines `without` of the axes and names. */
+    val hidden: List<String> = emptyList(),
+    val range: GraphRange = GraphRange(),
 ) {
     /**
      * The axes with their numbers and the names of the graphs. Both keep away from all graphs, which
@@ -112,36 +144,98 @@ internal data class PlotSheet(
         frame()
         values(curves.map { it.term } + names.map { it.term })
         for (c in curves) if (c.exists) avoid(c)
+        for (m in marks) if (m.cross.isThere) append(if (m.isOnDerivative) "avoid-mark-derivative " else "avoid-mark ").append(m.cross.place).append("; ").append(PlotTerms.bare(m.term)).append('\n')
         if (numbersOf != null && numbersOf != area) line("within", numbersOf.left, numbersOf.top, numbersOf.right, numbersOf.bottom)
-        if (axes != null) append("axes ").colour(axes).append(' ').append(axesWidth(penWidth)).append('\n')
-        names.forEachIndexed { i, n -> name(n, (n.argb and RGB) or (OPAQUE - 1 - i shl 24)) }
+        if (axes != null) append("axes ").colour(axes).append(' ').append(axesWidth).append('\n')
+        names.forEachIndexed { i, n -> name(n, coded(n.argb, i)) }
+        for (line in hidden) append(line).append('\n')
+    }
+
+    /** The names of [curves] alone, where the curves are at this moment and whatever else is there. Their colours are those of [axesText]. */
+    fun namesText(curves: List<GraphLine>): String? = if (names.none { it.line in curves }) null else buildString {
+        frame()
+        values(names.map { it.term })
+        names.forEachIndexed { i, n -> if (n.line in curves) name(n, coded(n.argb, i)) }
+        for (line in hidden) append(line).append('\n')
     }
 
     /**
      * One curve alone, with [term] in place of its function and [place] in place of where it
      * touches: what it looks like on its way.
+     *
+     * @param isWhole also what has been rubbed out of its ink
      */
-    fun curveText(curve: PlotCurve, term: String = curve.term, place: String? = curve.place): String = buildString {
+    fun curveText(curve: PlotCurve, term: String = curve.term, place: String? = curve.place, isWhole: Boolean = false): String = buildString {
         frame()
         values(listOf(term))
-        curve(curve, term, place)
+        curve(curve, term, place, isWhole)
     }
 
-    /** All of it, to be added to the page. */
-    fun inkText(): String = buildString {
+    /** The crosses [marks] alone, each with the term and the place it has at the moment. The colours tell them apart as those of [names]. */
+    fun marksText(marks: List<PlotMark>): String = buildString {
         frame()
-        if (axes != null) append("axes ").colour(axes).append(' ').append(axesWidth(penWidth)).append('\n')
+        values(marks.map { it.term })
+        marks.forEachIndexed { i, m -> mark(m, coded(m.argb, i)) }
+    }
+
+    /**
+     * The slider of [letter] alone, with its 0 mark [x] pt beside the origin of the page: it looks the same
+     * wherever it lies.
+     *
+     * @param isWhole also what has been rubbed out of it
+     * @param hasKnob with its knob and "a = 1,5"
+     */
+    fun sliderText(letter: PlotLetter, x: Double, hasKnob: Boolean, isWhole: Boolean = false): String = buildString {
+        frame()
+        append("let ").append(letter.letter).append(' ').append(letter.value.term).append('\n')
+        // without axes beside it its lines are half as wide as it says
+        append(ink(letter, x, 0.0, (2 * axesWidth).toString()).words()).append('\n')
+        if (!isWhole) for (part in letter.parts) append(part).append('\n')
+        if (!hasKnob) append("without ").append(letter.letter).append(" ring\nwithout ").append(letter.letter).append(" name\n")
+    }
+
+    /** All of it, as it becomes ink. [kept]: see [KeptWords]. */
+    fun inkText(kept: String = ""): String = buildString {
+        frame()
+        if (axes != null) append("axes ").colour(axes).append(' ').append(axesWidth).append('\n')
         for (l in letters) append("let ").append(l.letter).append(' ').append(l.value.term).append('\n')
         for (c in curves) if (c.exists) curve(c, c.term, c.place)
+        for (m in marks) if (m.cross.isThere) mark(m, m.argb)
         for (n in names) name(n, n.argb)
-        for (l in letters) slider(l)
+        for (l in letters) {
+            if (l.x == null || l.y == null) continue
+            append(ink(l, originX.toDouble() + l.x, originY.toDouble() + l.y, l.width ?: penWidth.toString()).words()).append('\n')
+            for (part in l.parts) append(part).append('\n')
+        }
+        for (line in hidden) append(line).append('\n')
+        if (kept.isNotEmpty()) append("keep ").append(kept).append('\n')
     }
+
+    private fun ink(l: PlotLetter, x: Double, y: Double, width: String) = SliderInk(l.argb, width, l.letter, l.line, x, y, l.stretchX, l.stretchY)
+
+    /**
+     * What the places of [curve] are asked for; null when a finger finds none on it.
+     *
+     * @param steps how many dots of the screen the x axis is long
+     */
+    fun placesOf(curve: PlotCurve, steps: Int): PlacesQuestion? {
+        val term = curve.own ?: return null
+        return PlacesQuestion(
+            term, crossedBy(curve.line).map { it.term }, range.left * unitX.value, range.right * unitX.value, steps, decimalsOf(unitX), decimalsOf(unitY), unitX.isPi,
+        )
+    }
+
+    /** The functions that make a crossing with the curve of [line], in the order of [PlacesQuestion.others]. */
+    fun crossedBy(line: GraphLine): List<PlotCurve> =
+        if (line is GraphLine.Function) curves.filter { it.kind == CurveKind.FUNCTION && it.line !== line } else emptyList()
+
 
     private fun StringBuilder.frame() {
         line("origin", originX, originY)
         line("ticks", tickX, tickY)
         append("units ").append(unitX.term).append(' ').append(unitY.term).append('\n')
         line("area", area.left, area.top, area.right, area.bottom)
+        if (stretch != null) append("stretch ").append(stretch).append('\n')
         append("decimal ").append(decimal).append('\n')
         if (exact) append("exact\n")
     }
@@ -151,26 +245,29 @@ internal data class PlotSheet(
         for (value in terms.flatMap(PlotTerms::values).distinct()) append("let ").append(value.replace('=', ' ')).append('\n')
     }
 
-    private fun StringBuilder.curve(c: PlotCurve, term: String, place: String?) {
-        append(c.kind.word).append(' ').colour(c.argb).append(' ').append(penWidth).append(' ').append(c.kind.style).append(' ')
+    private fun StringBuilder.curve(c: PlotCurve, term: String, place: String?, isWhole: Boolean = false) {
+        append(c.kind.word).append(' ').colour(c.argb).append(' ').append(c.width).append(' ').append(c.kind.style).append(' ')
         if (place != null) append(place).append("; ")
         append(PlotTerms.bare(term)).append('\n')
+        if (!isWhole) for (gap in c.gaps) append("gap ").append(gap.from).append(' ').append(gap.to).append('\n')
     }
 
+    private fun StringBuilder.mark(m: PlotMark, argb: Int) {
+        append(if (m.isOnDerivative) "mark-derivative " else "mark ").colour(argb).append(' ').append(markWidth).append(' ').append(m.cross.place).append("; ")
+        append(PlotTerms.bare(m.term)).append('\n')
+    }
+
+    /** Colour [argb], and in the byte that says how opaque it is which of its kind this is ([nameOf]). */
+    private fun coded(argb: Int, index: Int) = (argb and RGB) or (OPAQUE - 1 - index shl 24)
+
     private fun StringBuilder.avoid(c: PlotCurve) {
-        append(if (c.kind == CurveKind.FUNCTION) "avoid" else "avoid-${c.kind.word}").append(' ').append(penWidth).append(' ')
+        append(if (c.kind == CurveKind.FUNCTION) "avoid" else "avoid-${c.kind.word}").append(' ').append(c.width).append(' ')
         if (c.place != null) append(c.place).append("; ")
         append(PlotTerms.bare(c.term)).append('\n')
     }
 
-    private fun StringBuilder.slider(l: PlotLetter) {
-        if (l.x == null || l.y == null) return
-        append("slider ").colour(pen).append(' ').append(penWidth).append(' ').append(l.letter).append(' ').append(l.line.from).append(' ').append(l.line.to)
-        append(' ').append(l.line.tick.term).append(' ').append(originX + l.x).append(' ').append(originY + l.y).append('\n')
-    }
-
     private fun StringBuilder.name(n: CurveName, argb: Int) {
-        append("name ").colour(argb).append(' ').append(n.function.letter).append(' ').append(PlotTerms.bare(n.term)).append('\n')
+        append("name ").colour(argb).append(' ').append(n.word).append(' ').append(PlotTerms.bare(n.term)).append('\n')
     }
 
     private fun StringBuilder.line(word: String, vararg numbers: Float) {
@@ -185,6 +282,10 @@ internal data class PlotSheet(
         /** Axes, ticks and digits are drawn with half the width of the pen, within these limits. */
         private const val THINNEST_PT = 0.6f
         private const val THICKEST_PT = 1f
+
+        /** The line of a tangent, and that of a cross. */
+        private const val TANGENT_PT = 0.9f
+        private const val MARK_PT = 1.1f
 
         /**
          * Ink is opaque. That leaves the byte that would say so free to tell the strokes of the names
@@ -212,30 +313,50 @@ internal data class PlotSheet(
             val curves = ArrayList<PlotCurve>(session.lines.size)
             val names = ArrayList<CurveName>(3)
             val named = session.named
+            val left = session.left
+            val scale = left?.scale ?: 1f
             for (line in session.lines) {
                 val function = line.function
                 val term = session.termOf(function) ?: continue
                 val pale = line.state is LineState.Mistake || function.state is LineState.Mistake
+                val gaps = left?.gapsOf(line, term, unitX, unitY, session.range).orEmpty()
+                val width = left?.widthOf(line) ?: session.penWidth
                 when (line) {
-                    is GraphLine.Function -> {
-                        curves += PlotCurve(line, CurveKind.FUNCTION, line.argb, term, isPale = pale)
-                        if (named) names += CurveName(line, line.argb, term)
+                    is GraphLine.Function -> curves += PlotCurve(line, CurveKind.FUNCTION, line.argb, term, isPale = pale, width = width, own = term.takeIf { !pale }, gaps = gaps)
+                    is GraphLine.Derivative -> {
+                        val own = line.formula?.let { formula -> term.dropLast(PlotTerms.bare(term).length) + formula.term }
+                        curves += PlotCurve(line, CurveKind.DERIVATIVE, function.argb, term, isPale = pale, width = width, own = own.takeIf { !pale }, gaps = gaps)
                     }
-                    is GraphLine.Derivative -> curves += PlotCurve(line, CurveKind.DERIVATIVE, function.argb, term, isPale = pale)
                     is GraphLine.Tangent -> {
                         val place = line.term ?: continue
                         if (line.x0.isNaN()) continue
-                        curves += PlotCurve(line, CurveKind.TANGENT, function.argb, term, place, line.x0, line.isDrawn, pale)
+                        curves += PlotCurve(
+                            line, CurveKind.TANGENT, function.argb, term, place, line.x0, line.isDrawn, pale,
+                            left?.widthOf(line) ?: (TANGENT_PT * scale), own = null, gaps,
+                        )
                     }
                     is GraphLine.Value, is GraphLine.Axis -> Unit
                 }
+                if (named && line !is GraphLine.Tangent) names += CurveName(line, function.argb, term)
             }
             return PlotSheet(
                 session.originX, session.originY, session.tickX, session.tickY, unitX, unitY,
-                drawn ?: PlotArea.of(session.originX, session.originY, session.tickX, session.tickY, session.range),
+                drawn ?: PlotArea.of(session.originX, session.originY, session.tickX, session.tickY, session.range, left?.stretchX ?: 1f, left?.stretchY ?: 1f),
                 axes = if (session.adding) null else session.pen,
                 session.penWidth, session.decimal, exact, curves, names,
-                session.sliders.map { PlotLetter(it.letter, it.value, it.line, it.place?.x, it.place?.y) }, session.pen,
+                session.sliders.map { letter(it, session) },
+                session.crosses.mapNotNull { cross -> curves.firstOrNull { it.line === cross.line }?.let { PlotMark(cross, it.argb, it.term) } },
+                left?.axesWidth ?: axesWidth(session.penWidth), MARK_PT * scale, left?.stretch, left?.hidden(unitX, unitY, session.range).orEmpty(), session.range,
+            )
+        }
+
+        private fun letter(slider: Slider, session: GraphSession): PlotLetter {
+            val ink = session.left?.slider(slider.letter)
+            // the numbers of its line have moved on: what is missing is where it was on the page
+            val by = ink?.line?.takeIf { it.ticks == slider.line.ticks }?.let { it.from - slider.line.from } ?: 0
+            return PlotLetter(
+                slider.letter, slider.shown, slider.line, slider.place?.x, slider.place?.y, ink?.argb ?: session.pen, ink?.width,
+                ink?.stretchX ?: 1.0, ink?.stretchY ?: 1.0, ink?.parts.orEmpty().map { SliderInk.partMoved(it, by) },
             )
         }
     }

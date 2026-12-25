@@ -18,10 +18,11 @@ internal class GraphMemo(
     val originX: Float,
     val originY: Float,
     val letters: List<Letter>,
+    val crosses: List<GraphCross> = emptyList(),
 ) {
-    /** What stands in [line]: [formula] is what is typed, [drawn] what was complete last. */
+    /** What stands in [line]: [formula] is what is typed, [drawn] what was complete last, [exact] where a tangent is that was caught. */
     @Immutable
-    class Line(val line: GraphLine, val formula: Formula?, val drawn: Formula?, val argb: Int)
+    class Line(val line: GraphLine, val formula: Formula?, val drawn: Formula?, val argb: Int, val exact: ExactPlace? = null)
 
     @Immutable
     class Letter(val letter: Char, val value: Exact, val line: SliderLine, val place: SliderPlace?, val isChosen: Boolean)
@@ -31,7 +32,8 @@ internal class GraphMemo(
         unitX == other.unitX && unitY == other.unitY && range == other.range && originX == other.originX && originY == other.originY &&
             lines.size == other.lines.size &&
             lines.indices.all { i -> lines[i].line === other.lines[i].line && looksLike(lines[i], other.lines[i]) } &&
-            letters.all { one -> other.letters.firstOrNull { it.letter == one.letter }?.let { isLike(one, it) } != false }
+            letters.all { one -> other.letters.firstOrNull { it.letter == one.letter }?.let { isLike(one, it) } != false } &&
+            crosses.size == other.crosses.size && crosses.indices.all { crosses[it].isLike(other.crosses[it]) }
 
     /** Whether it would be the same ink as [other]: the lines are compared by what they draw, a 1 in front of a factor or a + 0 aside. */
     fun means(other: GraphMemo): Boolean =
@@ -41,10 +43,11 @@ internal class GraphMemo(
     private fun drawing(): List<Any?> = lines.map { line ->
         val drawn = line.drawn?.let(FormulaNumber::tidied)
         val used = letters.filter { it.letter in drawn?.letters.orEmpty() }.associate { it.letter to listOf(it.value, it.line, it.place) }
-        listOf(line.line::class, (line.line as? GraphLine.Function)?.letter, drawn?.signs, line.argb, used)
+        val on = crosses.filter { it.line === line.line }.map { if (it.kind == null) it.x else listOf(it.kind, it.number, (it.other)?.letter, it.isThere) }.toSet()
+        listOf(line.line::class, (line.line as? GraphLine.Function)?.letter, drawn?.signs, line.argb, line.exact?.x0, used, on)
     }
 
-    private fun looksLike(a: Line, b: Line) = a.argb == b.argb && a.formula?.signs == b.formula?.signs
+    private fun looksLike(a: Line, b: Line) = a.argb == b.argb && a.formula?.signs == b.formula?.signs && a.exact?.x0 == b.exact?.x0
 
     private fun isLike(a: Letter, b: Letter) = a.value == b.value && a.line == b.line && placeByHand(a) == placeByHand(b)
     private fun placeByHand(letter: Letter) = letter.place?.takeIf { it.isByHand }
@@ -59,6 +62,9 @@ internal class GraphMemo(
      *     c 5                             the cursor stands in the line above, in this gap
      *     d                               its derivative
      *     t 1,5                           a tangent
+     *     e 1.5232                        where it is exactly, when that has more digits
+     *     x -1 y h1                       a cross at −1, drawn (y) or not (n), on the first high point
+     *     x 2.2656 y s1.3                 one where the line above crosses line 3
      *     l a 1.5 -3 3 1 280 -40 yh       value, line, tick and place of a letter; chosen, by hand
      */
     fun text(): String = buildString {
@@ -75,7 +81,14 @@ internal class GraphMemo(
             )
             append(line.formula?.saved().orEmpty()).append('\n')
             if (line.formula != null && line.formula.signs != line.drawn?.signs.orEmpty()) append("> ").append(line.drawn?.saved().orEmpty()).append('\n')
+            if (line.exact != null) append("e ").append(line.exact.term).append('\n')
             if (line.line === current) append("c ").append(line.formula?.cursor ?: 0).append('\n')
+            for (cross in crosses) if (cross.line === line.line) {
+                append("x ").append(cross.place).append(if (cross.isThere) " y" else " n")
+                if (cross.kind != null) append(' ').append(cross.kind.word).append(cross.number + 1)
+                if (cross.other != null) append('.').append(lines.indexOfFirst { it.line === cross.other })
+                append('\n')
+            }
         }
         for (l in letters) {
             append("l ").append(l.letter).append(' ').append(l.value.term).append(' ').append(l.line.from).append(' ').append(l.line.to).append(' ').append(l.line.tick.term)
@@ -102,6 +115,7 @@ internal class GraphMemo(
             val lines = ArrayList<Line>()
             val letters = ArrayList<Letter>()
             var current: GraphLine? = null
+            val crosses = ArrayList<Pair<GraphLine, List<String>>>()
             for (row in rows.drop(1)) {
                 val words = row.split(' ')
                 val function = lines.lastOrNull { it.line is GraphLine.Function }?.line?.function
@@ -114,9 +128,11 @@ internal class GraphMemo(
                     "l" -> letters += letter(words)
                     "c" -> lines.last().let {
                         current = it.line
-                        lines[lines.lastIndex] = Line(it.line, it.formula?.let { typed -> Formula.restored(typed.saved(), words[1].toInt()) }, it.drawn, it.argb)
+                        lines[lines.lastIndex] = Line(it.line, it.formula?.let { typed -> Formula.restored(typed.saved(), words[1].toInt()) }, it.drawn, it.argb, it.exact)
                     }
                     ">" -> lines.last().let { lines[lines.lastIndex] = Line(it.line, it.formula, formula().takeIf { f -> !f.isEmpty }, it.argb) }
+                    "e" -> lines.last().let { lines[lines.lastIndex] = Line(it.line, it.formula, it.drawn, it.argb, ExactPlace(PlaceText.read(words[1])!!, words[1])) }
+                    "x" -> crosses += lines.last().line to words
                     "d" -> lines += Line(GraphLine.Derivative(function!!), null, null, 0)
                     "t" -> add(GraphLine.Tangent(function!!), 0)
                     else -> words[1].toLong(HEX).toInt().let { argb -> add(GraphLine.Function(words[0].single(), argb), argb) }
@@ -125,8 +141,20 @@ internal class GraphMemo(
             GraphMemo(
                 lines, current ?: lines.first().line, unit(head[3]), unit(head[4]),
                 GraphRange(head[5].toInt(), head[6].toInt(), head[7].toInt(), head[8].toInt()), head[1].toFloat(), head[2].toFloat(), letters,
+                crosses.map { (line, words) -> cross(line, words, lines) },
             )
         }.getOrNull()
+
+        private fun cross(line: GraphLine, words: List<String>, lines: List<Line>): GraphCross {
+            val on = words.getOrNull(3)
+            return GraphCross(
+                Any(), line, PlaceText.read(words[1])!!, words[1],
+                on?.let { word -> PlaceKind.entries.first { it.word == word[0] } },
+                on?.substringAfter('.', "")?.toIntOrNull()?.let { lines[it].line.function },
+                on?.drop(1)?.substringBefore('.')?.toInt()?.minus(1) ?: 0,
+                isThere = words[2] == "y",
+            )
+        }
 
         private fun letter(words: List<String>): Letter {
             val flags = words.last()
