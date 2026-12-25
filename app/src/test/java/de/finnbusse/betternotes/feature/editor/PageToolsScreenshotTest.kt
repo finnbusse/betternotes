@@ -2,15 +2,15 @@ package de.finnbusse.betternotes.feature.editor
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
-import android.os.Looper
 import android.view.MotionEvent
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import de.finnbusse.betternotes.app.AppContainer
@@ -41,10 +41,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import java.time.Duration
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -119,12 +117,10 @@ internal class PageToolsScreenshotTest {
         captureScreenRoboImage("build/outputs/roborazzi/tools_$name.png")
     }
 
+    /** A tap without the ripple of a finger: it goes on from picture to picture and would be in the next one. */
     private fun click(what: SemanticsMatcher) {
         compose.waitFor(what.description) { compose.onAllNodes(what).fetchSemanticsNodes().isNotEmpty() }
-        compose.onNode(what).performClick()
-        compose.waitForIdle()
-        // the ripple goes by the clock of the system
-        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
+        compose.onNode(what).performSemanticsAction(SemanticsActions.OnClick)
         compose.waitForIdle()
     }
 
