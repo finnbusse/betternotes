@@ -152,7 +152,7 @@ internal class WiredPenE2ETest : WiredEditorBase() {
         val c = open()
         shapes(c)
         click("Koordinatensystem")
-        waitUntil(message = "the card") { c.graphs.session != null }
+        waitUntil(message = "the keyboard") { c.graphs.session != null }
         rest()
         val s = c.graphs.session!!
         val guest = c.graphs.guest!!
@@ -174,7 +174,7 @@ internal class WiredPenE2ETest : WiredEditorBase() {
         assertEquals("where the pen was", s.originX - s.tickX, ink[0], 1.5f)
         assertEquals("the graph lies still", origin, s.originX to s.originY)
         assertEquals("and is still being built", s, c.graphs.session)
-        click("Einfügen")
+        click("Fertig")
         rest()
         assertTrue("what was written is there beside it", id in ids(page(c).handle))
         c.undo()

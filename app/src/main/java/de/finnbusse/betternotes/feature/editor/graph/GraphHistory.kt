@@ -35,6 +35,9 @@ internal class GraphHistory<S : Any> {
     /** How many steps the graph itself has gone. */
     val own: Int get() = past.count { it != null }
 
+    /** There is no step to go back, neither one of the graph nor ink. */
+    val isEmpty: Boolean get() = past.isEmpty()
+
     /** A step was gone; [before] is what it was. */
     fun add(before: S) = push(before)
 

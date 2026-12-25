@@ -63,14 +63,14 @@ internal sealed interface Held {
 internal data class Grip(val line: GraphLine, val signs: IntRange, val letter: Char? = null)
 
 /**
- * A graph while it is being built: axes and functions before they are ink. The card
- * (`GraphCard`) shows and edits it, the page draws it and answers touches on it; neither knows the
- * other. Everything is Compose state and lives on the main thread.
+ * A graph while it is being built: axes and functions before they are ink. The keyboard
+ * ([FormulaKeyboard]) shows and edits it, the page draws it and answers touches on it; neither knows
+ * the other. Everything is Compose state and lives on the main thread.
  *
  * **How it is used.** The editor makes one when "Koordinatensystem" is chosen, with the pen and
- * the paper of that moment, and gives the same one to the page and to the card. It is thrown away
- * by forgetting it; kept, it can be shown again exactly as it was ("Rückgängig" after "Abbrechen",
- * offered when [typedSigns] is more than [WORTH_KEEPING]). Nothing in it reaches the page file:
+ * the paper of that moment, and gives the same one to the page and to the keyboard. It is thrown
+ * away by forgetting it; kept, it can be shown again exactly as it was ("Rückgängig" after "Abbrechen",
+ * offered when it [isWorthKeeping]). Nothing in it reaches the page file:
  * inserting is one `plotCommit` with the text the page side builds.
  *
  * **The page** reads [originX] … [range], [lines] and [held], and builds from it the text for
@@ -85,7 +85,7 @@ internal data class Grip(val line: GraphLine, val signs: IntRange, val letter: C
  * is drawn pale. While a finger holds something it says so in [held] and calls [setRange],
  * [moveOrigin] or [setTangent]; letting go is `held = null`.
  *
- * **The card** calls [type], [select], [addFunction] and so on. Every call judges the lines again
+ * **The keyboard** calls [type], [select], [addFunction] and so on. Every call judges the lines again
  * before it returns: [GraphLine.state] and [canInsert] always fit what is written.
  *
  * **Letters.** A letter that stands in something drawn has a [Slider], up to five in one graph
@@ -1167,6 +1167,9 @@ internal class GraphSession(
 
     /** Something was written on the page while the graph is open. It is taken back in its turn. */
     fun inkWritten() = history.addInk()
+
+    /** Something was done since it was opened, on it or on the page, that was not taken back. */
+    val hasSteps: Boolean get() = !history.isEmpty
 
     /** Whether "Rückgängig" does something; [page] says whether the page has ink to take back. */
     fun canUndo(page: Boolean = false): Boolean = history.canUndo(page)

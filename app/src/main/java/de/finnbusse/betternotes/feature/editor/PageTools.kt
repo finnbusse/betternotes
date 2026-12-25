@@ -1,48 +1,57 @@
 package de.finnbusse.betternotes.feature.editor
 
-import androidx.compose.foundation.layout.BoxScope
+import android.os.SystemClock
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.calculateEndPadding
-import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.ui.geometry.Offset
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.toIntRect
+import androidx.compose.ui.unit.toRect
+import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.core.model.Tool
-import de.finnbusse.betternotes.core.model.ToolbarAnchor
 import de.finnbusse.betternotes.feature.editor.canvas.CanvasEditorController
 import de.finnbusse.betternotes.feature.editor.canvas.MakeRoom
+import de.finnbusse.betternotes.feature.editor.canvas.StylusPresence
 import de.finnbusse.betternotes.feature.editor.chrome.ChromeDefaults
 import de.finnbusse.betternotes.feature.editor.chrome.ChromePopover
+import de.finnbusse.betternotes.feature.editor.chrome.CompactWidth
 import de.finnbusse.betternotes.feature.editor.chrome.EditorChromeState
+import de.finnbusse.betternotes.feature.editor.chrome.PagePanelLayout
 import de.finnbusse.betternotes.feature.editor.chrome.rememberLastNonNull
-import de.finnbusse.betternotes.feature.editor.graph.GraphCardPlace
-import de.finnbusse.betternotes.feature.editor.graph.GraphCardState
+import de.finnbusse.betternotes.feature.editor.graph.FormulaKeyboard
+import de.finnbusse.betternotes.feature.editor.graph.FormulaKeyboardState
 import de.finnbusse.betternotes.feature.editor.graph.GraphOnCanvas
 import de.finnbusse.betternotes.feature.editor.graph.GraphRoom
-import de.finnbusse.betternotes.feature.editor.graph.rememberGraphCard
+import de.finnbusse.betternotes.feature.editor.graph.GraphShelf
+import de.finnbusse.betternotes.feature.editor.graph.PenNear
+import de.finnbusse.betternotes.feature.editor.graph.SystemKeyboard
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
 /**
  * The set square, the graph and making room, as [EditorScaffold] knows them: what its menus offer of
- * them on the active canvas, and the card of a graph. What it offers is null where there is nothing
- * to offer: beside a stand-in for the canvas, or because nothing lies below that could make room.
+ * them on the active canvas, and which canvas has the formula keyboard. What it offers is null where
+ * there is nothing to offer: beside a stand-in for the canvas, or because nothing lies below that could
+ * make room.
  */
 @Stable
 internal class PageTools(
@@ -50,9 +59,8 @@ internal class PageTools(
     private val panes: List<SplitPane>,
     private val chrome: EditorChromeState,
     private val scope: CoroutineScope,
-    /** Where a graph is being built; its card stays while somebody writes in the other pane. */
+    /** Where a graph is being built; its keyboard stays while somebody writes in the other pane. */
     val graphing: CanvasEditorController?,
-    val card: GraphCardState?,
 ) {
     /** What the switch in the [menu] says: a set square that is out of sight when that opens is not there, and the switch brings it. */
     @Composable
@@ -62,33 +70,45 @@ internal class PageTools(
         return squares.isOn && !isElsewhere
     }
 
-    /** Lays the set square on the page or takes it away. */
-    fun setSquare(layout: GraphLayout): ((Boolean) -> Unit)? {
+    /** Lays the set square on the page or takes it away. [dock] is where the toolbar lies, in px of the canvas. */
+    fun setSquare(room: GraphRoom, dock: () -> Rect): ((Boolean) -> Unit)? {
         val c = canvas ?: return null
         return { on ->
             if (on) chrome.onPageTool(c::selectTool)
-            c.setSquare.set(on, layout.taken())
+            c.setSquare.set(on, listOf(room.pills, dock()))
         }
     }
 
-    /** Begins a graph. There is one card at a time: another pane loses its own. */
-    fun axes(layout: GraphLayout): (() -> Unit)? {
+    /**
+     * Begins a graph. There is one keyboard: another pane loses its own graph. Whatever else asks for
+     * something, a search, a text, a picture that is cropped, a selection, is over before it comes.
+     */
+    fun axes(room: GraphRoom): (() -> Unit)? {
         val c = canvas ?: return null
         return {
             chrome.onPageTool(c::selectTool)
-            for (pane in panes) (pane.controller as? CanvasEditorController)?.takeIf { it !== c }?.graphs?.cancel()
-            scope.launch { c.graphDesk.start(layout.room.taken(1), layout.room.isPhone) }
+            chrome.findOpen = false
+            for (pane in panes) {
+                val other = pane.controller as? CanvasEditorController ?: continue
+                if (other !== c) other.graphs.cancel()
+                // what is pulled lies on the page before the keyboard comes over it
+                other.knobs.drop()
+                other.endEditing()
+            }
+            scope.launch { c.graphDesk.start(room.barBottom, room.isNarrow) }
         }
     }
 
     /** Further functions for the axes in the selection, as long as the [menu] that offers them [isOpen]. */
     @Composable
-    fun rememberAddFunction(menu: Any, isOpen: Boolean, layout: GraphLayout): (() -> Unit)? {
+    fun rememberAddFunction(menu: Any, isOpen: Boolean, room: GraphRoom): (() -> Unit)? {
         // some milliseconds, once for each menu that opens
         val axes = remember(menu) { canvas?.takeIf { isOpen }?.graphDesk?.drawnAxes() } ?: return null
         return {
             chrome.popover = null
-            canvas?.graphDesk?.add(axes, layout.room.isPhone)
+            chrome.findOpen = false
+            for (pane in panes) (pane.controller as? CanvasEditorController)?.takeIf { it !== canvas }?.graphs?.cancel()
+            canvas?.graphDesk?.add(axes, room.isNarrow)
         }
     }
 
@@ -116,50 +136,46 @@ internal class PageTools(
         }
     }
 
-    /** A key of a keyboard, before the shortcuts are asked; true when the card has used it. */
-    fun onKey(event: KeyEvent): Boolean {
-        val graphs = graphing?.graphs ?: return false
-        return card?.onKey(event, onInsert = { graphs.insert() }, onCancel = graphs::cancel) ?: false
-    }
-
     /**
-     * @param window its whole size, with the [insets] of the system bars
-     * @param panel the room of the panel with the pages, once it is there
-     * @param bars height of the pills at the top, with the gaps around them and with a toolbar there
-     * @param dock room a toolbar at the bottom takes, with its gap; 0 without one
-     * @param origin of the window in the root, in px
-     * @param startOf where the canvas of a pane begins in the root, in px
+     * What a graph leaves of the canvas it is on, or would be on.
+     *
+     * @param window its whole size in px, with the [insets] of the system bars
+     * @param margin around the pills at the top
+     * @param bar what comes and goes below them
      */
     @Composable
-    fun rememberLayout(
-        window: DpSize, insets: PaddingValues, panel: Dp, compact: Boolean, anchor: ToolbarAnchor, bars: Dp, dock: Dp,
-        origin: Offset, startOf: (SplitPane) -> Offset,
-    ): GraphLayout {
+    fun rememberRoom(window: IntSize, insets: PaddingValues, panel: PagePanelLayout, margin: Dp, bar: Dp, keyboard: FormulaKeyboardState): GraphRoom {
         val density = LocalDensity.current
         val direction = LocalLayoutDirection.current
-        val top = insets.calculateTopPadding()
-        val area = DpSize(
-            window.width - insets.calculateStartPadding(direction) - insets.calculateEndPadding(direction) - panel,
-            window.height - top - insets.calculateBottomPadding(),
-        )
-        val low = window.height < GraphCardPlace.LowWindow
-        val place = GraphCardPlace.of(area, compact, low, anchor, top = bars, dock = dock)
-        val left = insets.calculateLeftPadding(direction) + if (direction == LayoutDirection.Rtl) panel else 0.dp
-        // The canvas of the pane the graph is in, or would be. Where it begins is not read here: the divider
-        // of two notebooks moves it with every step, and nothing is to be composed for that.
-        val pane = panes.firstOrNull { it.controller === (graphing ?: canvas) } ?: panes[0]
-        val whereIs by rememberUpdatedState(startOf)
-        val room = remember(place, area, left, top, bars, compact, low, density, origin, pane) {
+        val low by rememberUpdatedState(bar)
+        val on = graphing ?: canvas
+        val pane = panes.firstOrNull { it.controller === on } ?: panes[0]
+        return remember(window, insets, panel, margin, density, direction, on, pane, keyboard) {
             with(density) {
-                val free = Rect(Offset(left.toPx(), top.toPx()), area.toSize()).translate(origin)
-                GraphRoom(place, free, isPhone = compact, density, start = { whereIs(pane) }) {
-                    val pills = Rect(free.left, 0f, free.right, free.top + (bars - ChromeDefaults.Gap).toPx())
-                    if (compact || low) listOf(pills) else listOf(pills, chrome.dockBounds)
-                }
+                GraphRoom(
+                    isNarrow = window.width.toDp() < CompactWidth || window.height.toDp() < LowWindow, density,
+                    window = { window },
+                    canvas = { pane.bounds?.toRect() ?: window.toIntRect().toRect() },
+                    sides = {
+                        val space = panel.targetSpace
+                        val left = insets.calculateLeftPadding(direction) + if (direction == LayoutDirection.Rtl) space else 0.dp
+                        val right = insets.calculateRightPadding(direction) + if (direction == LayoutDirection.Ltr) space else 0.dp
+                        left.toPx() to right.toPx()
+                    },
+                    bars = {
+                        val top = insets.calculateTopPadding() + margin
+                        top.toPx()..(top + ChromeDefaults.PillHeight + low).toPx()
+                    },
+                    keyboard = { IntSize(keyboard.covers.getRight(density, direction), keyboard.covers.getBottom(density)) },
+                    pageWidth = { on?.graphs?.pageId?.let(on::slot)?.takeIf { !it.infinite }?.clipW ?: 0f },
+                )
             }
         }
-        val lines by remember(card) { derivedStateOf { card?.session?.lines?.size ?: 0 } }
-        return remember(room, lines, card != null, low) { GraphLayout(room, lines, card != null, low) }
+    }
+
+    private companion object {
+        /** Below it a window is a phone lying down: the keyboard stands beside the page. */
+        val LowWindow = 480.dp
     }
 }
 
@@ -168,46 +184,68 @@ internal fun rememberPageTools(controller: EditorController, panes: List<SplitPa
     val graphing by remember(panes) {
         derivedStateOf { panes.firstNotNullOfOrNull { pane -> (pane.controller as? CanvasEditorController)?.takeIf { it.graphs.session != null } } }
     }
-    val card = rememberGraphCard(graphing?.graphs)
-    return remember(controller, panes, chrome, scope, graphing, card) {
-        PageTools(controller as? CanvasEditorController, panes, chrome, scope, graphing, card)
+    return remember(controller, panes, chrome, scope, graphing) {
+        PageTools(controller as? CanvasEditorController, panes, chrome, scope, graphing)
     }
-}
-
-/** Where the card of a graph lies in the window, and what makes way for it while it is there. */
-@Stable
-internal class GraphLayout(val room: GraphRoom, private val lines: Int, isShown: Boolean, isLow: Boolean) {
-    /** It lies where the toolbar and the number of the page are at the bottom. */
-    val coversDock: Boolean = isShown && (room.isPhone || isLow)
-
-    /** The window is so low that it reaches up to the actions in the corner. */
-    val coversActions: Boolean = isShown && isLow
-
-    /** On a phone the page ends above it: this is the way from the bottom edge up to there. */
-    val pageEnd: Dp? = if (isShown && room.isPhone && !isLow) room.place.bottom + room.place.heightOf(lines) + ChromeDefaults.Gap else null
-
-    /** What covers the canvas now. */
-    fun taken(): List<Rect> = room.taken(lines)
-}
-
-/**
- * The card of a graph, above the toolbar or in its place; for the box that holds the chrome. It is to
- * be asked before what lies below it when Back is pressed.
- */
-@Composable
-internal fun BoxScope.GraphCardOf(tools: PageTools, layout: GraphLayout) {
-    val canvas = rememberLastNonNull(tools.graphing) ?: return
-    key(canvas) { GraphOnCanvas(canvas.graphDesk, tools.card, layout.room) }
 }
 
 /** Where the long press of [event] was, making room looks what lies below; null when it was on the selection. */
 internal fun EditorController.roomBelow(event: EditorEvent.ContextMenu): MakeRoom? =
     (this as? CanvasEditorController)?.makeRoom?.takeIf { !event.onSelection }?.also { it.look(event.position.x, event.position.y) }
 
+/**
+ * The formula keyboard of the editor with what follows from it on the canvases of [panes]. While it is
+ * there no slider of a finished graph can be pulled, and while a key is held nothing on the page.
+ *
+ * @param activate the notebook on that side is the one somebody works on: they type there
+ * @param isCovered something was opened above it, and Back belongs to that ([onUncover])
+ */
+@Composable
+internal fun FormulasOf(
+    tools: PageTools, panes: List<SplitPane>, keyboard: FormulaKeyboardState, room: GraphRoom,
+    activate: (SplitSide) -> Unit, rejectsPalms: () -> Boolean, isCovered: Boolean, onUncover: () -> Unit,
+) {
+    val open = tools.graphing
+    SideEffect {
+        for (pane in panes) {
+            val canvas = pane.controller as? CanvasEditorController ?: continue
+            canvas.knobs.isBlocked = { keyboard.isPressed || open != null }
+            canvas.graphs.isBlocked = { keyboard.isPressed }
+        }
+    }
+    if (open != null) key(open) { GraphOnCanvas(open.graphDesk, open.graphs.session, room) }
+    val last = rememberLastNonNull(open) ?: return
+    FormulaKeyboard(
+        session = open?.graphs?.session,
+        onDone = { last.graphs.insert() },
+        onCancel = { last.graphs.cancel() },
+        state = keyboard,
+        curve = SystemKeyboard.curve,
+        pen = { penAt(last.stylus) },
+        rejectsPalms = rejectsPalms,
+    )
+    // registered after the Back of the keyboard, so it is asked before it
+    BackHandler(enabled = open != null && isCovered, onUncover)
+    val activateNow by rememberUpdatedState(activate)
+    LaunchedEffect(open, panes) {
+        val side = panes.firstOrNull { it.controller === open }?.side ?: return@LaunchedEffect
+        snapshotFlow { keyboard.isPressed }.collect { if (it) activateNow(side) }
+    }
+}
+
+private fun penAt(stylus: StylusPresence): PenNear {
+    val now = SystemClock.uptimeMillis()
+    return if (stylus.isOnGlass(now)) PenNear.WRITES else if (stylus.isHovering(now)) PenNear.HOVERS else PenNear.AWAY
+}
+
+/** What is said about a graph that is not on its page any more; looked up while composing. */
+internal class GraphWords(val discarded: String, val changeDiscarded: String, val undo: String)
+
 /** Says that the graph on [controller] was thrown away and brings it back when asked to. */
-internal suspend fun offerDiscardedGraph(controller: EditorController, chrome: EditorChromeState, snackbar: SnackbarHostState, text: String, undo: String) {
+internal suspend fun offerDiscardedGraph(controller: EditorController, chrome: EditorChromeState, snackbar: SnackbarHostState, words: GraphWords) {
     val graphs = (controller as? CanvasEditorController)?.graphs ?: return
-    if (snackbar.showSnackbar(text, undo, duration = SnackbarDuration.Short) != SnackbarResult.ActionPerformed) return graphs.forget()
+    val text = if (graphs.isChangeDiscarded == true) words.changeDiscarded else words.discarded
+    if (snackbar.showSnackbar(text, words.undo, duration = SnackbarDuration.Short) != SnackbarResult.ActionPerformed) return graphs.forget()
     // thrown away by reading, perhaps: that is over then
     chrome.toolBeforeReading?.let { previous ->
         chrome.toolBeforeReading = null
@@ -215,4 +253,38 @@ internal suspend fun offerDiscardedGraph(controller: EditorController, chrome: E
         controller.readOnly = false
     }
     graphs.bringBack()
+}
+
+/**
+ * A graph whose notebook was left is offered there where one is now, and comes back with it when it is
+ * wanted. One that was open when the system ended the app is there again without a word.
+ *
+ * @param show opens the notebook of it
+ */
+@Composable
+internal fun BringBackGraphs(tools: PageTools, panes: List<SplitPane>, shelf: GraphShelf, room: GraphRoom, snackbar: SnackbarHostState, words: GraphWords, show: (docId: String) -> Unit) {
+    val graphing by rememberUpdatedState(tools.graphing)
+    val isNarrow by rememberUpdatedState(room.isNarrow)
+    val showNow by rememberUpdatedState(show)
+    DisposableEffect(shelf) {
+        shelf.open = { graphing?.graphDesk?.kept() }
+        onDispose { shelf.open = { null } }
+    }
+    val wanted = shelf.wanted
+    LaunchedEffect(wanted, panes) {
+        if (wanted == null) return@LaunchedEffect
+        val canvas = panes.firstNotNullOfOrNull { pane -> (pane.controller as? CanvasEditorController)?.takeIf { pane.docId == wanted.docId } } ?: return@LaunchedEffect
+        if (!canvas.graphDesk.comeBack(wanted, isNarrow)) canvas.message(R.string.editor_action_failed)
+        shelf.wanted = null
+    }
+    val left = shelf.left?.takeIf { kept -> !shelf.isAway || panes.any { it.docId == kept.docId } }
+    LaunchedEffect(left) {
+        if (left == null) return@LaunchedEffect
+        val answer = snackbar.showSnackbar(words.discarded, words.undo, duration = SnackbarDuration.Short)
+        if (answer == SnackbarResult.ActionPerformed) {
+            shelf.wanted = left
+            showNow(left.docId)
+        }
+        shelf.left = null
+    }
 }

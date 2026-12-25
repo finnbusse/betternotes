@@ -212,7 +212,7 @@ internal class PlaceGlide(place: String, x0: Double) {
     }
 }
 
-/** A line of the card on the page, from its coming to its going. */
+/** A line of the graph on the page, from its coming to its going. */
 internal class MovingCurve(curve: PlotCurve, val function: TermGlide) {
     /** What it is to look like. */
     var curve = curve

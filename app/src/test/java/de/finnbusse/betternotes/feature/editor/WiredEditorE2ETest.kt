@@ -101,7 +101,7 @@ internal class WiredEditorE2ETest : WiredEditorBase() {
         val c = open()
         shapes(c)
         click("Koordinatensystem")
-        waitUntil(message = "the card") { c.graphs.session != null }
+        waitUntil(message = "the keyboard") { c.graphs.session != null }
         waitUntil(message = "the pen is back") { c.tools.active == Tool.PEN }
         rest()
         capture("graph")
@@ -119,8 +119,8 @@ internal class WiredEditorE2ETest : WiredEditorBase() {
         rest()
         assertEquals(typed, term())
         capture("graph_back")
-        assertTrue("the pill of a handle keeps clear of the card", c.pillObstacles().any { it.left > c.viewport.width / 2 })
-        click("Einfügen")
+        assertTrue("the pill of a handle keeps clear of the keyboard", c.pillObstacles().any { it.left > c.viewport.width / 2 })
+        click("Fertig")
         rest()
         assertNull(c.graphs.session)
         assertTrue(strokes(c) > 10)
@@ -132,11 +132,11 @@ internal class WiredEditorE2ETest : WiredEditorBase() {
     }
 
     @Test
-    fun theCardStaysWhileTheOtherPaneIsWrittenIn() {
+    fun theKeyboardStaysWhileTheOtherPaneIsWrittenIn() {
         val c = open(second = true)
         shapes(c)
         click("Koordinatensystem")
-        waitUntil(message = "the card") { c.graphs.session != null }
+        waitUntil(message = "the keyboard") { c.graphs.session != null }
         rest()
         val other = right()
         pen(other, 300f, 300f, 420f, 380f)

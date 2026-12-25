@@ -23,7 +23,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * A German keyboard at the tablet while the card of a graph is open. The keys go to the window as the
+ * A German keyboard at the tablet while the keyboard of a graph is open. The keys go to the window as the
  * system sends them: with their place on the keyboard and the sign that is printed there.
  */
 @RunWith(AndroidJUnit4::class)
@@ -114,14 +114,14 @@ internal class WiredKeyboardE2ETest : WiredEditorBase() {
         rest()
         assertNull(c.graphs.session)
         assertTrue(strokes(c) > 10)
-        // the card is gone: the keys belong to the editor again
+        // the keyboard is gone: the keys belong to the editor again
         key(KeyEvent.KEYCODE_Z, 0, ctrl)
         rest()
         assertEquals("in one step", 0, everything(c))
     }
 
     @Test
-    fun undoIsMeantForThePageAndLeavesTheCard() {
+    fun undoIsMeantForThePageAndLeavesTheKeyboard() {
         val c = open()
         line(c)
         openGraph(c)
@@ -153,7 +153,7 @@ internal class WiredKeyboardE2ETest : WiredEditorBase() {
         compose.onNodeWithContentDescription("Einheiten").assertExists()
         key(KeyEvent.KEYCODE_ESCAPE)
         rest()
-        assertNull("then the card", c.graphs.session)
+        assertNull("then the keyboard", c.graphs.session)
         awaitNode(hasText("Graph verworfen"))
         assertEquals("the page is as it was", 1, everything(c))
         compose.onNodeWithText("Rückgängig").performClick()

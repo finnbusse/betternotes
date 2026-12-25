@@ -1,78 +1,106 @@
 package de.finnbusse.betternotes.feature.editor.graph
 
-import android.graphics.RectF
+import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.unit.IntSize
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.feature.editor.canvas.CanvasEditorController
 import de.finnbusse.betternotes.feature.editor.canvas.PageSlot
 import de.finnbusse.betternotes.feature.editor.canvas.PageView
-import de.finnbusse.betternotes.feature.editor.canvas.isNoticed
 import de.finnbusse.betternotes.feature.editor.canvas.printedLines
 import de.finnbusse.betternotes.feature.editor.graph.GraphSession.Companion.CENTIMETRE
 import de.finnbusse.betternotes.feature.editor.render.InkContrast
 import java.text.DecimalFormatSymbols
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * "Koordinatensystem" and "Funktion ergänzen" on the canvas [c]: puts together what a graph begins
- * with, the pen, the paper and a free place, gives it to [graphs], and sees to it that the page
- * does not lie below the card. One per canvas; main thread.
+ * with, the pen, the paper and a free place, gives it to [graphs], and sees to it that the graph and
+ * what is written above it are seen beside the keyboard. One per canvas; main thread.
  *
- * [GraphOnCanvas] says what happens to the card: [cardIs] when it has come and each time it has
- * grown, [axesHaveChanged] when a handle was let go, [closed] when it is gone. `taken` is what
- * covers the canvas in px ([GraphRoom.taken]).
+ * [GraphOnCanvas] says what happens around it: [stageIs] when the keyboard has come and each time
+ * another part of the canvas is free, [changed] when the graph takes another part of the page,
+ * [closed] when the keyboard is gone.
  */
 internal class GraphDesk(private val c: CanvasEditorController, val graphs: GraphBuilder) {
     private var glide: PageGlide? = null
     private var settling: Job? = null
+    private var waiting: Job? = null
 
-    /** Where the page goes as soon as the card is there. */
-    private var first: PageView? = null
+    /** What is free of the canvas as long as the keyboard is there; null without one. */
+    private var stage: PlotStage? by mutableStateOf(null)
+    private var window = IntSize.Zero
+    private var canvas = IntSize.Zero
 
-    /** What covers the canvas as long as the card is there, the card too; null without one. A pill keeps clear of it. */
-    var taken: List<Rect>? by mutableStateOf(null)
-        private set
+    /** Until then the window is taking another shape: what changes in it is there at once. */
+    private var turnsUntil = 0L
 
-    /** The card where it lies beside the page and not across all of the window; px. Null without one. */
-    val cardBeside: Rect? get() = taken?.lastOrNull()?.takeIf { it.left >= c.viewport.width * PageGlide.LEAST_BESIDE }
+    /** The lines of writing on the page of [readFor]. */
+    private var rows: List<InkRow> = emptyList()
+    private var readFor: GraphSession? = null
+
+    /** What was to be seen last, with the letters its sliders belong to. */
+    private var seen: PlotScene? = null
+    private var boxes: Map<Char, Rect> = emptyMap()
+
+    /** The letter whose slider has come or was moved last: it goes before the others where not all have room. */
+    private var latest: Char? = null
+
+    /** What covers the canvas in px as long as the keyboard is there, the keyboard too; null without one. A pill keeps clear of it. */
+    val taken: List<Rect>?
+        get() {
+            val stage = stage ?: return null
+            val d = c.density
+            val width = c.viewport.width.toFloat()
+            val height = c.viewport.height.toFloat()
+            return listOf(
+                Rect(0f, 0f, width, stage.barBottom * d),
+                Rect(0f, stage.bottom * d, width, height),
+                Rect(stage.right * d, 0f, width, height),
+            ).filter { it.width > 0f && it.height > 0f }
+        }
+
+    /** The left edge of a keyboard that stands beside the page, px; null without one. */
+    val keyboardBeside: Float?
+        get() = stage?.let { it.right * c.density }?.takeIf { it < c.viewport.width - c.viewport.padRight - 1f }
+
+    /** Where the page lay before the keyboard came: that is the place to remember for it, not the one it has beside the keyboard. */
+    fun viewBefore(ps: PageSlot): PageView? = glide?.takeIf { graphs.pageId == ps.id && !it.isMoved }?.before
 
     /**
-     * New axes on the page in the middle of the view, where they cover the least. False when nothing
-     * can be drawn there, or the page does not get ready. There is one graph at a time: one that is
-     * being built out of sight comes into view, or makes way when it is still empty.
+     * New axes on the page in the middle of the view, where they cover the least. [barBottom] is where
+     * the pills at the top end, in px of the canvas. False when nothing can be drawn there, or the page
+     * does not get ready. There is one graph at a time, and one that is open stays.
      */
-    suspend fun start(taken: List<Rect>, isPhone: Boolean): Boolean {
-        val last = graphs.session
-        if (last != null && (isInView(last) || last.typedSigns > 0)) {
-            if (!isInView(last)) glide?.fetch(last, animate = true)
-            return true
-        }
+    suspend fun start(barBottom: Float, isNarrow: Boolean): Boolean {
+        if (graphs.session != null) return true
         val ps = c.slots.getOrNull(c.viewport.centerPage()) ?: return false
         // one that has just come into view is still read from the disk
         withTimeoutOrNull(PAGE_MS) { while (ps.engine == null && c.slot(ps.id) === ps) delay(FRAME_MS) }
             ?: c.message(R.string.editor_action_failed)
         if (!canDraw(ps)) return false
-        val spot = PlotPlace.look(c, ps, taken, isPhone)
+        val (spot, lines) = coroutineScope {
+            // a page is read as a whole, so it does not matter where they come to lie
+            val lines = if (ps.infinite) null else async { c.inkRows(ps, 0f, 0f) }
+            val spot = PlotPlace.look(c, ps, barBottom)
+            spot to (lines?.await() ?: c.inkRows(ps, spot.originX, spot.originY))
+        }
         // somebody may have been faster than the worker
-        if (graphs.session !== last) return true
+        if (graphs.session != null) return true
         if (c.slot(ps.id) !== ps || !canDraw(ps)) return false
         closed(animate = false)
-        first = spot.view
-        show(ps, isPhone, null, spot.originX, spot.originY, spot.range)
+        val session = show(ps, isNarrow, null, spot.originX, spot.originY, spot.range)
+        rows = lines
+        readFor = session
         return true
-    }
-
-    /** So much of the axes of [session] is in view that nobody has to look for them. */
-    private fun isInView(session: GraphSession): Boolean {
-        val ps = graphs.pageId?.let(c::slot) ?: return false
-        val a = PlotArea.of(session.originX, session.originY, session.tickX, session.tickY, session.range)
-        return c.isNoticed(ps, RectF(a.left, a.top, a.right, a.bottom))
     }
 
     /** The axes in the selection, once it has settled; null when there are none, and then nothing can be added. */
@@ -82,13 +110,37 @@ internal class GraphDesk(private val c: CanvasEditorController, val graphs: Grap
     }
 
     /** Functions for the [axes] that were found in the selection. */
-    fun add(axes: DrawnAxes, isPhone: Boolean): Boolean {
+    fun add(axes: DrawnAxes, isNarrow: Boolean): Boolean {
         val ps = c.selectionState.slot ?: return false
         if (!canDraw(ps)) return false
         closed(animate = false)
         c.selectionState.clear()
-        show(ps, isPhone, axes, axes.originX, axes.originY, axes.range)
+        show(ps, isNarrow, axes, axes.originX, axes.originY, axes.range)
         return true
+    }
+
+    /** The graph that was being built when the system ended the app, if its page is there. False when it cannot come back. */
+    suspend fun comeBack(kept: KeptGraph, isNarrow: Boolean): Boolean {
+        // the notebook has just been opened, and the page may lie far from what is seen of it
+        val ps = withTimeoutOrNull(NOTEBOOK_MS) {
+            while (c.slot(kept.pageId) == null) delay(FRAME_MS)
+            c.slot(kept.pageId)
+        } ?: return false
+        withTimeoutOrNull(PAGE_MS) { while (ps.engine == null && c.slot(ps.id) === ps) delay(FRAME_MS) } ?: c.loadNow(ps)
+        if (graphs.session != null || !canDraw(ps)) return false
+        val session = make(ps, kept.axes, 0f, 0f, GraphRange())
+        if (!session.restore(kept.text)) return false
+        begin(session, ps, isNarrow, kept.axes)
+        return true
+    }
+
+    /**
+     * What has to be kept of the graph that is being built, so that it can [comeBack]. Null without one,
+     * and for one that was ink before: that is still there.
+     */
+    fun kept(): KeptGraph? {
+        val session = graphs.session?.takeIf { !it.isReopened } ?: return null
+        return KeptGraph(c.docId, graphs.pageId ?: return null, session.saved(), graphs.axes)
     }
 
     private fun canDraw(ps: PageSlot): Boolean {
@@ -97,28 +149,148 @@ internal class GraphDesk(private val c: CanvasEditorController, val graphs: Grap
         return page != null && !page.readOnly && !c.readOnly
     }
 
-    private fun show(ps: PageSlot, isPhone: Boolean, axes: DrawnAxes?, originX: Float, originY: Float, range: GraphRange) {
+    private fun show(ps: PageSlot, isNarrow: Boolean, axes: DrawnAxes?, originX: Float, originY: Float, range: GraphRange): GraphSession =
+        make(ps, axes, originX, originY, range).also { begin(it, ps, isNarrow, axes) }
+
+    private fun make(ps: PageSlot, axes: DrawnAxes?, originX: Float, originY: Float, range: GraphRange): GraphSession {
         val tools = c.tools
-        val session = GraphSession(
+        return GraphSession(
             NativePlotEngine, tools.pen.color, tools.pen.width, tools.penPalette, InkContrast.paperOf(ps.entity),
             decimal = if (DecimalFormatSymbols.getInstance().decimalSeparator == '.') '.' else ',',
             adaptInk = tools.adaptInk, drawn = axes?.functions, originX = originX, originY = originY,
             tickX = axes?.tickX ?: CENTIMETRE, tickY = axes?.tickY ?: CENTIMETRE, range = range,
             unitX = if (axes == null) TickUnit.ONE else axes.unitX, unitY = if (axes == null) TickUnit.ONE else axes.unitY,
         )
-        graphs.start(session, ControllerPlotCanvas(c, ps.id, isPhone), ps.printedLines, axes, exact = !tools.adaptInk)
     }
 
-    /** The card lies where the last of [taken] says, and nothing of these covers the graph from here on. */
-    fun cardIs(taken: List<Rect>, isPhone: Boolean, animate: Boolean) {
+    private fun begin(session: GraphSession, ps: PageSlot, isNarrow: Boolean, axes: DrawnAxes?) =
+        graphs.start(session, ControllerPlotCanvas(c, ps.id, isNarrow), ps.printedLines, axes, exact = !c.tools.adaptInk)
+
+    // ------------------------------------------------------------------------------ the page
+
+    private fun areaOf(session: GraphSession) = PlotArea.of(session.originX, session.originY, session.tickX, session.tickY, session.range)
+
+    /** Looks what is to be seen now, and what of it is new. */
+    private fun look(session: GraphSession): PlotScene {
+        val now = LinkedHashMap<Char, Rect>()
+        for (slider in session.sliders) {
+            val at = slider.place ?: continue
+            now[slider.letter] = SliderSpots.box(slider.line, session.originX + at.x, session.originY + at.y)
+        }
+        if (seen != null) now.entries.lastOrNull { boxes[it.key] != it.value }?.let { latest = it.key }
+        boxes = now
+        val area = areaOf(session)
+        return PlotScene(area, now.values.toList(), now[latest], rows.filter { it.bottom <= area.top }).also { seen = it }
+    }
+
+    /**
+     * So much of the canvas is free: when the keyboard has come, and then each time that changes. The
+     * page glides once, to where it is best then. In a window that has turned it is there at once; while
+     * the divider of two notebooks is pulled it waits until that is let go.
+     */
+    fun stageIs(stage: PlotStage, window: IntSize) {
         val session = graphs.session ?: return
         val pageId = graphs.pageId ?: return
-        this.taken = taken
-        val glide = glide ?: PageGlide(c, pageId).also { glide = it }
-        first?.let { glide.to(it, animate) }
-        first = null
-        glide.makeWay(session, taken, isPhone, animate)
+        val last = this.stage
+        val canvas = IntSize(c.viewport.width, c.viewport.height)
+        val hasTurned = last != null && window != this.window
+        val isResized = last != null && canvas != this.canvas
+        if (stage == last && !hasTurned && !isResized) return
+        this.stage = stage
+        this.window = window
+        this.canvas = canvas
         c.makeRoom.reposition()
+        val now = SystemClock.uptimeMillis()
+        if (hasTurned) turnsUntil = now + TURN_MS
+        when {
+            last == null || glide == null -> {
+                glide = PageGlide(c, pageId)
+                if (readFor === session) goNear(animate = true) else read(session, pageId)
+            }
+            now < turnsUntil -> goNear(animate = false)
+            isResized || settling?.isActive == true -> {
+                settling?.cancel()
+                settling = c.scope.launch {
+                    delay(SETTLE_MS)
+                    goNear(animate = true)
+                }
+            }
+            stage.copy(bottom = last.bottom) == last -> makeWay(session, last, seen ?: look(session), focus = null)
+            else -> goNear(animate = true)
+        }
+    }
+
+    /** Looks for the lines on the page [pageId] first: then none is cut. */
+    private fun read(session: GraphSession, pageId: String) {
+        c.scope.launch {
+            val lines = c.slot(pageId)?.let { c.inkRows(it, session.originX, session.originY) } ?: return@launch
+            if (graphs.session !== session) return@launch
+            rows = lines
+            readFor = session
+            goNear(animate = true)
+        }
+    }
+
+    /** Another end of an axis, a new slider, another place of one, and nobody holds it any more: all of it is to be seen. */
+    fun changed() {
+        val session = graphs.session ?: return
+        val stage = stage ?: return
+        val before = seen ?: return
+        val was = boxes
+        val now = look(session)
+        val slider = boxes.entries.lastOrNull { was[it.key] != it.value }?.value
+        // whoever moves all of it has put it there
+        val isMoved = now.graph.width == before.graph.width && now.graph.height == before.graph.height && now.graph != before.graph
+        if (!isMoved) makeWay(session, stage, before, focus = slider ?: endOf(session, before.graph, now.graph))
+    }
+
+    /** The end of an axis that has gone further out from [was] to [now], with a centimetre before it. */
+    private fun endOf(session: GraphSession, was: PlotArea, now: PlotArea): Rect? {
+        val x = session.originX
+        val y = session.originY
+        return when {
+            now.right > was.right -> Rect(now.right - CENTIMETRE, y, now.right, y)
+            now.left < was.left -> Rect(now.left, y, now.left + CENTIMETRE, y)
+            now.top < was.top -> Rect(x, now.top, x, now.top + CENTIMETRE)
+            now.bottom > was.bottom -> Rect(x, now.bottom - CENTIMETRE, x, now.bottom)
+            else -> null
+        }
+    }
+
+    private fun goNear(animate: Boolean) = whenStill {
+        val session = graphs.session ?: return@whenStill
+        val glide = glide ?: return@whenStill
+        if (!glide.isMoved) glide.to(PlotView.near(stage ?: return@whenStill, look(session)).inPx(c.density), animate)
+    }
+
+    /**
+     * Not all is seen any more that was seen with the free part [before] of the canvas, when [was] was
+     * all there was: the page makes way, as little as it has to, or finds a new place when it is shown
+     * too large for that. One that somebody has moved is not moved for what was out of sight there already.
+     */
+    private fun makeWay(session: GraphSession, before: PlotStage, was: PlotScene, focus: Rect?) = whenStill {
+        val glide = glide ?: return@whenStill
+        val stage = stage ?: return@whenStill
+        val view = glide.view?.inPx(1f / c.density) ?: return@whenStill
+        val scene = if (graphs.session === session) look(session) else return@whenStill
+        if (PlotView.isSeen(stage, scene, view)) return@whenStill
+        val isMoved = glide.isMoved
+        if (isMoved) {
+            if (!PlotView.isSeen(before, was, view)) return@whenStill
+            glide.beginHere()
+        }
+        val to = if (isMoved || PlotView.hasRoom(stage, scene, view.scale)) PlotView.makeRoom(stage, scene, view, focus) else PlotView.near(stage, scene)
+        if (to != null) glide.to(to.inPx(c.density), animate = true)
+    }
+
+    /** Does [move] as soon as no pen and no finger holds the page. */
+    private fun whenStill(move: () -> Unit) {
+        waiting?.cancel()
+        if (!c.input.needsStillPage) return move()
+        waiting = c.scope.launch {
+            while (c.input.needsStillPage) delay(SETTLE_MS)
+            move()
+        }
     }
 
     /**
@@ -126,47 +298,57 @@ internal class GraphDesk(private val c: CanvasEditorController, val graphs: Grap
      * placed anew. [placed] has to follow.
      */
     fun placing() {
-        glide?.placing(graphs.session)
+        glide?.placing()
     }
 
-    /** What was at ([fromX], [fromY]) px before [placing] is at ([x], [y]) now. As soon as the size stays as it is, the axes are looked after again. */
+    /** What was at ([fromX], [fromY]) px before [placing] is at ([x], [y]) now. */
     fun placed(fromX: Float, fromY: Float, x: Float, y: Float) {
-        val glide = glide ?: return
-        glide.placed(fromX, fromY, x, y)
-        settling?.cancel()
-        settling = c.scope.launch {
-            delay(SETTLE_MS)
-            // a move that was under way ends first; behind a dark display none does
-            withTimeoutOrNull(MOVE_MS) { while (c.animator.isRunning) delay(SETTLE_MS) }
-            graphs.session?.let { glide.settled(it, animate = true) }
-        }
+        glide?.placed(fromX, fromY, x, y)
     }
 
-    /** An axis has another end, and nobody holds it any more. */
-    fun axesHaveChanged(animate: Boolean) {
-        glide?.follow(graphs.session ?: return, animate)
-    }
-
-    /** The card is gone. The page glides back to where it was, unless somebody has moved it. */
+    /** The keyboard is gone. The page glides back to where it was, unless somebody has moved it. */
     fun closed(animate: Boolean) {
-        taken = null
         settling?.cancel()
         settling = null
-        glide?.back(animate)
-        glide = null
-        first = null
+        waiting?.cancel()
+        val glide = glide
+        this.glide = null
+        stage = null
+        seen = null
+        boxes = emptyMap()
+        latest = null
+        rows = emptyList()
+        readFor = null
+        if (glide != null) if (animate) whenStill { glide.back(animate = true) } else glide.back(animate = false)
         c.makeRoom.reposition()
     }
 
     private companion object {
-        /** A window that is turned and a divider that is dragged have their size once it was the same for so long. */
+        /** A divider that is dragged has come to rest once it was at the same place for so long. */
         const val SETTLE_MS = 96L
 
-        /** By then the page has come to where it was going. */
-        const val MOVE_MS = 2_000L
+        /** In so long a window that is turned or unfolded has its new shape, with all that is in it. */
+        const val TURN_MS = 250L
 
         /** So long a graph waits for its page. */
         const val PAGE_MS = 1_000L
+
+        /** So long it waits for the pages of its notebook after the app has started anew. */
+        const val NOTEBOOK_MS = 10_000L
         const val FRAME_MS = 16L
+    }
+}
+
+/**
+ * What the system keeps of a graph when it ends the app.
+ *
+ * @property text what [GraphSession.saved] says
+ * @property axes the axes the functions were added to, when they are ink
+ */
+internal class KeptGraph(val docId: String, val pageId: String, val text: String, val axes: DrawnAxes?) {
+    fun toList(): List<String> = listOfNotNull(docId, pageId, text, axes?.text())
+
+    companion object {
+        fun of(kept: List<String>): KeptGraph? = if (kept.size < 3) null else KeptGraph(kept[0], kept[1], kept[2], kept.getOrNull(3)?.let(DrawnAxes::of))
     }
 }

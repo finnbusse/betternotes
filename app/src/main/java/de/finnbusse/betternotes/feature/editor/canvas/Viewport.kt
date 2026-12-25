@@ -40,9 +40,12 @@ class Viewport(var density: Float = 1f) {
     var keyboardDue = 0f
 
     /**
-     * What a card takes of the window from its right and from its lower edge (px), as long as the
-     * page has to be pushed out from under it. As with the keyboard no page is made smaller for it.
+     * What lies over the window from each of its edges (px), as long as the pages may be pushed out
+     * from under it: beyond the place the padding gives them, up to there. As with the keyboard no
+     * page is made smaller for it.
      */
+    var coverLeft = 0f
+    var coverTop = 0f
     var coverRight = 0f
     var coverBottom = 0f
 
@@ -131,6 +134,7 @@ class Viewport(var density: Float = 1f) {
             out[1] = max(out[1], focusX - layout.centerX(0) * s)
             out[0] = min(out[0], focusX - layout.centerX(layout.count - 1) * s)
         }
+        if (coverLeft > 0f) out[1] = max(out[1], coverLeft + margin - layout.boundsLeft * s)
         if (coverRight > 0f) out[0] = min(out[0], width - coverRight - margin - layout.boundsRight * s)
     }
 
@@ -141,8 +145,28 @@ class Viewport(var density: Float = 1f) {
         val below = padBottom - padKeyboard + margin
         range(layout.boundsTop, layout.boundsBottom, s, height.toFloat(), padTop + margin, below, out)
         if (keyboard > 0f) out[0] = min(out[0], height - below - keyboard - layout.boundsBottom * s)
+        if (coverTop > 0f) out[1] = max(out[1], coverTop + margin - layout.boundsTop * s)
         if (coverBottom > 0f) out[0] = min(out[0], height - coverBottom - margin - layout.boundsBottom * s)
     }
+
+    /** The pages may lie as far off as with the translation ([x], [y]) at [s], until [holdBack]. */
+    fun letReach(s: Float, x: Float, y: Float) {
+        coverLeft = max(0f, x + layout.boundsLeft * s - margin)
+        coverTop = max(0f, y + layout.boundsTop * s - margin)
+        coverRight = max(0f, width - margin - layout.boundsRight * s - x)
+        coverBottom = max(0f, height - margin - layout.boundsBottom * s - y)
+    }
+
+    /** Nothing lies over the pages any more. */
+    fun holdBack() {
+        coverLeft = 0f
+        coverTop = 0f
+        coverRight = 0f
+        coverBottom = 0f
+    }
+
+    /** A page lies beside its place to be seen. */
+    val isPushed: Boolean get() = coverLeft > 0f || coverRight > 0f
 
     private fun range(lo: Float, hi: Float, s: Float, size: Float, padA: Float, padB: Float, out: FloatArray) {
         val content = (hi - lo) * s
@@ -517,7 +541,7 @@ class ViewportAnimator(private val vp: Viewport, private val motionAllowed: () -
 
     /** A page is turned sideways, not between two: it rests only with one in the middle. */
     fun isBetweenPages(): Boolean {
-        if (!turnsPages || vp.zoom < FIT_FROM) return false
+        if (!turnsPages || vp.zoom < FIT_FROM || vp.isPushed) return false
         return abs(vp.docX(vp.focusX) - vp.layout.centerX(vp.centerPage())) * vp.scale > 1f
     }
 

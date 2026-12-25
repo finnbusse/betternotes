@@ -9,10 +9,13 @@ import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -80,6 +83,7 @@ import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -118,6 +122,11 @@ internal class FormulaKeyboardState(internal val computing: CoroutineContext = D
     internal var back by mutableFloatStateOf(0f)
     private var coversBottom by mutableIntStateOf(0)
     private var coversRight by mutableIntStateOf(0)
+    private var arrivedBottom by mutableIntStateOf(0)
+    private var arrivedRight by mutableIntStateOf(0)
+
+    /** What of it is drawn, and where; null as long as it is away. */
+    private var drawn: Drawn? by mutableStateOf(null)
 
     /** With a real keyboard: he has touched the lines, so he wants the keys on the glass. */
     internal var wantsKeys by mutableStateOf(false)
@@ -140,19 +149,53 @@ internal class FormulaKeyboardState(internal val computing: CoroutineContext = D
      * lying down at the right one. It changes in one step, when the keyboard begins to come, to go or to
      * change its height: whoever makes room moves there in their own way. To be read in layout.
      */
-    val covers: WindowInsets = object : WindowInsets {
+    val covers: WindowInsets = insets({ coversRight }, { coversBottom })
+
+    /**
+     * The same for what stands at the edge it covers and only gets smaller: it says so when the
+     * keyboard has got there, and when it goes at once. In between nothing has to be laid out, what is
+     * under the [edge] is not seen.
+     */
+    val arrived: WindowInsets = insets({ arrivedRight }, { arrivedBottom })
+
+    /**
+     * How far the surface reaches into the window just now, px from the right and from the lower edge.
+     * It moves with the keyboard, so it is only to be read while drawing.
+     */
+    val edge: Offset
+        get() {
+            val drawn = drawn ?: return Offset.Zero
+            val reach = drawn.size * there.value - back * drawn.lean
+            return if (drawn.isSide) Offset(reach.coerceAtLeast(0f), 0f) else Offset(0f, (reach - drawn.lift()).coerceAtLeast(0f))
+        }
+
+    private fun insets(right: () -> Int, bottom: () -> Int) = object : WindowInsets {
         override fun getLeft(density: Density, layoutDirection: LayoutDirection) = 0
         override fun getTop(density: Density) = 0
-        override fun getRight(density: Density, layoutDirection: LayoutDirection) = coversRight
-        override fun getBottom(density: Density) = coversBottom
+        override fun getRight(density: Density, layoutDirection: LayoutDirection) = right()
+        override fun getBottom(density: Density) = bottom()
     }
 
     /** A finger lies on a key: nobody else takes hold of something then. */
     val isPressed: Boolean get() = held.isPressed
 
-    internal fun covers(right: Int, bottom: Int) {
+    internal fun covers(right: Int, bottom: Int, drawn: Drawn? = null) {
         coversRight = right
         coversBottom = bottom
+        arrivedRight = min(arrivedRight, right)
+        arrivedBottom = min(arrivedBottom, bottom)
+        this.drawn = drawn
+    }
+
+    /** Sees to it that [arrived] says the same as [covers] when the surface has got there. */
+    internal suspend fun followArrival() = snapshotFlow {
+        val edge = edge
+        if (edge.x + NEARLY < coversRight || edge.y + NEARLY < coversBottom) null else coversRight to coversBottom
+    }.collect { covers ->
+        if (covers != null) {
+            arrivedRight = covers.first
+            arrivedBottom = covers.second
+        }
     }
 
     internal fun serves(session: GraphSession?, onDone: () -> Unit, onCancel: () -> Unit) {
@@ -243,6 +286,10 @@ internal class FormulaKeyboardState(internal val computing: CoroutineContext = D
     }
 }
 
+/** The surface of the keyboard: its [size] in px in the direction it comes from, how much lower than its place it is drawn, and how far it leans with a back gesture. */
+@Immutable
+internal class Drawn(val isSide: Boolean, val size: Int, val lean: Float, val lift: () -> Float)
+
 @Composable
 internal fun rememberFormulaKeyboardState(): FormulaKeyboardState = remember { FormulaKeyboardState() }
 
@@ -266,6 +313,7 @@ internal fun hasRealKeyboard(): Boolean = LocalConfiguration.current.let {
  * @param rejectsPalms the setting of the app, asked at every touch
  * @param inset height of the bar of the system at the lower edge; the keyboard stands under it too
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun FormulaKeyboard(
     session: GraphSession?,
@@ -295,15 +343,22 @@ internal fun FormulaKeyboard(
             throw stopped
         }
     }
+    val density = LocalDensity.current
+    val ime = WindowInsets.ime
+    val imeGoal = WindowInsets.imeAnimationTarget
+    // the system's keyboard lies over this one, whichever of them is larger: then only that one is seen
+    val isUnder by remember(ime, imeGoal, density) { derivedStateOf { imeGoal.getBottom(density).let { it > 0 && ime.getBottom(density) >= it } } }
     LaunchedEffect(session != null) {
         if (session != null) state.isAway = false
         val to = if (session != null) 1f else 0f
+        // the system's keyboard makes place for it: it stands there already and is uncovered
+        if (session != null && ime.getBottom(density) > 0) state.there.snapTo(to)
         // interrupted it turns round where it is, and has only that much of the way
         val way = abs(to - state.there.value)
         state.there.animateTo(to, tween((curve.ms * way).roundToInt(), easing = curve.easing))
         if (session == null) state.isAway = true
     }
-    if (shown == null || session == null && state.isAway) {
+    if (shown == null || session == null && state.isAway || isUnder) {
         SideEffect { state.covers(0, 0) }
         return
     }
@@ -344,8 +399,6 @@ private fun Panel(
     val height = with(density) { form.heightInWindow(lines).roundToPx() }
     val isSide = form.shape == KeyboardShape.SIDE
     val surface = with(density) { form.surface.roundToPx() }
-    SideEffect { state.covers(right = if (isSide && !isLeaving) surface else 0, bottom = if (isSide || isLeaving) 0 else height) }
-
     val last = remember { arrayOfNulls<Lift>(1) }
     val window = form.width to form.height
     val lift = remember(height, form.hasKeys, window) {
@@ -358,9 +411,13 @@ private fun Panel(
     val spatial = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
     LaunchedEffect(lift) { lift.value.animateTo(0f, spatial) }
 
+    val far = with(density) { Lean.toPx() }
+    val drawn = remember(lift, isSide, surface, far) { Drawn(isSide, if (isSide) surface else height, far) { lift.value.value } }
+    SideEffect { state.covers(right = if (isSide && !isLeaving) surface else 0, bottom = if (isSide || isLeaving) 0 else height, drawn) }
+    LaunchedEffect(state) { state.followArrival() }
     val slide = {
         val away = 1f - state.there.value
-        val lean = state.back * with(density) { Lean.toPx() }
+        val lean = state.back * far
         if (isSide) Offset(away * surface + lean, 0f) else Offset(0f, away * height + lean)
     }
     val slideKeys = { if (lift.carriesKeys) slide() + Offset(0f, lift.value.value) else slide() }
@@ -557,3 +614,6 @@ private val PillType = 18.dp
 private val PillBase = 27.2f.dp
 private const val PILL_SMALL = .9f
 private const val ENDED_MS = 1000L
+
+/** So close to its place it is there. */
+private const val NEARLY = .5f

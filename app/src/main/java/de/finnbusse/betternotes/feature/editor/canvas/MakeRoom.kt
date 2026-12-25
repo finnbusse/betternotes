@@ -544,7 +544,7 @@ internal class MakeRoom(
         var to = min(vp.width.toFloat(), if (paged) vp.screenX(pageLeft + slot.entity.width) else Float.MAX_VALUE) - GRIP_INSET * dp
         val beside = (GripSize.value / 2 + DOCK_GAP) * dp
         if (vp.padRight > 0f) to = min(to, vp.width - vp.padRight - beside)
-        c.graphDesk.cardBeside?.let { to = min(to, it.left - beside) }
+        c.graphDesk.keyboardBeside?.let { to = min(to, it - beside) }
         if (!left.isNaN()) from = max(from, vp.screenX(pageLeft + left))
         if (!right.isNaN()) to = min(to, vp.screenX(pageLeft + right) - GRIP_INSET * dp)
         val y = vp.screenY(c.pageTop(slot) + split + (ink?.offset ?: 0f))

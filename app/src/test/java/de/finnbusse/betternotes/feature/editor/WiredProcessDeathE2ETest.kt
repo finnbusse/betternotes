@@ -112,9 +112,9 @@ internal class WiredProcessDeathE2ETest : WiredEditorBase() {
         c.view(0, HandwrittenPage.line(6))
         shapes(c)
         click("Koordinatensystem")
-        waitUntil(message = "the card") { c.graphs.session != null }
+        waitUntil(message = "the keyboard") { c.graphs.session != null }
         rest()
-        wholeOrNothing(c) { click("Einfügen") }
+        wholeOrNothing(c) { click("Fertig") }
     }
 
     @Test
@@ -384,7 +384,7 @@ internal class WiredProcessDeathE2ETest : WiredEditorBase() {
         c.view(0, HandwrittenPage.line(10))
         shapes(c)
         click("Koordinatensystem")
-        waitUntil(message = "the card") { c.graphs.session != null }
+        waitUntil(message = "the keyboard") { c.graphs.session != null }
         rest()
         val was = picture(page(c).handle)
         assertEquals("what was not inserted is not there", was, picture(page(restore(c)).handle))
@@ -407,7 +407,7 @@ internal class WiredProcessDeathE2ETest : WiredEditorBase() {
         assertNull("no graph", again.graphs.session)
         assertFalse("no line", again.makeRoom.grip.isShown)
         assertTrue("nothing lies on the page", again.guests.isEmpty)
-        assertEquals("no card", 0, compose.onAllNodesWithText("Einfügen").fetchSemanticsNodes().size)
+        assertEquals("no keyboard", 0, compose.onAllNodesWithText("Fertig").fetchSemanticsNodes().size)
         assertEquals("the page that was seen", index, again.viewport.centerPage())
         val at = again.viewport.run { listOf(scale, tx, ty) }
         for (i in seen.indices) assertEquals("where it was, $seen and $at", seen[i], at[i], if (i == 0) 0.001f else 3f)

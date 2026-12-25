@@ -121,9 +121,9 @@ internal class WiredDiskE2ETest : WiredEditorBase() {
         rest()
         shapes(c)
         click("Koordinatensystem")
-        waitUntil(message = "the card") { c.graphs.session != null }
+        waitUntil(message = "the keyboard") { c.graphs.session != null }
         rest()
-        click("Einfügen")
+        click("Fertig")
         rest()
         val now = picture(page(c).handle)
         assertTrue("a line and a graph more", now.size > all + 1)

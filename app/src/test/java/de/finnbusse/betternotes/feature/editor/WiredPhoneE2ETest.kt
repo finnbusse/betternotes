@@ -30,13 +30,13 @@ import kotlin.math.abs
 private const val UPRIGHT = "de-w412dp-h915dp-port-xhdpi"
 private const val LYING = "de-w915dp-h412dp-land-xhdpi"
 
-/** The card of a graph on a phone, held upright and lying: the page makes way for it and goes back to where it was. */
+/** The keyboard of a graph on a phone, held upright and lying: the page makes way for it and goes back to where it was. */
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(qualifiers = UPRIGHT)
 internal class WiredPhoneE2ETest : WiredEditorBase() {
-    private fun card() = compose.onNode(SemanticsMatcher.expectValue(SemanticsProperties.PaneTitle, "Koordinatensystem"))
-    private fun cardPlace(): Rect = card().fetchSemanticsNode().boundsInWindow
+    private fun keyboard() = compose.onNode(SemanticsMatcher.expectValue(SemanticsProperties.PaneTitle, "Formeltastatur"))
+    private fun keyboardPlace(): Rect = keyboard().fetchSemanticsNode().boundsInWindow
 
     /** The axes from end to end, px of the window. */
     private fun axes(c: CanvasEditorController): Rect {
@@ -54,8 +54,8 @@ internal class WiredPhoneE2ETest : WiredEditorBase() {
 
     private fun assertSeenBeside(what: String, c: CanvasEditorController, top: Float) {
         val axes = axes(c)
-        val card = cardPlace()
-        assertFalse("$what: the axes $axes lie below the card $card", axes.overlaps(card))
+        val keyboard = keyboardPlace()
+        assertFalse("$what: the axes $axes lie below the keyboard $keyboard", axes.overlaps(keyboard))
         val window = Rect(0f, top, c.viewport.width.toFloat(), c.viewport.height.toFloat())
         assertTrue("$what: all of the axes $axes is in $window", axes.left >= window.left && axes.right <= window.right && axes.top >= window.top && axes.bottom <= window.bottom)
     }
@@ -81,22 +81,22 @@ internal class WiredPhoneE2ETest : WiredEditorBase() {
     }
 
     @Test
-    fun uprightThePageLiesAboveTheCardAndGoesBack() {
+    fun uprightThePageLiesAboveTheKeyboardAndGoesBack() {
         val (c, _) = openWritten()
         c.view(0, line(9), below = 80f, scale = 1.17f)
         val was = c.where()
         val density = c.density
         openGraph(c, "0,5x")
         capture("phone_card")
-        val card = cardPlace()
-        assertEquals("as wide as the window", c.viewport.width - 16 * density, card.width, 2f)
-        assertEquals("at its lower edge", c.viewport.height - 8 * density, card.bottom, 2f)
+        val keyboard = keyboardPlace()
+        assertEquals("as wide as the window", c.viewport.width - 16 * density, keyboard.width, 2f)
+        assertEquals("at its lower edge", c.viewport.height - 8 * density, keyboard.bottom, 2f)
         compose.onNodeWithContentDescription("Formen").assertDoesNotExist()
         assertSeenBeside("upright", c, pills())
         assertFalse("the page has made way", was.contentEquals(c.where()))
-        // the notebook ends above the card, and all of it can be reached
+        // the notebook ends above the keyboard, and all of it can be reached
         pause()
-        repeat(2) { finger(left(), 200f, card.top - 40f, 200f, 200f) }
+        repeat(2) { finger(left(), 200f, keyboard.top - 40f, 200f, 200f) }
         c.viewport.ty = -100_000f
         c.viewport.clampNow()
         c.onViewportChanged()
@@ -104,13 +104,13 @@ internal class WiredPhoneE2ETest : WiredEditorBase() {
         rest()
         val last = c.slots.last()
         val end = c.toScreenY(last, last.entity.height)
-        assertTrue("the last page ends at $end, the card begins at ${card.top}", end <= card.top)
+        assertTrue("the last page ends at $end, the keyboard begins at ${keyboard.top}", end <= keyboard.top)
         pause()
 
         click("Abbrechen")
         rest()
         assertNull(c.graphs.session)
-        card().assertDoesNotExist()
+        keyboard().assertDoesNotExist()
         compose.onNodeWithContentDescription("Formen").assertExists()
         assertTrue("somebody has leafed on: the page stays there", abs(c.viewport.ty - was[2]) > 200f)
 
@@ -122,7 +122,7 @@ internal class WiredPhoneE2ETest : WiredEditorBase() {
         assertArrayEquals("back where it was", was, c.where(), 0.5f)
         capture("phone_cancelled")
         click("Rückgängig")
-        waitUntil(message = "the card") { c.graphs.session != null }
+        waitUntil(message = "the keyboard") { c.graphs.session != null }
         rest()
         assertSeenBeside("brought back", c, pills())
         click("Abbrechen")
@@ -133,27 +133,27 @@ internal class WiredPhoneE2ETest : WiredEditorBase() {
 
     @Test
     @Config(qualifiers = LYING)
-    fun lyingTheCardIsBesideThePage() {
+    fun lyingTheKeyboardIsBesideThePage() {
         val (c, _) = openWritten()
         c.view(0, line(9), below = 40f, scale = 1.3f)
         val was = c.where()
         openGraph(c, "0,5x")
         capture("phone_lying_card")
-        val card = cardPlace()
-        assertTrue("at the right edge: $card", c.viewport.width - card.right in 0f..12 * c.density && card.left > c.viewport.width / 2)
-        assertTrue("all of it is in the window: $card", card.top >= 0f && card.bottom <= c.viewport.height)
+        val keyboard = keyboardPlace()
+        assertTrue("at the right edge: $keyboard", c.viewport.width - keyboard.right in 0f..12 * c.density && keyboard.left > c.viewport.width / 2)
+        assertTrue("all of it is in the window: $keyboard", keyboard.top >= 0f && keyboard.bottom <= c.viewport.height)
         assertSeenBeside("lying", c, 0f)
         click("Abbrechen")
         rest()
-        card().assertDoesNotExist()
+        keyboard().assertDoesNotExist()
         assertArrayEquals("back where it was", was, c.where(), 0.5f)
         capture("phone_lying_cancelled")
     }
 
-    /** The phone is turned with the card open: the window has another size, as it does without being made anew. */
+    /** The phone is turned with the keyboard open: the window has another size, as it does without being made anew. */
     @Test
     @Config(qualifiers = "de-w915dp-h915dp-port-xhdpi")
-    fun turnedWithTheCardOpen() {
+    fun turnedWithTheKeyboardOpen() {
         var size by mutableStateOf(DpSize(412.dp, 915.dp))
         setUp()
         writtenNotebook(3)
@@ -167,11 +167,11 @@ internal class WiredPhoneE2ETest : WiredEditorBase() {
         fun assertFits(what: String) {
             val at = IntArray(2).also(c.host!!::getLocationInWindow)
             val window = Rect(0f, 0f, c.viewport.width.toFloat(), c.viewport.height.toFloat()).translate(at[0].toFloat(), at[1].toFloat())
-            val card = cardPlace()
+            val keyboard = keyboardPlace()
             val axes = axes(c)
-            assertTrue("$what: the card $card in $window", card.left >= window.left && card.right <= window.right && card.top >= window.top && card.bottom <= window.bottom)
+            assertTrue("$what: the keyboard $keyboard in $window", keyboard.left >= window.left && keyboard.right <= window.right && keyboard.top >= window.top && keyboard.bottom <= window.bottom)
             assertTrue("$what: the axes $axes in $window", axes.left >= window.left && axes.right <= window.right && axes.top >= window.top && axes.bottom <= window.bottom)
-            assertFalse("$what: the axes $axes lie below the card $card", axes.overlaps(card))
+            assertFalse("$what: the axes $axes lie below the keyboard $keyboard", axes.overlaps(keyboard))
         }
         assertFits("upright")
         val was = c.where()
@@ -186,7 +186,7 @@ internal class WiredPhoneE2ETest : WiredEditorBase() {
             assertEquals("what was typed is there", 1, term(c)!!.count { it == 'x' })
         }
         assertEquals("as large as it was", was[0], c.where()[0], 0.01f)
-        click("Einfügen")
+        click("Fertig")
         rest()
         assertTrue(strokes(c) > 10)
         assertArrayEquals("back where it was before all of this", start, c.where(), 2f)

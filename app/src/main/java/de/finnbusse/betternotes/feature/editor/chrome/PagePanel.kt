@@ -9,10 +9,13 @@ import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -31,10 +34,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.constrainWidth
@@ -45,6 +55,9 @@ import de.finnbusse.betternotes.app.LocalAppContainer
 import de.finnbusse.betternotes.core.data.PageTransfer
 import de.finnbusse.betternotes.core.data.db.PageEntity
 import de.finnbusse.betternotes.core.ui.components.BnFloatingSurface
+import de.finnbusse.betternotes.feature.editor.graph.FormulaKeyboardState
+import de.finnbusse.betternotes.feature.editor.graph.rememberFormulaKeyboardState
+import kotlin.math.max
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
@@ -233,13 +246,35 @@ private inline fun List<PageEntity>.withPicturesOf(shown: List<PageEntity>, held
     return if (pages == shown) shown else pages
 }
 
+/** Of [ChromeDefaults.PopoverShape]. */
+private val PanelCorner = 28.dp
+private val PanelShadow = 48.dp
+
 private const val PEN_REST_MS = 2_000L
 private const val PICTURE_MS = 15_000L
+
+/** Ends higher by what [over] says, with the same corners: what lies below is not drawn. Its shadow stays beside it. */
+private fun Modifier.cutAtTheEnd(over: Density.() -> Float): Modifier {
+    val cut = Path()
+    return drawWithContent {
+        val less = over()
+        if (less <= 0f) return@drawWithContent drawContent()
+        val end = size.height - less
+        val corner = PanelCorner.toPx()
+        val far = PanelShadow.toPx()
+        cut.rewind()
+        cut.addRect(Rect(-far, -far, size.width + far, end - corner))
+        cut.addRoundRect(RoundRect(0f, end - corner * 2, size.width, end, CornerRadius(corner)))
+        clipPath(cut) { this@drawWithContent.drawContent() }
+    }
+}
 
 /**
  * The page overview as a side panel: a full-height floating surface at the end edge. It is not
  * modal; the page next to it stays usable, jumps keep it open. A swipe towards the edge closes it.
- * [isDrawing] says whether the pen is at work, [drawnPage] on which page it is or was last.
+ * [isDrawing] says whether the pen is at work, [drawnPage] on which page it is or was last. It ends
+ * above the [keyboard] for formulas: only its drawing follows the edge of that, and what is in it is laid
+ * out once, when the keyboard has got there.
  */
 @Composable
 internal fun PageOverviewPanel(
@@ -256,6 +291,7 @@ internal fun PageOverviewPanel(
     onTransferred: (PageTransfer, String) -> Unit,
     modifier: Modifier = Modifier,
     name: String? = null,
+    keyboard: FormulaKeyboardState = rememberFormulaKeyboardState(),
 ) {
     if (!layout.visible) return
     val app = LocalAppContainer.current
@@ -273,12 +309,13 @@ internal fun PageOverviewPanel(
             drag.animateTo(0f)
         }
     }
+    val insets = WindowInsets.safeDrawing
     // Reopened later, the panel starts in its grid view again: drop a wish for room left over.
     DisposableEffect(layout) { onDispose { layout.needsRoom = false } }
     Box(
         modifier
             .fillMaxSize()
-            .windowInsetsPadding(WindowInsets.safeDrawing),
+            .windowInsetsPadding(insets.union(keyboard.arrived.only(WindowInsetsSides.Bottom))),
         contentAlignment = Alignment.CenterEnd,
     ) {
         BnFloatingSurface(
@@ -286,6 +323,7 @@ internal fun PageOverviewPanel(
                 .padding(ChromeDefaults.Margin)
                 .panelWidth(layout)
                 .fillMaxHeight()
+                .cutAtTheEnd { keyboard.edge.y - max(insets.getBottom(this), keyboard.arrived.getBottom(this)) }
                 .graphicsLayer {
                     val hidden = (1f - layout.reveal) * (layout.width + ChromeDefaults.Margin * 2).toPx()
                     translationX = direction * (hidden + drag.value)

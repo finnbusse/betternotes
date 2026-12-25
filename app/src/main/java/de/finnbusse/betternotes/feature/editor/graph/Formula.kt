@@ -4,7 +4,7 @@ import androidx.compose.runtime.Immutable
 import kotlin.math.min
 
 /**
- * The keys of the card. [BAR] is a held "(", [CLEAR] a held [DELETE]. The letters stand for numbers
+ * The keys of the keyboard. [BAR] is a held "(", [CLEAR] a held [DELETE]. The letters stand for numbers
  * whose value a slider holds; `x` and `e` are none of them.
  *
  * @property char the sign a key writes, as it stands in a [Sign.Plain]

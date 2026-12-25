@@ -39,13 +39,13 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** Where the set square, the graph and making room come to lie: beside what is written, beside each other and beside the card. */
+/** Where the set square, the graph and making room come to lie: beside what is written, beside each other and beside the keyboard. */
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(qualifiers = "de-w1280dp-h800dp-land-xhdpi")
 internal class WiredPlacesE2ETest : WiredEditorBase() {
     private fun CanvasEditorController.where() = viewport.run { listOf(scale, tx, ty) }
-    private fun CanvasEditorController.card(): Rect = graphDesk.taken!!.last()
+    private fun CanvasEditorController.keyboard(): Rect = graphDesk.taken!!.last()
     private fun CanvasEditorController.handle(end: AxisEnd): Offset = graphs.guest!!.nodes[end.ordinal]
 
     /** The axes on their page, in pt. */
@@ -97,24 +97,24 @@ internal class WiredPlacesE2ETest : WiredEditorBase() {
         }
     }
 
-    // ---------------------------------------------------------------- the graph and the card
+    // ---------------------------------------------------------------- the graph and the keyboard
 
-    /** Its handle would lie below the card, out of reach. While the finger holds it the page lies still. */
+    /** Its handle would lie below the keyboard, out of reach. While the finger holds it the page lies still. */
     @Test
-    fun anAxisThatGrowsBelowTheCardComesOutAgain() {
+    fun anAxisThatGrowsBelowTheKeyboardComesOutAgain() {
         val c = open()
         openGraph(c, "x")
         val at = c.handle(AxisEnd.RIGHT)
         val was = c.where()
-        assertTrue(at.x < c.card().left)
+        assertTrue(at.x < c.keyboard().left)
         finger(left(), at.x, at.y, at.x + 190f * c.density, at.y, lift = false)
         rest()
         assertEquals("still below the finger", was, c.where())
-        assertTrue("${c.onScreen(c.axes())} is below ${c.card()}", c.onScreen(c.axes()).right > c.card().left)
+        assertTrue("${c.onScreen(c.axes())} is below ${c.keyboard()}", c.onScreen(c.axes()).right > c.keyboard().left)
         hand.send(left(), MotionEvent.ACTION_UP, FINGER, at.x + 190f * c.density to at.y)
         rest()
         assertSeen(c)
-        assertTrue("room for its name", c.card().left - c.handle(AxisEnd.RIGHT).x >= 12 * c.density)
+        assertTrue("room for its name", c.keyboard().left - c.handle(AxisEnd.RIGHT).x >= 12 * c.density)
         assertEquals("as large as before", was[0], c.where()[0])
         // whoever has laid it there by hand can pull it out as well
         pause()
@@ -165,7 +165,7 @@ internal class WiredPlacesE2ETest : WiredEditorBase() {
         assertApart()
         click("Abbrechen")
         putSetSquareAway(c)
-        // the other way round, on a page that has room for both beside the card once the graph is pushed up
+        // the other way round, on a page that has room for both beside the keyboard once the graph is pushed up
         c.view(scale = 1.05f)
         openGraph(c)
         val axes = c.onScreen(c.axes())
@@ -193,21 +193,21 @@ internal class WiredPlacesE2ETest : WiredEditorBase() {
         assertFalse("not nearer than 3 mm", c.setSquare.square!!.covers(x - 300f, y - 2.9f * mm, x + 300f, y + 2.9f * mm))
     }
 
-    // ---------------------------------------------------------------- making room beside the card
+    // ---------------------------------------------------------------- making room beside the keyboard
 
     @Test
-    fun theGripKeepsClearOfTheCard() {
+    fun theGripKeepsClearOfTheKeyboard() {
         val (c, _) = openWritten(which = HandwrittenPage.rows.filter { it <= 23 })
         c.view()
         openGraph(c)
-        val y = c.toPageY(c.slots[0], c.card().center.y)
+        val y = c.toPageY(c.slots[0], c.keyboard().center.y)
         val gap = (0..22).map { line(it) + 7.8f }.minBy { abs(it - y) }
         openRoom(c, gap)
         capture("room_beside_card")
         val grip = c.makeRoom.grip
-        assertTrue("${grip.x} is beside ${c.card()}", grip.x < c.card().left - 12 * c.density)
-        assertTrue("and near to it", grip.x > c.card().left - 60 * c.density)
-        // above the card there is all of the page
+        assertTrue("${grip.x} is beside ${c.keyboard()}", grip.x < c.keyboard().left - 12 * c.density)
+        assertTrue("and near to it", grip.x > c.keyboard().left - 60 * c.density)
+        // above the keyboard there is all of the page
         val was = grip.x
         click("Abbrechen")
         rest()
@@ -291,7 +291,7 @@ internal class WiredPlacesE2ETest : WiredEditorBase() {
         disk.beforeOpen = { goOn.await(30, TimeUnit.SECONDS) }
         compose.runOnUiThread { c.scrollToPage(20, animate = false) }
         assertNull(c.slots[20].engine)
-        val begun = c.scope.async(Dispatchers.Main) { c.graphDesk.start(emptyList(), isPhone = false) }
+        val begun = c.scope.async(Dispatchers.Main) { c.graphDesk.start(barBottom = 0f, isNarrow = false) }
         compose.waitForIdle()
         assertNull(c.graphs.session)
         goOn.countDown()

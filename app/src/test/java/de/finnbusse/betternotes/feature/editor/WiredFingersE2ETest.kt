@@ -156,7 +156,7 @@ internal class WiredFingersE2ETest : WiredEditorBase() {
         val c = open()
         shapes(c)
         click("Koordinatensystem")
-        waitUntil(message = "the card") { c.graphs.session != null }
+        waitUntil(message = "the keyboard") { c.graphs.session != null }
         rest()
         pause()
         val s = c.graphs.session!!
@@ -297,7 +297,7 @@ internal class WiredFingersE2ETest : WiredEditorBase() {
         }
         shapes(c)
         click("Koordinatensystem")
-        waitUntil(message = "the card") { c.graphs.session != null }
+        waitUntil(message = "the keyboard") { c.graphs.session != null }
         rest()
         pause()
         val s = c.graphs.session!!
@@ -396,10 +396,10 @@ internal class WiredFingersE2ETest : WiredEditorBase() {
         }
         shapes(c)
         tapTwice("Koordinatensystem")
-        waitUntil(message = "the card") { c.graphs.session != null }
+        waitUntil(message = "the keyboard") { c.graphs.session != null }
         rest()
-        assertEquals("one card", 1, compose.onAllNodesWithText("Einfügen").fetchSemanticsNodes().size)
-        tapTwice("Einfügen")
+        assertEquals("one keyboard", 1, compose.onAllNodesWithText("Fertig").fetchSemanticsNodes().size)
+        tapTwice("Fertig")
         assertNull(c.graphs.session)
         val one = everything(c)
         assertTrue(one > 0)

@@ -217,8 +217,8 @@ class SchoolDayTest {
         line("across the glass", x - 25 * mm, y - 20 * mm, 50 * mm, 0f, level.first * 1.1, level.second * 1.1)
         controller.setSquare.putAway()
 
-        controller.scope.launch { controller.graphDesk.start(emptyList(), isPhone = false) }
-        tablet.wait("the card of a graph") { controller.graphs.session != null }
+        controller.scope.launch { controller.graphDesk.start(barBottom = 0f, isNarrow = false) }
+        tablet.wait("the keyboard of a graph") { controller.graphs.session != null }
         VirtualDay.advance(5_000)
         val graph = controller.graphs.session!!
         line("over the axes", graph.originX - 25 * mm, graph.originY - 20f, 50 * mm, 0f, level.first * 1.1, level.second * 1.1)
@@ -277,8 +277,8 @@ class SchoolDayTest {
         controller.setSquare.set(true)
         tablet.wait("the set square") { controller.setSquare.square != null }
         rest("a page with the set square on it")
-        controller.scope.launch { controller.graphDesk.start(emptyList(), isPhone = false) }
-        tablet.wait("the card of a graph") { controller.graphs.session != null }
+        controller.scope.launch { controller.graphDesk.start(barBottom = 0f, isNarrow = false) }
+        tablet.wait("the keyboard of a graph") { controller.graphs.session != null }
         rest("a graph and its card")
         controller.graphs.cancel()
         controller.setSquare.putAway()

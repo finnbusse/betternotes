@@ -36,6 +36,13 @@ internal data class SplitPane(
     val sideNow: SplitSide get() = if (half == null) side else if (half.lead.value < 0.5f) SplitSide.START else SplitSide.END
 }
 
+/** Nothing on its pages is typed in, cropped or selected any more. */
+internal fun EditorController.endEditing() {
+    if (textEdit.value != null) finishTextEditing()
+    if (cropping.value) finishCrop(false)
+    if (selection.value != null) clearSelection()
+}
+
 /**
  * What the chrome can know and ask of the two halves of the editor. Everything asked for here is
  * done at once, and the [desk] shows it: halves come in at their edge, go out there, pass each other.
@@ -102,12 +109,6 @@ internal class SplitHost(
         val stays = before?.docId == now && (second == state.secondActive || promotions != state.promotions)
         if (!stays) before?.controller?.endEditing()
         if (shows != own) showOwn(shows)
-    }
-
-    private fun EditorController.endEditing() {
-        if (textEdit.value != null) finishTextEditing()
-        if (cropping.value) finishCrop(false)
-        if (selection.value != null) clearSelection()
     }
 
     /** The notebook on [side] becomes the active one. */

@@ -259,8 +259,8 @@ internal class ShellCompositionTest : SplitViewTestBase() {
     fun aHandleOfAGraphIsPulledWithoutTheShell() {
         show(SplitViewState())
         val c = left().controller
-        c.scope.launch { c.graphDesk.start(emptyList(), isPhone = false) }
-        waitUntil(message = "the card") { c.graphs.session != null }
+        c.scope.launch { c.graphDesk.start(barBottom = 0f, isNarrow = false) }
+        waitUntil(message = "the keyboard") { c.graphs.session != null }
         rest()
         val session = c.graphs.session!!
         session.press("x²")
@@ -270,7 +270,7 @@ internal class ShellCompositionTest : SplitViewTestBase() {
         val ran = assertShellStays("a handle in 30 frames") { pull(handle.x, handle.y, 3f, 0f) }
         assertNotEquals("$ran", was, session.range)
         rest()
-        // the page is moved by a finger beside the axes, and the card stays above it
+        // the page is moved by a finger beside the axes, and the keyboard stays above it
         val top = c.viewport.ty
         val area = PlotArea.of(session.originX, session.originY, session.tickX, session.tickY, session.range)
         val beside = c.toScreenY(c.slots[0], area.bottom) + 60 * c.density

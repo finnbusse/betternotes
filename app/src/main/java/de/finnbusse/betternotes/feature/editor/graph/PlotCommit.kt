@@ -28,19 +28,19 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /**
- * The graph that is being built on one canvas, from "Koordinatensystem" to "Einfügen" or
+ * The graph that is being built on one canvas, from "Koordinatensystem" to "Fertig" or
  * "Abbrechen". One per canvas; main thread.
  *
- * The editor makes a [GraphSession] and gives it to [start]; while [session] is not null the card
- * is there and shows it. [insert] makes ink of it, [cancel] throws it away. Nothing of it reaches
+ * The editor makes a [GraphSession] and gives it to [start]; while [session] is not null the keyboard
+ * is there and types into it. [insert] makes ink of it, [cancel] throws it away. Nothing of it reaches
  * the page before [insert]: when the app is closed in between, the page is as it was.
  *
  * @param scope lives as long as the canvas, on the main thread without a delay (`Main.immediate`)
  * @param guests the things that lie on this canvas
  * @param pill the one that says measures on it
- * @param onDiscarded something was typed that is worth keeping: "Graph verworfen" is to be said,
+ * @param onDiscarded something was done that is worth keeping: "Graph verworfen" is to be said,
  *   with a "Rückgängig" that calls [bringBack]
- * @param onRefused the page did not take the graph; that is to be said, the card stays
+ * @param onRefused the page did not take the graph; that is to be said, the keyboard stays
  */
 internal class GraphBuilder(
     private val scope: CoroutineScope,
@@ -52,13 +52,15 @@ internal class GraphBuilder(
         { session, canvas, grid, drawn, exact -> PlotGuest(session, canvas, pill, grid, drawn, exact) },
 ) {
     /** A graph with all that is needed to show it again. */
-    private class Build(val session: GraphSession, val canvas: PlotCanvas, val grid: PrintedGrid, val drawn: PlotArea?, val exact: Boolean)
+    private class Build(val session: GraphSession, val canvas: PlotCanvas, val grid: PrintedGrid, val axes: DrawnAxes?, val exact: Boolean) {
+        val drawn: PlotArea? get() = axes?.area
+    }
 
     private var build: Build? = null
     private var discarded: Build? = null
     private var watching: Job? = null
 
-    /** What the card shows; null when there is none. */
+    /** What the keyboard types into; null when there is none. */
     var session: GraphSession? by mutableStateOf(null)
         private set
 
@@ -66,8 +68,14 @@ internal class GraphBuilder(
     var guest: PlotGuest? by mutableStateOf(null)
         private set
 
+    /** Asked at each touch of the graph: while a key is held nothing of it answers. */
+    var isBlocked: () -> Boolean = { false }
+
     /** The page of the graph; null when there is none. */
     val pageId: String? get() = build?.canvas?.pageId
+
+    /** The axes the functions are added to, when they are ink already. */
+    val axes: DrawnAxes? get() = build?.axes
 
     /** There is something [bringBack] can bring back. */
     val canBringBack: Boolean get() = discarded != null
@@ -81,12 +89,13 @@ internal class GraphBuilder(
      */
     fun start(session: GraphSession, canvas: PlotCanvas, grid: PrintedGrid, drawn: DrawnAxes? = null, exact: Boolean = false) {
         cancel()
-        show(Build(session, canvas, grid, drawn?.area, exact))
+        show(Build(session, canvas, grid, drawn, exact))
     }
 
     private fun show(b: Build) {
         val g = makeGuest(b.session, b.canvas, b.grid, b.drawn, b.exact)
         g.onGone = { guests.remove(g) }
+        g.isBlocked = { isBlocked() }
         // the page is gone, and with it the place where the graph could come back to
         g.onPageLost = {
             if (guest === g) close()
@@ -98,12 +107,12 @@ internal class GraphBuilder(
         session = b.session
         guests.add(g)
         g.sync()
-        // the card types into the session; what the hand does on the page has been shown by then
+        // the keyboard types into the session; what the hand does on the page has been shown by then
         watching = scope.launch { snapshotFlow { PlotSheet.of(b.session, b.drawn, b.exact) }.collect { g.sync() } }
     }
 
     /**
-     * "Einfügen": the graph becomes ink in one undo step and lies exactly where its preview was. When
+     * "Fertig": the graph becomes ink in one undo step and lies exactly where its preview was. When
      * somebody has leafed on in the meantime the page comes back to it. Nothing is selected
      * afterwards. False when it cannot be inserted now, and then nothing has changed. Whoever calls it gives the hand its Confirm.
      */
@@ -129,19 +138,22 @@ internal class GraphBuilder(
     fun holds(pageId: String): Boolean = this.pageId == pageId
 
     /**
-     * "Abbrechen", Back, another page, reading: the graph goes. If more than some signs were typed
-     * [onDiscarded] is called and it can be brought back.
+     * "Abbrechen", Back, another page, reading: the graph goes. If more was done than anybody would do
+     * again without a word, [onDiscarded] is called and it can be brought back.
      */
     fun cancel() {
         val b = build ?: return
         val g = guest
         close()
         g?.leave()
-        discarded = b.takeIf { it.session.typedSigns > GraphSession.WORTH_KEEPING }
+        discarded = b.takeIf { it.session.isWorthKeeping }
         if (discarded != null) onDiscarded()
     }
 
-    /** "Rückgängig" after [cancel]: card and graph are back as they were. False when there is nothing to come back. */
+    /** What was thrown away was a graph that is still there as it was before; null when nothing was. */
+    val isChangeDiscarded: Boolean? get() = discarded?.session?.isReopened
+
+    /** "Rückgängig" after [cancel]: keyboard and graph are back as they were. False when there is nothing to come back. */
     fun bringBack(): Boolean {
         val b = discarded ?: return false
         discarded = null
@@ -202,7 +214,18 @@ internal class DrawnAxes(
         return (if (head < 1f) floor(length) else ceil(length - head - HALF)).toInt().coerceAtLeast(1)
     }
 
+    /** As a small text, for the state that is kept when the system ends the app. */
+    fun text(): String = listOf(originX, originY, tickX, tickY, unitX?.value, unitY?.value, area.left, area.top, area.right, area.bottom, functions).joinToString(" ")
+
     companion object {
+        /** What [text] has written; null when it is none of these texts. */
+        fun of(text: String): DrawnAxes? = runCatching {
+            val words = text.split(' ')
+            fun number(i: Int) = words[i].toFloat()
+            fun unit(i: Int) = words[i].takeIf { it != "null" }?.let { TickUnit(it.toDouble()) }
+            DrawnAxes(number(0), number(1), number(2), number(3), unit(4), unit(5), PlotArea(number(6), number(7), number(8), number(9)), words[VALUES - 1].toInt())
+        }.getOrNull()
+
         private const val VALUES = 11
         private const val HALF = 0.5f
 
@@ -255,7 +278,7 @@ internal class ControllerPlotCanvas(
         val ps = slot ?: return null
         val page = c.loadNow(ps) ?: return null
         c.selectionState.clear()
-        // The engine refuses what it cannot draw; the card has checked every term before.
+        // The engine refuses what it cannot draw; the keyboard has checked every term before.
         val added = try {
             NativeEngine.plotCommit(page.handle, spec, System.currentTimeMillis(), dirty)
         } catch (e: RuntimeException) {

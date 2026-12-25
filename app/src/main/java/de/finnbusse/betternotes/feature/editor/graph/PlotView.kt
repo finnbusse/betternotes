@@ -60,6 +60,9 @@ internal object PlotView {
     /** … and for the lower handle, or a finger, below it. */
     private const val BELOW = 21f
 
+    /** The upper handle beyond the name of its axis: less than this below the pills it would be half behind them. */
+    private const val HANDLE = 23f
+
     /** So far an axis ends from the edge: the handle beyond it stands clear of the gestures of the system. */
     private const val TO_EDGE = 49f
     private const val TO_EDGE_NARROW = 47f
@@ -181,11 +184,6 @@ internal object PlotView {
      */
     fun makeRoom(stage: PlotStage, scene: PlotScene, view: PageView, focus: Rect? = null): PageView? {
         val all = need(scene, scene.sliders, stage.isNarrow)
-        val top = top(stage)
-        val bottom = stage.bottom - GAP
-        fun shift(low: Float, high: Float, from: Float, to: Float) = if (low < from) from - low else if (high > to) to - high else 0f
-        fun fits(low: Float, high: Float, from: Float, to: Float) = high - low <= to - from + ROUNDING
-
         fun along(needLow: Float, needHigh: Float, focusLow: Float?, focusHigh: Float?, at: Float, from: Float, to: Float): Float {
             val low = at + needLow * view.scale
             val high = at + needHigh * view.scale
@@ -194,10 +192,30 @@ internal object PlotView {
             return shift(at + focusLow * view.scale, at + focusHigh * view.scale, from, to)
         }
 
-        val dy = along(all.top, all.bottom, focus?.top, focus?.bottom, view.top, top, bottom - BELOW)
-        val dx = along(all.left, all.right, focus?.left, focus?.right, view.left, stage.left + toEdge(stage), stage.right - all.toRight)
+        val free = free(stage, all)
+        val dy = along(all.top, all.bottom, focus?.top, focus?.bottom, view.top, free.top, free.bottom)
+        val dx = along(all.left, all.right, focus?.left, focus?.right, view.left, free.left, free.right)
         return if (dx == 0f && dy == 0f) null else view.copy(left = view.left + dx, top = view.top + dy)
     }
+
+    /** All of the [scene] has room at [scale], wherever the page lies then. */
+    fun hasRoom(stage: PlotStage, scene: PlotScene, scale: Float): Boolean {
+        val all = need(scene, scene.sliders, stage.isNarrow)
+        val free = free(stage, all)
+        return (all.right - all.left) * scale <= free.width + ROUNDING && (all.bottom - all.top) * scale <= free.height + ROUNDING
+    }
+
+    /** All of the [scene] is seen with the page at [view]. */
+    fun isSeen(stage: PlotStage, scene: PlotScene, view: PageView): Boolean = hasRoom(stage, scene, view.scale) && makeRoom(stage, scene, view) == null
+
+    /**
+     * Where [need] may lie, with its handles and clear of the gestures of the system. Above it there is only
+     * the room for a handle: the pill of a point has its own when the page comes to its place, see [near].
+     */
+    private fun free(stage: PlotStage, need: Need) = Rect(stage.left + toEdge(stage), stage.barBottom + HANDLE, stage.right - need.toRight, stage.bottom - GAP - BELOW)
+
+    private fun fits(low: Float, high: Float, from: Float, to: Float) = high - low <= to - from + ROUNDING
+    private fun shift(low: Float, high: Float, from: Float, to: Float) = if (low < from - ROUNDING) from - low else if (high > to + ROUNDING) to - high else 0f
 
     private const val ROUNDING = 0.01f
 }

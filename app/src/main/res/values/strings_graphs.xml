@@ -4,22 +4,20 @@
     <string name="graph_axes_title">Coordinate system</string>
     <string name="graph_axes_text">Axes and functions</string>
 
-    <!-- The card -->
+    <!-- What the keyboard says and asks -->
     <string name="graph_units">Units</string>
     <string name="graph_units_x">1 cm on the x-axis is</string>
     <string name="graph_units_y">1 cm on the y-axis is</string>
     <string name="graph_fit">Fit</string>
     <string name="graph_tangent">Tangent</string>
-    <string name="graph_insert">Insert</string>
-    <string name="graph_axes_only">Axes only without a function</string>
     <string name="graph_no_tangent">There is no tangent here</string>
     <string name="graph_outside">The curve lies outside</string>
     <string name="graph_no_values">Has no values here</string>
     <string name="graph_discarded">Graph discarded</string>
+    <string name="graph_change_discarded">Change discarded</string>
     <string name="graph_not_inserted">The graph couldn’t be inserted</string>
     <string name="graph_add_function">Add function</string>
     <string name="graph_units_unreadable">Unit can’t be read</string>
-    <string name="graph_units_set">Set</string>
 
     <!-- Mistakes in a term -->
     <string name="graph_mistake_bracket">There is one bracket too many</string>
@@ -47,7 +45,6 @@
     <string name="graph_key_minus">minus</string>
     <string name="graph_key_comma">decimal point</string>
     <string name="graph_key_delete">delete</string>
-    <string name="graph_key_clear">delete the whole line</string>
     <string name="graph_key_sin">sine</string>
     <string name="graph_key_cos">cosine</string>
     <string name="graph_key_tan">tangent</string>

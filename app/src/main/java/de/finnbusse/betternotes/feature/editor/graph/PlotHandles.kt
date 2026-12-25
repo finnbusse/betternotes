@@ -31,7 +31,7 @@ private val ENDS = listOf(
  * The handles of new axes for screen readers: each says the number at its end of the axis and is
  * adjusted tick by tick. Nothing is drawn here and nothing is touched: hands and pens take the
  * handles from the canvas. It lies on the canvas, as large as that, while [guest] is there
- * (`GraphBuilder.guest`), below the card.
+ * (`GraphBuilder.guest`), below the keyboard.
  */
 @Composable
 internal fun PlotHandles(guest: PlotGuest, modifier: Modifier = Modifier) {

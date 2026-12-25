@@ -99,9 +99,9 @@ internal class WiredUndoE2ETest : WiredEditorBase() {
                 see()
                 shapes(c)
                 click("Koordinatensystem")
-                waitUntil(message = "the card") { c.graphs.session != null }
+                waitUntil(message = "the keyboard") { c.graphs.session != null }
                 rest()
-                click("Einfügen")
+                click("Fertig")
             },
         )
         for ((name, step) in steps) {

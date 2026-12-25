@@ -11,6 +11,7 @@ import android.net.Uri
 import android.os.SystemClock
 import android.util.Log
 import android.view.Choreographer
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import de.finnbusse.betternotes.feature.editor.render.EnginePixels
@@ -39,6 +40,7 @@ import de.finnbusse.betternotes.feature.editor.chrome.MeasurePillState
 import de.finnbusse.betternotes.feature.editor.graph.GraphBuilder
 import de.finnbusse.betternotes.feature.editor.graph.GraphDesk
 import de.finnbusse.betternotes.feature.editor.graph.KnobGuest
+import de.finnbusse.betternotes.feature.editor.graph.Turn
 import de.finnbusse.betternotes.feature.editor.render.BoxItem
 import de.finnbusse.betternotes.feature.editor.render.BoxPainter
 import de.finnbusse.betternotes.feature.editor.render.ImageCache
@@ -127,6 +129,9 @@ class CanvasEditorController internal constructor(
         pagesStale = true // a page that was kept open for undo may go
         updateHistoryFlags()
     }
+
+    /** Ink that is written beside an open graph is taken back in its turn. */
+    private val inkListener: () -> Unit = { graphs.session?.inkWritten() }
     internal val selectionState = SelectionState(this)
     internal val textEditor = TextEditor(this)
     internal val pageText = PageText(this)
@@ -217,6 +222,7 @@ class CanvasEditorController internal constructor(
     init {
         TextFonts.install(context)
         history.listeners += historyListener
+        history.onAdded += inkListener
         images.onLoaded = { asset -> grounds.onImageLoaded(asset); invalidate() }
         tiles.onTileReady = {
             input.onTileReady()
@@ -236,6 +242,10 @@ class CanvasEditorController internal constructor(
                 mutableEffectiveTool.value = overrideTool ?: it.active
                 input.onToolsChanged()
             }
+        }
+        scope.launch {
+            // a step of the graph that is open changes what can be taken back, too
+            snapshotFlow { graphs.session?.let { it.canUndo() to it.canRedo(page = true) } }.collect { updateHistoryFlags() }
         }
         scope.launch {
             app.settings.settings.collect {
@@ -339,8 +349,10 @@ class CanvasEditorController internal constructor(
     }
 
     internal fun updateHistoryFlags() {
-        mutableCanUndo.value = history.canUndo || pageText.canUndoInSession || makeRoom.isWriting
-        mutableCanRedo.value = history.canRedo || pageText.canRedoInSession
+        val undoes = history.canUndo || pageText.canUndoInSession || makeRoom.isWriting
+        val redoes = history.canRedo || pageText.canRedoInSession
+        mutableCanUndo.value = graphs.session?.canUndo(undoes) ?: undoes
+        mutableCanRedo.value = graphs.session?.canRedo(redoes) ?: redoes
     }
 
     internal fun refreshBoxes(ps: PageSlot, force: Boolean = false) {
@@ -854,7 +866,7 @@ class CanvasEditorController internal constructor(
     internal fun pageLeft(ps: PageSlot): Float = viewport.layout.left(ps.index)
     internal fun pageTop(ps: PageSlot): Float = viewport.layout.top(ps.index) + makeRoom.shiftOf(ps)
 
-    /** What floats above the canvas (px): the padding ends a gap beyond it. The card of a graph lies beside it as well. */
+    /** What floats above the canvas (px): the padding ends a gap beyond it. */
     internal fun pillObstacles(): List<Rect> {
         graphDesk.taken?.let { return it }
         val gap = ChromeDefaults.Gap.value * density
@@ -1039,6 +1051,11 @@ class CanvasEditorController internal constructor(
     private fun currentViewState(): Pair<Int, String>? {
         val vp = viewport
         if (!restored || vp.layout.count == 0) return null
+        // beside the formula keyboard a page is only for as long as that is open
+        for (ps in slots) graphDesk.viewBefore(ps)?.let { at ->
+            val state = ViewStateJson(ps.index, (vp.focusX - at.left) / at.scale, (vp.focusY - at.top) / at.scale, at.scale / vp.baseScale)
+            return ps.index to ElementJson.encodeToString(ViewStateJson.serializer(), state)
+        }
         val i = vp.centerPage().coerceIn(0, vp.layout.count - 1)
         val json = ElementJson.encodeToString(
             ViewStateJson.serializer(),
@@ -1235,6 +1252,7 @@ class CanvasEditorController internal constructor(
         // while page text is edited, undo/redo step through its typing
         if (pageText.stepInSession(undo)) return
         textEditor.finish()
+        if (looked == null && stepInGraph(undo)) return
         val next = history.next(undo)?.room
         if (looked != null && next !== looked) return
         if (next != null && looked == null && makeRoom.looksFor(next, undo) { step(undo, next) }) return
@@ -1296,6 +1314,17 @@ class CanvasEditorController internal constructor(
         } else if (!input.isGesturing && !isPageVisible(ps)) {
             scrollToPage(ps.index, animate = true)
         }
+    }
+
+    /** While a graph is open its steps and the ink are one row. True when this step was one of the graph, or there is none. */
+    private fun stepInGraph(undo: Boolean): Boolean {
+        val graph = graphs.session ?: return false
+        val isFromBefore = undo && !graph.hasSteps
+        val turn = if (undo) graph.undo(history.canUndo) else graph.redo(history.canRedo)
+        // what comes now may be the ink the graph was read from
+        if (turn == Turn.PAGE && isFromBefore && graph.isReopened) graphs.cancel()
+        updateHistoryFlags()
+        return turn != Turn.PAGE
     }
 
     /** Runs [steps] engine undo (or redo) steps on [ps] with all bookkeeping (page text undo). */
@@ -1836,6 +1865,7 @@ class CanvasEditorController internal constructor(
         tiles.shutdown()
         selectionState.shutdown()
         history.listeners -= historyListener
+        history.onAdded -= inkListener
         SharedPages.detach(this)
         images.clear()
         app.pdfSource.release(docId)

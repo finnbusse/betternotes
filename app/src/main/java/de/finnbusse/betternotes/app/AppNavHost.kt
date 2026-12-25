@@ -27,6 +27,7 @@ import de.finnbusse.betternotes.core.ui.UnderFlights
 import de.finnbusse.betternotes.feature.editor.EditorScreen
 import de.finnbusse.betternotes.feature.editor.SplitViewState
 import de.finnbusse.betternotes.feature.editor.chrome.EditorLayoutState
+import de.finnbusse.betternotes.feature.editor.graph.WatchSystemKeyboard
 import de.finnbusse.betternotes.feature.library.LibraryRequest
 import de.finnbusse.betternotes.feature.library.LibraryShell
 import kotlinx.coroutines.launch
@@ -84,6 +85,9 @@ fun AppNavHost(
     val flights = remember { PageFlights() }
     // How the editor is set up: the page panel and a folded toolbar.
     val layout = rememberSaveable(saver = EditorLayoutState.Saver) { EditorLayoutState() }
+
+    // in every field of the app the keyboard of the system shows how it moves here
+    WatchSystemKeyboard()
 
     fun openEditor(docId: String, pageId: String?, query: String? = null) {
         scope.launch { app.library.openTab(docId) }

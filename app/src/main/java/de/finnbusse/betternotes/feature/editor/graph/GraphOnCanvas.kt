@@ -1,84 +1,85 @@
 package de.finnbusse.betternotes.feature.editor.graph
 
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.withFrameNanos
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.unit.Density
-import kotlinx.coroutines.flow.collectLatest
+import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filterNotNull
 
 /**
- * What lies on the canvas while a graph is being built: from it the page learns where the axes can be
- * seen. The screen makes a new one when the place, the area or the canvas is another.
+ * What lies over the window while a graph is being built: from it the page learns what of the canvas is
+ * free. All of it is in px of the window and is asked for when it counts, so that nothing is composed
+ * when the divider of two notebooks moves or the keyboard gets a line more.
  *
- * @param place where the card comes to rest
- * @param area the area [place] was made for, in the window
- * @param isPhone the card takes the width of the window
- * @param bars the pills at the top, and the toolbar where it stays beside the card, in the window; asked for when it counts
- * @param start where the canvas begins in the window. It moves with the divider of two notebooks: asked for when it counts, too
+ * @param window its size
+ * @param canvas the part of it the canvas of the graph has; null as long as that is not laid out
+ * @param sides what the bars of the system and the page panel take at the left and at the right, the latter once it has come to rest
+ * @param bars upper and lower edge of the pills at the top
+ * @param keyboard what the formula keyboard covers of the window, at the right and at the bottom
+ * @param pageWidth of the page of the graph, 0 for a board
  */
 @Stable
 internal class GraphRoom(
-    val place: GraphCardPlace, private val area: Rect, val isPhone: Boolean, private val density: Density,
-    private val start: () -> Offset = { Offset.Zero }, private val bars: () -> List<Rect>,
+    val isNarrow: Boolean,
+    private val density: Density,
+    private val window: () -> IntSize,
+    private val canvas: () -> Rect?,
+    private val sides: () -> Pair<Float, Float>,
+    private val bars: () -> ClosedFloatingPointRange<Float>,
+    private val keyboard: () -> IntSize,
+    private val pageWidth: () -> Float,
 ) {
-    /** Where the canvas begins in the window now. */
-    val canvasStart: Offset get() = start()
+    val size: IntSize get() = window()
 
-    /** What of the canvas (px on it) is covered by a card with [lines] lines once it has grown to its height, by the bars alone when there are none. */
-    fun taken(lines: Int): List<Rect> {
-        val covered = if (lines == 0) bars() else with(density) {
-            val right = area.right - place.end.toPx()
-            val bottom = area.bottom - place.bottom.toPx()
-            bars() + Rect(right - place.width.toPx(), bottom - place.heightOf(lines).toPx(), right, bottom)
-        }
-        val from = canvasStart
-        return covered.map { it.translate(-from) }
+    /** The row of the pills at the top, in px of the canvas and as wide as that. */
+    val pills: Rect get() = Rect(0f, 0f, (canvas() ?: Rect.Zero).width, barBottom)
+
+    /** Where the pills at the top end, in px of the canvas. */
+    val barBottom: Float get() = (bars().endInclusive - (canvas()?.top ?: 0f)).coerceAtLeast(0f)
+
+    /** What is free of the canvas beside the keyboard, in dp of it; null while there is no keyboard. */
+    fun stage(): PlotStage? {
+        val on = canvas() ?: return null
+        val covers = keyboard()
+        if (covers.width == 0 && covers.height == 0) return null
+        val size = window()
+        val (left, right) = sides()
+        val bars = bars()
+        val d = density.density
+        val end = if (covers.width > 0) size.width - covers.width.toFloat() else size.width - right
+        fun top(y: Float) = ((y - on.top) / d).coerceAtLeast(0f)
+        return PlotStage(
+            left = (left.coerceAtLeast(on.left) - on.left) / d, right = (end.coerceAtMost(on.right) - on.left) / d,
+            barTop = top(bars.start), barBottom = top(bars.endInclusive),
+            bottom = ((size.height - covers.height).toFloat().coerceAtMost(on.bottom) - on.top) / d,
+            isNarrow, pageWidth(),
+        )
     }
-}
-
-/** What the card of the graph that [graphs] builds shows beside it; null while there is none. */
-@Composable
-internal fun rememberGraphCard(graphs: GraphBuilder?): GraphCardState? {
-    val session = graphs?.session
-    return remember(session) { session?.let(::GraphCardState) }
 }
 
 /**
- * The [card] beside the canvas of [desk], to be laid into the box that holds the other chrome. The
- * page makes way for it when it comes and with every line, on a phone also for an axis that was made
- * longer, and goes back when it is gone.
+ * Follows the graph [desk] is about and what lies over its canvas ([room]), as long as [session] is open.
+ * It shows nothing itself.
  */
 @Composable
-internal fun BoxScope.GraphOnCanvas(desk: GraphDesk, card: GraphCardState?, room: GraphRoom) {
-    val lines = card?.session?.lines?.size ?: 0
-    LaunchedEffect(desk, card, lines, room) {
-        if (card == null) return@LaunchedEffect
-        snapshotFlow { room.canvasStart }.collectLatest {
-            // the canvas learns while it is laid out how much of it is free now
-            withFrameNanos { }
-            desk.cardIs(room.taken(lines), room.isPhone, animate = true)
-        }
+internal fun GraphOnCanvas(desk: GraphDesk, session: GraphSession?, room: GraphRoom) {
+    LaunchedEffect(desk, session, room) {
+        if (session != null) snapshotFlow { room.stage()?.let { it to room.size } }.filterNotNull().collect { (stage, window) -> desk.stageIs(stage, window) }
     }
-    LaunchedEffect(desk, card) {
-        val session = card?.session ?: return@LaunchedEffect
-        // under the finger that pulls an axis the page lies still
-        snapshotFlow { session.range.takeIf { session.held == null } }.filterNotNull().distinctUntilChanged().drop(1).collect {
-            desk.axesHaveChanged(animate = true)
-        }
+    LaunchedEffect(desk, session) {
+        if (session == null) return@LaunchedEffect
+        // under the finger that pulls an axis or a slider the page lies still
+        snapshotFlow { if (session.isHeld) null else listOf(session.range, session.originX, session.originY) + session.sliders.map { Triple(it.letter, it.line, it.place) } }
+            .filterNotNull().distinctUntilChanged().drop(1).collect { desk.changed() }
     }
-    DisposableEffect(desk, card) {
+    DisposableEffect(desk, session) {
         // the page belongs to the next graph already when there is one
-        onDispose { if (card != null && desk.graphs.session.let { it == null || it === card.session }) desk.closed(animate = true) }
+        onDispose { if (session != null && desk.graphs.session.let { it == null || it === session }) desk.closed(animate = true) }
     }
-    GraphCardHost(card, room.place, onInsert = { desk.graphs.insert() }, onCancel = { desk.graphs.cancel() })
 }

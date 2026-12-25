@@ -12,6 +12,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import de.finnbusse.betternotes.core.model.Tool
 import de.finnbusse.betternotes.feature.editor.SplitSide
+import de.finnbusse.betternotes.feature.editor.graph.GraphShelf
 
 /** Anchored popovers of the editor; at most one is open. */
 internal sealed interface ChromePopover {
@@ -194,16 +195,20 @@ class EditorLayoutState(pagePanelOpen: Boolean = false, toolbarCollapsed: Boolea
     var pagePanelOpen by mutableStateOf(pagePanelOpen)
     var toolbarCollapsed by mutableStateOf(toolbarCollapsed)
 
+    /** The graph that somebody was building when its notebook, the editor or the app was left. */
+    internal val shelf = GraphShelf()
+
     /** The editor was left: next time it starts as usual. */
     fun reset() {
         pagePanelOpen = false
         toolbarCollapsed = false
+        shelf.isAway = true
     }
 
     companion object {
         val Saver: Saver<EditorLayoutState, Any> = listSaver(
-            save = { listOf(it.pagePanelOpen, it.toolbarCollapsed) },
-            restore = { EditorLayoutState(it[0] as Boolean, it[1] as Boolean) },
+            save = { listOf<Any>(it.pagePanelOpen, it.toolbarCollapsed) + it.shelf.saved() },
+            restore = { EditorLayoutState(it[0] as Boolean, it[1] as Boolean).apply { shelf.restore(it.drop(2).filterIsInstance<String>()) } },
         )
     }
 }

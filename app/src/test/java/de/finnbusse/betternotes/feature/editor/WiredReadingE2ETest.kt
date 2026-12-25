@@ -128,7 +128,7 @@ internal class WiredReadingE2ETest : WiredEditorBase() {
         read(c)
         assertNull(c.graphs.session)
         click("Rückgängig")
-        waitUntil(message = "the card") { c.graphs.session != null }
+        waitUntil(message = "the keyboard") { c.graphs.session != null }
         rest()
         assertEquals(typed, term(c))
         assertFalse(c.readOnly)
@@ -137,7 +137,7 @@ internal class WiredReadingE2ETest : WiredEditorBase() {
         capture("back_from_reading")
         // it can be built on and be inserted
         type("x")
-        click("Einfügen")
+        click("Fertig")
         rest()
         assertTrue(strokes(c) > 10)
     }

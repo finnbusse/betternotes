@@ -86,6 +86,9 @@ class History {
     /** Called after every change (several controllers of one document share a history). */
     val listeners = ArrayList<() -> Unit>()
 
+    /** Called when something new was done, and not when a step was taken back or done again. */
+    val onAdded = ArrayList<() -> Unit>()
+
     val canUndo: Boolean get() = undo.isNotEmpty()
     val canRedo: Boolean get() = redo.isNotEmpty()
 
@@ -98,6 +101,7 @@ class History {
         undo += entry
         if (undo.size > MAX) undo.removeAt(0)
         redo.clear()
+        for (l in onAdded.toList()) l()
         changed()
     }
 

@@ -80,7 +80,7 @@ internal class WiredTabsE2ETest : WiredEditorBase() {
         openGraph(c, "0,5x")
         val other = tab("Vokabeln", b.id)
         compose.onNodeWithText("Graph verworfen").assertDoesNotExist()
-        compose.onNode(SemanticsMatcher.expectValue(SemanticsProperties.PaneTitle, "Koordinatensystem")).assertDoesNotExist()
+        compose.onNode(SemanticsMatcher.expectValue(SemanticsProperties.PaneTitle, "Formeltastatur")).assertDoesNotExist()
         assertNull(other.graphs.session)
         assertFalse(other.graphs.canBringBack)
         assertEquals(0, everything(other))

@@ -12,7 +12,7 @@ import kotlin.math.roundToInt
 // `bn-core/src/plot/mod.rs`. Everything here is immutable and knows neither the canvas nor Compose:
 // PlotSheet.of reads a session on the main thread, and what comes of it can go to any thread.
 
-/** What a line of the card draws, with the word the engine has for it. */
+/** What a line of the graph draws, with the word the engine has for it. */
 internal enum class CurveKind(val word: String, val style: String) {
     FUNCTION("graph", "solid"),
     DERIVATIVE("derivative", "dashed"),
@@ -20,7 +20,7 @@ internal enum class CurveKind(val word: String, val style: String) {
 }
 
 /**
- * A line of the card as it is drawn.
+ * A line of the graph as it is drawn.
  *
  * @property line the line itself, only to know it again
  * @property argb its colour as it is stored

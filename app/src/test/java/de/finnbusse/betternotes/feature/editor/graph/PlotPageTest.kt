@@ -13,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.unit.IntSize
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.core.model.PaperColors
@@ -24,6 +25,7 @@ import de.finnbusse.betternotes.feature.editor.canvas.PageView
 import de.finnbusse.betternotes.feature.editor.canvas.PointerKind
 import de.finnbusse.betternotes.feature.editor.canvas.PrintedGrid
 import de.finnbusse.betternotes.feature.editor.canvas.differentPixels
+import de.finnbusse.betternotes.feature.editor.canvas.nearest
 import de.finnbusse.betternotes.feature.editor.canvas.newNotebook
 import de.finnbusse.betternotes.feature.editor.canvas.viewOf
 import de.finnbusse.betternotes.feature.editor.canvas.waitUntil
@@ -351,20 +353,30 @@ internal class PlotPageTest : BackdropCanvas() {
     private val graphs = GraphBuilder(scope, guests, pill, {}, {}) { s, c, g, drawn, exact -> PlotGuest(s, c, pill, g, drawn, exact, AtOnce, AtOnce) }
     private val desk by lazy { GraphDesk(h.controller, graphs) }
 
-    /** What lies above the page of a phone: the pills at the top, the page number, and the card from [top] dp on. */
-    private fun phone(top: Float): List<Rect> {
-        val d = h.controller.density
-        // the page can be scrolled until its lower edge is above the card
-        h.controller.setContentPadding(0f, 118 * d, 0f, (915 - top) * d)
-        return listOf(Rect(8 * d, 8 * d, 404 * d, 64 * d), Rect(336 * d, 72 * d, 404 * d, 114 * d), Rect(8 * d, top * d, 404 * d, 907 * d))
-    }
+    /** What is free of the window of a phone of 412 x 915 dp whose keyboard begins at [bottom] dp. */
+    private fun phone(bottom: Float) = PlotStage(0f, 412f, barTop = 8f, barBottom = 64f, bottom, isNarrow = true, pageWidth = 595f)
 
     private fun startOnThePhone(): GraphSession {
         open(PaperColors.WHITE, scale = 412f / 595f, phone = true)
+        // here nobody draws frames for the page, and it lies where it comes to rest
+        h.controller.motionAllowed = { false }
+        h.controller.viewport.clampNow()
+        h.controller.onViewportChanged()
         write("notes_head")
-        val start = scope.async { desk.start(phone(541f), isPhone = true) }
+        val start = scope.async(Dispatchers.Main) { desk.start(barBottom = 64 * h.controller.density, isNarrow = true) }
         waitUntil(message = "the place") { start.isCompleted }
+        assertTrue(runBlocking { start.await() })
         return graphs.session!!
+    }
+
+    private fun stageIs(stage: PlotStage) {
+        desk.stageIs(stage, IntSize(h.view.width, h.view.height))
+        settle()
+        graphs.guest?.let {
+            it.sync()
+            it.onViewSettled()
+        }
+        settle()
     }
 
     @Test
@@ -374,15 +386,12 @@ internal class PlotPageTest : BackdropCanvas() {
         val c = h.controller
         val d = c.density
         val before = c.viewOf(h.slot())
-        desk.cardIs(phone(541f), isPhone = true, animate = false)
+        stageIs(phone(503f))
         val g = graphs.guest!!
-        g.sync()
-        g.onViewSettled()
-        settle()
         shot("plot_14_phone")
-        assertEquals("the centre of the left handle", 32f, g.nodes[AxisEnd.LEFT.ordinal].x / d, 0.6f)
-        assertEquals("and that of the right one", 380f, g.nodes[AxisEnd.RIGHT.ordinal].x / d, 0.6f)
-        assertTrue(g.nodes[AxisEnd.TOP.ordinal].y > 126 * d && g.nodes[AxisEnd.BOTTOM.ordinal].y < 529 * d)
+        assertTrue("the centre of the left handle", g.nodes[AxisEnd.LEFT.ordinal].x >= 32 * d - 1)
+        assertTrue("and that of the right one", g.nodes[AxisEnd.RIGHT.ordinal].x <= 380 * d + 1)
+        assertTrue(g.nodes[AxisEnd.TOP.ordinal].y > 64 * d && g.nodes[AxisEnd.BOTTOM.ordinal].y < 503 * d)
         val line = (session.originX - grid.x0) / SQUARE
         assertEquals("on a line", line.roundToInt().toFloat(), line, 0.01f)
         graphs.cancel()
@@ -391,53 +400,40 @@ internal class PlotPageTest : BackdropCanvas() {
         assertEquals(before.left, c.viewOf(h.slot()).left, 0.5f)
         // "Rückgängig": the page goes to it once more
         assertTrue(graphs.bringBack())
-        desk.cardIs(phone(541f), isPhone = true, animate = false)
-        assertTrue("the graph is seen again", PlotPlace.isClear(PlotPlace.roomOf(c, h.slot(), c.viewOf(h.slot()), phone(541f), isPhone = true), session))
+        val there = phone(503f)
+        stageIs(there)
+        waitUntil(message = "the graph is seen again") { PlotView.isSeen(there, PlotScene(areaOf(session), emptyList(), null, emptyList()), c.viewOf(h.slot()).inPx(1 / d)) }
         // moved by hand it stays where it is
         lay(page.scale, page.screenX(0f) - 60f, page.screenY(0f))
         val moved = c.viewOf(h.slot())
         desk.closed(animate = false)
-        assertStays("where the hand has put it", moved, c.viewOf(h.slot()))
+        assertStays("where the hand has put it, as far as a page can lie there", c.nearest(h.slot(), moved), c.viewOf(h.slot()))
     }
 
-    /** With every line the card grows upwards by 48 dp. */
+    private fun areaOf(session: GraphSession) = PlotArea.of(session.originX, session.originY, session.tickX, session.tickY, session.range)
+
+    /** With a second line the keyboard grows upwards by 40 dp, and what the system lays over the window may take more. */
     @Test
     @Config(qualifiers = "de-w412dp-h915dp-port-xhdpi")
-    fun onAPhoneTheAxesMakeWayForTheCard() {
-        val session = startOnThePhone().press("x² − 3")
+    fun onAPhoneTheAxesMakeWayForTheKeyboard() {
+        startOnThePhone().press("x² − 3")
         val c = h.controller
         val d = c.density
         val before = c.viewOf(h.slot())
         val g = graphs.guest!!
-        fun grow(top: Float) {
-            desk.cardIs(phone(top), isPhone = true, animate = false)
-            g.onViewSettled()
-        }
-        for (top in listOf(541f, 493f, 445f)) {
-            if (top == 493f) { session.addFunction(); session.press("0 , 5 x + 1") }
-            if (top == 445f) session.addTangent(session.lines.first() as GraphLine.Function)
-            g.sync()
-            grow(top)
-            settle()
-            val (left, right, bottom, up) = g.nodes
-            assertTrue("$top: ${bottom.y / d}", bottom.y <= (top - 12) * d + 1 && up.y >= (114 + 12) * d - 1)
-            assertTrue("$top: ${left.x / d}..${right.x / d}", left.x >= 32 * d - 1 && right.x <= 380 * d + 1)
-            shot("plot_phone_card_${top.toInt()}")
+        for (bottom in listOf(503f, 463f, 420f)) {
+            stageIs(phone(bottom))
+            val (left, right, low, high) = g.nodes
+            assertTrue("$bottom: ${high.y / d}..${low.y / d}", low.y <= (bottom - 8) * d && high.y >= 64 * d)
+            assertTrue("$bottom: ${left.x / d}..${right.x / d}", left.x >= 32 * d - 1 && right.x <= 380 * d + 1)
+            shot("plot_phone_keyboard_${bottom.toInt()}")
         }
         val there = c.viewOf(h.slot())
-        grow(493f)
+        stageIs(phone(463f))
         assertStays("with more room it stays", there, c.viewOf(h.slot()))
         desk.closed(animate = false)
         assertEquals(before.left, c.viewOf(h.slot()).left, 0.5f)
         assertEquals(before.top, c.viewOf(h.slot()).top, 0.5f)
-
-        // moved by hand it stays where it is
-        desk.cardIs(phone(541f), isPhone = true, animate = false)
-        lay(page.scale, page.screenX(0f) - 60f, page.screenY(0f))
-        val moved = c.viewOf(h.slot())
-        desk.cardIs(phone(445f), isPhone = true, animate = false)
-        desk.closed(animate = false)
-        assertStays("where the hand has put it", moved, c.viewOf(h.slot()))
     }
 
     /** The canvas may work out anew where a page lies, and the last bit of a float is no movement. */
@@ -454,11 +450,12 @@ internal class PlotPageTest : BackdropCanvas() {
     fun functionsAreAddedToAxesThatAreInkAlready() {
         open(PaperColors.WHITE)
         val c = h.controller
-        val start = scope.async { desk.start(emptyList(), isPhone = false) }
+        val start = scope.async(Dispatchers.Main) { desk.start(barBottom = 0f, isNarrow = false) }
         waitUntil(message = "the place") { start.isCompleted }
+        assertTrue(runBlocking { start.await() })
         val session = graphs.session!!
         assertEquals("the pen of the toolbar", listOf<Any>(c.tools.pen.color, c.tools.pen.width), listOf<Any>(session.pen, session.penWidth))
-        val again = scope.async { desk.start(emptyList(), isPhone = false) }
+        val again = scope.async(Dispatchers.Main) { desk.start(barBottom = 0f, isNarrow = false) }
         waitUntil { again.isCompleted }
         assertSame("there is one already", session, graphs.session)
         session.press("x² − 3")
@@ -470,7 +467,7 @@ internal class PlotPageTest : BackdropCanvas() {
         NativeEngine.selectAll(h.handle, NativeEngine.KIND_ALL, FloatArray(4))
         c.selectionState.refresh(h.slot())
         val axes = desk.drawnAxes()!!
-        assertTrue(desk.add(axes, isPhone = false))
+        assertTrue(desk.add(axes, isNarrow = false))
         val more = graphs.session!!
         assertTrue(more.adding)
         assertEquals(session.originX, more.originX, 0.01f)
@@ -488,8 +485,9 @@ internal class PlotPageTest : BackdropCanvas() {
     fun whereNothingCanBeWrittenNoGraphBegins() {
         open(PaperColors.WHITE)
         h.controller.readOnly = true
-        val start = scope.async { desk.start(emptyList(), isPhone = false) }
+        val start = scope.async(Dispatchers.Main) { desk.start(barBottom = 0f, isNarrow = false) }
         waitUntil { start.isCompleted }
+        assertFalse(runBlocking { start.await() })
         assertNull(graphs.session)
         assertTrue(guests.isEmpty)
     }

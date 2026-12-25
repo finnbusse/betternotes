@@ -268,11 +268,11 @@ internal abstract class WiredEditorBase : SplitViewTestBase() {
 
     // ---------------------------------------------------------------- the graph
 
-    /** Opens the card of a graph from the options of the shapes tool, with [text] typed on a keyboard. */
+    /** Opens the keyboard of a graph from the options of the shapes tool, with [text] typed on a keyboard. */
     protected fun openGraph(c: CanvasEditorController, text: String = "") {
         shapes(c)
         click("Koordinatensystem")
-        waitUntil(message = "the card") { c.graphs.session != null }
+        waitUntil(message = "the keyboard") { c.graphs.session != null }
         rest()
         type(text)
         rest()
@@ -287,7 +287,7 @@ internal abstract class WiredEditorBase : SplitViewTestBase() {
         compose.waitForIdle()
     }
 
-    /** What is typed in the first line of the card, as a term. */
+    /** What is typed in the first line of the keyboard, as a term. */
     protected fun term(c: CanvasEditorController): String? = (c.graphs.session!!.lines[0] as GraphLine.Function).term
 
     // ---------------------------------------------------------------- making room

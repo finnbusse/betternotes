@@ -38,6 +38,7 @@ import de.finnbusse.betternotes.feature.editor.chrome.SetSquareNode
 import de.finnbusse.betternotes.feature.editor.graph.KnobBack
 import de.finnbusse.betternotes.feature.editor.graph.KnobHandles
 import de.finnbusse.betternotes.feature.editor.graph.PlotHandles
+import kotlin.math.max
 
 /**
  * Creates the controller of the document [docId] and keeps it alive across recompositions and
@@ -65,7 +66,8 @@ fun rememberEditorController(
  * by floating chrome which page content should initially avoid (pages can still scroll under it).
  * It is read during layout only, so a [PaddingValues] backed by animated state (the page panel's
  * room) moves the page each frame without recomposing the canvas. So is [below], how far (px) the
- * canvas ends above the bottom edge of the window: a keyboard covers it only from there on.
+ * canvas ends above the bottom edge of the window: a keyboard covers it only from there on. That is
+ * the one of the system or the one for formulas ([keyboard]), whichever covers more.
  */
 @Composable
 fun EditorCanvas(
@@ -73,6 +75,7 @@ fun EditorCanvas(
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(),
     below: () -> Int = { 0 },
+    keyboard: WindowInsets = NoKeyboard,
 ) {
     val canvas = controller as? CanvasEditorController
     if (canvas == null) {
@@ -125,14 +128,14 @@ fun EditorCanvas(
                     val p = contentPadding
                     val bottom = p.calculateBottomPadding().toPx()
                     // One that belongs to somebody else takes nothing of this room.
-                    val keys = ime.getBottom(this) - below()
-                    val keyboard = if (bottom < keys) 0f else (keys - (bars.getBottom(this) - below()).coerceAtLeast(0)).toFloat().coerceIn(0f, bottom)
+                    val keys = max(ime.getBottom(this), keyboard.getBottom(this)) - below()
+                    val covered = if (bottom < keys) 0f else (keys - (bars.getBottom(this) - below()).coerceAtLeast(0)).toFloat().coerceIn(0f, bottom)
                     canvas.setContentPadding(
                         p.calculateLeftPadding(layoutDirection).toPx(),
                         p.calculateTopPadding().toPx(),
                         p.calculateRightPadding(layoutDirection).toPx(),
                         bottom,
-                        keyboard = keyboard,
+                        keyboard = covered,
                     )
                     val placeable = measurable.measure(constraints)
                     layout(placeable.width, placeable.height) { placeable.place(0, 0) }
@@ -156,6 +159,8 @@ fun EditorCanvas(
         }
     }
 }
+
+private val NoKeyboard = WindowInsets(0, 0, 0, 0)
 
 /**
  * Tells the canvas of a cancelled gesture. Compose passes a cancel on only to a view that got the

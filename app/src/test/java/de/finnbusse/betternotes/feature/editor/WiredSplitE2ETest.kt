@@ -4,6 +4,7 @@ import android.view.MotionEvent
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -18,10 +19,8 @@ import de.finnbusse.betternotes.feature.editor.canvas.CanvasEditorController
 import de.finnbusse.betternotes.feature.editor.canvas.CanvasHostView
 import de.finnbusse.betternotes.feature.editor.canvas.differentPixels
 import de.finnbusse.betternotes.feature.editor.canvas.saveForInspection
-import de.finnbusse.betternotes.feature.editor.canvas.viewOf
 import de.finnbusse.betternotes.feature.editor.chrome.PillRoom
 import de.finnbusse.betternotes.feature.editor.graph.PlotArea
-import de.finnbusse.betternotes.feature.editor.graph.PlotPlace
 import de.finnbusse.betternotes.testing.HandwrittenPage
 import de.finnbusse.betternotes.testing.HandwrittenPage.STEP
 import de.finnbusse.betternotes.testing.HandwrittenPage.line
@@ -36,7 +35,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import kotlin.math.abs
 
-/** The set square, the graph and making room with two notebooks side by side: each half has its own, and there is one card for both. */
+/** The set square, the graph and making room with two notebooks side by side: each half has its own, and there is one keyboard for both. */
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(qualifiers = "de-w1280dp-h800dp-land-xhdpi")
@@ -72,10 +71,10 @@ internal class WiredSplitE2ETest : WiredEditorBase() {
         pause()
     }
 
-    private fun card() = compose.onNode(SemanticsMatcher.expectValue(SemanticsProperties.PaneTitle, "Koordinatensystem"))
+    private fun keyboard() = compose.onNode(SemanticsMatcher.expectValue(SemanticsProperties.PaneTitle, "Formeltastatur"))
 
-    /** The card, in px of the window. */
-    private fun cardPlace(): Rect = card().fetchSemanticsNode().boundsInWindow
+    /** The keyboard, in px of the window. */
+    private fun keyboardPlace(): Rect = keyboard().fetchSemanticsNode().boundsInWindow
 
     /** The axes from end to end, in px of the window. */
     private fun axes(view: CanvasHostView): Rect {
@@ -147,15 +146,14 @@ internal class WiredSplitE2ETest : WiredEditorBase() {
         }
     }
 
-    // ---------------------------------------------------------------- the card
+    // ---------------------------------------------------------------- the keyboard
 
     private fun assertClear(what: String, view: CanvasHostView) {
         val axes = axes(view)
-        val card = cardPlace()
-        assertFalse("$what: the axes $axes lie below the card $card", axes.overlaps(card))
-        val c = view.controller
-        val slot = c.slot(c.graphs.pageId!!)!!
-        assertTrue("$what: nothing else lies on them or their handles", PlotPlace.isClear(PlotPlace.roomOf(c, slot, c.viewOf(slot), c.graphDesk.taken!!, isPhone = false), c.graphs.session!!))
+        val keyboard = keyboardPlace()
+        assertFalse("$what: the axes $axes lie below the keyboard $keyboard", axes.overlaps(keyboard))
+        val handles = view.controller.graphs.guest!!.nodes
+        for (taken in view.controller.graphDesk.taken!!) assertTrue("$what: a handle lies below $taken", handles.none { taken.contains(Offset(it.x, it.y)) })
         val half = place(view)
         assertTrue("$what: all of the axes $axes is in its half $half", axes.left >= half.left && axes.right <= half.right && axes.top >= half.top && axes.bottom <= half.bottom)
     }
@@ -166,9 +164,9 @@ internal class WiredSplitE2ETest : WiredEditorBase() {
         activate(from())
         val c = from().controller
         openGraph(c, "0,5x")
-        val place = cardPlace()
+        val place = keyboardPlace()
         val window = compose.activity.window.decorView
-        assertTrue("at the edge of the window: $place", window.width - place.right in 0f..24f * c.density)
+        assertEquals("over the whole width of the window", window.width.toFloat(), place.width, 1f)
         assertClear("at first", from())
         val gap = place(right()).left
         for ((name, by) in listOf("third" to -200f, "two_thirds" to 400f, "half" to -200f)) {
@@ -183,7 +181,7 @@ internal class WiredSplitE2ETest : WiredEditorBase() {
             assertTrue("$name: from $gap to $at", if (name == "third") at < gap - far else if (name == "two_thirds") at > gap + far else abs(at - gap) < 1.5f)
             pause()
             rest()
-            assertSame("$name: the card stays", place, cardPlace())
+            assertSame("$name: the keyboard stays", place, keyboardPlace())
             assertClear(name, from())
             capture("divider_${if (c === left().controller) "left" else "right"}_$name")
         }
@@ -197,27 +195,28 @@ internal class WiredSplitE2ETest : WiredEditorBase() {
     fun theDividerIsDraggedWithAGraphInTheRightHalf() = theDividerIsDragged { right() }
 
     @Test
-    fun theCardLiesAboveTheOtherHalfWhereOneWritesOn() {
+    fun theKeyboardLiesAboveTheOtherHalfWhereOneWritesOn() {
         setUp()
         host()
         activate(left())
         val c = left().controller
         val other = right()
         openGraph(c, "0,5x")
-        val card = cardPlace()
+        val keyboard = keyboardPlace()
         val half = place(other)
-        assertTrue("$card lies in $half", card.left > half.left && card.right <= half.right)
-        // beside the card, in the half it lies above
+        val lay = other.controller.viewport.run { listOf(scale, tx, ty) }
+        // above the keyboard, which lies over both halves
         pen(other, 60f, 300f, 200f, 380f)
         rest()
         assertEquals(1, strokes(other.controller))
         assertTrue("that half is the active one", split.secondActive)
-        assertSame("the card stays", card, cardPlace())
-        // where the card is the pen types and leaves nothing on the page below
-        val x = card.center.x - half.left
-        pen(other, x, card.top + 40f, x, card.bottom - 30f)
+        assertEquals("and its page lies still", lay, other.controller.viewport.run { listOf(scale, tx, ty) })
+        assertSame("the keyboard stays", keyboard, keyboardPlace())
+        // where the keyboard is the pen types and leaves nothing on the page below
+        val x = keyboard.center.x - half.left
+        pen(other, x, keyboard.top + 40f, x, keyboard.bottom - 30f)
         rest()
-        assertEquals("nothing goes through the card", 1, strokes(other.controller))
+        assertEquals("nothing goes through the keyboard", 1, strokes(other.controller))
         // the keyboard still belongs to it
         type("x")
         rest()
@@ -227,7 +226,7 @@ internal class WiredSplitE2ETest : WiredEditorBase() {
         rest()
         assertEquals(0, strokes(other.controller))
         assertTrue(c.graphs.session != null)
-        click("Einfügen")
+        click("Fertig")
         rest()
         assertTrue("it is on the page it was made for", strokes(c) > 10)
         assertEquals(0, everything(other.controller))
@@ -240,7 +239,7 @@ internal class WiredSplitE2ETest : WiredEditorBase() {
         waitForCanvases(1)
         rest()
         assertTrue("the other one stays as it is", canvases().single().controller.docId == kept.docId)
-        card().assertDoesNotExist()
+        keyboard().assertDoesNotExist()
         compose.onNodeWithText("Graph verworfen").assertDoesNotExist()
         val page = runBlocking { app.pages.getFirstPage(closed)!!.id }
         runBlocking { app.pageStore.flushAll() }
@@ -248,7 +247,7 @@ internal class WiredSplitE2ETest : WiredEditorBase() {
         // and it can be gone on with
         val c = canvases().single().controller
         openGraph(c, "x")
-        click("Einfügen")
+        click("Fertig")
         rest()
         assertTrue(strokes(c) > 10)
     }
@@ -287,24 +286,22 @@ internal class WiredSplitE2ETest : WiredEditorBase() {
         activate(left())
         val c = left().controller
         openGraph(c, "0,5x")
-        val card = cardPlace()
+        val keyboard = keyboardPlace()
         drag(compose.activity.window.decorView.width * 0.6f)
         waitForCanvases(1)
         pause()
         rest()
         assertTrue("the graph is still there", canvases().single().controller === c && c.graphs.session != null)
-        assertSame("the card stays", card, cardPlace())
+        assertSame("the keyboard stays", keyboard, keyboardPlace())
         capture("half_beside_closed")
         assertClear("alone", canvases().single())
-        // for that the page has left the middle, where it lies when it is as wide as the window
-        assertTrue("out from under the card", middle(c) < c.viewport.width / 2f - 20f)
-        click("Einfügen")
+        click("Fertig")
         rest()
         assertTrue(strokes(c) > 10)
-        assertEquals("the card is gone", c.viewport.width / 2f, middle(c), 1f)
+        assertEquals("the keyboard is gone", c.viewport.width / 2f, middle(c), 1f)
         assertFalse(c.viewport.isOutOfBounds())
 
-        // moved by hand it stays where it is, except that no card is there to lie beside any more
+        // moved by hand it stays where it is
         openGraph(c, "x")
         pause()
         val view = canvases().single()

@@ -137,6 +137,9 @@ internal class PlotGuest(
     /** Its page is no longer there. */
     var onPageLost: () -> Unit = {}
 
+    /** Asked at a touch: something else is held, a key for instance, and nothing here answers. */
+    var isBlocked: () -> Boolean = { false }
+
     private var phase = Phase.WAITING
     private var sheet: PlotSheet? = null
     private val glide = PlotGlide(isEverywhere)
@@ -381,7 +384,7 @@ internal class PlotGuest(
     // ----------------------------------------------------------------------------- touching
 
     override fun claim(x: Float, y: Float, kind: PointerKind): Boolean {
-        if (phase != Phase.HERE || kind == PointerKind.PALM || kind == PointerKind.ERASER) return false
+        if (phase != Phase.HERE || kind == PointerKind.PALM || kind == PointerKind.ERASER || isBlocked()) return false
         val target = nearest(x, y) ?: if (kind != PointerKind.STYLUS && !session.adding && isOnGraph(x, y)) Held.Graph else return false
         startX = x
         startY = y
@@ -716,17 +719,6 @@ internal class PlotGuest(
         /** The height of "x" and "y" at axes with these ticks, in pt. */
         fun nameHeight(tickX: Float, tickY: Float): Float =
             NAME_SCALE * (DIGIT_SHARE * min(tickX, tickY)).coerceIn(LOWEST_DIGIT_PT, HIGHEST_DIGIT_PT)
-
-        /**
-         * How far a graph with its handles goes beyond the tips and tails of its axes: to the left,
-         * to the top, to the right and to the bottom, at [density] px per dp and [scale] px per pt.
-         * [margin] dp more around the centres of the handles.
-         */
-        fun roomOfHandles(tickX: Float, tickY: Float, density: Float, scale: Float, margin: Float = PageHandle.REST_DP + PageHandle.RING_DP): FloatArray {
-            val name = nameHeight(tickX, tickY)
-            val away = (AWAY_DP + margin) * density
-            return floatArrayOf(away, away + (NAME_GAP_PT + Y_HEIGHT * name) * scale, away + (NAME_GAP_PT + X_WIDTH * name) * scale, away)
-        }
 
         private val ENDS = AxisEnd.entries.toTypedArray()
         private val SIDES = listOf(AxisEnd.LEFT, AxisEnd.RIGHT)

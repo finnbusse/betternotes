@@ -1,5 +1,6 @@
 package de.finnbusse.betternotes.feature.editor.graph
 
+import androidx.annotation.StringRes
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.absoluteOffset
@@ -111,6 +112,10 @@ internal data class KeyColors(
     }
 }
 
+/** "Fertig" while it is not possible: ground and word, in the light and in the dark. */
+private val OffOnLight = Color(0xFFE8E7E4) to Color(0xFFA8A6A2)
+private val OffOnDark = Color(0xFF444240) to Color(0xFF8B8883)
+
 @Composable
 internal fun keyColors(): KeyColors {
     val scheme = MaterialTheme.colorScheme
@@ -123,6 +128,29 @@ internal fun keyColors(): KeyColors {
         held = ChromeDefaults.wellSelectedColor,
         selected = if (isDark) scheme.primary.copy(alpha = .3f) else scheme.onSurface.copy(alpha = .13f),
     )
+}
+
+/** What a screen reader says; null for a key that is said as it is written. */
+@StringRes
+private fun name(key: GraphKey): Int? = when (key) {
+    GraphKey.SQUARE -> R.string.graph_key_square
+    GraphKey.POWER -> R.string.graph_key_power
+    GraphKey.OVER -> R.string.graph_key_over
+    GraphKey.ROOT -> R.string.graph_key_root
+    GraphKey.OPEN -> R.string.graph_key_open
+    GraphKey.CLOSE -> R.string.graph_key_close
+    GraphKey.TIMES -> R.string.graph_key_times
+    GraphKey.SIN -> R.string.graph_key_sin
+    GraphKey.COS -> R.string.graph_key_cos
+    GraphKey.TAN -> R.string.graph_key_tan
+    GraphKey.MINUS -> R.string.graph_key_minus
+    GraphKey.LN -> R.string.graph_key_ln
+    GraphKey.PI -> R.string.graph_key_pi
+    GraphKey.COMMA -> R.string.graph_key_comma
+    GraphKey.DELETE -> R.string.graph_key_delete
+    GraphKey.PLUS -> R.string.graph_key_plus
+    GraphKey.BAR -> R.string.graph_key_bar
+    else -> null
 }
 
 /** Mixes in the values of the screen, as one colour lying over the other does. */

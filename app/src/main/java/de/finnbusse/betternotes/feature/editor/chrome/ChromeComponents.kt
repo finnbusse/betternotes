@@ -454,6 +454,9 @@ internal fun rememberFloatingState(visible: Boolean): MutableTransitionState<Boo
 /** Nothing of it is seen any more, and nothing comes. */
 internal val MutableTransitionState<Boolean>.isGone: Boolean get() = !currentState && !targetState
 
+/** So large is what floats over the page when it begins to come. */
+internal const val FLOATS_FROM = 0.94f
+
 /**
  * Lets something that floats over the page come and go, its shadow with it: it fades and grows the
  * last bit from [origin], the corner or the edge it belongs to. While it goes it is in nobody's way.
@@ -463,7 +466,7 @@ internal fun FloatingVisibility(
     visible: Boolean,
     modifier: Modifier = Modifier,
     origin: Alignment = Alignment.Center,
-    from: Float = 0.94f,
+    from: Float = FLOATS_FROM,
     comes: FiniteAnimationSpec<Float> = MaterialTheme.motionScheme.defaultEffectsSpec(),
     state: MutableTransitionState<Boolean> = rememberFloatingState(visible),
     content: @Composable () -> Unit,

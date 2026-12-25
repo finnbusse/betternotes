@@ -4,22 +4,20 @@
     <string name="graph_axes_title">Koordinatensystem</string>
     <string name="graph_axes_text">Achsen und Funktionen</string>
 
-    <!-- Die Karte -->
+    <!-- Was die Tastatur sagt und fragt -->
     <string name="graph_units">Einheiten</string>
     <string name="graph_units_x">1 cm auf der x-Achse sind</string>
     <string name="graph_units_y">1 cm auf der y-Achse sind</string>
     <string name="graph_fit">Einpassen</string>
     <string name="graph_tangent">Tangente</string>
-    <string name="graph_insert">Einfügen</string>
-    <string name="graph_axes_only">Ohne Funktion nur die Achsen</string>
     <string name="graph_no_tangent">Hier gibt es keine Tangente</string>
     <string name="graph_outside">Die Kurve liegt außerhalb</string>
     <string name="graph_no_values">Hat hier keine Werte</string>
     <string name="graph_discarded">Graph verworfen</string>
+    <string name="graph_change_discarded">Änderung verworfen</string>
     <string name="graph_not_inserted">Der Graph konnte nicht eingefügt werden</string>
     <string name="graph_add_function">Funktion ergänzen</string>
     <string name="graph_units_unreadable">Einheit nicht lesbar</string>
-    <string name="graph_units_set">Festlegen</string>
 
     <!-- Fehler in einem Term -->
     <string name="graph_mistake_bracket">Eine Klammer ist zu viel</string>
@@ -47,7 +45,6 @@
     <string name="graph_key_minus">minus</string>
     <string name="graph_key_comma">Komma</string>
     <string name="graph_key_delete">Löschen</string>
-    <string name="graph_key_clear">Ganze Zeile löschen</string>
     <string name="graph_key_sin">Sinus</string>
     <string name="graph_key_cos">Kosinus</string>
     <string name="graph_key_tan">Tangens</string>

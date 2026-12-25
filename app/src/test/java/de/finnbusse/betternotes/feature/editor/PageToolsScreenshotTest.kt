@@ -287,7 +287,7 @@ internal class PageToolsScreenshotTest {
     private fun graph(term: String, isMoved: Boolean = false): GraphSession {
         shapes()
         click(hasText("Koordinatensystem"))
-        compose.waitFor("the card") { c.graphs.session != null }
+        compose.waitFor("the keyboard") { c.graphs.session != null }
         rest()
         val s = c.graphs.session!!
         if (isMoved) {
@@ -321,7 +321,7 @@ internal class PageToolsScreenshotTest {
         open("Analysis II", 6, paper = paper, dark = dark) { maths(it, "notes_head") }
         graph("x² − 3", isMoved = true)
         capture("graph$look")
-        click(hasText("Einfügen"))
+        click(hasText("Fertig"))
         rest()
         // and what he writes about it
         maths(slot.engine!!.handle, "notes_rest")
