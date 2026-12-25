@@ -197,7 +197,7 @@ pub(crate) type Knobs = Arc<OnceLock<Vec<knobs::Knob>>>;
 
 impl PageView {
     /// The sliders whose plots are on the page too, from the bottom to the top.
-    pub(super) fn knobs(&self) -> &[knobs::Knob] {
+    pub(crate) fn knobs(&self) -> &[knobs::Knob] {
         self.knobs.get_or_init(|| knobs::find(&self.elements))
     }
 

@@ -625,6 +625,32 @@ fn torn_parts_are_no_slider() {
 }
 
 #[test]
+fn room_is_made_beside_a_slider_and_not_in_it() {
+    let below = PARABOLA.to_owned() + "slider ff1f1f1f 1.4 a -3 3 1 170 400\nslider ff1f1f1f 1.4 b -3 3 1 170 460\n";
+    for is_pulled in [false, true] {
+        let page = page_with("knob-room", &plot(&below));
+        if is_pulled {
+            pull(&page, 'a', "0.5");
+        }
+        let sliders = ['a', 'b'].map(|symbol| ids(&page, &knob(&page, symbol)));
+        let graph = graph_ids(&page);
+        let mut seen = Vec::new();
+        for (x, y) in (0..130).flat_map(|i| [(90.0, 10.0 + 4.0 * i as f32), (170.0, 10.0 + 4.0 * i as f32), (f32::NAN, 10.0 + 4.0 * i as f32)]) {
+            let plan = crate::spread::plan(&page.view(), x, y);
+            let moving = [&graph, &sliders[0], &sliders[1]].map(|all| {
+                let count = all.iter().filter(|id| plan.below.contains(id)).count();
+                assert!(count == 0 || count == all.len(), "{count} of {} strokes at {x} {y}, pulled {is_pulled}", all.len());
+                count > 0
+            });
+            if !seen.contains(&moving) {
+                seen.push(moving);
+            }
+        }
+        assert_eq!(seen, [[true, true, true], [false, true, true], [false, false, true], [false; 3]], "pulled {is_pulled}");
+    }
+}
+
+#[test]
 fn a_slider_that_is_none_any_more_is_not_there_twice() {
     // While it is held, its ring is moved: nothing of it is left behind when the plot is put back.
     let page = usual_page("knob-held");

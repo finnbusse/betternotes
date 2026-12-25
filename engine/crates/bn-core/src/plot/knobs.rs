@@ -78,6 +78,11 @@ impl Knob {
         is_on_ring || self.name.is_some_and(|name| name.contains(p))
     }
 
+    /// The places of its strokes on the page.
+    pub(crate) fn places(&self) -> impl Iterator<Item = usize> + '_ {
+        self.strokes.iter().map(|(i, _)| *i)
+    }
+
     /// The numbers for `NativeEngine.plotKnobs`: letter, value, middle and radius of the ring, pt per unit of
     /// the value, the corners of name and value, and whether the ring can be pulled.
     pub(super) fn to_array(&self) -> [f32; 11] {
