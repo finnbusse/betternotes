@@ -8,11 +8,15 @@
 
 use std::f64::consts::E;
 
+use super::near::{self, Near};
+
 /// How far beside a place its slope is taken when the derivative has no value there, compared to
 /// the size of x, how much both sides may differ, and how far the function may be from the line.
 const BESIDE: f64 = 1e-5;
 const SAME_SLOPE: f64 = 1e-6;
 const OFF_LINE: f64 = 1e-3;
+/// Up to here every whole number is a double.
+const EVERY_INTEGER: f64 = (1u64 << 53) as f64;
 
 /// Index of an operation in its program.
 pub(super) type Ref = usize;
@@ -100,6 +104,19 @@ fn power(base: f64, exponent: f64) -> f64 {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct Program {
     ops: Vec<Op>,
+    /// How far off the constants among them may be, 0 for everything else: `0,1` is no double, and
+    /// a third that was worked out here is not quite one. NaN for `1/0`, which is infinite for a
+    /// double and nothing at all in truth.
+    loose: Vec<f64>,
+}
+
+/// A constant as [`Program::loose`] tells it.
+fn constant_near(v: f64, loose: f64) -> Near {
+    if loose.is_nan() {
+        Near::GONE
+    } else {
+        Near { v, e: loose }
+    }
 }
 
 impl Program {
@@ -109,8 +126,23 @@ impl Program {
     }
 
     fn push(&mut self, op: Op) -> Ref {
+        let loose = match op {
+            Op::Const(value) if value.fract() != 0.0 || value.abs() > EVERY_INTEGER => value.abs() * f64::EPSILON,
+            _ => 0.0,
+        };
+        self.push_loose(op, loose)
+    }
+
+    fn push_loose(&mut self, op: Op, loose: f64) -> Ref {
         self.ops.push(op);
+        self.loose.push(loose);
         self.ops.len() - 1
+    }
+
+    /// Adds what `op` makes of constants, which is `value`.
+    fn push_worked_out(&mut self, op: Op, value: f64) -> Ref {
+        let near = near::apply(op, |at| constant_near(self.constant_value(at).unwrap_or(f64::NAN), self.loose[at]));
+        self.push_loose(Op::Const(value), if near.is_gone() { f64::NAN } else { near.e })
     }
 
     /// The value of an operation that does not depend on x.
@@ -123,7 +155,7 @@ impl Program {
 
     fn binary(&mut self, a: Ref, b: Ref, op: Op, apply: impl Fn(f64, f64) -> f64) -> Ref {
         match (self.constant_value(a), self.constant_value(b)) {
-            (Some(a), Some(b)) => self.push(Op::Const(apply(a, b))),
+            (Some(a), Some(b)) => self.push_worked_out(op, apply(a, b)),
             _ => self.push(op),
         }
     }
@@ -138,7 +170,7 @@ impl Program {
 
     pub fn neg(&mut self, a: Ref) -> Ref {
         match self.constant_value(a) {
-            Some(value) => self.constant(-value),
+            Some(value) => self.push_worked_out(Op::Neg(a), -value),
             None => self.push(Op::Neg(a)),
         }
     }
@@ -171,7 +203,7 @@ impl Program {
 
     pub fn call(&mut self, function: Function, a: Ref) -> Ref {
         match self.constant_value(a) {
-            Some(value) => self.constant(function.apply(value)),
+            Some(value) => self.push_worked_out(Op::Call(function, a), function.apply(value)),
             None => self.push(Op::Call(function, a)),
         }
     }
@@ -370,20 +402,66 @@ impl Term {
         self.program.constant_value(self.value).filter(|value| value.is_finite())
     }
 
+    /// The value for every x that is no farther than `dx` from `x`, with the most it can be off.
+    /// `room` is where it is worked out; what it holds before and after does not matter.
+    pub(super) fn near(&self, x: f64, dx: f64, room: &mut Vec<Near>) -> Near {
+        room.clear();
+        for (op, loose) in self.program.ops.iter().zip(&self.program.loose) {
+            let near = match *op {
+                Op::Const(v) => constant_near(v, *loose),
+                Op::X => Near { v: x, e: dx },
+                op => near::apply(op, |at| room[at]),
+            };
+            room.push(near);
+        }
+        if self.domain.iter().any(|d| room[*d].is_gone()) {
+            Near::GONE
+        } else if self.domain.iter().any(|d| !room[*d].is_known()) {
+            Near::UNKNOWN
+        } else {
+            room[self.value]
+        }
+    }
+
+    /// The parts of this term that leave a single place without a value where they are 0: divisors,
+    /// what a logarithm is taken of, and what has a negative exponent.
+    pub(super) fn risky(&self) -> Vec<Term> {
+        let risky = |op: &Op| match *op {
+            Op::Div(_, at) | Op::Call(Function::Ln, at) => self.program.constant_value(at).is_none().then_some(at),
+            Op::Pow(at, exponent) => self.program.constant_value(exponent).is_some_and(|p| p < 0.0).then_some(at),
+            _ => None,
+        };
+        let mut found: Vec<Ref> = self.program.ops.iter().filter_map(risky).collect();
+        found.sort_unstable();
+        found.dedup();
+        found.into_iter().map(|at| self.part(at)).collect()
+    }
+
+    /// The part of this term that ends with the operation `at`.
+    fn part(&self, at: Ref) -> Term {
+        let program = Program { ops: self.program.ops[..=at].to_vec(), loose: self.program.loose[..=at].to_vec() };
+        Term::new(program, at)
+    }
+
     /// The operations in the order of their evaluation, and which of them is the value.
     pub(super) fn steps(&self) -> (&[Op], Ref) {
         (&self.program.ops, self.value)
     }
 
     /// Number of operations of one evaluation.
-    #[cfg(test)]
     pub(super) fn operations(&self) -> usize {
         self.program.len()
     }
 
     /// Prepares the evaluation at many places.
     pub fn evaluator(&self) -> Evaluator<'_> {
-        Evaluator { term: self, values: vec![0.0; self.program.len()] }
+        self.evaluator_in(Vec::new())
+    }
+
+    /// The same with room that is there already, which [`Evaluator::into_room`] gives back.
+    pub(super) fn evaluator_in(&self, mut room: Vec<f64>) -> Evaluator<'_> {
+        room.resize(self.program.len(), 0.0);
+        Evaluator { term: self, values: room }
     }
 }
 
@@ -394,6 +472,11 @@ pub struct Evaluator<'a> {
 }
 
 impl Evaluator<'_> {
+    /// The room it worked in, for the next one.
+    pub(super) fn into_room(self) -> Vec<f64> {
+        self.values
+    }
+
     /// The value at `x`: NaN where the function is not defined, infinite at some poles.
     pub fn at(&mut self, x: f64) -> f64 {
         let v = &mut self.values;

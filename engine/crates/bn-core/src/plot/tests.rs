@@ -1278,3 +1278,37 @@ fn plots_to_look_at() {
     let vp = viewport(Rect { l: 0.0, t: 10.0, r: 320.0, b: 142.0 }, 5.0);
     write_png("plot-digits.png", &vp, &picture(&page, &vp, CM / 2.0));
 }
+
+/// A term as somebody might type it, `depth` parts deep.
+pub(super) fn random_term(rng: &mut Rng, depth: usize) -> String {
+    let number = |rng: &mut Rng| {
+        let v = (f64::from(rng.range(-6.0, 6.0)) * [1.0, 2.0, 10.0][(rng.unit() * 3.0) as usize]).round() / [1.0, 2.0, 10.0][(rng.unit() * 3.0) as usize];
+        let text = v.abs().to_string().replace('.', ",");
+        if v < 0.0 {
+            format!("(-{text})")
+        } else {
+            text
+        }
+    };
+    if depth == 0 {
+        return match (rng.unit() * 5.0) as usize {
+            0 => number(rng),
+            1 => "π".into(),
+            _ => "x".into(),
+        };
+    }
+    let kind = (rng.unit() * 12.0) as usize;
+    let a = random_term(rng, depth - 1);
+    match kind {
+        0..=1 => format!("({a}+{})", random_term(rng, depth - 1)),
+        2..=3 => format!("({a}-{})", random_term(rng, depth - 1)),
+        4..=5 => format!("({a}*{})", random_term(rng, depth - 1)),
+        6 => format!("({a})/({})", random_term(rng, depth - 1)),
+        7 => format!("({a})^({})", [2, 3, 4, -1][(rng.unit() * 4.0) as usize]),
+        8 => format!("({}*({a}))", number(rng)),
+        _ => {
+            let names = ["sin", "cos", "tan", "arcsin", "arctan", "sinh", "cosh", "tanh", "exp", "ln", "sqrt", "cbrt", "abs"];
+            format!("{}({a})", names[(rng.unit() * names.len() as f32) as usize])
+        }
+    }
+}

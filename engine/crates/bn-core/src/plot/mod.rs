@@ -66,14 +66,19 @@ mod axes;
 mod digits;
 mod expr;
 mod facts;
+pub mod fit;
 mod formula;
+mod near;
+pub mod nearest;
 mod parse;
 mod places;
 mod polyline;
 mod read;
 mod sample;
 mod spec;
+pub mod special;
 mod token;
+pub mod words;
 
 use std::sync::Arc;
 
@@ -276,5 +281,7 @@ impl Page {
     }
 }
 
+#[cfg(test)]
+mod explore_tests;
 #[cfg(test)]
 mod tests;
