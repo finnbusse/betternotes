@@ -196,6 +196,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         private set
 
     /** It is held only perhaps: the first way of the pointer decides. */
+    override val claimTapCounts: Boolean get() = keepsClaim && c.guests.tapCounts
     override val claimsPerhaps: Boolean get() = keepsClaim && c.guests.isUndecided
 
     /** What a pointer did while it perhaps held something, if it draws otherwise: copies of its events, in their order. */
@@ -1128,6 +1129,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
     }
 
     override fun onDoubleTap(x: Float, y: Float) {
+        c.guests.onDoubleTap()
         val vp = c.viewport
         val ps = c.slotAt(vp.docX(x), vp.docY(y))
         val ep = ps?.engine

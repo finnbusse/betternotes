@@ -355,7 +355,7 @@ internal data class PlotSheet(
             // the numbers of its line have moved on: what is missing is where it was on the page
             val by = ink?.line?.takeIf { it.ticks == slider.line.ticks }?.let { it.from - slider.line.from } ?: 0
             return PlotLetter(
-                slider.letter, slider.shown, slider.line, slider.place?.x, slider.place?.y, ink?.argb ?: session.pen, ink?.width,
+                slider.letter, slider.value, slider.line, slider.place?.x, slider.place?.y, ink?.argb ?: session.pen, ink?.width,
                 ink?.stretchX ?: 1.0, ink?.stretchY ?: 1.0, ink?.parts.orEmpty().map { SliderInk.partMoved(it, by) },
             )
         }

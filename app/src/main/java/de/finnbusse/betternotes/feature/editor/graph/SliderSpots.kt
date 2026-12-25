@@ -26,7 +26,7 @@ internal class SliderPage(val width: Float, val height: Float, val grid: Printed
     fun holds(box: Rect): Boolean =
         width <= 0f || box.left >= EDGE && box.top >= EDGE && box.right <= width - EDGE && box.bottom <= height - EDGE
 
-    private companion object {
+    companion object {
         /** 6 mm: what lies nearer to the edge may not be printed. */
         const val EDGE = 17f
     }

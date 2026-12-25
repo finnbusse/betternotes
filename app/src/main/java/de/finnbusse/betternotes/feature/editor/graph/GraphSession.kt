@@ -57,6 +57,9 @@ internal sealed interface Held {
     data class End(val end: AxisEnd) : Held
     data class Point(val tangent: GraphLine.Tangent) : Held
 
+    /** A slider with all that belongs to it, not its knob. */
+    data class Slider(val letter: Char) : Held
+
     /** The whole graph. */
     data object Graph : Held
 }
@@ -1043,6 +1046,9 @@ internal class GraphSession(
 
     /** The finger is [dp] to the right of where the pull began, at [ms]. */
     fun moveKnob(dp: Float, ms: Long): KnobEvent = follow { move(dp, ms) }
+
+    /** The numbers of the line that is pulled move on although the finger lies still. */
+    val isKnobMovingOn: Boolean get() = knob?.pull?.isMovingOn == true
 
     /** A frame goes by and the finger lies still: the knob goes to its tenth, or the numbers of its line move on. */
     fun waitKnob(ms: Long): KnobEvent = follow { wait(ms) }

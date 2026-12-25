@@ -92,6 +92,12 @@ internal class TermGlide(val function: GraphLine.Function, private val isEverywh
     /** What is to be drawn now; null when nothing was typed yet. */
     val term: MixedTerm? get() = to?.let { MixedTerm(from, it, if (way.value == 1f) PlotTerms.PARTS else (way.value * PlotTerms.PARTS).roundToInt()) }
 
+    /** How far it has come on the way from its old term to the new one, from 0 to 1; 1 as well when there is no such way. */
+    val progress: Float get() = way.value.coerceIn(0f, 1f)
+
+    /** The two ends of the way it is on; null when it is on none. */
+    val bends: Pair<String, String>? get() = if (way.value == 1f || isLeaving) null else to?.let { from to it }
+
     /** It is on its way out and keeps its last picture until it is gone. */
     val isLeaving: Boolean get() = fade.target == 0f
 
@@ -300,6 +306,9 @@ internal class PlotGlide(private val isEverywhere: (String) -> Boolean) {
         }
         clean()
     }
+
+    /** The way of [function]; null when nothing of it is drawn. */
+    fun wayOf(function: GraphLine.Function): TermGlide? = functions.firstOrNull { it.function === function }
 
     /** Goes on by [dt] seconds; true while something moves. */
     fun step(dt: Float): Boolean {

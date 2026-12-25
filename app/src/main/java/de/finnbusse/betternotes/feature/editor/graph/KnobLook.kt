@@ -133,6 +133,9 @@ internal class KnobLook(
             if (value) presence.to(1f, glides())
         }
 
+    /** It becomes ink again, or has: the ink of its knob and value shows through. */
+    val isFading: Boolean get() = presence.target == 0f
+
     /** Nothing of it is seen any more. */
     val isGone: Boolean get() = !grown.held && grown.value <= 0f || presence.target == 0f && presence.isUnseen
 
@@ -211,7 +214,7 @@ internal class KnobLook(
     }
 
     /** Whether knob or value come nearer to [area] (pt) than one can tell them apart. */
-    private fun isNear(area: RectF, scale: Float): Boolean {
+    fun isNear(area: RectF, scale: Float): Boolean {
         val near = NEAR_DP * density
         rect.set(area.left * scale, area.top * scale, area.right * scale, area.bottom * scale)
         if (hasKnob) {
@@ -226,9 +229,11 @@ internal class KnobLook(
     /**
      * Draws on [canvas], in px, with the page at ([left], [top]).
      *
+     * @param x and
+     * @param y where on the page (pt) its pictures are counted from
      * @param overInk the pages still show the ink of name and numbers below it: paper covers them there
      */
-    fun draw(canvas: Canvas, ground: InkGround, scale: Float, left: Float, top: Float, overInk: Boolean) {
+    fun draw(canvas: Canvas, ground: InkGround, scale: Float, left: Float, top: Float, overInk: Boolean, x: Float = 0f, y: Float = 0f) {
         val n = name ?: return
         val there = presence.value
         if (there <= 0f) return
@@ -249,7 +254,7 @@ internal class KnobLook(
             for (i in numbers.indices) cover(canvas, numbers[i].picture.area, scale, ground, 1f - numbers[i].fade.value)
             inkName?.let { cover(canvas, it, scale, ground, 1f) }
         }
-        inkPainter.tone(n.ink, ground, isExact)
+        inkPainter.tone(n.ink, ground, isExact, x, y)
         if (hasKnob) {
             paint.color = ground.paper
             canvas.drawCircle(knobX, knobY, size.radius + size.rim, paint)
@@ -264,7 +269,7 @@ internal class KnobLook(
         canvas.translate(n.left * scale, knobY - size.rise)
         canvas.scale(k, k)
         canvas.translate(-n.left, -n.baseline)
-        inkPainter.draw(canvas, n.ink, ground, isExact, written)
+        inkPainter.draw(canvas, n.ink, ground, isExact, written, x, y)
         if (there < 1f) canvas.restore()
         canvas.restore()
     }

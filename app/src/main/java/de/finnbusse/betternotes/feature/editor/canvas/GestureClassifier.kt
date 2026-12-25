@@ -31,6 +31,9 @@ interface GestureListener {
      */
     fun onClaimEnd(x: Float, y: Float, cancelled: Boolean, tap: Boolean)
 
+    /** Asked right before [onClaimEnd]: a tap on what is claimed is the first of two as well, if another one follows ([onDoubleTap]). */
+    val claimTapCounts: Boolean get() = false
+
     /** What was claimed stays held however long the finger rests on it; otherwise that opens the menu. */
     val keepsClaim: Boolean get() = false
 
@@ -528,6 +531,7 @@ class GestureClassifier(private val listener: GestureListener, private val prese
                     commit()
                     // several fingers that only touched it mean what they mean everywhere
                     val several = maxFingers >= 2 && !moved && timeMs - gestureStart < multiTapMs
+                    if (!several && !moved && quick && listener.claimTapCounts) noteTap(x, y, timeMs)
                     listener.onClaimEnd(x, y, cancelled = several, tap = several || !moved && quick)
                     if (several && maxFingers <= 3) listener.onMultiFingerTap(maxFingers)
                 }
