@@ -90,7 +90,7 @@ class NativeEngine13Test {
 
     @Test
     fun theLibraryIsTheOneOfThisVersion() {
-        assertEquals(13, NativeEngine.ABI)
+        assertEquals(14, NativeEngine.ABI)
         assertEquals(NativeEngine.ABI, NativeEngine.abiVersion())
     }
 
@@ -295,6 +295,110 @@ class NativeEngine13Test {
         assertTrue(NativeEngine.plotIsEverywhere("x^(2)-3"))
         assertFalse("not at 0", NativeEngine.plotIsEverywhere("1/x"))
         assertFalse("no term", NativeEngine.plotIsEverywhere("x+"))
+    }
+
+    @Test
+    fun placesOfACurveAreFoundAndWritten() {
+        // x^3 - 3x with the line x: three zeros, H(-1|2), T(1|-2), W(0|0), three crossings.
+        val found = NativeEngine.plotPlaces("x^(3)-3x", "x", -5.0, 5.0, 600, 2, 2, false)
+        assertArrayEquals("places, holes, dense stretches", doubleArrayOf(7.0, 0.0, 0.0), found.copyOf(3), 0.0)
+        assertEquals(3 + 7 * 11, found.size)
+        val places = List(7) { found.copyOfRange(3 + 11 * it, 14 + 11 * it) }
+        fun kinds(x: Double) = places.first { Math.abs(it[0] - x) < 1e-9 }[2].toInt()
+        assertEquals(NativeEngine.PLOT_HIGH, kinds(-1.0))
+        assertEquals(NativeEngine.PLOT_LOW, kinds(1.0))
+        val all = NativeEngine.PLOT_BEND or NativeEngine.PLOT_ZERO or NativeEngine.PLOT_Y_AXIS
+        assertEquals(all or NativeEngine.PLOT_CROSSING or NativeEngine.PLOT_WITH, kinds(0.0))
+        assertEquals(NativeEngine.PLOT_CROSSING or NativeEngine.PLOT_WITH, kinds(-2.0))
+        val high = places.first { it[2].toInt() == NativeEngine.PLOT_HIGH }
+        assertArrayEquals("(-1 | 2), both exact", doubleArrayOf(-1.0, 0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0), high.copyOfRange(3, 11), 0.0)
+        val zero = places.first { it[2].toInt() == NativeEngine.PLOT_ZERO }
+        assertArrayEquals("(≈ -1,73 | 0)", doubleArrayOf(-1.73, 2.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0), zero.copyOfRange(3, 11), 0.0)
+
+        val hole = NativeEngine.plotPlaces("(x^(2)-1)/(x-1)", "", 0.5, 5.0, 600, 2, 2, false)
+        assertArrayEquals("no place, a hole at (1 | 2)", doubleArrayOf(0.0, 1.0, 0.0, 1.0, 2.0), hole, 1e-9)
+        val wave = NativeEngine.plotPlaces("sin(x)", "", 1.0, 2.0, 600, 2, 2, true)
+        assertArrayEquals("(6/12 of π | 1)", doubleArrayOf(PI / 2, 0.0, 6.0, 0.0, 1.0, 0.0, 0.0, 0.0), wave.copyOfRange(6, 14), 1e-12)
+        assertArrayEquals("no term", DoubleArray(3), NativeEngine.plotPlaces("x+", "", -5.0, 5.0, 600, 2, 2, false), 0.0)
+
+        val pair = DoubleArray(8)
+        assertTrue(NativeEngine.plotRunning("x^(2)", 1.504, 1, 2, 30.0, pair))
+        assertArrayEquals("(1,5 | 2,25)", doubleArrayOf(1.5, 2.25), doubleArrayOf(pair[0], pair[4]), 0.0)
+        assertFalse("no value", NativeEngine.plotRunning("sqrt(x)", -1.0, 1, 2, 30.0, pair))
+        assertTrue(pair.all { it.isNaN() })
+    }
+
+    @Test
+    fun aFingerFindsTheCurveAndStaysOnIt() {
+        val view = doubleArrayOf(-5.0, 5.0, -4.0, 4.0, 40.0, 40.0)
+        val place = DoubleArray(3)
+        assertTrue(NativeEngine.plotNearest("2", view, 1.0, 2.5, Double.NaN, 0.0, place))
+        assertArrayEquals("half a unit above", doubleArrayOf(1.0, 2.0, 20.0), place, 1e-6)
+        assertTrue("20 dp to the right", NativeEngine.plotNearest("2", view, 1.5, 2.5, place[0], 20.0, place))
+        assertArrayEquals(doubleArrayOf(1.5, 2.0, 20.0), place, 1e-6)
+        assertFalse("not on these axes", NativeEngine.plotNearest("x^(2)+50", view, 1.0, 1.0, Double.NaN, 0.0, place))
+        assertTrue(place.all { it.isNaN() })
+        assertThrows(IllegalStateException::class.java) { NativeEngine.plotNearest("x", DoubleArray(5), 0.0, 0.0, Double.NaN, 0.0, place) }
+    }
+
+    @Test
+    fun axesAreFittedToTheirFunctions() {
+        val axes = doubleArrayOf(-5.0, 5.0, 1.0, -4.0, 4.0, 1.0)
+        val fitted = DoubleArray(6)
+        assertTrue(NativeEngine.plotFit("x^(2)-3\nx", axes, fitted))
+        assertArrayEquals("everything is seen already", axes, fitted, 0.0)
+        assertTrue(NativeEngine.plotFit("x^(2)-30", axes, fitted))
+        assertTrue("the low point at -30 is on the axis", fitted[3] * fitted[5] <= -30.0)
+        assertEquals("as many ticks as before", 8.0, fitted[4] - fitted[3], 0.0)
+        assertFalse("no values", NativeEngine.plotFit("sqrt(-1-x^(2))", axes, fitted))
+        assertThrows(IllegalStateException::class.java) { NativeEngine.plotFit("x", DoubleArray(6), fitted) }
+    }
+
+    @Test
+    fun aPlotIsOpenedChangedAndPutBack() {
+        val spec = """
+            origin 170.04 226.72
+            ticks 28.34 28.34
+            units 1 1
+            area 23.34 99.36 325.74 345.08
+            axes ff1f1f1f 0.9
+            graph ff1f1f1f 1.4 solid x^(2)-3
+            name ff1f1f1f f x^(2)-3
+        """.trimIndent()
+        val page = open()
+        val added = NativeEngine.plotCommit(page, spec, 5_000, dirty)
+        // The low point (0 | -3).
+        val (x, y) = 170.04f to 226.72f + 3 * 28.34f
+        val axes = FloatArray(11)
+        assertNull("beside it", NativeEngine.plotAt(page, x + 60f, y, 8f, axes))
+        assertTrue(axes.all { it.isNaN() })
+        val text = checkNotNull(NativeEngine.plotAt(page, x, y + 5f, 8f, axes))
+        assertTrue(text, "graph ff1f1f1f 1.4 solid x^(2)-3" in text.lines() && "name ff1f1f1f f x^(2)-3" in text.lines())
+        assertArrayEquals(floatArrayOf(170.04f, 226.72f, 28.34f, 28.34f, 1f, 1f, 23.34f, 99.36f, 325.74f, 345.08f, 1f), axes, 0.01f)
+
+        val pixels = ByteBuffer.allocateDirect(256 * 256 * 4)
+        fun seen(flags: Int) = NativeEngine.renderTile(page, NativeEngine.LAYER_INK, 0f, 99f, 0.7f, 256, 256, pixels, flags) == 1
+        assertFalse(NativeEngine.plotDrop(page, dirty))
+        assertTrue(NativeEngine.plotLift(page, x, y, 8f, dirty))
+        assertTrue("everything of it is to be drawn again", dirty[0] < 24f && dirty[2] > 325f)
+        assertFalse(seen(NativeEngine.RENDER_SKIP_LIFTED))
+        assertTrue("only for who asks", seen(0))
+        assertEquals("nothing is different", 0, NativeEngine.plotReplace(page, text, 6_000, dirty))
+        assertTrue("it is seen again", dirty[0] < 24f && seen(NativeEngine.RENDER_SKIP_LIFTED))
+        assertThrows("not open", IllegalStateException::class.java) { NativeEngine.plotReplace(page, text, 6_000, dirty) }
+
+        assertTrue(NativeEngine.plotLift(page, x, y, 8f, dirty))
+        val more = text + "tangent ff1f1f1f 0.9 solid 1; x^(2)-3\n"
+        assertEquals("one stroke more", added + 1, NativeEngine.plotReplace(page, more, 6_000, dirty))
+        assertTrue("tangent" in checkNotNull(NativeEngine.plotAt(page, x, y, 8f, axes)))
+        assertTrue(NativeEngine.undo(page, dirty))
+        assertEquals("one step", text, NativeEngine.plotAt(page, x, y, 8f, axes))
+
+        // By its axes, when it is selected.
+        assertNull(NativeEngine.plotAt(page, Float.NaN, 0f, 0f, axes))
+        NativeEngine.selectAll(page, NativeEngine.KIND_ALL, dirty)
+        assertEquals(text, NativeEngine.plotAt(page, Float.NaN, 0f, 0f, axes))
+        assertTrue(NativeEngine.plotLift(page, Float.NaN, 0f, 0f, dirty) && NativeEngine.plotDrop(page, dirty))
     }
 
     @Test

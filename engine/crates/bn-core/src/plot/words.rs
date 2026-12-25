@@ -102,6 +102,7 @@ pub fn running(term: &Term, x: f64, dx: i32, dy: i32, dp_per_y: f64) -> Option<[
 /// The layout of `NativeEngine.plotPlaces`: the numbers of places, holes and dense stretches, then
 /// each of them.
 pub fn to_array(found: &Places, dx: i32, dy: i32, pi: bool) -> Vec<f64> {
+    let (dx, dy) = (dx.clamp(0, MOST), dy.clamp(0, MOST));
     let mut out = vec![found.places.len() as f64, found.holes.len() as f64, found.dense.len() as f64];
     for place in &found.places {
         out.extend([place.x, place.y, f64::from(place.kinds)]);

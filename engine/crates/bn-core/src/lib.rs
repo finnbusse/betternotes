@@ -85,4 +85,4 @@ pub use engine::Engine;
 pub use error::{EngineError, Result};
 
 /// Engine ABI version, bumped whenever the JNI contract changes.
-pub const ABI_VERSION: i32 = 13;
+pub const ABI_VERSION: i32 = 14;

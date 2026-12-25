@@ -150,7 +150,7 @@ database, so changing it follows fixed rules (`docs/DATA-SAFETY.md` has the reas
 The contract is the KDoc of `core/engine/NativeEngine.kt` and `NativePdf.kt`; the Rust side must
 implement every `external fun` there exactly (JNI class
 `de.finnbusse.betternotes.core.engine.NativeEngine` / `NativePdf`). `bn-jni/src/contract_tests.rs`
-compares names, parameter types, results and the ABI number (13) of both sides.
+compares names, parameter types, results and the ABI number (14) of both sides.
 
 Principles:
 - **Snapshots, not locks**: a page is an immutable snapshot (`Arc`) of a persistent element list;
@@ -235,8 +235,18 @@ Rules of single features:
   grid, so nothing is lost.
 - **Plots are ink**: `plotCommit` draws a coordinate system with its graphs as ordinary strokes
   (axes and ticks as shapes, numbers in a single-stroke alphabet, graphs as lines of even width)
-  from a text whose format is documented at `bn-core/src/plot/mod.rs`. Nothing about the function
-  is stored. `plotReadAxes` recognises the ink again: it undoes the stretching, compares the
+  from a text whose format is documented at `bn-core/src/plot/mod.rs`. The page format knows
+  nothing about functions, but the ink remembers: the times of the points, which nothing reads for
+  lines of even width, carry a short text over and over again (`plot/memory.rs`). Older versions
+  show, move and store such ink like any other. `plotAt` takes for every word of the text what most
+  points say, checks it with a CRC-32, draws the plot once more where its two arrows are now and
+  accepts it only when the ink lies on that drawing (`plot/ink.rs`); so it also knows what has been
+  rubbed out. `plotReplace` compares the drawing before and after part by part, and what is the
+  same keeps its strokes (`plot/replace.rs`). While a plot is open its strokes stay on the page
+  and are only left out by tiles with `RENDER_SKIP_LIFTED`.
+- **What is said about a curve is true**: `plotPlaces` works out every value together with the most
+  it can be off (`plot/near.rs`), and names a place only when a sign is beyond doubt on both sides.
+- **Axes without a memory**: `plotReadAxes` recognises the ink again: it undoes the stretching, compares the
   numbers with the alphabet and gives a unit only when at least two numbers agree and none
   contradicts, so a graph never gets a scale the axes do not show. Following a graph has a fixed
   budget of evaluations (`plot/sample.rs`), no term can hang the preview.
@@ -244,9 +254,10 @@ Rules of single features:
   `extractText` (`Walker` and `Sink` in `bn-pdf/src/text.rs`) and works in display space only, so
   rotation, crop box and forms need no cases of their own.
 
-ABI 13 is these functions, `pageInkSince`, `pageCopyElements` (`bn-core/src/transfer.rs`) and
+ABI 13 was these functions up to `plotReadAxes`, `pageInkSince`, `pageCopyElements` (`bn-core/src/transfer.rs`) and
 `strokeSetGuide` (`bn-core/src/session.rs`). The larger ones have files of their own, so that they
-can be changed independently:
+can be changed independently. ABI 14 added what a finger on a curve needs (`plotPlaces` to
+`plotFit`), opening a plot again (`plotAt` to `plotReplace`) and `RENDER_SKIP_LIFTED`:
 
 | Functions | `bn-jni/src/` | Behaviour |
 |---|---|---|
@@ -254,7 +265,9 @@ can be changed independently:
 | `spreadPlan`, `spreadApply` | `ext_room.rs` | `bn-core/src/spread.rs` (`spread/`: lines, signs, drawings, order of writing, columns) |
 | `shapePoints`, `shapeSnap`, `shapeOutline`, `shapeSetPoints` | `ext_shapes.rs` | `bn-core/src/shapes/edit.rs` (catching: `snapping.rs`) |
 | `setSquareCatch`, `setSquareSnap` | `ext_setsquare.rs` | `bn-core/src/setsquare.rs` (catching: `snapping.rs`) |
-| `plotCheck`, `plotPreview`, `plotCommit`, `plotReadAxes` | `ext_plot.rs` | `bn-core/src/plot/` |
+| `plotCheck`, `plotTangent`, `plotDerivative`, `plotReach`, `plotIsEverywhere`, `plotPreview`, `plotCommit`, `plotReadAxes` | `ext_plot.rs` | `bn-core/src/plot/` |
+| `plotPlaces`, `plotRunning`, `plotNearest`, `plotFit` | `ext_plot.rs` | `plot/special.rs`, `words.rs`, `nearest.rs`, `fit.rs`, on `near.rs` |
+| `plotAt`, `plotLift`, `plotDrop`, `plotReplace` | `ext_plot.rs` | `plot/ink.rs`, `replace.rs`, on `memory.rs` |
 | `NativePdf.textRows` | `ext_rows.rs` | `bn-pdf/src/rows.rs` (`rows/`: fonts, words, lines) |
 
 Layers the app composites per page, bottom to top:

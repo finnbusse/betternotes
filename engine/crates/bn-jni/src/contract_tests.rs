@@ -67,7 +67,7 @@ fn kotlin_type(jni: &str) -> &str {
         "jboolean" => "Boolean",
         "JString" | "jstring" => "String",
         "JFloatArray" | "jfloatArray" => "FloatArray",
-        "JDoubleArray" => "DoubleArray",
+        "JDoubleArray" | "jdoubleArray" => "DoubleArray",
         "JLongArray" | "jlongArray" => "LongArray",
         "JIntArray" => "IntArray",
         "jbyteArray" => "ByteArray",
@@ -122,7 +122,8 @@ fn every_declaration_is_implemented_with_its_types() {
 /// The constants of `NativeEngine` with their values in the engine.
 #[test]
 fn both_sides_have_the_same_constants() {
-    use bn_core::plot::Fault;
+    use bn_core::plot::{special, Fault};
+    use bn_core::render::{RENDER_ONLY_HIGHLIGHT, RENDER_ONLY_INK, RENDER_PAPER, RENDER_PAPER_SHIFT, RENDER_SKIP_LIFTED, RENDER_SKIP_SELECTED};
     use bn_core::setsquare::{Edge, LENGTH, SNAP_ANGLE, SNAP_GRID, SNAP_LINE};
     use bn_core::shapes::edit::{CORNER_ANGLE, CORNER_EQUAL_SIDES, CORNER_GRID, CORNER_RIGHT_ANGLE};
 
@@ -153,6 +154,20 @@ fn both_sides_have_the_same_constants() {
         ("PLOT_NAME", Fault::Name as i32),
         ("PLOT_NUMBER", Fault::Number as i32),
         ("PLOT_TOO_DEEP", Fault::TooDeep as i32),
+        ("PLOT_HIGH", special::HIGH as i32),
+        ("PLOT_LOW", special::LOW as i32),
+        ("PLOT_BEND", special::BEND as i32),
+        ("PLOT_SADDLE", special::SADDLE as i32),
+        ("PLOT_CROSSING", special::CROSSING as i32),
+        ("PLOT_ZERO", special::ZERO as i32),
+        ("PLOT_Y_AXIS", special::Y_AXIS as i32),
+        ("PLOT_WITH", special::WITH as i32),
+        ("RENDER_SKIP_SELECTED", RENDER_SKIP_SELECTED as i32),
+        ("RENDER_PAPER", RENDER_PAPER as i32),
+        ("RENDER_ONLY_INK", RENDER_ONLY_INK as i32),
+        ("RENDER_ONLY_HIGHLIGHT", RENDER_ONLY_HIGHLIGHT as i32),
+        ("RENDER_SKIP_LIFTED", RENDER_SKIP_LIFTED as i32),
+        ("RENDER_PAPER_SHIFT", RENDER_PAPER_SHIFT as i32),
         ("SPREAD_HEADER", crate::ext_room::HEADER as i32),
     ] {
         assert_eq!(declared(name), value as f32, "{name}");

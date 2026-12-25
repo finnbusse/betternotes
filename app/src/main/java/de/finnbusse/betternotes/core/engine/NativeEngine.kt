@@ -40,7 +40,7 @@ import java.nio.ByteBuffer
  */
 object NativeEngine {
     /** Must equal the value returned by [abiVersion]. */
-    const val ABI = 13
+    const val ABI = 14
 
     // What the log did when the page was opened (pageRecovery), as bits
 
@@ -223,6 +223,9 @@ object NativeEngine {
     /** Of the selected strokes ([renderSelectionOver]) only those of [LAYER_HIGHLIGHT]. */
     const val RENDER_ONLY_HIGHLIGHT = 8
 
+    /** Do not draw the strokes of the plot that is open ([plotLift]); its preview is drawn instead. */
+    const val RENDER_SKIP_LIFTED = 16
+
     /** Where the paper colour of [RENDER_PAPER] starts in the render flags. */
     const val RENDER_PAPER_SHIFT = 8
 
@@ -303,6 +306,31 @@ object NativeEngine {
 
     /** The term is nested too deeply, or longer than any term anybody would type. */
     const val PLOT_TOO_DEEP = 7
+
+    // What a place of a curve is (plotPlaces), as bits. The first that is set gives it its letter
+    /** A high point, also at a corner. */
+    const val PLOT_HIGH = 1
+
+    /** A low point, also at a corner. */
+    const val PLOT_LOW = 2
+
+    /** A point of inflection. */
+    const val PLOT_BEND = 4
+
+    /** A point of inflection where the curve is level; [PLOT_BEND] is set as well. */
+    const val PLOT_SADDLE = 8
+
+    /** A crossing with another curve; which one is said by the bits from [PLOT_WITH] on. */
+    const val PLOT_CROSSING = 16
+
+    /** A zero, also where the curve only touches the x axis. */
+    const val PLOT_ZERO = 32
+
+    /** The point on the y axis. */
+    const val PLOT_Y_AXIS = 64
+
+    /** Crossed is the first of the other functions; `PLOT_WITH shl i` is the one with the index i. */
+    const val PLOT_WITH = 256
 
     // Making room (spreadPlan)
     /** Number of values before the ends of the lines in the result of [spreadPlan]. */
@@ -1300,6 +1328,10 @@ object NativeEngine {
      * afterwards, so that the next stroke writes beside the graph. Returns the number of elements
      * added, 0 on a read-only page and when there is nothing to draw; then nothing changes, the
      * selection included.
+     *
+     * A plot with axes remembers what it shows in the times of its points, which nothing else reads
+     * for lines of even width: [plotAt] finds it again. Its text may have 504 bytes, enough for three
+     * functions of 100 signs; a plot that needs more is drawn all the same and remembers nothing.
      */
     @JvmStatic external fun plotCommit(page: Long, spec: String, timeMs: Long, outDirty: FloatArray): Int
 
@@ -1318,4 +1350,128 @@ object NativeEngine {
      * @return true when axes were found
      */
     @JvmStatic external fun plotReadAxes(page: Long, out: FloatArray): Boolean
+
+    /**
+     * All that is worth knowing about the curve of [term] between [from] and [to]: high and low points,
+     * points of inflection, zeros, crossings with other curves, the point on the y axis; holes; and
+     * stretches where these follow each other so closely that no finger could tell them apart.
+     *
+     * What it names is true: every value is worked out together with the most it can be off, and a place
+     * counts only when that leaves no doubt. Poles, jumps and holes are no zeros, equal functions that
+     * are written differently have no crossings, flat stretches have no extremes. A place that is
+     * narrower than a dot of the screen can be missed. About a millisecond, 14 for the wildest terms:
+     * ask off the main thread, once per term and range. Changes nothing, never throws for a term.
+     *
+     * @param others the other functions, one per line, 16 at most; may be empty. One that cannot be
+     *   read counts as a line, but has no crossings.
+     * @param steps how many dots of the screen the axis is long; taken as 256 to 4096
+     * @param dx decimals of a rounded x, [dy] of a rounded y
+     * @param pi whether x may be written with π, because the unit of its axis is
+     * @return three counts: places `n`, holes `h`, stretches `d`; then `n` times eleven numbers, sorted
+     *   by x: `x, y`, what it is (`PLOT_HIGH` and so on as bits), and how x and y are written, four
+     *   numbers each: the value shown, its decimals, twelfths of π (0 when it is written without), 1
+     *   when it is rounded and wants an ≈; then `h` times `x, y`; then `d` times `from, to`.
+     *   `[0, 0, 0]` when the term cannot be read or the range is empty.
+     */
+    @JvmStatic external fun plotPlaces(term: String, others: String, from: Double, to: Double, steps: Int, dx: Int, dy: Int, pi: Boolean): DoubleArray
+
+    /**
+     * How the point of the curve of [term] at [x] is written while a finger runs along it. Both numbers
+     * belong together: y is the value at the x that is shown, and x gets more decimals (four at most)
+     * until the function has a value there and the point is seen where the numbers say. Microseconds.
+     *
+     * @param dx decimals of x, [dy] of y
+     * @param dpPerY how high one unit of y is on the screen
+     * @param out receives eight doubles, for x and then for y: the value shown, its decimals, twelfths
+     *   of π (always 0 here), 1 when it is rounded. All NaN when there is no such pair.
+     * @return false when there is none: keep what is shown
+     */
+    @JvmStatic external fun plotRunning(term: String, x: Double, dx: Int, dy: Int, dpPerY: Double, out: DoubleArray): Boolean
+
+    /**
+     * The place of the curve of [term] that is nearest to a finger. Coming down, the whole curve is looked
+     * at; moving, only what the finger can have reached, so the place never jumps to another branch and
+     * the point waits at a gap. Half a millisecond at most for usual functions. What a finger needs is
+     * kept between two calls with the same term, so ask with the same text while it is down.
+     *
+     * @param view left, right, low and high end of the axes in units, then how long a unit of x and one of
+     *   y is on the screen in dp
+     * @param px place of the finger in units, [py] as well
+     * @param last the x this function returned before, NaN when the finger comes down
+     * @param way how far the finger has moved since then, in dp
+     * @param out receives three doubles: `x, y` and how far the finger is from there, in dp. All NaN when
+     *   there is no such place.
+     * @return false when the curve is nowhere on the axes, the term cannot be read, or [last] is a place
+     *   without a value
+     */
+    @JvmStatic external fun plotNearest(term: String, view: DoubleArray, px: Double, py: Double, last: Double, way: Double, out: DoubleArray): Boolean
+
+    /**
+     * Units and ends of the axes that show everything worth seeing of some functions, with as many ticks
+     * as they have now. What shows it already stays, so asking again changes nothing. Up to 30 ms: call
+     * it off the main thread.
+     *
+     * @param terms the functions, one per line; those that cannot be read are left out
+     * @param axes six doubles: first and last tick of the x axis (whole numbers, `-5` and `5`) and what one
+     *   of them stands for, then the same of the y axis. Throws when these are no axes that hold 0.
+     * @param out receives the new ones in the same order, all NaN when there are none
+     * @return false when no function has a value between -200 and 200
+     */
+    @JvmStatic external fun plotFit(terms: String, axes: DoubleArray, out: DoubleArray): Boolean
+
+    /**
+     * What the plot at a place of the page shows, as the description from which [plotPreview] draws it as
+     * it is: where it has been moved to, how far it has been stretched, in the colours its ink has now. The
+     * ink itself is asked, so it does not matter whether it was copied, stored or drawn by another
+     * device. Selects and changes nothing; a few milliseconds on a page with 5,000 strokes.
+     *
+     * What has been rubbed out is in it as well: `gap` behind a graph, `without` for a number, a tick or
+     * a name. A function or cross of which nothing is left is not in it. Without its lines `gap` a graph is
+     * whole. When the plot was stretched there is a line `stretch`: hand it back as it is, together with
+     * `origin`, `ticks` and `area`.
+     *
+     * @param x place in page units; NaN asks for the plot whose two axes are selected instead
+     * @param reach how far the place may be from a graph or a cross or, when the plot has neither, from an
+     *   axis, in pt
+     * @param out receives eleven floats as [plotReadAxes] does, the units always known; all NaN without a
+     *   plot
+     * @return null when there is no plot, when it is turned, one of its axes is cut or gone, one of its
+     *   graphs has been moved away from them, when so much is rubbed out that its text cannot be read
+     *   (a third may be), when two plots are selected, and for plots from before this version
+     */
+    @JvmStatic external fun plotAt(page: Long, x: Float, y: Float, reach: Float, out: FloatArray): String?
+
+    /**
+     * Opens the plot that [plotAt] finds: tiles drawn with [RENDER_SKIP_LIFTED] leave its strokes out until
+     * [plotDrop] or [plotReplace]. The page is unchanged, also on disk, in exports and small pictures.
+     * One plot of a page is open at a time, another one takes its place.
+     *
+     * @param outDirty where tiles with that flag have to be drawn again; NaN when they stay as they are
+     * @return false when there is no plot or the page is read-only; then what was open stays open
+     */
+    @JvmStatic external fun plotLift(page: Long, x: Float, y: Float, reach: Float, outDirty: FloatArray): Boolean
+
+    /** Closes the open plot of [plotLift] without a change. Returns false when none was open. */
+    @JvmStatic external fun plotDrop(page: Long, outDirty: FloatArray): Boolean
+
+    /**
+     * Closes the open plot of [plotLift] and makes it what [spec] says, in one undo step. Part by part (axis,
+     * tick, number, graph, cross, name) the drawing it was is compared with the one it shall be: what is
+     * the same within 0.02 pt keeps its strokes, with everything that has been rubbed out of them, and gets
+     * a new colour if it has one. Everything else is drawn anew in the place of the old strokes, without
+     * what `gap` and `without` leave out; so when a term, the units or the area have changed, leave out
+     * these lines where the thing shall be whole again. What was written on the plot stays on top of it.
+     * Nothing is selected afterwards.
+     *
+     * When the plot is not to be found any more, because an undo or an eraser was faster, the strokes that
+     * were open go and it is drawn whole.
+     *
+     * @param spec the description from [plotAt] with the changes; it needs the line `axes`. When it cannot
+     *   be read, or when no plot is open, this throws, and what was open stays open.
+     * @param outDirty where the page has to be drawn again, also when nothing has changed: the strokes are
+     *   no longer left out
+     * @return the number of strokes of the plot, or 0 when nothing is different (terms written differently
+     *   are the same function): then there is no undo step, and what can be done again stays
+     */
+    @JvmStatic external fun plotReplace(page: Long, spec: String, timeMs: Long, outDirty: FloatArray): Int
 }
