@@ -14,6 +14,7 @@ import java.text.DecimalFormatSymbols
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * "Koordinatensystem" and "Funktion ergänzen" on the canvas [c]: puts together what a graph begins
@@ -111,7 +112,9 @@ internal class GraphDesk(private val c: CanvasEditorController, val graphs: Grap
         glide.placed(x, y)
         settling?.cancel()
         settling = c.scope.launch {
-            do delay(SETTLE_MS) while (c.animator.isRunning)
+            delay(SETTLE_MS)
+            // a move that was under way ends first; behind a dark display none does
+            withTimeoutOrNull(MOVE_MS) { while (c.animator.isRunning) delay(SETTLE_MS) }
             graphs.session?.let { glide.settled(it, animate = true) }
         }
     }
@@ -134,5 +137,8 @@ internal class GraphDesk(private val c: CanvasEditorController, val graphs: Grap
     private companion object {
         /** A window that is turned and a divider that is dragged have their size once it was the same for so long. */
         const val SETTLE_MS = 96L
+
+        /** By then the page has come to where it was going. */
+        const val MOVE_MS = 2_000L
     }
 }
