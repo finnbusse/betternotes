@@ -10,6 +10,8 @@ use crate::text::{self, Widths};
 /// Height of the letters above and below the baseline when the font does not say it.
 const UP: f64 = 0.75;
 const DOWN: f64 = 0.22;
+/// Characters a row of which is a line to write on, or leads the eye to a page number.
+const RULES: [char; 9] = ['_', '.', '\u{2026}', '\u{B7}', '\u{2022}', '-', '\u{2013}', '\u{2014}', '\u{203E}'];
 /// The characters that are blanks.
 const BLANKS: [u32; 17] = [
     0x09, 0x20, 0xA0, 0x2000, 0x2001, 0x2002, 0x2003, 0x2004, 0x2005, 0x2006, 0x2007, 0x2008, 0x2009, 0x200A, 0x202F, 0x205F, 0x3000,
@@ -62,7 +64,20 @@ impl Font {
 
     /// True when the code is known to stand for a letter, not for a digit or a sign.
     pub fn is_letter(&self, code: u32) -> bool {
-        self.characters.of(code).and_then(char::from_u32).is_some_and(char::is_alphabetic)
+        self.character(code).is_some_and(char::is_alphabetic)
+    }
+
+    pub fn is_digit(&self, code: u32) -> bool {
+        self.character(code).is_some_and(|character| character.is_ascii_digit())
+    }
+
+    /// True for the dots and strokes that lines are made of.
+    pub fn is_rule(&self, code: u32) -> bool {
+        self.character(code).is_some_and(|character| RULES.contains(&character))
+    }
+
+    fn character(&self, code: u32) -> Option<char> {
+        self.characters.of(code).and_then(char::from_u32)
     }
 }
 

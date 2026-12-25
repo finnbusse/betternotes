@@ -303,6 +303,50 @@ fn cells_of_a_table_are_rows_of_their_own() {
     assert_eq!(shape(&rows), expected);
 }
 
+/// Dots and strokes in a row are there to write on, or lead the eye to a page number.
+#[test]
+fn lines_to_write_on_are_no_print() {
+    for line in ["______________", "..............", "....", "- - - - - - - -", ". . . . . . .", "\\274\\274\\274\\274", "________  ________", "___.___"] {
+        assert_eq!(rows_of("rows-rule", &format!("BT /F1 10 Tf 100 600 Td ({line}) Tj ET")), [], "{line}");
+        // What stands before and behind it is all that is left of the line, whether it touches it or not.
+        for gap in ["", " "] {
+            let rows = rows_of("rows-rule", &format!("BT /F2 10 Tf 100 600 Td (Name:{gap}) Tj /F1 10 Tf ({line}) Tj /F2 10 Tf ({gap}Klasse 9) Tj ET"));
+            let words = rows.iter().flat_map(|row| row.w.chunks(2)).map(|word| (word[1] - word[0]).round()).collect::<Vec<_>>();
+            assert_eq!((rows[0].l, rows[0].w[1], words), (100.0, 125.0, vec![25.0, 30.0, 5.0]), "{gap}{line}: {rows:?}");
+        }
+    }
+    // Line by line, each on its own.
+    let lines: String = (0..6).map(|i| format!("BT /F1 10 Tf 100 {} Td (__________________) Tj ET ", 600 - 20 * i)).collect();
+    assert_eq!(rows_of("rows-rules", &(lines + "BT /F2 10 Tf 100 700 Td (Antwort) Tj ET")).len(), 1);
+    // Signs that belong to the text stay with it.
+    for (text, words) in [("und dann ... kam er", 5), ("a - b - c = d", 7), ("Ende.", 1), ("datei_name_neu", 1), ("3,14 \\264 10", 3), ("--", 1), ("\\274", 1)] {
+        assert_eq!(shape(&rows_of("rows-signs", &format!("BT /F2 10 Tf 100 600 Td ({text}) Tj ET"))), [(100.0, words)], "{text}");
+    }
+}
+
+/// The numbers of the lines in the margin of a text that is to be discussed.
+#[test]
+fn numbers_in_the_margin_are_rows_of_their_own() {
+    let words = |count: usize| "abcd ".repeat(count);
+    let text = |i: usize, x: usize, count: usize| format!("BT /F2 10 Tf {x} {} Td ({}) Tj ET ", 700 - 13 * i, words(count));
+    let number = |i: usize, x: usize| format!("BT /F2 10 Tf {x} {} Td ({}) Tj ET ", 700 - 13 * i, i + 1);
+    let lines: String = (0..15).map(|i| text(i, 62, 14 + i % 3)).collect();
+    for x in [44, 480] {
+        let page = lines.clone() + &[4, 9, 14].map(|i| number(i, x)).concat();
+        let rows = rows_of("rows-margin", &page);
+        assert_eq!(rows.iter().filter(|row| row.l == 62.0 && row.w.len() / 2 >= 14).count(), 15, "{x}: {rows:#?}");
+        assert_eq!(rows.iter().filter(|row| row.l == x as f64).count(), 3, "{x}: {rows:#?}");
+    }
+    // Every line has one.
+    let rows = rows_of("rows-margin-all", &(lines.clone() + &(0..15).map(|i| number(i, 44)).collect::<String>()));
+    assert_eq!(rows.len(), 30, "{rows:#?}");
+    // A year that begins or ends a line is part of the text, however wide the gaps in it are.
+    let year = |i: usize| format!("BT /F2 10 Tf 5 Tw 62 {} Td (1945 {}1949) Tj ET ", 700 - 13 * i, words(9));
+    assert_eq!(shape(&rows_of("rows-years", &(0..8).map(year).collect::<String>())), [(62.0, 11); 8]);
+    let one = lines + "BT /F2 10 Tf 62 505 Td (1945 abcd abcd) Tj ET";
+    assert!(rows_of("rows-year", &one).iter().all(|row| row.l == 62.0));
+}
+
 #[test]
 fn rotation_and_crop_box_are_applied() {
     // Pages that all look the same: a line at (100, 200) of a page of 400 x 500 pt.
