@@ -21,17 +21,11 @@ internal object PageGuide {
     /** Everything printed on dark paper. */
     const val ON_DARK = 0xFFF1EFEA.toInt()
 
-    /** The inside of a handle on light paper; on dark paper it is [ON_DARK] like its ring. */
-    private const val HANDLE_ON_LIGHT = 0xFFFFFFFF.toInt()
-
     /** Opacity of a dashed guide. */
     const val DASHED_ALPHA = 0.6f
 
     /** The colour of what is printed on [paper]. */
     fun color(paper: Int): Int = if (PaperColors.isDark(paper)) ON_DARK else ON_LIGHT
-
-    /** The inside of a handle on [paper]. */
-    fun handleFill(paper: Int): Int = if (PaperColors.isDark(paper)) ON_DARK else HANDLE_ON_LIGHT
 
     /** [color] with [alpha] (0..1) times its own opacity. */
     fun faded(color: Int, alpha: Float): Int =
@@ -93,8 +87,8 @@ internal class DashedGuide(private val density: Float) {
 }
 
 /**
- * The points one can take hold of on the page: the handle at the end of an axis and the point of a
- * tangent. What is held grows, and nothing else happens to it. `held` is 0 at rest and 1 in the
+ * The points one can take hold of on the page. A ring is there to be pulled: the handle at the end of an
+ * axis. A full dot sits on a curve: the point of a tangent, or the one under a finger. What is held grows, and nothing else happens to it. `held` is 0 at rest and 1 in the
  * hand; its spring ([HeldLook]) may swing a little beyond both.
  *
  * [density] is px per dp; make one per canvas and keep it.
@@ -110,28 +104,31 @@ internal class PageHandle(private val density: Float) {
     fun draw(canvas: Canvas, x: Float, y: Float, paper: Int, held: Float, alpha: Float = 1f) {
         if (alpha <= 0f) return
         val r = radius(REST_DP, held) * density
-        val inside = PageGuide.handleFill(paper)
-        val edge = PageGuide.color(paper)
-        if (inside == edge) {
-            // One disc: a ring of the same colour would show where the two lie on each other while they fade.
-            fill.color = PageGuide.faded(edge, alpha)
-            canvas.drawCircle(x, y, r + ring.strokeWidth / 2, fill)
-            return
-        }
-        fill.color = PageGuide.faded(inside, alpha)
+        fill.color = PageGuide.faded(paper, alpha)
         canvas.drawCircle(x, y, r, fill)
-        ring.color = PageGuide.faded(edge, alpha)
+        ring.strokeWidth = RING_DP * density
+        ring.color = PageGuide.faded(PageGuide.color(paper), alpha)
         canvas.drawCircle(x, y, r, ring)
     }
 
-    /** The point of a tangent at ([x], [y]) (px): a dot of [color] with a ring of [paper] around it. */
-    fun drawPoint(canvas: Canvas, x: Float, y: Float, color: Int, paper: Int, held: Float, alpha: Float = 1f) {
+    /**
+     * The point on a curve at ([x], [y]) (px): a dot of [color] with a ring of [paper] around it.
+     *
+     * @param largest its radius in the hand and
+     * @param rim the width of its ring, in dp
+     */
+    fun drawPoint(
+        canvas: Canvas, x: Float, y: Float, color: Int, paper: Int, held: Float, alpha: Float = 1f, largest: Float = HELD_DP, rim: Float = RING_DP,
+    ) = drawDot(canvas, x, y, max(0f, POINT_REST_DP + (largest - POINT_REST_DP) * held), rim, color, paper, alpha)
+
+    /** A dot with the radius [radius] and a ring of [paper] that is [rim] wide around it, both in dp. */
+    fun drawDot(canvas: Canvas, x: Float, y: Float, radius: Float, rim: Float, color: Int, paper: Int, alpha: Float = 1f) {
         if (alpha <= 0f) return
-        val r = radius(POINT_REST_DP, held) * density
+        ring.strokeWidth = rim * density
         ring.color = PageGuide.faded(paper, alpha)
-        canvas.drawCircle(x, y, r + ring.strokeWidth / 2, ring)
+        canvas.drawCircle(x, y, (radius + rim / 2) * density, ring)
         fill.color = PageGuide.faded(color, alpha)
-        canvas.drawCircle(x, y, r, fill)
+        canvas.drawCircle(x, y, radius * density, fill)
     }
 
     companion object {

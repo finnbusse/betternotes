@@ -148,6 +148,57 @@ class MeasurePillTest {
         assertEquals(Rect(152f, 744f, 272f, 788f), out)
     }
 
+    /** A graph from 300 to 700 across, whose letter y begins at 250, held at ([x], [y]). */
+    private fun above(x: Float, y: Float, top: Float = 250f) = PlaceAbove().also {
+        it.x = x
+        it.y = y
+        it.top = top
+        it.left = 300f
+        it.right = 700f
+    }
+
+    @Test
+    fun aboveAGraphItMovesOnlySideways() {
+        val place = above(500f, 400f)
+        assertEquals("8 dp above the letter", Offset(440f, 198f), place.at(size, room()))
+        place.x = 620f
+        place.y = 700f
+        assertEquals("along with the point, however low that is", Offset(560f, 198f), place.at(size, room()))
+        // 12 dp from the edge of the window, from the page panel, from a card
+        assertEquals(12f, above(30f, 400f).at(size, room()).x, 0f)
+        assertEquals(Offset(748f, 198f), above(900f, 400f).at(size, room(Rect(880f, 24f, 1264f, 780f))))
+    }
+
+    @Test
+    fun wherePillsAreInTheWayItStandsBelowThem() {
+        val tabs = Rect(16f, 16f, 900f, 72f)
+        val place = above(500f, 400f, top = 100f)
+        assertEquals("8 dp below the tabs", Offset(440f, 80f), place.at(size, room(tabs)))
+        assertEquals("they are beside the graph", Offset(440f, 48f), above(500f, 400f, top = 100f).at(size, room(tabs.copy(left = 900f, right = 1200f))))
+        assertEquals("the graph goes on above the window", Offset(440f, 8f), above(500f, 400f, top = -200f).at(size, room()))
+        // the point comes up to it: it steps aside bit by bit, and is never on it
+        var before = place.at(size, room(tabs)).x
+        for (y in 399 downTo 80) {
+            place.y = y.toFloat()
+            val r = area(place.at(size, room(tabs)))
+            assertTrue("no jump at $y", abs(r.left - before) < 4f)
+            assertFalse("not on the point at $y", r.inflate(9f).contains(Offset(500f, y.toFloat())))
+            before = r.left
+        }
+    }
+
+    @Test
+    fun aPointRightBelowTheChromeHasItsPillBesideIt() {
+        val tabs = Rect(16f, 16f, 900f, 72f)
+        val place = above(500f, 150f, top = 100f)
+        assertEquals("its middle 96 dp to the right", Offset(536f, 80f), place.at(size, room(tabs)))
+        place.y = 400f
+        assertEquals("that stays as long as the finger is down", Offset(536f, 80f), place.at(size, room(tabs)))
+        place.begin()
+        assertEquals(Offset(440f, 80f), place.at(size, room(tabs)))
+        assertEquals("no room to the right", Offset(544f, 80f), above(700f, 150f, top = 100f).at(size, room(tabs, Rect(800f, 90f, 1264f, 780f))))
+    }
+
     @Test
     fun numbersAreWrittenAsInSchool() {
         val de = Locale.GERMANY
@@ -363,7 +414,7 @@ class MeasurePillTest {
 
     private val all: List<Triple<String, MeasureSign?, String?>> = listOf(
         Triple("37\u00B0", null, null), Triple("90\u00B0", MeasureSign.PARALLEL, null), Triple("53\u00B0", MeasureSign.PERPENDICULAR, null),
-        Triple("6,3 cm", null, null), Triple("\u22125 \u2264 x \u2264 6", null, null), Triple("m = 1,5", null, null),
+        Triple("6,3 cm", null, null),
         Triple("+2 Zeilen", null, null), Triple("+3 Zeilen", null, "2 auf neue Seite"),
     )
 
@@ -389,6 +440,11 @@ class MeasurePillTest {
         Papers { paper ->
             Column(Modifier.fillMaxSize().padding(24.dp), Arrangement.spacedBy(10.dp)) {
                 for ((text, sign, more) in all) MeasurePill(remember { MeasurePillState().apply { show(text, PlaceAlong(), sign, more) } })
+            }
+            Column(Modifier.fillMaxSize().padding(start = 140.dp, top = 24.dp), Arrangement.spacedBy(10.dp)) {
+                for (text in listOf("H(−1 | 2)", "N(≈1,73 | 0)", "W(π/4 | 1)", "−5 ≤ x ≤ 6", "(1,40 | −1,46)")) {
+                    MeasurePill(remember { MeasurePillState().apply { show(text, PlaceAlong(), form = PillForm.MATHS) } })
+                }
             }
             Canvas(Modifier.align(Alignment.TopEnd).size(120.dp, 300.dp)) {
                 drawIntoCanvas {
