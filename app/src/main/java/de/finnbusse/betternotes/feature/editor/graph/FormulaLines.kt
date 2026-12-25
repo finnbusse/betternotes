@@ -232,7 +232,9 @@ private class LinesStage {
  * @param pull told where the finger is that holds a number
  * @param pen where the pen is, asked at every touch: a hand that writes above does nothing here
  * @param rejectsPalms the setting of the app, asked at every touch
- * @param onTouch a finger has come down on the lines: with a real keyboard the keys come then
+ * @param answers false while the keyboard goes: what a finger still holds then is dropped
+ * @param onTouched a finger has done something on the lines and is gone: with a real keyboard the keys come
+ *   then. Not before, for the lines go to another place with that
  * @param asksForFocus when this changes the line with the cursor takes the focus
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -248,7 +250,8 @@ internal fun FormulaLines(
     modifier: Modifier = Modifier,
     pen: () -> PenNear = { PenNear.AWAY },
     rejectsPalms: () -> Boolean = { true },
-    onTouch: () -> Unit = {},
+    answers: Boolean = true,
+    onTouched: () -> Unit = {},
     asksForFocus: () -> Int = { 0 },
 ) {
     val density = LocalDensity.current
@@ -303,7 +306,9 @@ internal fun FormulaLines(
         }
     }
 
-    val touched by rememberUpdatedState(onTouch)
+    val touched by rememberUpdatedState(onTouched)
+    // whatever changes in a line while a finger is down, the finger goes on
+    val stand = rememberUpdatedState(LinesStand(form, most))
     val resources = LocalResources.current
     Box(
         modifier
@@ -311,13 +316,12 @@ internal fun FormulaLines(
             .size(form.linesWidth, height)
             .semantics { isTraversalGroup = true }
             .onlyMeant(pen, rejectsPalms)
-            .pointerInput(session, form, places, type) {
-                val hand = LineHand(session, form, stage, rollY, most, ground, pull, haptics, scope, this, form.linesLeft.toPx())
+            .pointerInput(session, answers) {
+                val hand = LineHand(session, stand, stage, rollY, ground, pull, haptics, scope, this)
                 awaitEachGesture {
                     val down = awaitFirstDown()
                     down.consume()
-                    touched()
-                    with(hand) { follow(down) }
+                    if (with(hand) { follow(down) }) touched()
                 }
             },
     ) {
@@ -682,21 +686,24 @@ private fun DrawScope.drawSign(line: GraphLine, paper: Color, ink: Color, u: Flo
     }
 }
 
+/** How the lines stand at the moment, and so far they can be rolled up, in px. */
+private class LinesStand(val form: KeyboardForm, val mostY: Float)
+
 /** What a finger or a pen does on the lines. */
 private class LineHand(
     private val session: GraphSession,
-    private val form: KeyboardForm,
+    stand: State<LinesStand>,
     private val stage: LinesStage,
     private val rollY: Animatable<Float, AnimationVector1D>,
-    private val mostY: Float,
     private val ground: GroundShown,
     private val pull: PullShown,
     private val haptics: ChromeHaptics,
     private val scope: CoroutineScope,
     density: Density,
-    private val left: Float,
 ) {
+    private val now by stand
     private val dp = density.density
+    private val left: Float get() = now.form.linesLeft.value * dp
     private val slop = KeyPresses.SLOP * dp
 
     private fun lineAt(y: Float): ShownLine? = stage.shown.filter { !it.goes }.minByOrNull { abs(it.place.middle.value * dp - rollY.value - y) }
@@ -724,10 +731,11 @@ private class LineHand(
         return fits.minByOrNull { abs(set.middle(it.signs) - at) }
     }
 
-    suspend fun AwaitPointerEventScope.follow(down: PointerInputChange) {
-        val shown = lineAt(down.position.y) ?: return letAllGo()
+    /** Until the finger is gone. False when it was none, or something else has taken it. */
+    suspend fun AwaitPointerEventScope.follow(down: PointerInputChange): Boolean {
+        val shown = lineAt(down.position.y) ?: return letAllGo().let { false }
         val line = shown.line
-        val isSign = line != null && line !is GraphLine.Axis && line !is GraphLine.Value && down.position.x < (form.sign + Target / 2).value * dp
+        val isSign = line != null && line !is GraphLine.Axis && line !is GraphLine.Value && down.position.x < (now.form.sign + Target / 2).value * dp
         val grip = if (isSign || line == null) null else gripAt(shown, down.position.x, down.position.y)
         ground.touched = grip
         var way = Way.NONE
@@ -737,16 +745,13 @@ private class LineHand(
         try {
             while (true) {
                 val event = awaitPointerEvent()
-                val change = event.changes.firstOrNull { it.id == down.id }
-                if (change == null) {
-                    if (way == Way.PULL) session.drop()
-                    return
-                }
+                val change = event.changes.firstOrNull { it.id == down.id } ?: return false
                 val isLost = change.isConsumed
                 event.changes.forEach { it.consume() }
                 if (isLost) {
                     if (way == Way.PULL) session.drop()
-                    return if (change.pressed) letAllGo() else Unit
+                    if (change.pressed) letAllGo()
+                    return false
                 }
                 val dx = change.position.x - down.position.x
                 val dy = change.position.y - down.position.y
@@ -756,7 +761,7 @@ private class LineHand(
                         Way.PULL -> session.letGo()
                         else -> Unit
                     }
-                    return
+                    return true
                 }
                 last = change.position
                 if (way == Way.NONE) way = when {
@@ -767,7 +772,7 @@ private class LineHand(
                     } else {
                         Way.CURSOR
                     }
-                    abs(dy) >= slop && mostY > 0f -> Way.ROLL
+                    abs(dy) >= slop && now.mostY > 0f -> Way.ROLL
                     abs(dx) >= slop * 2 || abs(dy) >= slop * 2 -> Way.LOST
                     else -> Way.NONE
                 }
@@ -788,12 +793,14 @@ private class LineHand(
                             haptics.tick()
                         }
                     }
-                    Way.ROLL -> scope.launch { rollY.snapTo((from - dy).coerceIn(0f, mostY)) }
+                    Way.ROLL -> scope.launch { rollY.snapTo((from - dy).coerceIn(0f, now.mostY)) }
                     Way.NONE, Way.LOST -> Unit
                 }
             }
         } finally {
             ground.touched = null
+            // whatever has ended this, nothing stays held without a finger
+            if (way == Way.PULL && session.pulled != null) session.drop()
         }
     }
 

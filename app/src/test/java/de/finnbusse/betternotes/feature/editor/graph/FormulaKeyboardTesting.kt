@@ -2,6 +2,8 @@ package de.finnbusse.betternotes.feature.editor.graph
 
 import android.os.SystemClock
 import android.view.InputDevice
+import android.view.KeyCharacterMap
+import android.view.KeyEvent
 import android.view.MotionEvent
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.focusable
@@ -187,6 +189,35 @@ internal class KeyboardOnTable(
     fun keys(act: KeyInjectionScope.() -> Unit) {
         ui.onRoot().performKeyInput(act)
         ui.waitForIdle()
+    }
+
+    /** A key of a real keyboard as the window gets it, the [repeat]th time while it is held; it writes [char]. True when it was taken. */
+    fun type(code: Int, char: Int = 0, repeat: Int = 0, meta: Int = 0): Boolean {
+        fun send(action: Int, repeat: Int) = ui.runOnUiThread {
+            ui.activity!!.window.decorView.dispatchKeyEvent(
+                object : KeyEvent(0L, 0L, action, code, repeat, meta) {
+                    override fun getUnicodeChar() = char
+                    override fun getUnicodeChar(metaState: Int) = char
+                },
+            )
+        }
+        return send(KeyEvent.ACTION_DOWN, repeat).also {
+            send(KeyEvent.ACTION_UP, 0)
+            ui.waitForIdle()
+        }
+    }
+
+    /** Types [text] on a keyboard with a German layout, where ^ is an accent that waits. Returns what nobody has taken. */
+    fun typed(text: String): String = text.filterNot { char ->
+        val code = when (char) {
+            in 'a'..'z' -> KeyEvent.KEYCODE_A + (char - 'a')
+            in '0'..'9' -> KeyEvent.KEYCODE_0 + (char - '0')
+            ' ' -> KeyEvent.KEYCODE_SPACE
+            else -> KeyEvent.KEYCODE_UNKNOWN
+        }
+        // the third sign of a key
+        val meta = if (char in "²³|") KeyEvent.META_ALT_ON or KeyEvent.META_ALT_RIGHT_ON else 0
+        type(code, if (char == '^') KeyCharacterMap.COMBINING_ACCENT or 'ˆ'.code else char.code, meta = meta)
     }
 
     fun form(): KeyboardForm = with(ui.density) {

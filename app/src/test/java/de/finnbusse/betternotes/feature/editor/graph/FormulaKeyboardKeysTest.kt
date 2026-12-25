@@ -92,6 +92,8 @@ class FormulaKeyboardKeysTest {
             pressKey(Key.Enter)
         }
         assertEquals(1, done)
+        // this editor lets it stay
+        rest()
         session!!.openUnits()
         ui.waitForIdle()
         keys { pressKey(Key.Escape) }

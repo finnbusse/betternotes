@@ -271,8 +271,18 @@ private fun GraphSession.can(cap: Cap): Boolean = when (cap) {
     Cap.Done -> canInsert
 }
 
+/** Where a finger on the keys is, in dp from the left edge of the window and the upper edge of the keyboard. */
+private class PressPlace(private val form: KeyboardForm, private val lines: Int, val keys: KeysPlace) {
+    private val row = form.lettersAt(lines)
+
+    fun capAt(x: Float, y: Float) = keys.capAt(x * keys.density, y * keys.density)
+    fun letterAt(x: Float, y: Float) = form.letters.letterAt(x.dp - row.x, y.dp - row.y, form.capHeight(lines), form.letterCell)
+    fun middleOf(cap: Int) = keys.caps[cap].let { (it.left + it.right) / 2f / keys.density }
+}
+
 /** From where the keys take touches, in px from the left edge of the window and the upper edge of the keyboard, and where the caps lie. */
 internal class KeysPlace(form: KeyboardForm, lines: Int, density: Density) {
+    val density = density.density
     val caps: List<IntRect>
     val reach: IntRect
 
@@ -316,6 +326,7 @@ internal class KeysPlace(form: KeyboardForm, lines: Int, density: Density) {
  * the keyboard.
  *
  * @param lines how many lines stand above: on a phone lying down the caps get lower with each
+ * @param answers false while the keyboard goes: what a finger still holds then ends, and nothing comes of it
  * @param pen where the pen is, asked at every touch
  * @param rejectsPalms the setting of the app, asked at every touch
  * @param shift so far they are drawn from their place, in px. Touches count at the place itself, so the
@@ -332,6 +343,7 @@ internal fun FormulaKeys(
     onDone: () -> Unit,
     onCancel: () -> Unit,
     modifier: Modifier = Modifier,
+    answers: Boolean = true,
     pen: () -> PenNear = { PenNear.AWAY },
     rejectsPalms: () -> Boolean = { true },
     shift: () -> Offset = { Offset.Zero },
@@ -364,9 +376,9 @@ internal fun FormulaKeys(
 
     val doneNow by rememberUpdatedState(onDone)
     val cancelNow by rememberUpdatedState(onCancel)
-    val presses = remember(session, form, place, motion, haptics) {
-        val dp = density.density
-        val row = form.lettersAt(lines)
+    // with a line more or less the caps lie elsewhere, and a finger that is down goes on all the same
+    val now by rememberUpdatedState(PressPlace(form, lines, place))
+    val presses = remember(session, motion, haptics) {
         val echo = object : KeyEcho {
             override fun light(cap: Int, on: Boolean) {
                 val of = motion[cap]
@@ -384,9 +396,9 @@ internal fun FormulaKeys(
         }
         KeyPresses(
             session, block.map { it.cap }, held, echo, scope,
-            capAt = { x, y -> place.capAt(x * dp, y * dp) },
-            letterAt = { x, y -> form.letters.letterAt(x.dp - row.x, y.dp - row.y, cap, form.letterCell) },
-            middleOf = { place.caps[it].let { rect -> (rect.left + rect.right) / 2f / dp } },
+            capAt = { x, y -> now.capAt(x, y) },
+            letterAt = { x, y -> now.letterAt(x, y) },
+            middleOf = { now.middleOf(it) },
         )
     }
     val longPress = LocalViewConfiguration.current.longPressTimeoutMillis
@@ -403,17 +415,14 @@ internal fun FormulaKeys(
             .absoluteOffset { place.reach.topLeft }
             .semantics { isTraversalGroup = true }
             .motionEventSpy(touch::look)
-            .pointerInput(presses) {
-                val dp = density.density
-                val left = place.reach.left
-                val top = place.reach.top
+            .pointerInput(presses, answers) {
                 awaitPointerEventScope {
                     try {
                         while (true) {
                             val event = awaitPointerEvent()
                             for (change in event.changes) {
-                                val x = (change.position.x + left) / dp
-                                val y = (change.position.y + top) / dp
+                                val x = (change.position.x + now.keys.reach.left) / this.density
+                                val y = (change.position.y + now.keys.reach.top) / this.density
                                 val id = change.id.value
                                 when {
                                     change.changedToDown() -> {
@@ -421,6 +430,7 @@ internal fun FormulaKeys(
                                         presses.down(id, x, y, change.uptimeMillis, sense)
                                     }
                                     change.changedToUp() -> presses.up(id, x, y, change.uptimeMillis)
+                                    !change.pressed && change.previousPressed -> presses.cancel(id)
                                     change.pressed -> {
                                         presses.move(id, x, y)
                                         if (change.type == PointerType.Touch && rejects() && event.changes.size == 1) presses.spread(id, touch.millimetres)

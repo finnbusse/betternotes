@@ -328,9 +328,14 @@ internal class KeyPresses(
         }
     }
 
-    /** The touch has come to nothing: something else has taken the finger, or the keys go away. */
-    fun cancel(finger: Long) = end(finger)
+    /** The system has taken the finger away, for a gesture of its own or as a palm: what it wrote was not meant. */
+    fun cancel(finger: Long) {
+        val press = presses[finger] ?: return
+        if (press.hasWritten || press.isOpen) session.retype(null)
+        end(finger)
+    }
 
+    /** The keys go away, or there are others now. */
     fun cancelAll() = presses.keys.toList().forEach(::end)
 
     private fun end(finger: Long) {

@@ -1,6 +1,7 @@
 package de.finnbusse.betternotes.feature.editor.graph
 
 import androidx.compose.runtime.Immutable
+import kotlin.math.min
 
 /**
  * The keys of the card. [BAR] is a held "(", [CLEAR] a held [DELETE]. The letters stand for numbers
@@ -353,6 +354,13 @@ internal class Formula private constructor(val signs: List<Sign>, cursor: Int, p
         // a ² is one sign, any other exponent is entered again; behind a letter one key has written the x and the ²
         if (cursor - up == 3 && signs[up + 1] == TWO) return (if (signs[up - 1] == X && isTimesBefore(up - 1)) up - 1 else up).let { Formula(signs.without(it, cursor), it) }
         return Formula(signs, cursor - 1).deleted()
+    }
+
+    /** Without the first sign behind the cursor, in an exponent or not. One that is empty then goes too. */
+    fun withoutNext(): Formula {
+        val next = (cursor until signs.size).firstOrNull { signs[it] != Sign.Up && signs[it] != Sign.Down } ?: return this
+        val isAlone = next > 0 && signs[next - 1] == Sign.Up && signs[next + 1] == Sign.Down
+        return if (isAlone) Formula(signs.without(next - 1, next + 2), min(cursor, next - 1)) else Formula(signs.without(next, next + 1), cursor)
     }
 
     // -------------------------------------------------------------------------- names in letters

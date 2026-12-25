@@ -132,6 +132,9 @@ internal class FormulaKeyboardState(internal val computing: CoroutineContext = D
     private var onDone: () -> Unit = {}
     private var onCancel: () -> Unit = {}
 
+    /** The editor has been told that this one is at its end. Two fingers on "Fertig" are not two graphs. */
+    internal var ended: GraphSession? by mutableStateOf(null)
+
     /**
      * What the keyboard covers of the window when it is at its place, at the lower edge or on a phone
      * lying down at the right one. It changes in one step, when the keyboard begins to come, to go or to
@@ -160,13 +163,28 @@ internal class FormulaKeyboardState(internal val computing: CoroutineContext = D
 
     /** Back: one step inside the keyboard, or it goes. */
     internal fun goBack() {
-        if (session?.back() == false) onCancel()
+        if (session?.back() == false) cancel()
+    }
+
+    /** "Abbrechen". What a finger still holds is not pulled any more: the graph can be brought back. */
+    internal fun cancel() = end { open ->
+        open.drop()
+        onCancel()
+    }
+
+    /** The graph has nothing wrong in it and is to be written. */
+    internal fun done() = end { onDone() }
+
+    private inline fun end(tell: (GraphSession) -> Unit) {
+        val open = session?.takeIf { it !== ended } ?: return
+        ended = open
+        tell(open)
     }
 
     /** "Fertig" of a real keyboard and of the row that stands there with it. With a mistake it leads there. */
-    internal fun finish() {
-        val open = session ?: return
-        if (!open.isHeld && open.finish()) onDone()
+    internal fun finish(): Boolean {
+        val open = session ?: return false
+        return (!open.isHeld && open.finish()).also { if (it) done() }
     }
 
     /**
@@ -178,36 +196,49 @@ internal class FormulaKeyboardState(internal val computing: CoroutineContext = D
         if (event.type != KeyEventType.KeyDown || event.isMetaPressed) return false
         // the key for the third sign of a key counts as Ctrl and Alt on some keyboards
         if (event.isCtrlPressed && !event.isAltPressed) return false
+        // a key that is held ends nothing: it may have been pressed for something else
+        val isAnew = event.nativeKeyEvent.repeatCount == 0
         if (event.key == Key.Escape) {
-            goBack()
+            if (isAnew) goBack()
             return true
         }
         // Tab goes on to the chips by itself, and there Enter is a tap
         if (event.key == Key.Tab || isInChips && event.key in CHIP_KEYS) return false
+        val char = charOf(event)
+        // whatever writes nothing here belongs to the system or to the editor: Back, the volume, Page up
+        if (char == null && event.key !in OWN_KEYS) return false
+        // while a finger holds something no key answers
         if (session.isHeld) return true
         when (event.key) {
-            Key.Enter, Key.NumPadEnter -> finish()
-            Key.Backspace -> session.type(GraphKey.DELETE)
+            Key.Enter, Key.NumPadEnter -> if (isAnew) finish()
+            Key.Backspace -> if (isAnew) session.type(GraphKey.DELETE) else session.goOnDeleting()
+            Key.Delete -> if (isAnew) session.deleteNext() else session.goOnDeleting()
             Key.DirectionLeft -> session.moveCursor(-1)
             Key.DirectionRight -> session.moveCursor(1)
             Key.MoveHome -> session.moveCursor(-Int.MAX_VALUE)
             Key.MoveEnd -> session.moveCursor(Int.MAX_VALUE)
             Key.DirectionUp -> if (event.isAltPressed) session.count(1) else session.selectNext(-1)
             Key.DirectionDown -> if (event.isAltPressed) session.count(-1) else session.selectNext(1)
-            else -> {
-                val code = event.utf16CodePoint
-                // an accent that waits for its letter: here ^ is a sign of its own
-                val char = (code and KeyCharacterMap.COMBINING_ACCENT_MASK).toChar()
-                if (code == 0 || char <= ' ') return false
-                session.type(if (char == CIRCUMFLEX) '^' else char)
-            }
+            else -> session.type(char!!)
         }
         wantsKeys = false
         return true
     }
 
+    /** What the key writes, null for one that writes nothing. */
+    private fun charOf(event: KeyEvent): Char? {
+        // an accent that waits for its letter: here ^ is a sign of its own
+        val char = (event.utf16CodePoint and KeyCharacterMap.COMBINING_ACCENT_MASK).toChar()
+        return if (char == CIRCUMFLEX) '^' else char.takeIf { it >= ' ' && it != DELETED }
+    }
+
     private companion object {
         const val CIRCUMFLEX = 'ˆ'
+        const val DELETED = '\u007F'
+        val OWN_KEYS = setOf(
+            Key.Enter, Key.NumPadEnter, Key.Backspace, Key.Delete, Key.MoveHome, Key.MoveEnd,
+            Key.DirectionLeft, Key.DirectionRight, Key.DirectionUp, Key.DirectionDown,
+        )
         val CHIP_KEYS = setOf(Key.Enter, Key.NumPadEnter, Key.Spacebar, Key.DirectionLeft, Key.DirectionRight, Key.DirectionUp, Key.DirectionDown)
     }
 }
@@ -255,8 +286,7 @@ internal fun FormulaKeyboard(
         try {
             gesture.collect { event ->
                 // it only leans down when it would go; a step inside has nothing to show before
-                val stays = session == null || session.coloring != null || session.typesUnits || session.typesValueOf != null
-                state.back = if (stays) 0f else event.progress
+                state.back = if (session == null || session.hasStepBack) 0f else event.progress
             }
             state.goBack()
             if (state.back > 0f) scope.launch { Animatable(state.back).animateTo(0f, tween(curve.ms, easing = curve.easing)) { state.back = value } }
@@ -278,12 +308,16 @@ internal fun FormulaKeyboard(
         return
     }
     LaunchedEffect(shown) { state.wantsKeys = false }
+    LaunchedEffect(state) {
+        // an editor that lets it stay can be told again, a second finger cannot tell it twice
+        snapshotFlow { state.ended }.collectLatest { if (it != null) { delay(ENDED_MS); state.ended = null } }
+    }
     BoxWithConstraints(modifier.fillMaxSize()) {
         val typeScale = LocalDensity.current.fontScale
         val hasKeys = !hasRealKeyboard || state.wantsKeys
         val form = remember(maxWidth, maxHeight, inset, typeScale, hasKeys) { KeyboardForm(maxWidth, maxHeight, inset, typeScale, hasKeys) }
         // while it goes nothing in it means anything any more
-        key(shown) { Panel(shown, form, state, isLeaving = session == null, onDone, onCancel, pen, rejectsPalms, constraints.maxHeight) }
+        key(shown) { Panel(shown, form, state, isLeaving = session == null, pen, rejectsPalms, constraints.maxHeight) }
     }
 }
 
@@ -301,7 +335,7 @@ private class Lift(val height: Int, val hasKeys: Boolean, val window: Pair<Dp, D
 @Composable
 private fun Panel(
     session: GraphSession, form: KeyboardForm, state: FormulaKeyboardState, isLeaving: Boolean,
-    onDone: () -> Unit, onCancel: () -> Unit, pen: () -> PenNear, rejectsPalms: () -> Boolean, windowHeight: Int,
+    pen: () -> PenNear, rejectsPalms: () -> Boolean, windowHeight: Int,
 ) {
     val density = LocalDensity.current
     val haptics = rememberChromeHaptics()
@@ -333,7 +367,8 @@ private fun Panel(
 
     LaunchedEffect(session) {
         // a name that is typed letter by letter is read when nothing more comes
-        snapshotFlow { session.typedSigns }.collectLatest {
+        snapshotFlow { session.current.typed?.takeIf { it.isNaming } }.collectLatest {
+            if (it == null) return@collectLatest
             delay(GraphSession.NAME_RESTS_MS)
             session.settle()
         }
@@ -354,12 +389,7 @@ private fun Panel(
         }
     }
     val title = stringResource(R.string.graph_keyboard)
-    val finish = {
-        if (!session.isHeld && session.finish()) {
-            haptics.confirm()
-            onDone()
-        }
-    }
+    val finish = { if (state.finish()) haptics.confirm() }
     Box(
         Modifier
             .absoluteOffset { IntOffset(0, windowHeight - height) }
@@ -378,13 +408,13 @@ private fun Panel(
                 FormulaLines(
                     session, form, rows, pale.takeIf { form.isRoomy }, state.held, state.pull, haptics,
                     asksForFocus = { state.toLine },
-                    pen = pen, rejectsPalms = rejectsPalms,
-                    onTouch = { state.wantsKeys = true },
+                    answers = !isLeaving, pen = pen, rejectsPalms = rejectsPalms,
+                    onTouched = { state.wantsKeys = true },
                 )
             }
         }
         FormulaSlot(
-            session, form, lines, isRested = { rested.value }, haptics, onCancel, finish,
+            session, form, lines, isRested = { rested.value }, haptics, state::cancel, finish,
             Modifier
                 .graphicsLayer {
                     val by = slideKeys()
@@ -396,7 +426,7 @@ private fun Panel(
             onPressed = { state.toLine++ },
         )
         if (form.hasKeys) {
-            FormulaKeys(session, form, lines, state.held, haptics, onDone, onCancel, pen = pen, rejectsPalms = rejectsPalms, shift = slideKeys)
+            FormulaKeys(session, form, lines, state.held, haptics, state::done, state::cancel, answers = !isLeaving, pen = pen, rejectsPalms = rejectsPalms, shift = slideKeys)
             LetterChoice(form, lines, state.held)
         }
         PullPill(session, form, state.pull)
@@ -526,3 +556,4 @@ private val PillGap = 8.dp
 private val PillType = 18.dp
 private val PillBase = 27.2f.dp
 private const val PILL_SMALL = .9f
+private const val ENDED_MS = 1000L

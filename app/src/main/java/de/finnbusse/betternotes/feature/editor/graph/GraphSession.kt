@@ -233,6 +233,23 @@ internal class GraphSession(
         return true
     }
 
+    /** Deletes what stands behind the cursor. False when that is nothing. */
+    fun deleteNext(): Boolean {
+        val line = current
+        val formula = line.typed
+        if (isHeld) return false
+        if (formula == null || line is GraphLine.Value && line.isSelected) return type(GraphKey.DELETE)
+        val next = formula.withoutNext()
+        if (next === formula) return false
+        val before = memo()
+        coloring = null
+        step(before) { edit(line, next) }
+        beforeKey = before
+        deletingIn = line
+        deletesNext = true
+        return true
+    }
+
     private fun type(key: GraphKey, before: GraphMemo) {
         val line = current
         val formula = line.typed
@@ -247,17 +264,21 @@ internal class GraphSession(
         }
         beforeKey = before
         deletingIn = line.takeIf { key == GraphKey.DELETE && it === current }
+        deletesNext = false
     }
 
     /**
-     * ⌫ is still held: it takes the next sign, and that belongs to the same step. False when the line
-     * is empty; an empty line goes only when the key is pressed anew.
+     * ⌫ is still held, or the key that deletes behind the cursor: it takes the next sign, and that belongs
+     * to the same step. False when there is none; an empty line goes only when the key is pressed anew.
      */
     fun goOnDeleting(): Boolean {
         val line = current
         val before = beforeKey
-        if (before == null || line !== deletingIn || line.typed!!.isEmpty) return false
-        edit(line, line.typed!!.typed(GraphKey.DELETE))
+        if (before == null || line !== deletingIn) return false
+        val formula = line.typed!!
+        val next = if (deletesNext) formula.withoutNext() else formula.typed(GraphKey.DELETE)
+        if (next === formula) return false
+        edit(line, next)
         // the first press may have changed nothing that counts: "1,5" and "1," have the same value
         if (history.last !== before && !before.isLike(memo())) history.add(before)
         return true
@@ -1057,6 +1078,7 @@ internal class GraphSession(
 
     /** The line in which ⌫ is held. */
     private var deletingIn: GraphLine? = null
+    private var deletesNext = false
 
     private fun memo() = GraphMemo(
         lines.map { line ->
@@ -1154,6 +1176,9 @@ internal class GraphSession(
         beforeKey = null
         deletingIn = null
     }
+
+    /** Back has something to close or to drop inside the keyboard. */
+    val hasStepBack: Boolean get() = isHeld || coloring != null || typesUnits || valueLine != null
 
     /** One step back inside the keyboard. False when there is none: then Back means "Abbrechen". */
     fun back(): Boolean {
