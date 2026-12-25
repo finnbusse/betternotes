@@ -9,6 +9,7 @@ import de.finnbusse.betternotes.feature.pdf.ImportResult
 import de.finnbusse.betternotes.feature.pdf.PdfInfo
 import de.finnbusse.betternotes.feature.pdf.PdfLinkEntry
 import de.finnbusse.betternotes.feature.pdf.PdfPageSize
+import de.finnbusse.betternotes.feature.pdf.PdfTextRow
 import de.finnbusse.betternotes.feature.pdf.PdfToolkit
 import de.finnbusse.betternotes.feature.settings.backup.RemoteIndex
 import de.finnbusse.betternotes.feature.settings.backup.RestoreGaps
@@ -97,6 +98,7 @@ class ServerBackupLossTest : ServerBackupTestBase() {
     private class Book(val onText: (from: Int) -> Unit) : PdfToolkit {
         override fun inspect(path: String) = PdfInfo(pageCount = 20, pages = List(20) { PdfPageSize(300f, 400f) })
         override fun pageLinks(path: String, pageIndex: Int) = emptyList<PdfLinkEntry>()
+        override fun textRows(path: String, pageIndex: Int) = emptyList<PdfTextRow>()
         override fun compose(planJson: String) = ""
         override fun extractText(path: String, from: Int, to: Int): List<String> {
             onText(from)

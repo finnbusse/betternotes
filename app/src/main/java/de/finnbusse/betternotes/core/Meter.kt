@@ -28,6 +28,9 @@ enum class Count {
     /** A line of handwriting was recognised. */
     LINE,
 
+    /** The printed lines of a PDF page were read for the highlighter. */
+    PRINT_READ,
+
     /** Bytes of the archives made for a backup or the copy on the tablet. */
     ARCHIVE_BYTES,
 
