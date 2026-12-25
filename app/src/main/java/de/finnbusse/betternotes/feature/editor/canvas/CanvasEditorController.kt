@@ -1751,6 +1751,7 @@ class CanvasEditorController internal constructor(
 
     internal fun detach(view: CanvasHostView) {
         if (host !== view) return
+        makeRoom.takeBack()
         input.cancelActive()
         textEditor.finish()
         host = null
@@ -1759,6 +1760,7 @@ class CanvasEditorController internal constructor(
     /** Called when the document leaves composition: saves and releases everything. */
     internal fun dispose() {
         if (disposed) return
+        makeRoom.takeBack()
         input.cancelActive()
         input.classifier.release()
         input.flushPending { ps ->

@@ -1,0 +1,169 @@
+package de.finnbusse.betternotes.feature.editor
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import de.finnbusse.betternotes.core.engine.NativeEngine
+import de.finnbusse.betternotes.core.model.Tool
+import de.finnbusse.betternotes.feature.editor.canvas.CanvasEditorController
+import de.finnbusse.betternotes.testing.HandwrittenPage
+import de.finnbusse.betternotes.testing.HandwrittenPage.STEP
+import de.finnbusse.betternotes.testing.HandwrittenPage.line
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+
+/** Another tab is chosen while the set square, a graph or the line of making room is on the page: they stay behind, and nothing of them is written. */
+@RunWith(AndroidJUnit4::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(qualifiers = "de-w1280dp-h800dp-land-xhdpi")
+internal class WiredTabsE2ETest : WiredEditorBase() {
+    private var route by mutableStateOf("")
+
+    /** The editor as the app hosts it: each tab is an editor of its own. */
+    private fun host(): CanvasEditorController {
+        val split = SplitViewState()
+        route = a.id
+        show(split) {
+            key(route) {
+                EditorScreen(route, null, onBack = {}, onSwitchDocument = { switched += it; route = it }, onOpenInNewWindow = {}, split = split)
+            }
+        }
+        rest()
+        return left().controller
+    }
+
+    private fun arrivedAt(doc: String): CanvasEditorController {
+        waitUntil(message = "the other tab") { compose.waitForIdle(); canvases().singleOrNull()?.controller?.docId == doc }
+        waitForCanvases(1)
+        rest()
+        return left().controller
+    }
+
+    private fun tab(title: String, doc: String): CanvasEditorController {
+        awaitNode(hasText(title) and hasClickAction()).performClick()
+        return arrivedAt(doc)
+    }
+
+    /** What is on the pages of "Mechanik" as they are on the disk, with nothing left to be written. */
+    private fun written(): List<List<String>> {
+        runBlocking { assertTrue(app.pageStore.flushAll()) }
+        return runBlocking { app.pages.getPages(a.id) }.map { entity ->
+            val file = app.files.pageFile(a.id, entity.id)
+            if (!file.exists()) return@map emptyList()
+            val copy = file.copyTo(File(app.context.cacheDir, "tab-${System.nanoTime()}.bnp"))
+            val page = NativeEngine.pageOpen(copy.path)
+            picture(page).also { NativeEngine.pageClose(page) }
+        }
+    }
+
+    @Test
+    fun aGraphThatWasTypedStaysBehind() {
+        setUp()
+        writtenNotebook(2)
+        val c = host()
+        val before = written()
+        openGraph(c, "0,5x")
+        val other = tab("Vokabeln", b.id)
+        compose.onNodeWithText("Graph verworfen").assertDoesNotExist()
+        compose.onNode(SemanticsMatcher.expectValue(SemanticsProperties.PaneTitle, "Koordinatensystem")).assertDoesNotExist()
+        assertNull(other.graphs.session)
+        assertFalse(other.graphs.canBringBack)
+        assertEquals(0, everything(other))
+        assertEquals("nothing was written", before, written())
+
+        val again = tab("Mechanik", a.id)
+        assertNull(again.graphs.session)
+        compose.onNodeWithText("Graph verworfen").assertDoesNotExist()
+        assertFalse(again.history.canUndo)
+        assertEquals(before, written())
+    }
+
+    /** It was thrown away, and the snackbar is still there when the tab is chosen: the other one has nothing to bring back. */
+    @Test
+    fun theOfferToBringAGraphBackStaysBehindToo() {
+        setUp()
+        val c = host()
+        openGraph(c, "0,5x")
+        click("Abbrechen")
+        awaitNode(hasText("Graph verworfen"))
+        val other = tab("Vokabeln", b.id)
+        compose.onNodeWithText("Graph verworfen").assertDoesNotExist()
+        assertNull(other.graphs.session)
+        assertTrue(written().all { it.isEmpty() })
+    }
+
+    /** Two lines more fit on the page. */
+    @Test
+    fun linesThatHangOnTheFingerStayWhereTheyWere() = linesHangOnTheFinger(2)
+
+    /** Five do not: some would have gone to a new page. */
+    @Test
+    fun linesThatWouldGoToANewPageStayWhereTheyWere() = linesHangOnTheFinger(5)
+
+    private fun linesHangOnTheFinger(pull: Int) {
+        setUp()
+        writtenNotebook(3, HandwrittenPage.rows.filter { it < 26 })
+        val c = host()
+        c.view(0, line(12))
+        val before = written()
+        openRoom(c, line(14) + 7.8f)
+        val x = c.makeRoom.grip.x
+        val y = c.makeRoom.grip.y
+        draw(left(), List(21) { i -> x to y + pull * STEP * c.viewport.scale * i / 20 }, tool = FINGER, lift = false)
+        assertTrue("they hang on the finger", c.guests.isHeld && c.pill.isShown)
+        // the other hand taps the tab
+        val tab = awaitNode(hasText("Vokabeln") and hasClickAction()).fetchSemanticsNode().boundsInWindow.center
+        hand.touch(compose.activity.window.decorView, 1, FINGER, tab.x, tab.y)
+        hand.lift(1)
+        val other = arrivedAt(b.id)
+        hand.lift(0)
+        rest()
+        assertFalse(other.makeRoom.grip.isShown)
+        assertEquals("nothing was written", before, written())
+        assertEquals("no page has come", 3, runBlocking { app.pages.getPages(a.id) }.size)
+        val again = tab("Mechanik", a.id)
+        assertFalse(again.makeRoom.grip.isShown)
+        assertFalse("there is no step to take back", again.history.canUndo)
+        assertEquals(before[0], picture(page(again).handle))
+    }
+
+    @Test
+    fun theSwitchOfTheSetSquareSaysOffWhenOneComesBack() {
+        setUp()
+        val c = host()
+        laySetSquare(c)
+        shapes(c)
+        compose.onNodeWithText("Geodreieck").assertIsOn()
+        tool(c, Tool.PEN)
+        val other = tab("Vokabeln", b.id)
+        assertFalse("the other tab has none", other.setSquare.isOn)
+        shapes(other)
+        compose.onNodeWithText("Geodreieck").assertIsOff()
+        tool(other, Tool.PEN)
+        val again = tab("Mechanik", a.id)
+        assertFalse(again.setSquare.isOn)
+        shapes(again)
+        compose.onNodeWithText("Geodreieck").assertIsOff()
+        // and it can be laid down again
+        click("Geodreieck")
+        waitUntil(message = "the set square") { again.setSquare.square != null }
+    }
+}

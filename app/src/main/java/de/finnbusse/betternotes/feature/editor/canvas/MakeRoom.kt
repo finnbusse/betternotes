@@ -121,6 +121,9 @@ internal class MakeRoom(
     private val rest = SpringAxis(SPRING_STIFFNESS, SPRING_DAMPING)
     private var held = false
 
+    /** The touch was taken away in this moment, see [keepSoon]. */
+    private var undecided = false
+
     /** A touch that has nothing to pull. */
     private var idle = false
     private var grabbedAt = 0f
@@ -344,15 +347,43 @@ internal class MakeRoom(
         feel = null
         if (scrolled) c.onViewportSettled()
         val p = pull
-        if (cancelled || p == null) keep() else release(if (p.moves(pulled)) vy / c.viewport.scale else 0f)
+        when {
+            p == null || cancelled && p.amount(pulled) == 0 -> keep()
+            cancelled -> keepSoon()
+            else -> release(if (p.moves(pulled)) vy / c.viewport.scale else 0f)
+        }
         c.requestFrame()
+    }
+
+    /**
+     * The touch was taken away. When the pen has come, what the pill has said counts, and a stroke
+     * that begins keeps it by itself. When the canvas goes from under the finger, [takeBack] is called
+     * before the main thread does anything else.
+     */
+    private fun keepSoon() {
+        undecided = true
+        c.scope.launch(Dispatchers.Main) {
+            if (undecided && state == State.OPEN && !held) keep()
+        }
     }
 
     /** The pull ends without being let go: the pen has come. What the pill has said counts, less than that was no pull. */
     private fun keep() {
+        undecided = false
         if (pull.let { it != null && it.amount(pulled) != 0 }) return release(0f)
         settle(0f, 0f)
         pill.hide()
+    }
+
+    /**
+     * The canvas goes from under the finger: another tab, or its half is closed. The lines were never
+     * let go, and they are where they lie on the page. Call it before the touch is cancelled, or right after.
+     */
+    fun takeBack() {
+        if (!held && !undecided) return
+        undecided = false
+        pulled = 0f
+        unsay()
     }
 
     /** Where they are shown now, from where they lie on the page. */
