@@ -9,6 +9,11 @@ import java.nio.file.Files
  * "Hello World Kerning Two Words"; 600x500 (rotated 90°, crop box); 300x400 (rotated 180°);
  * 800x600 (rotated 270°, text in a form XObject). Title "Fixture Title".
  * `locked.pdf` needs the user password "secret".
+ *
+ * `worksheet.pdf` is what a school hands out, made by `worksheet.py` beside it: a worksheet in two
+ * columns with a formula, a picture, a table and tasks; a dark slide; a picture without any text;
+ * and a page that is rotated and cropped in the file. `worksheet-1.png` and `worksheet-2.png` are
+ * its first two pages at 216 dpi, for tests that show them.
  */
 object PdfFixtures {
     fun copy(name: String, dir: File = Files.createTempDirectory("bn-pdf").toFile()): File {
