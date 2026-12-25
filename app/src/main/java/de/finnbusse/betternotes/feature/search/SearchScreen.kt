@@ -1,9 +1,9 @@
 package de.finnbusse.betternotes.feature.search
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -20,17 +20,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -47,7 +44,6 @@ import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -62,8 +58,6 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -76,7 +70,6 @@ import de.finnbusse.betternotes.app.LocalAppContainer
 import de.finnbusse.betternotes.core.data.db.SearchKind
 import de.finnbusse.betternotes.core.ui.PageThumbnail
 import de.finnbusse.betternotes.core.ui.StepContent
-import de.finnbusse.betternotes.core.ui.components.BnIcon
 import de.finnbusse.betternotes.core.ui.components.BnIconButton
 import de.finnbusse.betternotes.core.ui.components.BnListGroup
 import de.finnbusse.betternotes.core.ui.components.BnListRow
@@ -87,10 +80,12 @@ import de.finnbusse.betternotes.core.ui.theme.BnTheme
 import de.finnbusse.betternotes.feature.handwriting.HwrModelStatus
 import de.finnbusse.betternotes.feature.library.components.DocumentPreview
 import de.finnbusse.betternotes.feature.library.components.HeaderButton
+import de.finnbusse.betternotes.feature.library.components.LibrarySearchField
 import de.finnbusse.betternotes.feature.library.components.LocalShellChrome
 import de.finnbusse.betternotes.feature.library.components.PaneEmptyState
 import de.finnbusse.betternotes.feature.library.components.PaneHeaderRow
 import de.finnbusse.betternotes.feature.library.components.QuietLink
+import de.finnbusse.betternotes.feature.library.components.ShortListGroup
 import de.finnbusse.betternotes.feature.library.components.overhanging
 import de.finnbusse.betternotes.feature.library.components.toPaneEnd
 import de.finnbusse.betternotes.feature.library.components.typeLabel
@@ -168,9 +163,10 @@ fun SearchScreen(
         PaneHeaderRow(
             navigation = { HeaderButton(R.drawable.ms_arrow_back, stringResource(R.string.action_back), leave) },
             title = {
-                SearchField(
+                LibrarySearchField(
                     query = query,
                     onQuery = vm::setQuery,
+                    placeholder = stringResource(if (chrome.openDrawer != null) R.string.search_hint_short else R.string.search_hint),
                     onSearch = {
                         vm.commit()
                         keyboard?.hide()
@@ -240,51 +236,6 @@ private enum class Below { IDLE, WAITING, NOTHING, RESULTS }
 /** [below] with all it shows, so that it stays the same while the next one takes its place. */
 private data class Found(val below: Below, val query: String, val state: SearchUiState)
 
-/** As tall as the buttons beside it (a plain `TextField` is taller), so the header keeps its height. */
-@Composable
-private fun SearchField(query: String, onQuery: (String) -> Unit, onSearch: () -> Unit, modifier: Modifier = Modifier) {
-    val scheme = MaterialTheme.colorScheme
-    val interaction = remember { MutableInteractionSource() }
-    val style = MaterialTheme.typography.titleMedium
-    BasicTextField(
-        value = query,
-        onValueChange = onQuery,
-        modifier = modifier.height(48.dp),
-        singleLine = true,
-        textStyle = style.copy(color = scheme.onSurface),
-        cursorBrush = SolidColor(scheme.primary),
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-        keyboardActions = KeyboardActions(onSearch = { onSearch() }),
-        interactionSource = interaction,
-    ) { field ->
-        TextFieldDefaults.DecorationBox(
-            value = query,
-            innerTextField = field,
-            enabled = true,
-            singleLine = true,
-            visualTransformation = VisualTransformation.None,
-            interactionSource = interaction,
-            placeholder = { Text(stringResource(R.string.search_hint), style = style, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            leadingIcon = { BnIcon(R.drawable.ms_search, null, Modifier.padding(start = 4.dp).size(22.dp)) },
-            trailingIcon = if (query.isNotEmpty()) {
-                { BnIconButton(R.drawable.ms_close, stringResource(R.string.search_clear), { onQuery("") }) }
-            } else {
-                null
-            },
-            shape = CircleShape,
-            colors = TextFieldDefaults.colors(
-                focusedContainerColor = BnTheme.card,
-                unfocusedContainerColor = BnTheme.card,
-                focusedIndicatorColor = Color.Transparent,
-                unfocusedIndicatorColor = Color.Transparent,
-                focusedLeadingIconColor = scheme.onSurface,
-                unfocusedLeadingIconColor = scheme.onSurfaceVariant,
-            ),
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-        )
-    }
-}
-
 // ---------------------------------------------------------------------------------------------
 // Before typing
 // ---------------------------------------------------------------------------------------------
@@ -302,39 +253,41 @@ private fun Idle(
     val chrome = LocalShellChrome.current
     val scheme = MaterialTheme.colorScheme
     val hint = showModelHint && modelStatus != HwrModelStatus.READY
-    Column(Modifier.padding(horizontal = chrome.contentPadding).fillMaxSize()) {
-        if (hint) ModelHint(modelStatus, onDownloadModel, Modifier.toPaneEnd(chrome, MaxWidth).padding(top = 8.dp))
-        if (recents.isNotEmpty()) {
-            BnSectionHeader(
-                stringResource(R.string.search_recent),
-                Modifier.toPaneEnd(chrome, MaxWidth).padding(top = 4.dp, bottom = 4.dp).heightIn(min = 48.dp),
-                action = { QuietLink(stringResource(R.string.search_recent_clear), onClearRecents) },
-            )
-            BnListGroup(Modifier.toPaneEnd(chrome, MaxWidth)) {
-                recents.forEach { recent ->
-                    BnListRow(
-                        headline = recent,
-                        icon = R.drawable.ms_history,
-                        onClick = { onRecent(recent) },
-                        trailing = {
-                            BnIconButton(
-                                R.drawable.ms_close,
-                                stringResource(R.string.search_recent_remove),
-                                { onRemoveRecent(recent) },
-                                tint = scheme.onSurfaceVariant,
-                                size = 40.dp,
-                                iconSize = 18.dp,
-                            )
-                        },
+    Column(Modifier.fillMaxSize()) {
+        if (hint) ModelHint(modelStatus, onDownloadModel, Modifier.padding(horizontal = chrome.contentPadding).toPaneEnd(chrome, MaxWidth).padding(top = 8.dp))
+        StepContent(recents, Modifier.fillMaxSize(), contentKey = { it.isEmpty() }) { searched ->
+            if (searched.isNotEmpty()) {
+                Column(Modifier.fillMaxSize().overhanging(chrome).verticalScroll(rememberScrollState()).padding(start = chrome.contentPadding, end = chrome.contentPadding + chrome.overhang, bottom = 32.dp)) {
+                    BnSectionHeader(
+                        stringResource(R.string.search_recent),
+                        Modifier.toPaneEnd(chrome, MaxWidth).padding(top = 4.dp, bottom = 4.dp).heightIn(min = 48.dp),
+                        action = { QuietLink(stringResource(R.string.search_recent_clear), onClearRecents) },
                     )
+                    ShortListGroup(searched, key = { it }, Modifier.toPaneEnd(chrome, MaxWidth)) { recent ->
+                        BnListRow(
+                            headline = recent,
+                            icon = R.drawable.ms_history,
+                            onClick = { onRecent(recent) },
+                            trailing = {
+                                BnIconButton(
+                                    R.drawable.ms_close,
+                                    stringResource(R.string.search_recent_remove),
+                                    { onRemoveRecent(recent) },
+                                    tint = scheme.onSurfaceVariant,
+                                    size = 40.dp,
+                                    iconSize = 18.dp,
+                                )
+                            },
+                        )
+                    }
                 }
+            } else if (!hint) {
+                PaneEmptyState(
+                    icon = R.drawable.ms_search,
+                    title = stringResource(R.string.search_idle_title),
+                    message = stringResource(R.string.search_idle_text),
+                )
             }
-        } else if (!hint) {
-            PaneEmptyState(
-                icon = R.drawable.ms_search,
-                title = stringResource(R.string.search_idle_title),
-                message = stringResource(R.string.search_idle_text),
-            )
         }
     }
 }
@@ -345,6 +298,7 @@ private fun ModelHint(status: HwrModelStatus, onDownload: () -> Unit, modifier: 
     BnListGroup(modifier) {
         BnListRow(
             headline = stringResource(R.string.search_model_title),
+            headlineMaxLines = 2,
             supporting = stringResource(
                 when (status) {
                     HwrModelStatus.DOWNLOADING -> R.string.search_model_downloading
@@ -352,6 +306,7 @@ private fun ModelHint(status: HwrModelStatus, onDownload: () -> Unit, modifier: 
                     else -> R.string.search_model_text
                 },
             ),
+            supportingMaxLines = Int.MAX_VALUE,
             icon = R.drawable.ms_draw,
             trailing = {
                 if (status == HwrModelStatus.DOWNLOADING) {
@@ -404,7 +359,8 @@ private fun GroupCard(group: SearchGroup, folderName: String?, onOpen: (String, 
     val doc = group.document
     var showAll by rememberSaveable(doc.id) { mutableStateOf(false) }
     val hits = if (showAll) group.hits else group.hits.take(COLLAPSED_HITS)
-    BnListGroup(modifier) {
+    // The rest of the hits comes to light as the card grows.
+    BnListGroup(modifier.clip(RoundedCornerShape(20.dp)).animateContentSize(MaterialTheme.motionScheme.slowEffectsSpec())) {
         // The document itself; opens at its last position.
         Row(
             Modifier

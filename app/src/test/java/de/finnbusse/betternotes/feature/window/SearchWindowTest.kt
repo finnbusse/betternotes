@@ -37,12 +37,15 @@ internal class SearchWindowTest : WindowWalk() {
     private fun search(name: String, dark: Boolean = true, fontScale: Float = 1f) {
         library.fill()
         walk(name, "search", dark, fontScale) {
+            fun height(title: Int) = nodes(said(title)).first().boundsInRoot.top
+            var middle = 0f
             fun open() {
                 closeAll()
                 hand(start(MainActivity.ACTION_SEARCH))
             }
             part("before anything was typed", ::open) {
                 keep(200, "search")
+                middle = height(R.string.search_idle_title)
                 keyboard(340)
                 keep(201, "search_with_keyboard")
                 keyboard(0)
@@ -69,6 +72,8 @@ internal class SearchWindowTest : WindowWalk() {
                 type("Photosynthese", replace = true)
                 await(R.string.search_none_title)
                 keep(206, "search_nothing")
+                // One line of text less, so a little lower.
+                assertEquals("both stand in the middle of the pane", middle, height(R.string.search_none_title), activity.dp(24f))
             }
             part("what was searched before", ::open) {
                 if (isThere(R.string.search_clear)) tap(R.string.search_clear)
