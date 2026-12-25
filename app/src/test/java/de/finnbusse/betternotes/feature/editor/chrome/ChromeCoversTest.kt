@@ -10,6 +10,7 @@ import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
@@ -19,6 +20,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -26,8 +28,13 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.v2.runAndroidComposeUiTest
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.core.engine.NativeEngine
@@ -39,7 +46,9 @@ import de.finnbusse.betternotes.core.ui.components.LocalCanvasCovers
 import de.finnbusse.betternotes.core.ui.components.coversCanvas
 import de.finnbusse.betternotes.feature.editor.EditorScaffold
 import de.finnbusse.betternotes.feature.editor.SelectionInfo
+import de.finnbusse.betternotes.feature.editor.SplitHost
 import de.finnbusse.betternotes.feature.editor.SplitPanes
+import de.finnbusse.betternotes.feature.editor.SplitScene
 import de.finnbusse.betternotes.feature.editor.SplitSide
 import de.finnbusse.betternotes.feature.editor.SplitViewState
 import de.finnbusse.betternotes.feature.editor.SplitWish
@@ -229,6 +238,63 @@ class ChromeCoversTest {
             check("the last goes", SplitViewState("other")) { closeSide(SplitSide.END, "own") }
             check("they change places", SplitViewState("other")) { swap() }
             check("one asks for a notebook", SplitViewState("other")) { choose(SplitSide.END) }
+            for (split in listOf(SplitViewState(), SplitViewState("other"))) {
+                check("a tab is held over a half, split ${split.isSplit}", split) { offer("third", SplitSide.START, "own") }
+            }
+            check("one of them is held over the other half", SplitViewState("other")) { offer("own", SplitSide.END, "own") }
+        }
+    }
+
+    /** In the strip, out of it, as a card, on its way home and on its way into something large. */
+    @Test
+    fun aLiftedTab() {
+        for (dark in listOf(false, true)) for (goal in listOf(DpSize(120.dp, 44.dp), DpSize(800.dp, 560.dp))) {
+            val lift = TabLiftState()
+            val spot = TabSpot()
+            assertCovered("a tab on its way to $goal", EditorFixture(), dark, leaves = { lift.letGo(Offset.Zero) }, frames = 24) {
+                Box(Modifier.fillMaxSize().background(paper))
+                Box { Box(Modifier.offset(200.dp, 22.dp).size(goal).onGloballyPositioned { spot.at = it }) }
+                LaunchedEffect(Unit) {
+                    lift.take(LiftedTab("tab", "tab", "Mechanik", active = true, coverColor = 1, spot), Offset(240f, 44f))
+                    for (y in 44..520 step 14) {
+                        lift.moveTo(Offset(240f + y, y.toFloat())) {}
+                        withFrameNanos {}
+                    }
+                }
+                LiftedTabLayer(lift)
+            }
+        }
+    }
+
+    /** The bars with two notebooks: their capsule, the names beside the page numbers, the menus. */
+    @Test
+    fun theChromeOfTwoNotebooks() {
+        for (axis in Orientation.entries) for (dark in listOf(false, true)) {
+            val fixture = EditorFixture()
+            val own = fixture.document.id
+            val state = EditorChromeState().apply { dividerBounds = Rect(624f, 364f, 656f, 436f) }
+            val split = SplitViewState("other")
+            assertCovered("two notebooks, $axis", fixture, dark, leaves = { state.popover = null }, frames = 40) {
+                val desk = rememberSplitDesk()
+                val density = LocalDensity.current
+                val scene = remember { SplitScene().next(SplitWish.of(own, split, axis)).also { scene -> scene.papers.forEach { it.controller = fixture.controller(Tool.PEN) } } }
+                SideEffect {
+                    desk.onWindow(IntSize(1280, 800), density, LayoutDirection.Ltr)
+                    desk.show(scene, 0.5f)
+                }
+                val host = SplitHost(split, axis, own, desk, scene, remember { SplitChooserState() }, remember { TabLiftState() }) {}
+                EditorScaffold(
+                    docId = own,
+                    controller = remember { fixture.controller(Tool.PEN) },
+                    onBack = {},
+                    onSwitchDocument = {},
+                    chrome = state,
+                    dockState = remember { ToolbarDockState(ToolbarAnchor.BOTTOM) },
+                    split = host,
+                    canvas = { modifier, _ -> Box(modifier.background(paper)) },
+                )
+                LaunchedEffect(Unit) { state.popover = ChromePopover.Divider(byKey = false) }
+            }
         }
     }
 
