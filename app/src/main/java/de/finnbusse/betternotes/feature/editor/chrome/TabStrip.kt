@@ -292,6 +292,7 @@ private fun TabChip(
     val spot = remember { TabSpot() }
     val isAway = lift?.isAway(entry.key) == true
     val well = ChromeDefaults.wellColor
+    val bar = BnTheme.floating
     val ground = animateColorAsState(
         when {
             isAway -> well
@@ -347,7 +348,11 @@ private fun TabChip(
                     topEnd = end.value.coerceAtLeast(0.dp), bottomEnd = end.value.coerceAtLeast(0.dp),
                 )
             }
-            .drawBehind { drawRect(ground.value) }
+            .drawBehind {
+                // Tabs that pass each other cover one another: never two names on top of each other.
+                drawRect(bar)
+                drawRect(ground.value)
+            }
             .semantics {
                 if (stateText != null) {
                     selected = active
