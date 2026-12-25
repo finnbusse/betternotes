@@ -122,6 +122,24 @@ class SliderRangeTest {
     }
 
     @Test
+    fun noValueGoesBeyondTheLargestOne() {
+        for (sign in listOf(1, -1)) {
+            val most = Exact(sign * Exact.MOST.parts)
+            val line = SliderLine(-3, 3).typed(most) { _, _ -> true }
+            assertTrue("the line itself goes on: $line", (if (sign > 0) line.high else line.low).parts * sign > Exact.MOST.parts)
+            assertEquals(most, line.counted(most, sign, isWhole = false))
+            assertEquals(most, line.counted(Exact.of(sign * 9000), sign * 400, isWhole = false))
+            val pull = KnobPull(most, line, isWhole = false, tickDp = 48f, startMs = 0) { _, _ -> true }
+            var ms = 0L
+            val felt = (1..200).map { pull.move(sign * 6f * it, ms.also { ms += 8 }) }
+            assertEquals(most, pull.value)
+            assertEquals("said once", 1, felt.count { it == KnobEvent.REJECT })
+            assertTrue("the knob stays there", pull.position * line.tick.parts * sign <= Exact.MOST.parts + 1)
+            assertEquals(most, pull.release(ms).value)
+        }
+    }
+
+    @Test
     fun countingGoesFromStepToStepAndEndsWithTheLine() {
         val line = SliderLine(-3, 3)
         assertEquals(exact("1,1"), line.counted(Exact.of(1), 1, false))
@@ -308,7 +326,9 @@ class SliderRangeTest {
             val hand = Hand("0", line)
             for (goal in listOf(1.37f, -2.2f, 0.61f, 2.94f)) {
                 hand.to(goal, speed = 90f)
-                assertEquals(tick, 0, hand.pull.value.parts % line.step(false).parts)
+                // the largest value there is ends the row wherever the steps lie
+                val isEnd = kotlin.math.abs(hand.pull.value.parts) == Exact.MOST.parts
+                assertTrue(tick, isEnd || hand.pull.value.parts % line.step(false).parts == 0)
                 assertTrue(tick, hand.pull.value in line)
             }
         }

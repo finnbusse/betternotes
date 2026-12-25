@@ -132,7 +132,10 @@ internal class GraphMemo(
             val flags = words.last()
             val place = if (words.size > PLACELESS) SliderPlace(words[6].toFloat(), words[7].toFloat(), 'h' in flags) else null
             val tick = Exact(words[5].toBigDecimal().movePointRight(Exact.DECIMALS).intValueExact())
-            return Letter(words[1].single(), Exact.read(words[2])!!, SliderLine(words[3].toInt(), words[4].toInt(), tick), place, 'y' in flags)
+            // one value that is too large must not cost the whole graph
+            val most = Exact.MOST.value.toBigDecimal()
+            val value = words[2].toBigDecimal().coerceIn(-most, most)
+            return Letter(words[1].single(), Exact.read(value.toPlainString())!!, SliderLine(words[3].toInt(), words[4].toInt(), tick), place, 'y' in flags)
         }
     }
 }

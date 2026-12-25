@@ -103,12 +103,12 @@ internal data class SliderLine(val from: Int, val to: Int, val tick: Exact = Exa
 
     operator fun contains(value: Exact) = value in low..high
 
-    /** [value] with [steps] steps more, or fewer; from between two of them to the next. It ends where the line does. */
+    /** [value] with [steps] steps more, or fewer; from between two of them to the next. It ends where the line does, and no value is larger than [Exact.MOST]. */
     fun counted(value: Exact, steps: Int, isWhole: Boolean): Exact {
         if (steps == 0) return value
         val step = step(isWhole).parts
         val from = if (steps > 0) Math.floorDiv(value.parts, step) else -Math.floorDiv(-value.parts, step)
-        val ends = min(low.parts, value.parts)..max(high.parts, value.parts)
+        val ends = max(min(low.parts, value.parts), -Exact.MOST.parts)..min(max(high.parts, value.parts), Exact.MOST.parts)
         return Exact(((from + steps.toLong()) * step).coerceIn(ends.first.toLong(), ends.last.toLong()).toInt())
     }
 
@@ -257,7 +257,8 @@ internal class KnobPull(
         val before = line
         val valueBefore = value
         val rejected = end(ms)
-        val at = ticks().coerceIn(line.from.toFloat(), line.to.toFloat())
+        val most = Exact.MOST.parts.toFloat() / line.tick.parts
+        val at = ticks().coerceIn(max(line.from.toFloat(), -most), min(line.to.toFloat(), most))
         val step = line.step(isWhole)
         if (abs(dp / tickDp) * line.tick.parts > step.parts) hasLeft = true
         val isSlow = speed(ms) < HOLDS_BELOW
@@ -291,12 +292,14 @@ internal class KnobPull(
                 return false
             }
             val longer = if (right) line.copy(to = line.to + 1) else line.copy(from = line.from - 1)
-            if (longer.ticks <= SliderLine.MOST_TICKS && room(longer.from + zero, longer.to + zero)) {
+            // there is no value to go on to
+            val isMost = (if (right) line.high else Exact(-line.low.parts)) >= Exact.MOST
+            if (!isMost && longer.ticks <= SliderLine.MOST_TICKS && room(longer.from + zero, longer.to + zero)) {
                 line = longer
                 if (right) grownRight++ else grownLeft++
                 continue
             }
-            val isLast = if (right) line.from == 0 else line.to == 0
+            val isLast = isMost || if (right) line.from == 0 else line.to == 0
             if (isLast) {
                 if (hasRejected || beyondMs >= 0 && ms - beyondMs < MOVES_ON_MS) return false
                 hasRejected = true
@@ -321,7 +324,7 @@ internal class KnobPull(
             part <= HOLDS || part >= 1 - HOLDS -> if (isSlow) part.roundToInt() * steps else (part * steps).roundToInt()
             else -> 1 + ((part - HOLDS) / (1 - 2 * HOLDS) * (steps - 1)).toInt().coerceAtMost(steps - 2)
         }
-        return Exact((whole.toInt() * steps + n) * step.parts)
+        return Exact((whole.toInt() * steps + n) * step.parts).coerceIn(Exact(-Exact.MOST.parts), Exact.MOST)
     }
 
     private fun speed(ms: Long): Float {
