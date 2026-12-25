@@ -1,10 +1,14 @@
 package de.finnbusse.betternotes.feature.editor.graph
 
+import androidx.activity.BackEventCompat
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -424,5 +428,65 @@ class FormulaKeyboardTest {
         ui.runOnUiThread { ui.activity!!.onBackPressedDispatcher.onBackPressed() }
         rest()
         assertEquals(1, cancelled)
+    }
+
+    /** The surface leans after the finger a little, so one sees what letting go will do. */
+    @Test
+    fun theBackGesturePullsItDownALittleAndLetGoItComesBack() = withKeyboard(session = testSession().press("x²")) {
+        val back = ui.activity!!.onBackPressedDispatcher
+        fun event(p: Float) = BackEventCompat(p * 200f, 400f, p, BackEventCompat.EDGE_LEFT)
+        val home = bounds("7").top
+        ui.runOnUiThread { back.dispatchOnBackStarted(event(0f)) }
+        var last = home
+        for (i in 1..4) {
+            ui.runOnUiThread { back.dispatchOnBackProgressed(event(i / 4f)) }
+            ui.waitForIdle()
+            assertTrue(bounds("7").top > last)
+            last = bounds("7").top
+        }
+        assertEquals(24f * ui.density.density, last - home, 1f)
+        ui.runOnUiThread { back.dispatchOnBackCancelled() }
+        rest()
+        assertEquals(home, bounds("7").top, .5f)
+        assertEquals(0, cancelled)
+    }
+
+    /** Under "Einheiten" Back only leads to the formulas, so there is nothing to lean for. */
+    @Test
+    fun aStepInsideDoesNotPullItDown() = withKeyboard(session = testSession().press("x²").apply { openUnits() }) {
+        val back = ui.activity!!.onBackPressedDispatcher
+        val home = bounds("7").top
+        ui.runOnUiThread {
+            back.dispatchOnBackStarted(BackEventCompat(0f, 400f, 0f, BackEventCompat.EDGE_LEFT))
+            back.dispatchOnBackProgressed(BackEventCompat(100f, 400f, .8f, BackEventCompat.EDGE_LEFT))
+        }
+        ui.waitForIdle()
+        assertEquals(home, bounds("7").top, .5f)
+        ui.runOnUiThread { back.dispatchOnBackCancelled() }
+    }
+
+    @Test
+    fun aLongLineRollsWithTheCursorInView() = withKeyboard {
+        val long = List(24) { "x +" }.joinToString(" ") + " 1"
+        session!!.press(long)
+        rest()
+        val signs = session!!.f.formula.signs.size
+        val field = ui.onAllNodes(hasContentDescription("f von x gleich", substring = true))[0].fetchSemanticsNode().boundsInRoot
+        fun tapAt(x: Float) {
+            ui.onRoot().performTouchInput {
+                down(Offset(x, field.center.y))
+                up()
+            }
+            rest()
+        }
+        tapAt(field.right - 30f)
+        assertTrue("the end is in view: ${session!!.f.formula.cursor} of $signs", session!!.f.formula.cursor >= signs - 1)
+        tapAt(field.left + field.width * .3f)
+        val near = session!!.f.formula.cursor
+        assertTrue("the beginning is not: $near of $signs", near in signs / 4..signs * 3 / 4)
+        repeat(signs) { session!!.moveCursor(-1) }
+        rest()
+        tapAt(field.left + field.width * .3f)
+        assertTrue("now it is: ${session!!.f.formula.cursor}", session!!.f.formula.cursor < near)
     }
 }

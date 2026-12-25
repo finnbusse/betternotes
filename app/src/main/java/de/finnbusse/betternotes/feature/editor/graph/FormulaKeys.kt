@@ -170,6 +170,7 @@ private class KeyFaces(
     private val formulas: FormulaType,
     private val size: Float,
     private val done: Float,
+    small: Float,
     private val decimal: Char,
     private val words: Map<Cap, String>,
 ) {
@@ -223,8 +224,8 @@ private class KeyFaces(
         return row(base, line, formulas.glyph("x", FormulaType.Face.ITALIC, px(dp)), line)
     }
 
-    /** The small one, its base line from the upper edge of its line. */
-    val corner = bar(CORNER, px(CORNER_BASE))
+    /** The small one, its base line from the upper edge of its line; smaller still on very narrow caps. */
+    val corner = bar(CORNER * small, px(CORNER_BASE))
 
     private fun row(base: Float, vararg glyphs: FormulaType.Glyph): List<Piece> {
         var x = -glyphs.sumOf { it.advance.toDouble() }.toFloat() / 2
@@ -347,7 +348,7 @@ internal fun FormulaKeys(
     val words = mapOf(Cap.Cancel to stringResource(R.string.action_cancel), Cap.Done to stringResource(R.string.action_done))
     val faces = remember(form, cap, formulas, measurer, session.decimal, words) {
         val scale = form.faces(lines)
-        KeyFaces(measurer, density, formulas, scale, scale / form.words * form.done, session.decimal, words)
+        KeyFaces(measurer, density, formulas, scale, scale / form.words * form.done, minOf(1f, form.capWidth / 44.dp), session.decimal, words)
     }
     val corner = form.corner(lines)
     val backspace = painterResource(R.drawable.ms_backspace)
@@ -512,8 +513,11 @@ private fun DrawScope.drawCap(
             with(backspace) { draw(Size(icon, icon), seen, ColorFilter.tint(colors.ink)) }
         }
         Cap.Write(GraphKey.OPEN) -> if (form.block == KeyBlock.NARROW) {
-            // its first piece begins half its width before the middle
-            draw(faces.corner, at.right - 7.dp.toPx() + faces.corner[0].x, at.top.toFloat(), colors.soft, if (session.can(GraphKey.BAR)) 1f else OFF)
+            // the first piece of a face begins half its width before the middle
+            val half = -faces.corner[0].x
+            val bracket = -faces.of(cap, at.height.toFloat(), letter)[0].x
+            val x = maxOf(at.right - 7.dp.toPx() - half, middle + bracket + .7f.dp.toPx() + half)
+            draw(faces.corner, x, at.top.toFloat(), colors.soft, if (session.can(GraphKey.BAR)) 1f else OFF)
         }
         else -> Unit
     }

@@ -4,6 +4,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -203,6 +204,19 @@ class FormulaKeyboardScreenshotTest {
             }) { press("x² +") }
             shot(name + "c", dark) { press("x²").addTangent(f) }
             shot(name + "d", dark) { press("x² −") }
+        }
+    }
+
+    /** Windows between those of the design, the last ones with type of 200 %. */
+    @Test
+    @Config(qualifiers = "de-w1300dp-h960dp-land-hdpi")
+    fun windowsInBetween() {
+        val write: GraphSession.() -> Unit = { press("x² + 4 0") }
+        for ((name, size, type) in listOf(
+            Triple("a", DpSize(320.dp, 640.dp), 1f), Triple("b", DpSize(640.dp, 360.dp), 1f), Triple("c", DpSize(700.dp, 500.dp), 1f), Triple("d", DpSize(900.dp, 600.dp), 1f),
+            Triple("e", DpSize(320.dp, 640.dp), 2f), Triple("f", DpSize(640.dp, 360.dp), 2f), Triple("g", DpSize(700.dp, 500.dp), 2f), Triple("h", DpSize(900.dp, 600.dp), 2f),
+        )) {
+            withKeyboard(testSession().apply(write), typeScale = type, window = size) { picture("between_$name") }
         }
     }
 
