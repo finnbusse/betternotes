@@ -149,6 +149,15 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
     /** Something on the page is being written, pointed at or dragged: the page stands still under it. */
     val needsStillPage: Boolean get() = isBusy || classifier.isClaimed
 
+    /** What touches the canvas just now is rather a hand than a fingertip: too broad, or not alone. */
+    val isHand: Boolean get() {
+        if (classifier.contacts > 1) return true
+        val e = event ?: return false
+        val most = HAND_MM * DP_PER_MM * c.density
+        for (i in 0 until e.pointerCount) if (e.getTouchMajor(i) > most) return true
+        return false
+    }
+
     /** "Pull for a new page" at the end of the document. */
     internal val pull = PagePull(c)
 
@@ -1261,6 +1270,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
     /** The pen hovers at ([x], [y]): the canvas is drawn again only when that changes a cursor one can see. */
     fun hover(x: Float, y: Float, kind: PointerKind, button: Boolean) {
         classifier.hover(SystemClock.uptimeMillis())
+        c.knobs.onPenNear()
         val tool = c.toolFor(kind, button)
         val visible = tool == Tool.PEN || tool == Tool.HIGHLIGHTER || tool == Tool.ERASER || tool == Tool.SHAPE
         if (visible == hoverVisible) {
@@ -1574,6 +1584,9 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
 
         /** Shorter ways of a hovering pen are not seen. */
         const val HOVER_STEP_PX = 0.5f
+
+        /** A contact that is broader than this (mm) is no fingertip. */
+        private const val HAND_MM = 14f
 
         /** So many samples of the eraser go to the engine at once. */
         private const val ERASE_SAMPLES = 64

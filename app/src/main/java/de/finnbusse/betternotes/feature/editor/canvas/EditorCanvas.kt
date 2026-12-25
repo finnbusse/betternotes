@@ -35,6 +35,8 @@ import de.finnbusse.betternotes.feature.editor.EditorController
 import de.finnbusse.betternotes.feature.editor.chrome.MakeRoomGrip
 import de.finnbusse.betternotes.feature.editor.chrome.MeasurePillHost
 import de.finnbusse.betternotes.feature.editor.chrome.SetSquareNode
+import de.finnbusse.betternotes.feature.editor.graph.KnobBack
+import de.finnbusse.betternotes.feature.editor.graph.KnobHandles
 import de.finnbusse.betternotes.feature.editor.graph.PlotHandles
 
 /**
@@ -147,6 +149,8 @@ fun EditorCanvas(
             MakeRoomGrip(canvas.makeRoom.grip)
             if (!canvas.readOnly) SetSquareNode(canvas.setSquare)
             canvas.graphs.guest?.let { PlotHandles(it) }
+            if (!canvas.readOnly) KnobHandles(canvas.knobs.nodes)
+            KnobBack(canvas.knobs)
             MeasurePillHost(canvas.pill, canvas::pillObstacles)
         }
     }
