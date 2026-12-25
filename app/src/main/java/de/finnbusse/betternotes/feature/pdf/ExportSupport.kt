@@ -40,7 +40,7 @@ internal object ExportSupport {
     const val INFINITE_MARGIN = 24f
     const val DEFAULT_INFINITE_WIDTH = 800f
     const val DEFAULT_INFINITE_HEIGHT = 600f
-    private const val MAX_NAME_LENGTH = 80
+    const val MAX_NAME_LENGTH = 80
 
     private val urlPattern = Regex("""(?i)\b(?:https?://|www\.)[^\s<>"'{}|\\^`]+""")
     private const val TRAILING = ".,;:!?)]}>*'\""

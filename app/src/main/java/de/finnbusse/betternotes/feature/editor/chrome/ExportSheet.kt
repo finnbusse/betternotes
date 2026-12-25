@@ -13,8 +13,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
@@ -33,15 +31,12 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.app.LocalAppContainer
 import de.finnbusse.betternotes.core.ui.StepContent
 import de.finnbusse.betternotes.core.ui.components.BnIconButton
 import de.finnbusse.betternotes.core.ui.components.BnSectionHeader
-import de.finnbusse.betternotes.core.ui.components.BnTextField
 import de.finnbusse.betternotes.feature.pdf.ExportFormat
 import de.finnbusse.betternotes.feature.pdf.ExportRequest
 import de.finnbusse.betternotes.feature.pdf.ExportResult
@@ -49,7 +44,6 @@ import de.finnbusse.betternotes.feature.pdf.ExportSupport
 import de.finnbusse.betternotes.feature.pdf.TodaysPages
 import de.finnbusse.betternotes.feature.pdf.printPdf
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** What happens with the exported file. */
@@ -83,10 +77,11 @@ internal fun exportPageIds(range: ExportRange, currentPageId: String?, selection
 }
 
 /**
- * Export & share: format, page range, paper and name, and in the same row what is to happen with
- * it: print, "Save as…" or "Share". What was marked is what is meant, else what was written today,
- * else everything. A wavy progress indicator bridges the work, then the system's dialog opens.
- * Failures end in a friendly message with a way back.
+ * Export & share: format, page range and paper, and in the same row what is to happen with it:
+ * print, "Save as…" or "Share". What was marked is what is meant, else everything; the pages of
+ * today are a choice when there are some and they are not all. The file is called like the notebook,
+ * and with the date when it holds the pages of today. A wavy progress indicator bridges the work,
+ * then the system's dialog opens. Failures end in a friendly message with a way back.
  */
 @Composable
 internal fun ExportSheet(
@@ -104,34 +99,21 @@ internal fun ExportSheet(
     val scope = rememberCoroutineScope()
     var stage by remember { mutableStateOf<ExportStage>(ExportStage.Options) }
     var format by remember { mutableStateOf(ExportFormat.PDF) }
-    /** Pages written on today. Offered when nothing was marked and that says more than "all". */
+    var range by remember { mutableStateOf(if (selection.isNullOrEmpty()) ExportRange.ALL else ExportRange.SELECTION) }
+    /** Pages written on today, once they are found; none when that says no more than another choice. */
     var today by remember { mutableStateOf(emptyList<String>()) }
-    // The sheet comes with this chosen. An answer that comes later adds the choice and changes nothing that is chosen.
-    var range by remember { mutableStateOf(if (selection.isNullOrEmpty()) null else ExportRange.SELECTION) }
     LaunchedEffect(docId) {
         if (!selection.isNullOrEmpty()) return@LaunchedEffect
-        val written = try {
+        today = try {
             TodaysPages.of(app, docId).takeIf { it.size < pageCount }.orEmpty()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             emptyList()
         }
-        today = written
-        if (range == null) range = if (written.isEmpty()) ExportRange.ALL else ExportRange.TODAY
     }
-    LaunchedEffect(Unit) {
-        delay(WAIT_MS)
-        if (range == null) range = ExportRange.ALL
-    }
-    val chosen = range ?: return
     val locale = LocalConfiguration.current.locales[0]
-    val suggestion = remember(title, chosen, locale) { title.ifBlank { "BetterNotes" }.let { if (chosen == ExportRange.TODAY) TodaysPages.name(it, locale) else it } }
-    var field by remember { mutableStateOf(TextFieldValue()) }
-    /** The name in the field is one the user has typed, and does not follow the pages any more. */
-    var isTyped by remember { mutableStateOf(false) }
-    val shownName = if (isTyped || field.text == suggestion) field else TextFieldValue(suggestion, TextRange(suggestion.length))
-    val name = shownName.text.trim().ifEmpty { suggestion }
+    val name = title.ifBlank { "BetterNotes" }.let { if (range == ExportRange.TODAY) TodaysPages.name(it, locale) else it }
     var includePaper by remember { mutableStateOf(true) }
     /** The file that waits for a place chosen in the system's picker. */
     var toSave by remember { mutableStateOf<ExportResult.Success?>(null) }
@@ -169,7 +151,7 @@ internal fun ExportSheet(
         scope.launch {
             stage = ExportStage.Running(0f)
             // Printing always goes through a PDF, whatever format is chosen for sharing.
-            val request = ExportRequest(docId, exportPageIds(chosen, currentPageId, selection, today), if (target == ExportTarget.PRINT) ExportFormat.PDF else format, includePaper, name)
+            val request = ExportRequest(docId, exportPageIds(range, currentPageId, selection, today), if (target == ExportTarget.PRINT) ExportFormat.PDF else format, includePaper, name)
             when (val result = runCatching { app.exporter.export(request) { stage = ExportStage.Running(it) } }.getOrNull()) {
                 is ExportResult.Success -> when (target) {
                     ExportTarget.SHARE -> try {
@@ -191,7 +173,7 @@ internal fun ExportSheet(
             stage = stage,
             format = format,
             onFormat = { format = it },
-            range = chosen,
+            range = range,
             onRange = { range = it },
             includePaper = includePaper,
             onIncludePaper = { includePaper = it },
@@ -203,18 +185,9 @@ internal fun ExportSheet(
             onRetry = { stage = ExportStage.Options },
             onClose = onDismiss,
             todayCount = today.size,
-            name = shownName,
-            onName = {
-                if (it.text != shownName.text) isTyped = true
-                field = it
-            },
-            suggestion = suggestion,
         )
     }
 }
-
-/** So long the sheet waits to know what was written today. */
-private const val WAIT_MS = 300L
 
 @Composable
 internal fun ExportContent(
@@ -236,51 +209,41 @@ internal fun ExportContent(
     modifier: Modifier = Modifier,
     /** Pages written on today, if that is a choice; else 0. */
     todayCount: Int = 0,
-    name: TextFieldValue = TextFieldValue(),
-    onName: (TextFieldValue) -> Unit = {},
-    /** The name when none is typed. */
-    suggestion: String = "",
 ) {
     Column(modifier) {
         SheetHeader(stringResource(R.string.action_share))
-        StepContent(stage, Modifier.weight(1f, fill = false), depth = ExportStage::depth, contentKey = { it::class }, sized = true) { current ->
+        StepContent(stage, depth = ExportStage::depth, contentKey = { it::class }, sized = true) { current ->
             Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 24.dp)) {
                 when (current) {
                     ExportStage.Options -> {
-                        // With the keyboard there is not room for all of it; what is to be done stays in sight.
-                        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
-                            BnSectionHeader(stringResource(R.string.editor_export_format))
-                            ConnectedChoice(
-                                choices = listOf(
-                                    Choice(ExportFormat.PDF, stringResource(R.string.editor_export_pdf), R.drawable.ms_picture_as_pdf),
-                                    Choice(ExportFormat.PNG, stringResource(R.string.editor_export_png), R.drawable.ms_image),
-                                ),
-                                selected = format,
-                                onSelect = onFormat,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                            Spacer(Modifier.height(12.dp))
-                            BnSectionHeader(stringResource(R.string.editor_export_pages))
-                            val ranges = buildList {
-                                add(Choice(ExportRange.ALL, pluralStringResource(R.plurals.editor_export_all, pageCount, pageCount)))
-                                add(Choice(ExportRange.CURRENT, stringResource(R.string.editor_export_current)))
-                                if (todayCount > 0) add(Choice(ExportRange.TODAY, stringResource(R.string.editor_export_today, todayCount)))
-                                if (selectionCount > 0) {
-                                    add(Choice(ExportRange.SELECTION, pluralStringResource(R.plurals.editor_export_selection, selectionCount, selectionCount)))
-                                }
+                        BnSectionHeader(stringResource(R.string.editor_export_format))
+                        ConnectedChoice(
+                            choices = listOf(
+                                Choice(ExportFormat.PDF, stringResource(R.string.editor_export_pdf), R.drawable.ms_picture_as_pdf),
+                                Choice(ExportFormat.PNG, stringResource(R.string.editor_export_png), R.drawable.ms_image),
+                            ),
+                            selected = format,
+                            onSelect = onFormat,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        BnSectionHeader(stringResource(R.string.editor_export_pages))
+                        val ranges = buildList {
+                            add(Choice(ExportRange.ALL, pluralStringResource(R.plurals.editor_export_all, pageCount, pageCount)))
+                            add(Choice(ExportRange.CURRENT, stringResource(R.string.editor_export_current)))
+                            if (todayCount > 0) add(Choice(ExportRange.TODAY, stringResource(R.string.editor_export_today, todayCount)))
+                            if (selectionCount > 0) {
+                                add(Choice(ExportRange.SELECTION, pluralStringResource(R.plurals.editor_export_selection, selectionCount, selectionCount)))
                             }
-                            ConnectedChoice(ranges, range, onRange, Modifier.fillMaxWidth())
-                            Spacer(Modifier.height(12.dp))
-                            SwitchRow(
-                                title = stringResource(R.string.editor_export_paper),
-                                supporting = stringResource(R.string.editor_export_paper_hint),
-                                checked = includePaper,
-                                onCheckedChange = onIncludePaper,
-                            )
-                            Spacer(Modifier.height(12.dp))
-                            BnSectionHeader(stringResource(R.string.library_field_name))
-                            BnTextField(name, onName, placeholder = suggestion)
                         }
+                        ConnectedChoice(ranges, range, onRange, Modifier.fillMaxWidth())
+                        Spacer(Modifier.height(12.dp))
+                        SwitchRow(
+                            title = stringResource(R.string.editor_export_paper),
+                            supporting = stringResource(R.string.editor_export_paper_hint),
+                            checked = includePaper,
+                            onCheckedChange = onIncludePaper,
+                        )
                         Spacer(Modifier.height(16.dp))
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             // The icon, not its touch area, stands on the edge of the text above.

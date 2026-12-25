@@ -212,9 +212,10 @@ Pressed states morph their shape (comes with the `shapes` parameters of the Mate
   a text box does nothing else; the pen writes at once.
 - Everything that lies over the page keeps its distance by one shared value (`topReserved`).
 - The page panel opens as a strip and grows to a grid on demand.
-- The export sheet comes with the answer: what was marked, else the pages of today ("Heute (3)", only
-  when these are not all), and a name one would write on the sheet ("Analysis II 23.12."). "Teilen" is
-  the one filled button and leads to the share menu without a step in between.
+- The export sheet comes with what was marked, else with all pages. "Heute (3)" is one more choice,
+  and only there when these are not all. The file makes its own name, one that would be written on a
+  sheet: "Analysis II", and for the pages of today "Analysis II 23.12.". "Teilen" is the one filled
+  button and leads to the share menu without a step in between.
 - Black paper on the dark backdrop has a hairline edge (`CanvasColors.pageEdge`); there a shadow
   shows nothing.
 - What lies on the paper (glass, handles, dashed lines) follows the paper, what floats above it (pill,

@@ -21,7 +21,7 @@ Rust ink engine.
 - **PDF**: import, annotate, tappable links, export that keeps the original pages, links and
   outline and adds ink as vectors; PNG export.
 - **In class**: a worksheet or a photo shared from another app lies behind the page that was open
-  with one tap, and the pages written today are handed in as a PDF under a name of their own.
+  with one tap, and the pages of today can be shared alone, with the date in the name of the file.
 - **Images, stickers, emoji and rich text boxes** (sticky notes, lists, formatting); scan
   worksheets with the camera straight into the notebook.
 - **Audio notes** recorded in the background; ink is linked to the recording by time.

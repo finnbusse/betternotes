@@ -1,19 +1,17 @@
 package de.finnbusse.betternotes.feature.editor.chrome
 
 import android.app.Application
+import android.content.ComponentName
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasSetTextAction
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTextClearance
-import androidx.compose.ui.test.performTextInput
 import androidx.core.content.FileProvider
 import androidx.core.content.IntentCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -28,6 +26,7 @@ import de.finnbusse.betternotes.feature.pdf.ExportFormat
 import de.finnbusse.betternotes.feature.pdf.ExportRequest
 import de.finnbusse.betternotes.feature.pdf.ExportResult
 import de.finnbusse.betternotes.feature.pdf.ExportSupport
+import de.finnbusse.betternotes.feature.share.ShareActivity
 import de.finnbusse.betternotes.testing.RealInk
 import de.finnbusse.betternotes.testing.TestApp
 import de.finnbusse.betternotes.testing.testContainer
@@ -48,7 +47,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** Handing in: the pages of today under a name of their own with one tap. */
+/** Sharing pages: which ones are offered, which are meant, and what the file is called. */
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(qualifiers = "de-w800dp-h1280dp-port-mdpi")
@@ -101,10 +100,9 @@ class ExportSheetTest {
         compose.waitFor("the sheet") { compose.onAllNodesWithText("Teilen").fetchSemanticsNodes().size == 2 }
     }
 
-    private fun name() = compose.onNode(hasSetTextAction())
+    private var chooser: Intent? = null
 
     private fun shared(): File {
-        var chooser: Intent? = null
         compose.waitFor("the share menu") { shadowOf(compose.activity.application as Application).nextStartedActivity?.also { chooser = it } != null }
         assertEquals(Intent.ACTION_CHOOSER, chooser!!.action)
         val send = IntentCompat.getParcelableExtra(chooser!!, Intent.EXTRA_INTENT, Intent::class.java)!!
@@ -114,12 +112,16 @@ class ExportSheetTest {
 
     private fun share() = compose.onAllNodesWithText("Teilen")[1].performClick()
 
+    /** They are there to be chosen; what is shared without a choice is everything, as ever. */
     @Test
-    fun thePagesOfTodayAreSharedWithOneTap() {
+    fun thePagesOfTodayAreOfferedAndCarryTheDate() {
         write(1, 3)
         open()
-        compose.onNodeWithText("Heute (2)").assertIsOn()
-        assertTrue(compose.onAllNodes(hasSetTextAction() and hasText("Analysis II $today")).fetchSemanticsNodes().isNotEmpty())
+        compose.waitFor("the pages of today") { compose.onAllNodesWithText("Heute (2)").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Alle (5)").assertIsOn()
+        compose.onAllNodes(hasSetTextAction()).assertCountEquals(0)
+        compose.onNodeWithText("Heute (2)").performClick()
+        compose.waitForIdle()
         share()
         assertEquals("Analysis II ${today.trimEnd('.')}.pdf", shared().name)
         assertEquals(ExportRequest(docId, listOf(ids()[1], ids()[3]), ExportFormat.PDF, includePaper = true, name = "Analysis II $today"), requests.single())
@@ -127,11 +129,21 @@ class ExportSheetTest {
     }
 
     @Test
-    fun withoutInkOfTodayEverythingIsMeant() {
+    fun everythingIsMeantAndCalledLikeTheNotebook() {
+        write(1)
         open()
+        compose.waitFor("the pages of today") { compose.onAllNodesWithText("Heute (1)").fetchSemanticsNodes().isNotEmpty() }
+        share()
+        assertEquals("Analysis II.pdf", shared().name)
+        assertEquals(null, requests.single().pageIds)
+    }
+
+    @Test
+    fun withoutInkOfTodayThereIsNothingToSayAboutIt() {
+        open()
+        compose.waitForIdle()
         compose.onNodeWithText("Alle (5)").assertIsOn()
         compose.onAllNodesWithText("Heute", substring = true).assertCountEquals(0)
-        assertTrue(compose.onAllNodes(hasSetTextAction() and hasText("Analysis II")).fetchSemanticsNodes().isNotEmpty())
     }
 
     @Test
@@ -153,28 +165,14 @@ class ExportSheetTest {
         assertEquals(ids().take(3), requests.single().pageIds)
     }
 
+    /** The pages come from here. */
     @Test
-    fun aNameThatWasTypedStays() {
-        write(1)
+    fun theShareMenuLeavesThisAppOut() {
         open()
-        name().performTextInput(" Lisa/Aufgabe 3")
-        compose.onNodeWithText("Alle (5)").performClick()
-        compose.waitForIdle()
-        assertTrue(compose.onAllNodes(hasSetTextAction() and hasText("Analysis II $today Lisa/Aufgabe 3")).fetchSemanticsNodes().isNotEmpty())
         share()
-        assertEquals("Analysis II $today Lisa Aufgabe 3.pdf", shared().name)
-    }
-
-    @Test
-    fun theSuggestionFollowsThePagesAndANameThatWasDeletedIsNone() {
-        write(1)
-        open()
-        compose.onNodeWithText("Diese Seite").performClick()
-        compose.waitForIdle()
-        assertTrue(compose.onAllNodes(hasSetTextAction() and hasText("Analysis II")).fetchSemanticsNodes().isNotEmpty())
-        name().performTextClearance()
-        share()
-        assertEquals("Analysis II.pdf", shared().name)
+        shared()
+        val left = chooser!!.getParcelableArrayExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, ComponentName::class.java)!!
+        assertEquals(listOf(ComponentName(app.context, ShareActivity::class.java)), left.toList())
     }
 
     @Test
@@ -183,6 +181,8 @@ class ExportSheetTest {
         val old = File(app.files.exportsDir, "Analysis II 01.02.pdf").apply { writeText("x"); setLastModified(System.currentTimeMillis() - 25L * 60 * 60 * 1000) }
         val recent = File(app.files.exportsDir, "Physik.pdf").apply { writeText("x") }
         open()
+        compose.waitFor("the pages of today") { compose.onAllNodesWithText("Heute (2)").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Heute (2)").performClick()
         compose.onNodeWithText("Bilder (PNG)").performClick()
         share()
         val file = shared()

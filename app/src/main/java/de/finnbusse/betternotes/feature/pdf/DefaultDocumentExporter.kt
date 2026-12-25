@@ -2,6 +2,7 @@ package de.finnbusse.betternotes.feature.pdf
 
 import de.finnbusse.betternotes.core.engine.PageUnreadableException
 import android.content.ClipData
+import android.content.ComponentName
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
@@ -17,6 +18,7 @@ import de.finnbusse.betternotes.core.model.BoxElement
 import de.finnbusse.betternotes.core.model.ElementJson
 import de.finnbusse.betternotes.core.model.TextPayload
 import de.finnbusse.betternotes.feature.editor.render.RenderOptions
+import de.finnbusse.betternotes.feature.share.ShareActivity
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -259,6 +261,8 @@ class DefaultDocumentExporter internal constructor(
         }
         return Intent.createChooser(send, context.getString(R.string.pdf_share_title)).apply {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            // Where it comes from is no place to send it to.
+            putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, arrayOf(ComponentName(context, ShareActivity::class.java)))
         }
     }
 
