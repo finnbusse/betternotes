@@ -314,7 +314,7 @@ internal data class KeyboardForm(
     fun formula(isAlone: Boolean): Dp = if (!isWide) 42.dp else if (isAlone && isRoomy) 62.dp else 56.dp
 
     /** … and to the value behind words, where units are typed. */
-    val value: Dp get() = if (isWide) 250.dp else 220.dp
+    val value: Dp get() = if (isWide) 236.dp else 214.dp
 
     /** Lines stand on the grid of the rows of keys, as long as these are enough for them. */
     private fun linePitch(lines: Int): Dp = when {
