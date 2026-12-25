@@ -261,6 +261,7 @@ internal class PageGlide(private val c: CanvasEditorController, private val page
 
     // between placing and placed
     private var moved = false
+    private var beganAtTop = false
     private var width = 0
     private var height = 0
     private var baseScale = 0f
@@ -313,6 +314,7 @@ internal class PageGlide(private val c: CanvasEditorController, private val page
         val taken = taken
         if (wasClear == null && session != null && taken != null) wasClear = isClear(session, taken)
         moved = isMoved
+        beganAtTop = before?.let { it.top >= topmost(it.scale) - SAME_PX } == true
         width = c.viewport.width
         height = c.viewport.height
         baseScale = c.viewport.baseScale
@@ -326,7 +328,19 @@ internal class PageGlide(private val c: CanvasEditorController, private val page
         if (isPushed) uncover(taken?.lastOrNull())
         val larger = c.viewport.baseScale / baseScale
         if (!moved) there = if (c.animator.isRunning) null else now()
-        before = before?.let { PageView(it.scale * larger, x - (aroundX - it.left) * larger, y - (aroundY - it.top) * larger) }
+        before = before?.let {
+            val scale = it.scale * larger
+            // the beginning of the notebook stays below the pills, as it does without a card
+            val top = if (beganAtTop) topmost(scale) else y - (aroundY - it.top) * larger
+            PageView(scale, x - (aroundX - it.left) * larger, top)
+        }
+    }
+
+    /** Where the upper edge of the page is when the notebook is scrolled to its beginning, px. */
+    private fun topmost(scale: Float): Float {
+        val ps = c.slot(pageId) ?: return Float.MAX_VALUE
+        val range = FloatArray(2).also { c.viewport.tyRange(scale, it) }
+        return range[1] + c.pageTop(ps) * scale
     }
 
     /** The canvas keeps its size. What was clear on it before is to be clear again. */

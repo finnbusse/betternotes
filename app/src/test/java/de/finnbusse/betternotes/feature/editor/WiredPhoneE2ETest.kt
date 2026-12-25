@@ -141,6 +141,7 @@ internal class WiredPhoneE2ETest : WiredEditorBase() {
         }
         rest()
         val c = left().controller
+        val start = c.where()
         openGraph(c, "0,5x")
         fun assertFits(what: String) {
             val at = IntArray(2).also(c.host!!::getLocationInWindow)
@@ -167,5 +168,6 @@ internal class WiredPhoneE2ETest : WiredEditorBase() {
         click("Einfügen")
         rest()
         assertTrue(strokes(c) > 10)
+        assertArrayEquals("back where it was before all of this", start, c.where(), 2f)
     }
 }
