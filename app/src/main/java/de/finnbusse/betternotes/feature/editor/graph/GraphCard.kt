@@ -785,8 +785,8 @@ private val LeastSentence = 12.sp
 private const val SEEN_CONTRAST = 2f
 
 /** "Einfügen" while it is not possible: ground and word, on a light card and on a dark one. */
-private val OffOnLight = Color(0xFFE8E7E4) to Color(0xFFA8A6A2)
-private val OffOnDark = Color(0xFF444240) to Color(0xFF8B8883)
+internal val OffOnLight = Color(0xFFE8E7E4) to Color(0xFFA8A6A2)
+internal val OffOnDark = Color(0xFF444240) to Color(0xFF8B8883)
 
 private const val CHOICES = 6
 private const val LAST_UNIT = 60

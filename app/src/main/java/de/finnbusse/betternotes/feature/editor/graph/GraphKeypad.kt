@@ -101,7 +101,7 @@ private fun face(key: GraphKey, decimal: Char): Face? = when (key) {
 
 /** What a screen reader says; null for a key that is said as it is written. */
 @StringRes
-private fun name(key: GraphKey): Int? = when (key) {
+internal fun name(key: GraphKey): Int? = when (key) {
     GraphKey.SQUARE -> R.string.graph_key_square
     GraphKey.POWER -> R.string.graph_key_power
     GraphKey.OVER -> R.string.graph_key_over
