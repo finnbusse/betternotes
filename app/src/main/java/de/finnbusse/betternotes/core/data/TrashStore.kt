@@ -124,6 +124,9 @@ class TrashStore(
     private val search = db.searchDao()
     private val lock = Mutex()
 
+    /** Two that read the trash one after the other also say so in that order, see [refresh]. */
+    private val reading = Mutex()
+
     private val _items = MutableStateFlow<List<TrashItem>>(emptyList())
 
     /** Everything that can be put back, newest first. Filled by [refresh] and kept up to date from then on. */
@@ -445,8 +448,11 @@ class TrashStore(
 
     // ---------------------------------------------------------------- order
 
-    /** Reads the trash again. */
-    suspend fun refresh() {
+    /**
+     * Reads the trash again. One at a time: of two pages that are deleted right after each other, a
+     * list that was read before the second one must not come last and leave it out.
+     */
+    suspend fun refresh() = reading.withLock {
         _items.value = withContext(io) { read() }
     }
 
