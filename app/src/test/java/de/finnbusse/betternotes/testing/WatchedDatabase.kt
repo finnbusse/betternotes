@@ -1,12 +1,10 @@
 package de.finnbusse.betternotes.testing
 
-import android.content.Context
 import androidx.room.Room
 import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.sqlite.db.SupportSQLiteOpenHelper
 import androidx.sqlite.db.SupportSQLiteQuery
 import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
-import androidx.test.core.app.ApplicationProvider
 import de.finnbusse.betternotes.app.AppContainer
 import de.finnbusse.betternotes.core.data.db.AppDatabase
 import de.finnbusse.betternotes.feature.editor.canvas.warmUpNativeGraphics
@@ -36,7 +34,7 @@ class WatchedDatabase {
 
     fun container(): AppContainer {
         warmUpNativeGraphics()
-        val context = ApplicationProvider.getApplicationContext<Context>()
+        val context = quietContext()
         val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
             .allowMainThreadQueries()
             .openHelperFactory { config -> watch(FrameworkSQLiteOpenHelperFactory().create(config)) }

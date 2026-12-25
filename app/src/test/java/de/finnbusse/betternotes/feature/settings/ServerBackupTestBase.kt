@@ -17,6 +17,7 @@ import de.finnbusse.betternotes.feature.settings.backup.ServerBackup
 import de.finnbusse.betternotes.feature.settings.backup.ServerProblem
 import de.finnbusse.betternotes.feature.settings.backup.SyncOutcome
 import de.finnbusse.betternotes.testing.RealInk
+import de.finnbusse.betternotes.testing.quietContext
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import org.junit.After
@@ -90,7 +91,7 @@ abstract class ServerBackupTestBase {
     @Before
     fun setUpDevice() {
         ShadowLog.clear()
-        device = Device(ApplicationProvider.getApplicationContext())
+        device = Device(quietContext())
     }
 
     @After
