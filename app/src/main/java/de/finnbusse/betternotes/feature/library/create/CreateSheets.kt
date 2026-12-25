@@ -14,10 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ButtonGroupDefaults
@@ -52,7 +49,6 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import de.finnbusse.betternotes.R
-import de.finnbusse.betternotes.core.model.PageSpec
 import de.finnbusse.betternotes.core.model.PaperColors
 import de.finnbusse.betternotes.core.model.PaperTemplate
 import de.finnbusse.betternotes.core.ui.components.BnIcon
@@ -72,6 +68,7 @@ import de.finnbusse.betternotes.feature.library.components.PaletteSwatches
 import de.finnbusse.betternotes.feature.library.components.SuggestedNameField
 import de.finnbusse.betternotes.feature.library.components.rememberHaptics
 import de.finnbusse.betternotes.feature.library.components.rememberSuggestedName
+import de.finnbusse.betternotes.feature.library.components.sheetScroll
 import de.finnbusse.betternotes.feature.library.sheets.FolderPickerSheet
 import de.finnbusse.betternotes.feature.pdf.ImportFailure
 
@@ -171,7 +168,7 @@ private fun FolderField(data: LibraryData, actions: LibraryActions, folderId: St
             },
             onCreateFolder = { name ->
                 picking = false
-                actions.vm.createFolder(name, null, DEFAULT_COVER_COLOR) { onPick(it.id) }
+                actions.vm.createFolder(name, folderId, DEFAULT_COVER_COLOR) { onPick(it.id) }
             },
             createLabel = R.string.action_create,
         )
@@ -215,7 +212,7 @@ fun NewNotebookSheet(
         }
     }
     LibrarySheet(stringResource(R.string.library_new_notebook), onDismiss) {
-        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+        Column(Modifier.weight(1f, fill = false).sheetScroll()) {
             SuggestedNameField(title, { title = it }, suggestion, onDone = { create() })
             FieldLabel(stringResource(R.string.library_field_color))
             PaletteSwatches(cover, { cover = it })
@@ -231,7 +228,7 @@ fun NewNotebookSheet(
                 compactHeaders = true,
             )
         }
-        Spacer(Modifier.height(20.dp))
+        Spacer(Modifier.height(12.dp))
         Button(onClick = { create() }, shapes = ButtonDefaults.shapes(), modifier = Modifier.align(Alignment.End)) {
             Text(stringResource(R.string.action_create))
         }
@@ -261,7 +258,7 @@ fun NewWhiteboardSheet(
         }
     }
     LibrarySheet(stringResource(R.string.library_new_whiteboard), onDismiss) {
-        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+        Column(Modifier.weight(1f, fill = false).sheetScroll()) {
             SuggestedNameField(title, { title = it }, suggestion, onDone = { create() })
             FieldLabel(stringResource(R.string.library_field_folder))
             FolderField(data, actions, folderId) { folderId = it }
@@ -294,7 +291,7 @@ fun NewWhiteboardSheet(
                 }
             }
         }
-        Spacer(Modifier.height(20.dp))
+        Spacer(Modifier.height(12.dp))
         Button(onClick = { create() }, shapes = ButtonDefaults.shapes(), modifier = Modifier.align(Alignment.End)) {
             Text(stringResource(R.string.action_create))
         }

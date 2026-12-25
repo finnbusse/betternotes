@@ -67,6 +67,7 @@ import de.finnbusse.betternotes.core.ui.components.BnListGroup
 import de.finnbusse.betternotes.core.ui.theme.BnPalette
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
 import de.finnbusse.betternotes.feature.editor.chrome.MenuTile
+import de.finnbusse.betternotes.feature.editor.chrome.PageMark
 import de.finnbusse.betternotes.feature.library.DragPayload
 import de.finnbusse.betternotes.feature.library.DragSource
 import de.finnbusse.betternotes.feature.library.LibraryDragState
@@ -141,9 +142,12 @@ fun SelectionMark(selected: Boolean, modifier: Modifier = Modifier) {
     }
 }
 
-/** The [SelectionMark] of a notebook: springs in with the multi-select mode and goes as it was; in a row its room opens and closes. */
+/**
+ * The mark of a notebook: springs in with the multi-select mode and goes as it was; in a row its room opens and closes.
+ * On its picture it is the [PageMark] of that [paper], beside it the [SelectionMark].
+ */
 @Composable
-private fun SelectingMark(selecting: Boolean, selected: Boolean, modifier: Modifier = Modifier, gap: Dp = 0.dp) {
+private fun SelectingMark(selecting: Boolean, selected: Boolean, modifier: Modifier = Modifier, gap: Dp = 0.dp, paper: Int? = null) {
     val motion = MaterialTheme.motionScheme
     val last = remember { booleanArrayOf(selected) }
     if (selecting) last[0] = selected
@@ -156,7 +160,7 @@ private fun SelectingMark(selecting: Boolean, selected: Boolean, modifier: Modif
             scaleOut(motion.fastSpatialSpec(), 0.4f) + fadeOut(motion.fastEffectsSpec()),
         label = "selecting",
     ) {
-        SelectionMark(last[0], Modifier.padding(start = gap))
+        if (paper != null) PageMark(last[0], paper) else SelectionMark(last[0], Modifier.padding(start = gap))
     }
 }
 
@@ -326,7 +330,7 @@ private fun rememberLibraryPress(
         MaterialTheme.motionScheme.fastEffectsSpec(),
         label = "there",
     )
-    if (onClick == null) return LibraryPress(Modifier, alpha, menuOpen)
+    if (onClick == null) return LibraryPress(Modifier.combinedClickable(enabled = false) {}, alpha, menuOpen)
     // Draggable: a long press followed by a move drags; released in place it acts as before.
     val canDrag = drag != null && dragPayload != null && dragSource != null
     val openMenu = {
@@ -417,7 +421,7 @@ fun DocumentCard(
         metaMark = { TagDots(tags) },
     ) {
         DocumentPreview(doc, Modifier.fillMaxSize())
-        SelectingMark(selecting, selected, Modifier.align(Alignment.TopEnd).padding(8.dp))
+        SelectingMark(selecting, selected, Modifier.align(Alignment.TopEnd).padding(6.5.dp), paper = doc.defaultPaperColor)
     }
 }
 
@@ -470,7 +474,8 @@ fun DocumentRow(
                 trailing()
             } else {
                 TagDots(tags)
-                PinMark(doc.favorite, gap = 10.dp)
+                // Its place is there without it as well: the dots of all rows stand below each other.
+                Box(Modifier.padding(start = 8.dp).size(20.dp), Alignment.CenterEnd) { PinMark(doc.favorite, gap = 0.dp) }
                 SelectingMark(selecting, selected, gap = 12.dp)
                 Spacer(Modifier.width(4.dp))
             }

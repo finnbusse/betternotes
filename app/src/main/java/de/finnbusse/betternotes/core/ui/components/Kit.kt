@@ -201,6 +201,8 @@ fun BnListRow(
     /** Lines of [headline] and of [supporting] before they are cut; what must be read whole passes more. */
     headlineMaxLines: Int = 1,
     supportingMaxLines: Int = 2,
+    /** Without an icon in a group where others have one: the words begin where theirs do. */
+    keepsIconPlace: Boolean = false,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -218,6 +220,8 @@ fun BnListRow(
         if (shownIcon != null) {
             BnIcon(shownIcon, null, Modifier.size(22.dp), if (selected) scheme.onSurface else scheme.onSurfaceVariant)
             Spacer(Modifier.width(16.dp))
+        } else if (keepsIconPlace) {
+            Spacer(Modifier.width(22.dp + 16.dp))
         }
         Column(Modifier.weight(1f)) {
             Text(
