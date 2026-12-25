@@ -207,6 +207,17 @@ class FormulaKeyboardScreenshotTest {
         }
     }
 
+    @Test
+    @Config(qualifiers = "en-w1707dp-h971dp-land-hdpi")
+    fun inEnglish() {
+        shot("en_a") { press("x² − · 3") }
+        shot("en_b") { press("x² − 3").openUnits() }
+    }
+
+    @Test
+    @Config(qualifiers = "en-w412dp-h915dp-port-xxhdpi")
+    fun inEnglishOnAPhone() = shot("en_c") { press("x² − 3").openUnits() }
+
     /** Windows between those of the design, the last ones with type of 200 %. */
     @Test
     @Config(qualifiers = "de-w1300dp-h960dp-land-hdpi")

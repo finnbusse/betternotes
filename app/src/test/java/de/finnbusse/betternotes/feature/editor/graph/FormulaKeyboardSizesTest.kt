@@ -94,6 +94,13 @@ class FormulaKeyboardSizesTest {
     @Test
     fun theRowForARealKeyboard() = withKeyboard(session = testSession().press("x² + 4 0"), hasRealKeyboard = true) { everywhere("real") { assertApart(it) } }
 
+    @Test
+    @Config(qualifiers = "en-w1920dp-h1200dp-land-mdpi")
+    fun englishWordsHaveRoomToo() {
+        withKeyboard(session = testSession().press("x² + 4 0")) { everywhere("sentence") { assertApart(it) } }
+        withKeyboard(session = testSession().press("x²").apply { openUnits() }) { everywhere("units") { assertApart(it) } }
+    }
+
     /** Nothing that is typed moves a key, as long as no line comes. */
     @Test
     fun keysStayWhileTyping() = withKeyboard(session = testSession()) {
