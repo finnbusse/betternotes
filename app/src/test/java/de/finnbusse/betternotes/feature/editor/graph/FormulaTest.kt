@@ -162,6 +162,35 @@ class FormulaTest {
         assertNull(Formula.EMPTY.typed('='))
     }
 
+    /** Whatever is typed on a real keyboard is the function it says, or it is not taken. */
+    @Test
+    fun exponentsThatAreTypedMeanWhatTheyMeanOnPaper() {
+        val cases = mapOf(
+            "x³" to "x{3}", "2x³-3x" to "2x{3}−3x", "a²" to "a{2}", "3²" to "3{2}", "(x+1)³" to "(x+1){3}",
+            "e^(-x^2)" to "e{(−x{2})}", "e^-x^2" to "e{−x{2}}", "e^(-x^2)+1" to "e{(−x{2})}+1", "e^-x^2+1" to "e{−x{2}}+1",
+            "e^(-x²/2)" to "e{(−x{2}/2)}", "2^x²" to "2{x{2}}", "x^2^3" to "x{2{3}}", "e**x**2" to "e{x{2}}", "e^x^2(x-1)" to "e{x{2}}(x−1)",
+            "sin^2(x)" to "sin²(x)", "sin²(x)" to "sin²(x)", "cos^(2)(x)" to "cos²(x)", "sin³(x)+1" to "sin³(x)+1", "ln^2x" to "ln²(x)", "sin^2 x" to "sin²(x)",
+            "sin^2(x)+cos^2(x)" to "sin²(x)+cos²(x)", "sin^(-1)(x)" to "arcsin(x)", "sin^-1x" to "arcsin(x)", "asin^2(x)" to "a·sin²(x)",
+            "log2(8)" to "log2(8)", "sin(x)^2" to "sin(x){2}",
+        )
+        for ((typed, shown) in cases) {
+            val formula = write(typed)
+            assertEquals(typed, shown, seen(formula.settled()))
+            assertEquals(typed, NativeEngine.PLOT_OK, NativeEngine.plotCheck(formula.term.replace("a*", "2*").replace("a^", "2^")))
+            assertEquals("$typed comes back", shown, seen(Formula.reopened(formula.term)))
+            assertEquals("$typed is kept", formula.settled(), Formula.restored(formula.saved(), formula.cursor))
+        }
+        val out = DoubleArray(4)
+        assertTrue(NativePlotEngine.reach(write("sin²(x)").term, 1.0, 1.0 + 1e-9, out))
+        assertEquals("the engine means the same", kotlin.math.sin(1.0) * kotlin.math.sin(1.0), out[0], 1e-6)
+        // what can be nothing of that is not taken, and nothing changes
+        for ((typed, next) in listOf("sin^" to 'x', "sin^" to '1', "sin^-" to '2', "ln^" to '-', "x+" to '^', "x+" to '²', "e^x^2" to '^', "" to '³')) {
+            write(typed).let { assertEquals("$next behind $typed", it, it.typed(next)) }
+        }
+        assertEquals("nothing is seen of half an exponent, and ⌫ takes it back", "sin(x)", seen(write("sin^").typed(GraphKey.DELETE).typed('x')!!))
+        assertEquals("the key xⁿ leaves an exponent as before", "e{−x}2", seen(type("e xⁿ − x xⁿ 2")))
+    }
+
     @Test
     fun aTermOfTheEngineBecomesTheSameFormula() {
         for (typed in listOf("x² − 3", "e xⁿ − 0 , 5 x", "2 xⁿ ( x + 1 )", "| x ) − 1", "√ x ) sin x ) x²", "( x + 1 ) x²")) {
@@ -246,7 +275,13 @@ class FormulaTest {
         for ((typed, isNaming) in listOf("t" to true, "ta" to true, "tan" to false, "tx" to false, "t+" to false, "t " to false, "a" to true, "ax" to false, "k" to false, "m" to false, "2s" to true, "kt" to true, "tk" to false)) {
             assertEquals(typed, isNaming, write(typed).isNaming)
         }
-        assertFalse("after a rest it is a letter", write("t").settled().isNaming)
+        assertFalse("after a rest it is a letter", write("t").rested().isNaming)
+        fun slowly(text: String) = text.fold(Formula.EMPTY) { formula, char -> formula.typed(char)!!.rested() }
+        for (typed in listOf("tan(x)", "atan(x)", "arcsin(x)", "sinh(x)", "2pi", "sin^2(x)", "sin^-1(x)", "log2(8)", "sqrt(x)", "abs(x)")) {
+            assertEquals("$typed, typed slowly", seen(write(typed)), seen(slowly(typed)))
+        }
+        assertEquals("ta", write("ta").rested().letters)
+        assertEquals("another place ends the name", "t·a·n", seen(write("ta").rested().at(0).at(2).typed('n')!!.settled()))
         assertEquals("nothing else changes", "k·t", seen(write("kt").settled()))
         assertEquals("the name shows no · in it", "k·ta", seen(write("kta")))
         assertEquals("t·a", seen(write("ta").settled()))

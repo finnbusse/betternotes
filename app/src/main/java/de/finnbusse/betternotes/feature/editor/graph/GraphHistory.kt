@@ -28,6 +28,10 @@ internal class GraphHistory<S : Any> {
     /** Something new was done: what the page took back before that cannot come again. */
     private var hasGoneOn = false
 
+    /** What the last step has ended, until the next one: it comes back when that step is none ([forget]). */
+    private var ended: List<S?> = emptyList()
+    private var hadGoneOn = false
+
     /** How many steps the graph itself has gone. */
     val own: Int get() = past.count { it != null }
 
@@ -38,6 +42,8 @@ internal class GraphHistory<S : Any> {
     fun addInk() = push(null)
 
     private fun push(before: S?) {
+        ended = future.toList()
+        hadGoneOn = hasGoneOn
         future.clear()
         hasGoneOn = true
         if (past.size == MOST) past.removeAt(0)
@@ -50,6 +56,9 @@ internal class GraphHistory<S : Any> {
     /** Takes the last step out of the row, as if it had never been gone. */
     fun forget() {
         past.removeAt(past.lastIndex)
+        if (future.isEmpty()) future += ended
+        hasGoneOn = hadGoneOn
+        ended = emptyList()
     }
 
     fun canUndo(page: Boolean): Boolean = page || past.any { it != null }

@@ -42,7 +42,8 @@ internal fun Formula.spoken(resources: Resources, decimal: Char, isWhole: Boolea
                 else -> words += sign.char.toString()
             }
             is Sign.Open -> {
-                when (sign.name) {
+                val up = Formula.raisedAt(sign.name)
+                when (val name = if (up == null) sign.name else sign.name.dropLast(1)) {
                     "" -> Unit
                     Formula.ROOT -> say(R.string.graph_key_root)
                     Formula.BAR -> say(R.string.graph_key_bar)
@@ -50,7 +51,13 @@ internal fun Formula.spoken(resources: Resources, decimal: Char, isWhole: Boolea
                     "cos" -> say(R.string.graph_key_cos)
                     "tan" -> say(R.string.graph_key_tan)
                     "ln" -> say(R.string.graph_key_ln)
-                    else -> words += sign.name
+                    else -> words += name
+                }
+                if (up == 2) {
+                    say(R.string.graph_spoken_squared)
+                } else if (up != null) {
+                    say(R.string.graph_spoken_power)
+                    words += up.toString()
                 }
                 say(R.string.graph_key_open)
             }

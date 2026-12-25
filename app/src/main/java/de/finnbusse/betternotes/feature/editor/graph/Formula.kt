@@ -82,7 +82,7 @@ internal class Formula private constructor(val signs: List<Sign>, cursor: Int, p
     private val starts = IntArray(signs.size + 1)
 
     /** Where the letters in front of the cursor begin that may become a name; the number of [signs] when there are none. */
-    private val nameStart = run?.takeIf { it.name == null }?.let { r ->
+    private val nameStart = run?.takeIf { it.name == null && !it.isRested }?.let { r ->
         val typed = text(this.cursor - r.letters, this.cursor)
         typed.indices.firstOrNull { from -> TYPED_NAMES.any { it.length > typed.length - from && it.startsWith(typed.substring(from)) } }
             ?.let { this.cursor - typed.length + it }
@@ -113,12 +113,18 @@ internal class Formula private constructor(val signs: List<Sign>, cursor: Int, p
     /**
      * True while the letters in front of the cursor may become a name and none of them counts as a
      * letter with a value yet: a "t" typed on a real keyboard may be the beginning of "tan". The next
-     * sign tells, or a rest ([settled]).
+     * sign tells, or a rest ([rested]).
      */
     val isNaming: Boolean get() = (nameStart until cursor).any { isLetter(signs[it]) }
 
-    /** The same with every letter being what it is alone. */
+    /** The same with every letter being what it is alone, whatever comes next. */
     fun settled(): Formula = if (run == null) this else Formula(signs, cursor)
+
+    /**
+     * Nothing has come for a while: the letters count, but whoever types slowly can still go on with the
+     * name. So the time between two signs never changes what they mean.
+     */
+    fun rested(): Formula = if (run == null || run.isRested) this else with(run.copy(isRested = true))
 
     /** Whether a · is shown in front of sign [sign] that is not typed but comes with it. */
     fun isTimesBefore(sign: Int): Boolean = when {
@@ -198,6 +204,8 @@ internal class Formula private constructor(val signs: List<Sign>, cursor: Int, p
     }
 
     fun typed(key: GraphKey): Formula = when {
+        // of an exponent behind a name nothing is to be seen yet
+        key == GraphKey.DELETE && run != null && run.behind.startsWith('^') -> with(run.copy(behind = ""))
         // a slip in the middle of a name does not end it
         key == GraphKey.DELETE -> deleted().let { if (run != null && run.letters > 1) it.with(Run(run.letters - 1)) else it }
         key == GraphKey.CLEAR -> if (isEmpty) this else EMPTY
@@ -213,7 +221,11 @@ internal class Formula private constructor(val signs: List<Sign>, cursor: Int, p
     /**
      * A character of a real keyboard; null for one that means nothing here. Letters typed one after
      * the other are read together: as soon as they end in a name, the function stands in their place.
-     * `asin` is a · sin there, as a pupil means it; the inverse is called `arcsin` or `sin^-1`.
+     * `asin` is a · sin there, as a pupil means it; the inverse is called `arcsin` or `sin^-1`, and
+     * `sin^2(x)` is sin²(x).
+     *
+     * An exponent means what it means when it is written by hand: behind one that is not finished `^`
+     * goes up once more, where the key xⁿ leaves it, and ² raises a letter or a digit too.
      */
     fun typed(char: Char): Formula? = if (char.lowercaseChar() in 'a'..'z') lettered(char.lowercaseChar()) else ofName(char) ?: when (char) {
         in '0'..'9' -> typed(DIGITS[char - '0'])
@@ -221,10 +233,10 @@ internal class Formula private constructor(val signs: List<Sign>, cursor: Int, p
         '+' -> typed(GraphKey.PLUS)
         '-', '−', '–' -> typed(GraphKey.MINUS)
         '·', '×', '⋅' -> typed(GraphKey.TIMES)
-        '*' -> if (cursor > 0 && signs[cursor - 1] == TIMES) Formula(signs.without(cursor - 1, cursor), cursor - 1).typed(GraphKey.POWER) else typed(GraphKey.TIMES)
+        '*' -> if (cursor > 0 && signs[cursor - 1] == TIMES) raisedByTwo() else typed(GraphKey.TIMES)
         '/', ':', '÷' -> typed(GraphKey.OVER)
-        '^' -> typed(GraphKey.POWER)
-        '²' -> typed(GraphKey.SQUARE)
+        '^' -> raisedMore()
+        '²', '³' -> raisedBy(DIGITS[RAISED.indexOf(char)])
         '(', '[' -> typed(GraphKey.OPEN)
         ')', ']' -> typed(GraphKey.CLOSE)
         '|' -> typed(if (closesBar()) GraphKey.CLOSE else GraphKey.BAR)
@@ -259,20 +271,24 @@ internal class Formula private constructor(val signs: List<Sign>, cursor: Int, p
     /** True when all that stands in the exponent [up] before the cursor is its sign, or nothing. */
     private fun begins(up: Int, at: Int = cursor) = at == up + 1 || (at == up + 2 && signs[up + 1].let { it == PLUS || it == MINUS })
 
-    /** An operator ends an exponent, unless it is the sign in front of it or a bracket is open in it. */
+    /** Behind every exponent the cursor stands at the end of, as long as [leaves] says so and no bracket is open in it. */
+    private inline fun leaving(leaves: Formula.(up: Int) -> Boolean): Formula {
+        var formula = this
+        while (true) {
+            val up = formula.exponentAt(formula.cursor)
+            if (up < 0 || formula.cursor != formula.partner[up] || formula.openBefore(up + 1) >= 0 || !formula.leaves(up)) return formula
+            formula = formula.behind(up)
+        }
+    }
+
+    /** An operator ends an exponent, unless it is the sign in front of it. */
     private fun operated(char: Char): Formula {
-        val up = exponentAt(cursor)
-        val signOfIt = cursor == up + 1 && (char == '+' || char == '−')
-        val leaves = up >= 0 && cursor == partner[up] && !signOfIt && openBefore(up + 1) < 0
-        return (if (leaves) behind(up) else this).put(Sign.Plain(char))
+        val isSign = cursor == exponentAt(cursor) + 1 && (char == '+' || char == '−')
+        return (if (isSign) this else leaving { true }).put(Sign.Plain(char))
     }
 
     /** What opens a bracket ends an exponent that has something finished in it. */
-    private fun open(name: String): Formula {
-        val up = exponentAt(cursor)
-        val leaves = up >= 0 && cursor == partner[up] && !begins(up) && openBefore(up + 1) < 0
-        return (if (leaves) behind(up) else this).put(Sign.Open(name))
-    }
+    private fun open(name: String): Formula = leaving { up -> !begins(up) }.put(Sign.Open(name))
 
     private fun closed(): Formula {
         val up = exponentAt(cursor)
@@ -300,12 +316,34 @@ internal class Formula private constructor(val signs: List<Sign>, cursor: Int, p
     private fun raised(): Formula {
         val up = exponentAt(cursor)
         if (up >= 0) return behind(up)
-        val base = before()
-        if (!base.canBeSquared() && !isLetter(base) && !(base is Sign.Plain && base.char.isDigit())) return this
+        if (!canBeRaised(before())) return this
         // a second exponent on the same base would be read as another term than it looks like
         if (signs.getOrNull(cursor) == Sign.Up) return Formula(signs, partner[cursor])
         return put(Sign.Up, Sign.Down, cursor = cursor + 1)
     }
+
+    /** `^`: like [raised], but in an exponent it goes up once more, as e^-x^2 is meant. Higher than that nothing is set. */
+    private fun raisedMore(): Formula {
+        val up = exponentAt(cursor)
+        if (up < 0) return raised()
+        if (exponentAt(up) >= 0 || signs.getOrNull(cursor) != Sign.Up && !canBeRaised(before())) return this
+        return if (signs[cursor] == Sign.Up) Formula(signs, partner[cursor]) else put(Sign.Up, Sign.Down, cursor = cursor + 1)
+    }
+
+    /** ² and ³ as signs of their own. */
+    private fun raisedBy(digit: GraphKey): Formula {
+        val up = if (signs.getOrNull(cursor) == Sign.Up) this else raisedMore()
+        return if (up === this) this else up.typed(digit).let { it.behind(it.exponentAt(it.cursor)) }
+    }
+
+    /** The second `*` of `**`. The first one has left the exponent it was typed in. */
+    private fun raisedByTwo(): Formula {
+        val before = Formula(signs.without(cursor - 1, cursor), cursor - 1)
+        val isInside = before.cursor > 0 && before.signs[before.cursor - 1] == Sign.Down
+        return (if (isInside) Formula(before.signs, before.cursor - 1) else before).raisedMore()
+    }
+
+    private fun canBeRaised(base: Sign?) = base.canBeSquared() || isLetter(base) || base is Sign.Plain && base.char.isDigit()
 
     private fun deleted(): Formula {
         if (cursor == 0) return this
@@ -323,17 +361,20 @@ internal class Formula private constructor(val signs: List<Sign>, cursor: Int, p
      * What was typed letter by letter up to the cursor.
      *
      * @property letters how many signs in front of the cursor are letters typed one directly after the other
-     * @property name the name that became a function with the last letter; its [Sign.Open] stands in front of [behind]
-     * @property behind what was typed behind the name and may belong to it: the base of a logarithm, or ^-1
+     * @property name the name that became a function with the last letter; its [Sign.Open] stands in front of the cursor
+     * @property behind what was typed behind the name and may belong to it: the base of a logarithm, which stands
+     *   in the bracket meanwhile, or the beginning of `^-1` and `^(2)`, of which nothing is to be seen until it is complete
+     * @property isRested nothing has come for a while: the letters count
      */
-    private data class Run(val letters: Int, val name: String? = null, val behind: String = "")
+    private data class Run(val letters: Int, val name: String? = null, val behind: String = "", val isRested: Boolean = false)
 
     private fun with(run: Run) = Formula(signs, cursor, run)
 
     private fun text(from: Int, to: Int) = buildString { for (i in from until to) append((signs[i] as Sign.Plain).char) }
 
     private fun lettered(char: Char): Formula {
-        if (signs.size >= MAX_SIGNS) return this
+        // between a name and its bracket there can only be a digit
+        if (signs.size >= MAX_SIGNS || run != null && run.behind.startsWith('^')) return this
         // sinh begins with sin
         if (run?.name != null && run.behind.isEmpty() && run.name + char in TYPED_NAMES) return renamed(run.name + char)
         val before = run?.letters ?: 0
@@ -343,33 +384,50 @@ internal class Formula private constructor(val signs: List<Sign>, cursor: Int, p
         return if (name == PI_NAME) without.put(PI) else without.open(shown(name)).with(Run(0, name))
     }
 
-    /** The name in front of the cursor, with all that was typed behind it, becomes another one. */
-    private fun renamed(name: String): Formula {
-        val at = cursor - 1 - (run?.behind?.count { it != '^' } ?: 0)
+    /** The name in front of the cursor, with [behind] signs that stand behind it, becomes another one. */
+    private fun renamed(name: String, behind: Int = 0): Formula {
+        val at = cursor - 1 - behind
         return Formula(signs.without(at, cursor), at).put(Sign.Open(shown(name))).with(Run(0, name))
     }
 
-    /** What [char] is as a part of the name typed just now: its bracket stands there already, and `log2(` and `sin^-1(` are names too. Null when it is none. */
+    /** What [char] is as a part of the name typed just now: its bracket stands there already, and `log2(`, `sin^-1(` and `sin^2(` are names too. Null when it is none. */
     private fun ofName(char: Char): Formula? {
         val name = run?.name ?: return null
-        val sign = if (char == '−' || char == '–') '-' else char
-        val behind = run.behind + sign
+        val sign = when (char) {
+            '−', '–' -> '-'
+            '[' -> '('
+            ']' -> ')'
+            else -> char
+        }
         return when {
-            sign == '(' || sign == '[' -> when {
-                run.behind.isEmpty() -> settled()
-                name == LOG -> renamed(name + run.behind).settled()
-                run.behind == INVERSE -> renamed("arc$name").settled()
-                else -> null
-            }
-            name == LOG && sign.isDigit() -> typed(DIGITS[sign - '0']).with(run.copy(behind = behind))
-            name in WITH_INVERSE && INVERSE.startsWith(behind) -> when (sign) {
-                '^' -> this
-                '-' -> typed(GraphKey.MINUS)
-                else -> typed(GraphKey.D1)
-            }.with(run.copy(behind = behind))
+            run.behind.startsWith('^') || sign == '^' && run.behind.isEmpty() && isWord(name) -> raisedName(name, run.behind + sign)
+            sign == '(' -> if (run.behind.isEmpty()) settled() else renamed(name + run.behind, run.behind.length).settled()
+            name == LOG && sign.isDigit() -> typed(DIGITS[sign - '0']).with(run.copy(behind = run.behind + sign))
+            run.behind.isEmpty() && isWord(name) && (sign == '²' || sign == '³') -> renamed(name + sign)
             else -> null
         }
     }
+
+    /**
+     * The function [name] with the exponent [typed] behind it, in brackets or not: ^-1 makes the inverse,
+     * and a digit stands at the name, as a book writes it. What can become neither is not taken: in the
+     * bracket it would be another function than the one that is typed.
+     */
+    private fun raisedName(name: String, typed: String): Formula {
+        val isIn = typed.startsWith("^(")
+        val inside = typed.drop(if (isIn) 2 else 1)
+        val number = inside.removeSuffix(")")
+        val isInverse = name in WITH_INVERSE
+        val isWhole = isInverse && number == "-1" || number.length == 1 && number[0] in '2'..'9'
+        return when {
+            isWhole && isIn == inside.endsWith(')') -> renamed(if (number == "-1") "arc$name" else name + RAISED[number[0] - '0'])
+            isWhole && !inside.endsWith(')') || number.isEmpty() && inside.isEmpty() || isInverse && inside == "-" -> with(run!!.copy(behind = typed))
+            else -> this
+        }
+    }
+
+    /** A name that is written in letters and has nothing at it yet. */
+    private fun isWord(name: String) = name != LOG && name.last().isLetter() && shown(name) == name
 
     /** True when a `|` in front of the cursor is the innermost thing open and something stands behind it. */
     private fun closesBar(): Boolean {
@@ -514,9 +572,17 @@ internal class Formula private constructor(val signs: List<Sign>, cursor: Int, p
         private const val PI_NAME = "pi"
         private const val LOG = "log"
 
-        /** What makes the inverse of a function when it is typed behind its name. */
-        private const val INVERSE = "^-1"
+        /** The digits as exponents, each at its own place. */
+        private const val RAISED = "⁰¹²³⁴⁵⁶⁷⁸⁹"
+
+        /** Those whose inverse is called `sin^-1`. */
         private val WITH_INVERSE = setOf("sin", "cos", "tan")
+
+        /** A name with what can stand at it: `sin`, `sin²`, `log2`. */
+        private val NAME = Regex("(?:(?:${FUNCTIONS.joinToString("|")})[$RAISED]?|$LOG\\d+)\\(")
+
+        /** The exponent at the name [name] as a digit, null without one: 2 in `sin²`. */
+        fun raisedAt(name: String): Int? = RAISED.indexOf(name.lastOrNull() ?: ' ').takeIf { it >= 0 }
 
         /** The names that can be typed. Whoever types `asin(x)` means a · sin(x). */
         private val TYPED_NAMES = FUNCTIONS - setOf("asin", "acos", "atan") + PI_NAME
@@ -567,7 +633,7 @@ internal class Formula private constructor(val signs: List<Sign>, cursor: Int, p
             var i = 0
             while (i < term.length) {
                 val c = term[i++]
-                val name = if (c in 'a'..'z') FUNCTIONS.firstOrNull { term.startsWith("$it(", i - 1) } else null
+                val name = if (c in 'a'..'z') NAME.matchAt(term, i - 1)?.value?.dropLast(1) else null
                 when {
                     c == '^' && term.getOrNull(i) == '(' -> {
                         i++

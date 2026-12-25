@@ -25,6 +25,13 @@ class FormulaSpokenTest {
     }
 
     @Test
+    fun theExponentAtANameIsSaidWithIt() {
+        fun said(typed: String) = typed.fold(Formula.EMPTY) { formula, char -> formula.typed(char)!! }.spoken(resources, ',')
+        assertEquals("Sinus Quadrat Klammer auf x Klammer zu", said("sin²(x)"))
+        assertEquals("Kosinus hoch 3 Klammer auf x Klammer zu", said("cos^3(x)"))
+    }
+
+    @Test
     fun aSliderSaysItsValueAndItsEnds() {
         val session = testSession().press("a x²")
         session.countSlider('a', 5)

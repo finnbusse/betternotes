@@ -204,6 +204,31 @@ class GraphStepsTest {
     }
 
     @Test
+    fun aHeldLetterThatIsTakenBackEndsNothing() {
+        val session = testSession().press("x + 1")
+        session.undo()
+        session.press("c")
+        session.retype(null)
+        assertEquals("x+", seen(session.f.formula))
+        assertTrue("it was no step, so what was taken back can still come again", session.canRedo())
+        session.redo()
+        assertEquals("x+1", seen(session.f.formula))
+        assertFalse(session.canRedo())
+    }
+
+    @Test
+    fun backDropsWhatIsHeldBeforeAnythingElse() {
+        val session = testSession().press("x² − 3")
+        session.grab(session.gripsIn(session.f).last())
+        session.pull(5)
+        assertEquals("x{2}+2", seen(session.f.formula))
+        assertTrue(session.back())
+        assertFalse(session.isHeld)
+        assertEquals("x{2}−3", seen(session.f.formula))
+        assertFalse("now it means Abbrechen", session.back())
+    }
+
+    @Test
     fun aHeldLetterKeyThatIsOffStillOffersTheFive() {
         val session = testSession().press("a + b + d + k + m +")
         assertFalse(session.type(GraphKey.C))
@@ -370,6 +395,26 @@ class GraphStepsTest {
         assertSame("the cursor stands in the same line", again.f, again.current)
         assertFalse(again.restore("something else"))
         assertEquals(text, again.saved())
+    }
+
+    @Test
+    fun aValueAtItsEndIsStillReadWhenItIsSaved() {
+        for (typed in listOf("9999", "-9999", "0,0001", "5000")) for (by in listOf(1, -1, 60, -60, 400, -400)) {
+            val session = testSession().press("a x²")
+            session.openValue('a')
+            typed.forEach { session.type(it) }
+            session.closeValue()
+            session.grab(session.gripsIn(session.f).first { it.letter == 'a' })
+            session.pull(by)
+            session.letGo()
+            val again = testSession()
+            assertTrue("$typed, $by: ${session.saved()}", again.restore(session.saved()))
+            assertEquals("$typed, $by", session.values, again.values)
+        }
+        val memo = testSession().press("a x").apply { countSlider('a', 1) }.saved().replace("l a 1.1 ", "l a 123456 ")
+        val session = testSession()
+        assertTrue("one value that is too large does not cost the graph", session.restore(memo))
+        assertEquals("a=9999", session.values)
     }
 
     @Test

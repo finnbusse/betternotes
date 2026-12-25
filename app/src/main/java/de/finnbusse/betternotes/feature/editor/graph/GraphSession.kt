@@ -299,10 +299,10 @@ internal class GraphSession(
         return true
     }
 
-    /** Time has passed since the last sign: letters that could have become a name are what they are now. */
+    /** Time has passed since the last sign: letters that could have become a name count as what they are now. */
     fun settle() {
         val formula = current.typed ?: return
-        if (formula.isNaming) edit(current, formula.settled())
+        if (formula.isNaming) edit(current, formula.rested())
     }
 
     private fun removes(key: GraphKey, formula: Formula) = key == GraphKey.DELETE && formula.isEmpty
@@ -830,6 +830,8 @@ internal class GraphSession(
             else -> char
         }
         val before = if (line.isSelected) Formula.EMPTY else line.formula
+        // one letter is enough to be told that it does not fit
+        if (Formula.isLetter(Sign.Plain(sign)) && before.signs.any(Formula::isLetter)) return null
         val next = before.replaced(before.cursor until before.cursor, listOf(Sign.Plain(sign)))
         // a letter can be typed: then it is said that it does not fit
         val number = next.signs.filterNot { Formula.isLetter(it) }.joinToString("") { (it as Sign.Plain).char.toString() }
@@ -977,7 +979,18 @@ internal class GraphSession(
     }
 
     /** All that can be pulled in [line], from left to right: what a screen reader can count. */
-    fun gripsIn(line: GraphLine): List<Grip> = line.typed?.signs.orEmpty().indices.mapNotNull { gripAt(line, it) }.distinct()
+    fun gripsIn(line: GraphLine): List<Grip> {
+        val signs = line.typed?.signs.orEmpty()
+        val grips = ArrayList<Grip>()
+        var i = 0
+        while (i < signs.size) {
+            // a + or − belongs to the number behind it, which is asked itself
+            val grip = if (Formula.isOperator(signs[i]) && line !is GraphLine.Value) null else gripAt(line, i)
+            if (grip != null) grips += grip
+            i = (grip?.signs?.last ?: i) + 1
+        }
+        return grips
+    }
 
     /** Counts the value of [letter] by [by] steps, on its slider with a screen reader. */
     fun countSlider(letter: Char, by: Int): Boolean {
@@ -1145,6 +1158,7 @@ internal class GraphSession(
     /** One step back inside the keyboard. False when there is none: then Back means "Abbrechen". */
     fun back(): Boolean {
         when {
+            isHeld -> drop()
             coloring != null -> coloring = null
             typesUnits -> closeUnits()
             valueLine != null -> closeValue()

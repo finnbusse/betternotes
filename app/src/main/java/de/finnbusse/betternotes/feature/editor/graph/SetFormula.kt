@@ -413,9 +413,15 @@ internal class SetFormula(
             }
             name == Formula.ROOT -> put(name, FormulaType.Face.ROOT, em, raise)
             name.isNotEmpty() -> {
-                val base = name.indexOfFirst { it.isDigit() }
-                put(if (base < 0) name else name.substring(0, base), FormulaType.Face.UPRIGHT, em, raise)
-                if (base >= 0) index(name.substring(base), em, raise)
+                val letters = name.takeWhile { it in 'a'..'z' }
+                val up = Formula.raisedAt(name)
+                put(letters, FormulaType.Face.UPRIGHT, em, raise)
+                if (up != null) {
+                    x += EXPONENT_SPACE * EXPONENT * em
+                    put(up.toString(), FormulaType.Face.UPRIGHT, EXPONENT * em, raise + RAISE * EXPONENT * em)
+                } else if (letters != name) {
+                    index(name.substring(letters.length), em, raise)
+                }
                 x += NAME_SPACE * em
             }
         }

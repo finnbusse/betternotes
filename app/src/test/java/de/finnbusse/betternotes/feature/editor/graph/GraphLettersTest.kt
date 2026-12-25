@@ -235,6 +235,26 @@ class GraphLettersTest {
     }
 
     @Test
+    fun oneLetterInAValueIsEnoughToBeToldSo() {
+        val session = testSession().press("a x²")
+        session.openValue('a')
+        assertEquals(1, "abcdkmnpqrst".count { session.type(it) })
+        assertEquals("a", seen(session.current.typed!!))
+        assertTrue(session.current.state is LineState.Mistake)
+    }
+
+    @Test
+    fun aNameTypedSlowlyTakesThePlaceOfItsLetters() {
+        val session = testSession()
+        for ((char, sliders) in listOf('t' to "t=1", 'a' to "t=1 a=1", 'n' to "t=1 a=1", 'x' to "")) {
+            session.type(char)
+            session.settle()
+            assertEquals("behind $char", sliders, session.values)
+        }
+        assertEquals("tan(x)", seen(session.f.formula))
+    }
+
+    @Test
     fun aKnobMovesTheCurveWithoutStepsAndEndsOnATenth() {
         val session = testSession().press("a x²")
         session.placeSlider('a', 260f, -40f)
