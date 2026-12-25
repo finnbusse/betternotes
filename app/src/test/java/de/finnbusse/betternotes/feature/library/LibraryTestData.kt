@@ -21,7 +21,7 @@ object LibraryTestData {
     private const val HOUR = 60 * MINUTE
     private const val DAY = 24 * HOUR
 
-    class Ids(val uni: String, val analysis: String, val analysisDoc: String, val skript: String)
+    class Ids(val uni: String, val analysis: String, val analysisDoc: String, val skript: String, val privat: String)
 
     fun seed(app: AppContainer, name: String = "Finn"): Ids = runBlocking {
         val t = now.toEpochMilli()
@@ -95,6 +95,6 @@ object LibraryTestData {
         val derivative = doc("Ableitungen üben", modifiedAgo = 7 * DAY, pages = 2)
         app.search.setPageText(derivative, app.pages.getPages(derivative)[0].id, SearchKind.HANDWRITING, "Produktregel und Quotientenregel")
 
-        Ids(uni.id, analysis.id, analysisDoc, skript)
+        Ids(uni.id, analysis.id, analysisDoc, skript, privat.id)
     }
 }

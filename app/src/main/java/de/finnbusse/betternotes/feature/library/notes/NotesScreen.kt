@@ -390,10 +390,11 @@ private fun NotesGrid(
                     menu = { expanded, dismiss -> FolderMenu(expanded, dismiss) { actions.onFolderAction(it, node.folder) } },
                     drag = drag,
                     folders = data.folders,
+                    selecting = selecting,
                 )
             }
         } else {
-            folderCards(folders, data, actions)
+            folderCards(folders, data, actions, selecting)
         }
         documents(others, pinned.size + folders.size)
         item(key = "empty", span = { GridItemSpan(maxLineSpan) }, contentType = "empty") {

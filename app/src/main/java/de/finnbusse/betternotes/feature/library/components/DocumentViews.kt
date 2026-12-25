@@ -174,16 +174,18 @@ internal fun Modifier.contextClick(onContextClick: () -> Unit): Modifier = point
 /**
  * The card everything in the library shares, notebook or folder: a picture, the name, one line
  * about it. A long press or right click opens [menu]; a long press followed by a move drags.
+ * Without [onClick] it answers to nothing, and one that stands [back] is only half there.
  */
 @Composable
 internal fun LibraryCard(
     title: String,
     meta: String,
-    onClick: () -> Unit,
+    onClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
     selected: Boolean = false,
     selecting: Boolean = false,
     dragged: Boolean = false,
+    back: Boolean = false,
     menu: (@Composable (expanded: Boolean, onDismiss: () -> Unit) -> Unit)? = null,
     drag: LibraryDragState? = null,
     dragPayload: (() -> DragPayload)? = null,
@@ -192,7 +194,7 @@ internal fun LibraryCard(
     metaMark: (@Composable () -> Unit)? = null,
     picture: @Composable BoxScope.() -> Unit,
 ) {
-    val press = rememberLibraryPress(onClick, selecting, dragged, menu != null, drag, dragPayload, dragSource)
+    val press = rememberLibraryPress(onClick, selecting, dragged, back, menu != null, drag, dragPayload, dragSource)
     val container by animateColorAsState(
         if (selected || press.menuOpen) BnTheme.cardSelected else BnTheme.card,
         MaterialTheme.motionScheme.fastEffectsSpec(),
@@ -242,11 +244,12 @@ internal fun LibraryCard(
 internal fun LibraryRow(
     title: String,
     meta: String,
-    onClick: () -> Unit,
+    onClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
     selected: Boolean = false,
     selecting: Boolean = false,
     dragged: Boolean = false,
+    back: Boolean = false,
     menu: (@Composable (expanded: Boolean, onDismiss: () -> Unit) -> Unit)? = null,
     /** A plain tap opens [menu] instead of calling [onClick] (rows that cannot be opened). */
     clickOpensMenu: Boolean = false,
@@ -256,7 +259,7 @@ internal fun LibraryRow(
     trailing: @Composable RowScope.() -> Unit = {},
     picture: @Composable BoxScope.() -> Unit,
 ) {
-    val press = rememberLibraryPress(onClick, selecting, dragged, menu != null, drag, dragPayload, dragSource, clickOpensMenu)
+    val press = rememberLibraryPress(onClick, selecting, dragged, back, menu != null, drag, dragPayload, dragSource, clickOpensMenu)
     val container by animateColorAsState(
         if (selected || press.menuOpen) BnTheme.cardSelected else BnTheme.card,
         MaterialTheme.motionScheme.fastEffectsSpec(),
@@ -302,9 +305,10 @@ private class LibraryPress(val modifier: Modifier, val alpha: State<Float>, priv
 
 @Composable
 private fun rememberLibraryPress(
-    onClick: () -> Unit,
+    onClick: (() -> Unit)?,
     selecting: Boolean,
     dragged: Boolean,
+    back: Boolean,
     hasMenu: Boolean,
     drag: LibraryDragState?,
     dragPayload: (() -> DragPayload)?,
@@ -313,7 +317,16 @@ private fun rememberLibraryPress(
 ): LibraryPress {
     val haptics = rememberHaptics()
     val menuOpen = remember { mutableStateOf(false) }
-    val alpha = animateFloatAsState(if (dragged) 0.4f else 1f, MaterialTheme.motionScheme.fastEffectsSpec(), label = "dragged")
+    val alpha = animateFloatAsState(
+        when {
+            dragged -> 0.4f
+            back -> 0.5f
+            else -> 1f
+        },
+        MaterialTheme.motionScheme.fastEffectsSpec(),
+        label = "there",
+    )
+    if (onClick == null) return LibraryPress(Modifier, alpha, menuOpen)
     // Draggable: a long press followed by a move drags; released in place it acts as before.
     val canDrag = drag != null && dragPayload != null && dragSource != null
     val openMenu = {

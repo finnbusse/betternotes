@@ -7,6 +7,7 @@ import androidx.annotation.StringRes
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -490,7 +491,7 @@ fun LibraryPopover(
     expanded: Boolean,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
-    width: Dp = 288.dp,
+    width: Dp = 312.dp,
     offset: DpOffset = DpOffset(0.dp, 4.dp),
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -503,6 +504,8 @@ fun LibraryPopover(
         containerColor = BnTheme.floating,
         tonalElevation = 0.dp,
         shadowElevation = 6.dp,
+        // The edge of everything that floats (see [BnFloatingSurface]): without it a menu melts into the dark cards under it.
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (BnTheme.isDark) 0.7f else 0.55f)),
     ) {
         // Above and below, the menu itself brings the same 8dp.
         Column(Modifier.width(width).padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
