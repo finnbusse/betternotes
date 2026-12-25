@@ -131,7 +131,7 @@ Motion explains, it never decorates: it says where something came from, where it
 7. **Cheap.** Animated values are read only while laying out or drawing (`graphicsLayer {}`, `offset {}`, `drawBehind {}`, `Modifier.layout {}`). A movement composes its content once, not once per frame. Content whose room changes size is measured once at its final size and uncovered.
 8. **"Remove animations": everything arrives at once and nothing is lost.** Compose does this by itself; loops of our own (the canvas) ask `ValueAnimator.areAnimatorsEnabled()` when a movement begins.
 
-**Specs.** Always `MaterialTheme.motionScheme`; no numbers of one's own, no tweens, no slow specs.
+**Specs.** Always `MaterialTheme.motionScheme`; no numbers of one's own, no tweens.
 
 | Spec | For |
 |---|---|
@@ -139,6 +139,7 @@ Motion explains, it never decorates: it says where something came from, where it
 | `defaultSpatialSpec` | large things: page, card, panel, column, toolbar, the tool disc, the level of a pane |
 | `fastEffectsSpec` | colour and alpha of what goes, of small things and of selected states |
 | `defaultEffectsSpec` | alpha of what comes; chrome stepping back |
+| `slowEffectsSpec` | a size that must not swing: a popover that gets another content, a card that becomes a page, a name that opens beside a number |
 | Canvas | `SpringAxis(420, 0.92)` for every move of the page, friction 4.2/s for a fling, `SpringAxis(700, 0.72)` for the pull disc |
 
 One exception: during the back gesture the finger is the clock. Only there `tween(300, CubicBezierEasing(0.3f, 0f, 0.6f, 1f))`, because a sought spring would already be home at half the way.
@@ -158,6 +159,13 @@ One exception: during the back gesture the finger is the clock. Only there `twee
 | Selected tool | the one ink disc travels. Every other selected state fades in its place |
 | Tick, pin | springs into its place |
 | Dragged thing | lifts out of its own place, hangs on the finger, flies on into the target with the finger's speed; nothing takes it: home again |
+| A second notebook comes / goes | comes in at its edge while the other one makes room, goes out there; it slides, it does not grow |
+| Two notebooks change places | the sheets pass each other, the active one above, over the plain desk; the page numbers go at once and come when the sheets lie |
+| A tab is lifted | it comes loose where it is, and the way of the finger draws a card out of the bar. Over a half the page makes room at once, as soon as the finger lingers |
+| It is let go | over a half the card grows into the place of the page, with the speed of the finger; a page that lies there already takes it in. Anywhere else it goes home and is a tab again |
+| A half asks for a notebook | the question comes in like a notebook; what is chosen fades in over it |
+| The name beside a page number | opens for two seconds and closes; the number does not move |
+| The divider | both pages follow the finger, as in a pinch; let go it springs to a third, half or two thirds. A half that would close fades before one lets go |
 | Docked chrome moves to another edge | hangs on the finger; the page glides once, after release |
 | Page on the canvas | each axis by itself; every move ends at a place the page may rest at; far jumps show only the last screen |
 | Something found, undone or redone out of sight | comes into view first, then lights up once |
@@ -230,6 +238,57 @@ Pressed states morph their shape (comes with the `shapes` parameters of the Mate
   paper whatever the theme: a ring is empty, a full disc with a tick is chosen.
 - Black paper on the dark backdrop has a hairline edge (`CanvasColors.pageEdge`); there a shadow
   shows nothing.
+
+## Two notebooks at once
+
+Two sheets of paper on one desk, not two windows.
+
+- Side by side on windows from 840dp width, one above the other where the window is higher than wide.
+  Turning the tablet turns the arrangement and nothing else.
+- **The sheets.** Their inner corners are round (20dp), their outer edges are those of the window. The desk
+  shows between them, 12dp wide, in a tone of its own (`splitGapColor`). No line, no shadow. Wherever
+  else it shows for a moment, it has the tone of the backdrop.
+- **The handle** in the gap is a pill of 5 x 48dp; it grows under a finger. The grip around it is 32 x 72dp
+  and shares its input with the pages below: only a pull along the axis moves the divider. On paper the pen
+  always writes; in the gap there is none, and there it pulls the handle like a mouse.
+- **The menu of the handle** has the three things one does to two sheets, as they lie: only the left one,
+  the other way round, only the right one. What cannot be done is not there: a half that asks for a
+  notebook is not shown alone. A tap opens the menu, a second one straight after makes both halves the
+  same size and leaves no menu behind. Enter opens it, too.
+- **The active half** is the one whose name is filled in the capsule of the tab strip; its page number is
+  the stronger one of the two. Around the sheet itself there is nothing.
+- **The chrome exists once** and acts on the active half. Only the page number is there twice, each at the
+  outer corner of its half. What has just come into a half says its name beside the number for two
+  seconds, no wider than the room beside the toolbar; where that is less than a short word, or the number
+  stands at the top, it does not. The number of the other half shows the pages of that one; the panel is
+  closed by the number whose pages it shows. With two notebooks the panel and the bar of a recording say
+  whose they are.
+- **In the tab strip the two are one capsule** in front of the other tabs, in the order in which they lie.
+  Too long, both names give way evenly, never below 64dp; a short one leaves the other what it does not
+  need. A tap on a name goes to its half; on the one that is active it says once more where it lies.
+  Holding it opens the menu of the half, where it is also renamed.
+- **A tab is a thing.** Held it comes off, by finger or pen; a mouse just pulls. In the bar it changes its
+  place among the others (the two names of the capsule change theirs with their halves), below it becomes
+  a card with its first page. Only one is held at a time. The half it is held over is cleared
+  and gets a field of paper with a line around it, 12dp from the edges and clear of the bars; the other half
+  *is* the other target and shows the page that has made room, so it needs no field. Where nothing new
+  comes, the pages only change places under it. Whoever cannot drag has "Links öffnen" and "Rechts öffnen"
+  in the menu of the tab and as an action. Where there is no room for two, nothing is lifted.
+- **A half without a notebook asks in its own place**, never in a dialog: one line in the serif, the open
+  tabs and the latest notebooks as covers, a new one, and the way to all of them. Beside it one goes on
+  writing. Back leads out the way one came in, and what lay there before is there again. The plus of the tab
+  strip asks in the active half. While the keyboard is there for the search, the tools and page numbers
+  that would lie on it are gone, and the page beside it stays as it is; a lower half gets room for the
+  search from the upper one. Search in a notebook and the question take turns.
+- What lies at an edge of the window takes its room from the half at that edge: one above the other the
+  bar at the top belongs to the upper one, the toolbar at the bottom to the lower one. **The page panel is
+  the exception:** side by side the desk ends where it begins, and both halves share what is left as the
+  divider says. One above the other it lies beside both.
+- **The pen goes first.** While it writes, no half moves, fades or goes: what was begun is written to its end
+  on an opaque page, and the halves go on when the pen has rested for half a second.
+- A tick at every place where the divider can rest, a threshold where letting go would close a half.
+- The notebook that is alone beside an open question cannot be pushed out of the window.
+- Everything a finger can do here is offered to TalkBack as an action, and the arrow keys move the divider.
 
 ## Widgets
 

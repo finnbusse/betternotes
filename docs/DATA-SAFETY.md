@@ -186,9 +186,12 @@ choice of the names a power cut may leave between two operations),
   stops (`MainActivity.onStop`, the editor's `ON_STOP`, which also commits a text box that is being
   edited), the system reports low memory
   or that the app left the screen (`BetterNotesApp.onTrimMemory` / `onLowMemory`), before a
-  document is duplicated, moved to the trash, exported, backed up or restored over, and when a
-  document is opened in a second window.
+  document is duplicated, moved to the trash, exported, backed up or restored over.
 - When the last user of a page lets go of it (`PageStore.release`).
+
+A notebook that is replaced, closed or changes its place while the pen is on it keeps its controller
+until the stroke is finished, with animations and without (`SplitPaper.isWrittenOn`); what was in it
+before is saved at once. *Tests:* `SplitPenE2ETest`, `SplitPenWithoutMotionE2ETest`.
 
 `flushAll()` returns `true` only when everything that was in memory is on disk, including pages
 that were released a moment earlier. *Test:*

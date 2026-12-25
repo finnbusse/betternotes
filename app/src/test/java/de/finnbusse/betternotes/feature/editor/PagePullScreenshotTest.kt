@@ -61,7 +61,7 @@ class PagePullScreenshotTest {
         controller = c
         compose.setContent {
             TestApp(app, dark) {
-                EditorScaffold(doc.id, c, onBack = {}, onSwitchDocument = {}, onOpenInNewWindow = {})
+                EditorScaffold(doc.id, c, onBack = {}, onSwitchDocument = {})
             }
         }
         compose.waitForIdle()

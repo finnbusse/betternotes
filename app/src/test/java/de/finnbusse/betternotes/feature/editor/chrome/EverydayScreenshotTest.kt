@@ -56,7 +56,6 @@ class EverydayScreenshotTest {
                 controller = fixture.controller(tool),
                 onBack = {},
                 onSwitchDocument = {},
-                onOpenInNewWindow = {},
                 chrome = state,
                 dockState = ToolbarDockState(ToolbarAnchor.BOTTOM),
                 canvas = { modifier, padding -> PagePlaceholder(modifier, padding) },

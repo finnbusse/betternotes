@@ -153,7 +153,6 @@ private fun Editor(
         controller = controller,
         onBack = {},
         onSwitchDocument = {},
-        onOpenInNewWindow = {},
         chrome = chrome,
         dockState = ToolbarDockState(anchor),
         canvas = { modifier, padding -> PagePlaceholder(modifier, padding) },

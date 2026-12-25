@@ -81,6 +81,20 @@ class PagePanelLogicTest {
     }
 
     @Test
+    fun whatBeginsWithTheSearchComesFirst() {
+        val library = listOf(
+            doc("german", "Deutsch", opened = 90),
+            doc("history", "Geschichte", opened = 80),
+            doc("chemistry", "Chemie", opened = 10),
+            doc("organic", "Organische Chemie", opened = 20),
+            doc("labs", "Praktikum (Chemie)", opened = 30),
+            doc("china", "China", opened = 5),
+        )
+        val hits = notebookPickerEntries(library, emptyList(), "", "ch", null).filterIsInstance<PickerEntry.Notebook>().map { it.document.id }
+        assertEquals(listOf("chemistry", "china", "labs", "organic", "german", "history"), hits)
+    }
+
+    @Test
     fun withoutRecentsThereAreNoSections() {
         val entries = notebookPickerEntries(documents.map { it.copy(lastOpenedAt = null) }, folders, "current", "", null)
         assertTrue(entries.none { it is PickerEntry.Section })

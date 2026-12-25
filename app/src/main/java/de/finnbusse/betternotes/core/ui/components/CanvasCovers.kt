@@ -87,11 +87,21 @@ private class CoverNode(var margin: Dp) : Modifier.Node(), GlobalPositionAwareMo
 
     override fun onGloballyPositioned(coordinates: LayoutCoordinates) {
         val covers = covers ?: return
-        // where it is seen: with the layers around it, which move and scale what they hold
+        // where it is seen: with the layers around it, which move, scale and turn what they hold
+        val width = coordinates.size.width.toFloat()
+        val height = coordinates.size.height.toFloat()
         val a = coordinates.localToWindow(Offset.Zero)
-        val b = coordinates.localToWindow(Offset(coordinates.size.width.toFloat(), coordinates.size.height.toFloat()))
+        val b = coordinates.localToWindow(Offset(width, height))
+        val c = coordinates.localToWindow(Offset(width, 0f))
+        val d = coordinates.localToWindow(Offset(0f, height))
         val m = with(requireDensity()) { margin.toPx() }
-        covers.put(cover, min(a.x, b.x) - m, min(a.y, b.y) - m, max(a.x, b.x) + m, max(a.y, b.y) + m)
+        covers.put(
+            cover,
+            min(min(a.x, b.x), min(c.x, d.x)) - m,
+            min(min(a.y, b.y), min(c.y, d.y)) - m,
+            max(max(a.x, b.x), max(c.x, d.x)) + m,
+            max(max(a.y, b.y), max(c.y, d.y)) + m,
+        )
     }
 
     override fun onDetach() {

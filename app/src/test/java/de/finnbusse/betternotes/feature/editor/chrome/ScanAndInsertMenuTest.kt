@@ -110,7 +110,7 @@ class ScanInsertTest {
         compose.setContent {
             TestApp(app) {
                 CompositionLocalProvider(LocalWorksheetScanner provides scanner) {
-                    EditorScaffold(doc.id, c, onBack = {}, onSwitchDocument = {}, onOpenInNewWindow = {}, chrome = chrome)
+                    EditorScaffold(doc.id, c, onBack = {}, onSwitchDocument = {}, chrome = chrome)
                 }
             }
         }
@@ -146,7 +146,7 @@ class ScanInsertTest {
         compose.setContent {
             TestApp(app) {
                 CompositionLocalProvider(LocalWorksheetScanner provides FakeScanner(pdf)) {
-                    EditorScaffold(doc.id, c, onBack = {}, onSwitchDocument = {}, onOpenInNewWindow = {}, chrome = chrome)
+                    EditorScaffold(doc.id, c, onBack = {}, onSwitchDocument = {}, chrome = chrome)
                 }
             }
         }
@@ -246,7 +246,7 @@ class ScanInsertTest {
         compose.setContent {
             TestApp(app) {
                 CompositionLocalProvider(LocalWorksheetScanner provides FakeScanner(Uri.fromFile(scanFile("a")))) {
-                    if (open.value) EditorScaffold(doc.id, c, onBack = {}, onSwitchDocument = {}, onOpenInNewWindow = {}, chrome = chrome)
+                    if (open.value) EditorScaffold(doc.id, c, onBack = {}, onSwitchDocument = {}, chrome = chrome)
                 }
             }
         }
@@ -282,7 +282,7 @@ class ScanInsertTest {
         compose.setContent {
             TestApp(app) {
                 CompositionLocalProvider(LocalWorksheetScanner provides FakeScanner(null, available = false)) {
-                    EditorScaffold(fixture.document.id, fixture.controller(), onBack = {}, onSwitchDocument = {}, onOpenInNewWindow = {}, chrome = chrome)
+                    EditorScaffold(fixture.document.id, fixture.controller(), onBack = {}, onSwitchDocument = {}, chrome = chrome)
                 }
             }
         }
@@ -320,7 +320,6 @@ class InsertMenuScreenshotTest {
                             controller = fixture.controller(),
                             onBack = {},
                             onSwitchDocument = {},
-                            onOpenInNewWindow = {},
                             chrome = state,
                             dockState = ToolbarDockState(ToolbarAnchor.BOTTOM),
                             canvas = { modifier, padding -> PagePlaceholder(modifier, padding) },

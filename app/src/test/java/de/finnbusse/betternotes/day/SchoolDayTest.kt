@@ -195,7 +195,8 @@ class SchoolDayTest {
         app.audio.stopPlayback()
 
         tablet.press("More")
-        tablet.press("Side by side…")
+        tablet.press("Add a second notebook")
+        rest("a half that asks for a second notebook", wakeUps = 1, because = index)
         tablet.press("Mathe")
         tablet.wait("two notebooks") { tablet.canvases.size == 2 }
         rest("two notebooks side by side", wakeUps = 1, because = index)

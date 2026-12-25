@@ -13,8 +13,8 @@ Rust ink engine.
 - **Whiteboards** on an infinite canvas.
 - **Library** with nested folders that lie among the notebooks (drag things into them), tags,
   pinned notebooks, trash, multi-tab
-  editing, two notebooks side by side inside the editor on tablets, and "open in new window" for
-  the system's split screen.
+  editing, and two notebooks at once inside the editor on tablets, side by side or one above the
+  other.
 - **Ink**: fountain pen, ballpoint and felt tip with pressure and tilt, highlighter that stays
   behind text, stroke and pixel eraser, lasso (move, scale, rotate, recolour, duplicate),
   shape recognition (hold to snap, or the shape tool), laser pointer, palm rejection.

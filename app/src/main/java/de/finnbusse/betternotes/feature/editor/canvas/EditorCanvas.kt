@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.node.ModifierNodeElement
@@ -56,13 +57,15 @@ fun rememberEditorController(
  * The interactive drawing surface. Fills the whole editor; [contentPadding] is the area covered
  * by floating chrome which page content should initially avoid (pages can still scroll under it).
  * It is read during layout only, so a [PaddingValues] backed by animated state (the page panel's
- * room) moves the page each frame without recomposing the canvas.
+ * room) moves the page each frame without recomposing the canvas. So is [below], how far (px) the
+ * canvas ends above the bottom edge of the window: a keyboard covers it only from there on.
  */
 @Composable
 fun EditorCanvas(
     controller: EditorController,
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(),
+    below: () -> Int = { 0 },
 ) {
     val canvas = controller as? CanvasEditorController
     if (canvas == null) {
@@ -91,10 +94,12 @@ fun EditorCanvas(
     val ime = WindowInsets.ime
     val bars = WindowInsets.systemBars.union(WindowInsets.displayCutout)
     // a notebook that opens or closes flies with the page it shows
-    val flight = LocalFlightPage.current?.takeIf { it.docId == canvas.docId }
+    val flight = LocalFlightPage.current
+    val placed = remember { arrayOfNulls<LayoutCoordinates>(1) }
     DisposableEffect(flight, canvas) {
         if (flight != null) {
             flight.place = canvas::pageInView
+            flight.canvas = placed[0]
             canvas.flight = flight
         }
         onDispose { canvas.flight = null }
@@ -105,17 +110,21 @@ fun EditorCanvas(
             // The padding is read while laying out, not while composing: a padding that changes on
             // every frame (the page panel sliding in) moves the page without recomposing anything.
             modifier = modifier.then(CancelledInputElement(canvas)).onGloballyPositioned {
+                placed[0] = it
                 flight?.canvas = it
                 canvas.host?.ink?.onSurroundingsChanged()
             }.layout { measurable, constraints ->
                 val p = contentPadding
                 val bottom = p.calculateBottomPadding().toPx()
+                // One that belongs to somebody else takes nothing of this room.
+                val keys = ime.getBottom(this) - below()
+                val keyboard = if (bottom < keys) 0f else (keys - (bars.getBottom(this) - below()).coerceAtLeast(0)).toFloat().coerceIn(0f, bottom)
                 canvas.setContentPadding(
                     p.calculateLeftPadding(layoutDirection).toPx(),
                     p.calculateTopPadding().toPx(),
                     p.calculateRightPadding(layoutDirection).toPx(),
                     bottom,
-                    keyboard = (ime.getBottom(this) - bars.getBottom(this)).toFloat().coerceIn(0f, bottom),
+                    keyboard = keyboard,
                 )
                 val placeable = measurable.measure(constraints)
                 layout(placeable.width, placeable.height) { placeable.place(0, 0) }

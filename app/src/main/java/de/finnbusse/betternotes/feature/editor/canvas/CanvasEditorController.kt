@@ -549,56 +549,54 @@ class CanvasEditorController internal constructor(
     }
 
     internal fun onSizeChanged(w: Int, h: Int) {
-        val vp = viewport
-        val hadSize = vp.hasSize && restored
-        val zoom = vp.zoom
-        val cx = vp.docX(vp.focusX)
-        val cy = vp.docY(vp.focusY)
-        vp.setSize(w, h)
-        if (hadSize) {
-            vp.place(vp.baseScale * zoom, cx, cy, vp.focusX, vp.focusY)
-            vp.clampNow()
-            animator.onPlaced()
-            onViewportChanged()
+        if (!restored) {
+            viewport.setSize(w, h)
+            return tryRestore()
         }
-        tryRestore()
+        // without any size nothing is seen of the page, and it is where it was when it has one again
+        if (w > 0 && h > 0) changeRoom { it.setSize(w, h) }
     }
 
     /** The room (px) chrome covers at each edge; [keyboard] is the part of [b] the on-screen keyboard takes. */
     internal fun setContentPadding(l: Float, t: Float, r: Float, b: Float, keyboard: Float = 0f) {
         val vp = viewport
         if (vp.padLeft == l && vp.padTop == t && vp.padRight == r && vp.padBottom == b && vp.padKeyboard == keyboard) return
-        val zoom = vp.zoom
-        val keep = restored && vp.hasSize
-        // what is in the middle of the free area now stays in the middle of the new free area
-        // (a side panel opening, the split view's divider moving)
-        val dx = vp.docX(vp.focusX)
-        val dy = vp.docY(vp.height / 2f)
-        val rested = keep && !input.isGesturing && !input.needsStillPage && !animator.isRunning && !input.pull.holdsView && !vp.isOutOfBounds()
-        val atTop = rested && vp.isAtTop()
-        vp.padLeft = l; vp.padTop = t; vp.padRight = r; vp.padBottom = b; vp.padKeyboard = keyboard
-        if (keep) {
-            // keep the zoom relative to the new fit width
-            val s = vp.baseScale * zoom
-            vp.place(s, dx, dy, vp.focusX, vp.height / 2f)
-            // A page that rested goes on resting: not under a bar at the top, not off its edge.
-            if (rested) vp.stayWithin(atTop)
-            animator.onPlaced()
-            // The padding often changes on every frame (a side panel sliding in): only move the
-            // page now; opening pages, saving the view and a new tile level wait until it settles.
-            paddingMoving = true
-            paddingSettlesAt = SystemClock.uptimeMillis() + PADDING_SETTLE_MS
-            selectionState.publish()
-            textEditor.reposition()
-            invalidate()
-            if (!paddingSettlePosted) {
-                paddingSettlePosted = true
-                handler.postDelayed(paddingSettle, PADDING_SETTLE_MS)
-            }
+        changeRoom {
+            it.padLeft = l; it.padTop = t; it.padRight = r; it.padBottom = b; it.padKeyboard = keyboard
         }
     }
 
-    /** The content padding is changing (see [setContentPadding]): tiles keep their level meanwhile. */
+    /** Where the page stood in its room when that began to change. */
+    private val roomPlace = RoomPlace()
+
+    /**
+     * The room of the page changes: the size of the canvas (the divider of the split view, the
+     * window) or what chrome covers of it (a side panel). That often happens on every frame, so
+     * only the page moves now; opening pages, saving the view and a new tile level wait until it
+     * settles. What was in the middle of the free area stays there, at the same zoom relative to
+     * the fit width, and a room that gets its old size back has the page exactly where it was.
+     */
+    private inline fun changeRoom(change: (Viewport) -> Unit) {
+        val vp = viewport
+        if (!restored || !vp.hasSize) return change(vp)
+        val rested = !input.isGesturing && !input.needsStillPage && !animator.isRunning && !input.pull.holdsView && !vp.isOutOfBounds()
+        if (!roomPlace.isStill(vp)) roomPlace.take(vp)
+        change(vp)
+        // A page that rested goes on resting: not under a bar at the top, not off its edge.
+        roomPlace.put(vp, rested)
+        animator.onPlaced()
+        paddingMoving = true
+        paddingSettlesAt = SystemClock.uptimeMillis() + PADDING_SETTLE_MS
+        selectionState.publish()
+        textEditor.reposition()
+        invalidate()
+        if (!paddingSettlePosted) {
+            paddingSettlePosted = true
+            handler.postDelayed(paddingSettle, PADDING_SETTLE_MS)
+        }
+    }
+
+    /** The room of the page is changing (see [changeRoom]): tiles keep their level meanwhile. */
     internal var paddingMoving = false
         private set
     private var paddingSettlesAt = 0L

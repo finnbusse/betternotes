@@ -62,6 +62,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -339,14 +340,18 @@ internal fun PageOverviewContent(
     onTransferred: (PageTransfer, String) -> Unit = { _, _ -> },
     /** The current view needs more width than the narrow panel (paper chooser, contents). */
     onNeedsRoom: (Boolean) -> Unit = {},
+    /** Whose pages these are, where two notebooks are in sight. */
+    name: String? = null,
 ) {
     // Outside the key: the picker is still open when the other pane becomes the active one, and
     // its PDF goes into the notebook that asked for it.
     val pickPdf = rememberPdfPagesPicker(PdfInserts.of(LocalAppContainer.current))
+    // One name makes way for the other: it is the same place, whichever notebook has the panel.
+    val heading = remember { movableContentOf { of: String? -> PanelName(of) } }
     // Selection, dialogs and inner views belong to one notebook: the other pane of the split view
     // starts with none of them.
     key(docId) {
-        NotebookOverview(docId, pages, currentIndex, onJump, onExport, modifier, initialSelection, contents, initialContents, layout, onTransferred, onNeedsRoom, pickPdf)
+        NotebookOverview(docId, pages, currentIndex, onJump, onExport, modifier, initialSelection, contents, initialContents, layout, onTransferred, onNeedsRoom, pickPdf) { heading(name) }
     }
 }
 
@@ -385,6 +390,7 @@ private fun NotebookOverview(
     onTransferred: (PageTransfer, String) -> Unit,
     onNeedsRoom: (Boolean) -> Unit,
     onPickPdf: (docId: String, position: Int) -> Unit,
+    name: @Composable () -> Unit,
 ) {
     val app = LocalAppContainer.current
     val actions = remember(app, docId) { PageActions(app, docId) }
@@ -570,6 +576,7 @@ private fun NotebookOverview(
                         selected = if (selecting) selected.size else null,
                         panel = panel,
                         tools = if (inHead && panel?.expanded != false) (if (toc.isEmpty()) 3 else 4) else 0,
+                        name = name,
                     ) { tools(true) }
                     // Where neither form has room for them in the head, both have the same row of tools, and it stands still.
                     if (panel != null && !inHead) Box(Modifier.atTargetWidth(panel.place).padding(horizontal = 12.dp)) { tools(false) }
@@ -806,14 +813,31 @@ private fun rememberToolsInHead(panel: OverviewLayout.Panel?, pages: List<PageEn
     return HeadStart + words + ChromeDefaults.ButtonSize * (tools + 1) + HeadEnd <= place.widthAs(true)
 }
 
+/** Whose pages the panel shows; nothing while there is only one notebook. */
+@Composable
+private fun PanelName(name: String?) = StepContent(name.orEmpty(), sized = true) { shown ->
+    if (shown.isEmpty()) {
+        Spacer(Modifier.fillMaxWidth())
+    } else {
+        Text(
+            shown,
+            Modifier.fillMaxWidth(),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
 /**
- * What stands above the pages: the title or, while pages are chosen, how many ([selected]); at the
- * end the [content], which is so many [tools] (none: they stand elsewhere), and in a [panel] the
+ * What stands above the pages: the title or, while pages are chosen, how many ([selected]); in a
+ * [panel] below it whose pages these are ([name]); at the end the [content], which is so many [tools] (none: they stand elsewhere), and in a [panel] the
  * switch between strip and grid. That one and the title stand still whatever else changes. While the
  * panel widens the tools come out from behind the title and never lie on it.
  */
 @Composable
-private fun OverviewHead(selected: Int?, panel: OverviewLayout.Panel?, tools: Int, content: @Composable () -> Unit) {
+private fun OverviewHead(selected: Int?, panel: OverviewLayout.Panel?, tools: Int, name: @Composable () -> Unit, content: @Composable () -> Unit) {
     val count = rememberLastNonNull(selected) ?: 0
     // As high as the title at any size of the font: the pages below stay where they are.
     val line = with(LocalDensity.current) { BnTheme.type.headlineSerif.lineHeight.toDp() }.coerceAtLeast(ChromeDefaults.ButtonSize)
@@ -843,10 +867,11 @@ private fun OverviewHead(selected: Int?, panel: OverviewLayout.Panel?, tools: In
                     )
                 }
             },
+            { if (panel != null) name() },
         ),
         // In the panel its buttons stand on the line of the pill with the actions beside it.
         modifier = Modifier.fillMaxWidth().padding(top = if (panel != null) ChromeDefaults.PillPadding else 2.dp, bottom = 2.dp),
-    ) { (titles, toolRows, switches), constraints ->
+    ) { (titles, toolRows, switches, names), constraints ->
         val start = (if (panel != null) HeadStart else 24.dp).roundToPx()
         val loose = Constraints(maxWidth = constraints.maxWidth, maxHeight = constraints.maxHeight)
         val switch = switches.firstOrNull()?.measure(loose)
@@ -856,7 +881,11 @@ private fun OverviewHead(selected: Int?, panel: OverviewLayout.Panel?, tools: In
         val title = titles.first().measure(loose.copy(maxWidth = (ends + wider - start - (ChromeDefaults.ButtonSize * tools).roundToPx()).coerceAtLeast(0)))
         val row = toolRows.first().measure(loose.copy(maxWidth = (ends - start - title.width).coerceAtLeast(0)))
         val height = line.roundToPx()
-        layout(constraints.maxWidth, height) {
+        // Right below the title, which keeps its place with a name and without.
+        val whose = names.firstOrNull()?.measure(loose.copy(maxWidth = (constraints.maxWidth - start - HeadStart.roundToPx()).coerceAtLeast(0)))
+        val below = (height + title.height) / 2
+        layout(constraints.maxWidth, if (whose == null || whose.height == 0) height else maxOf(height, below + whose.height)) {
+            whose?.placeRelative(start, below)
             title.placeRelative(start, (height - title.height) / 2)
             row.placeRelative(ends - row.width, (height - row.height) / 2)
             switch?.placeRelative(ends, (height - switch.height) / 2)

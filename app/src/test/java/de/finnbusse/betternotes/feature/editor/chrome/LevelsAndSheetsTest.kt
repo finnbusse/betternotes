@@ -71,28 +71,31 @@ class LevelsAndSheetsTest : EditorMotionBase() {
         assertNull(leftOf(R.string.editor_read_mode))
     }
 
-    /** "Open in new window" lies where "More options" was. */
+    /** A row of the second level may lie where "More options" was. */
     @Test
-    fun theSecondOfTwoQuickTapsOpensNoWindow() {
+    fun theSecondOfTwoQuickTapsMeansNoRowOfTheSecondLevel() {
         show()
         val more = string(R.string.editor_menu_more)
-        for (gap in listOf(2, 5, 9, 15)) {
+        fun open() {
             chrome.popover = ChromePopover.Overflow(Rect(1214f, 22f, 1258f, 66f))
             settle()
-            val at = placeOf(more).center
-            tap(at)
-            frame(gap)
-            tap(at)
-            frame(20)
-            assertTrue("after $gap frames", chrome.popover is ChromePopover.Overflow && shown(R.string.editor_menu_new_window))
+        }
+        open()
+        words(R.string.editor_menu_more).performClick()
+        settle()
+        val row = placeOf(string(R.string.editor_menu_zoom_fit)).center
+        for (gap in listOf(2, 5, 9, 15)) {
             chrome.popover = null
             settle()
+            open()
+            tap(placeOf(more).center)
+            frame(gap)
+            tap(row)
+            frame(20)
+            assertTrue("after $gap frames", chrome.popover is ChromePopover.Overflow && shown(R.string.editor_menu_zoom_fit))
         }
-        chrome.popover = ChromePopover.Overflow(Rect(1214f, 22f, 1258f, 66f))
-        settle()
-        words(R.string.editor_menu_more).performClick()
-        frame(20)
-        words(R.string.editor_menu_new_window).performClick()
+        tap(row)
+        frame(2)
         assertNull("it is there for whoever has read it", chrome.popover)
     }
 

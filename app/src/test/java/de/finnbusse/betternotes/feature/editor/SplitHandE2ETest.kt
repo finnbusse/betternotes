@@ -1,5 +1,6 @@
 package de.finnbusse.betternotes.feature.editor
 
+import android.graphics.Rect
 import android.os.Looper
 import android.os.SystemClock
 import android.view.InputDevice
@@ -275,9 +276,14 @@ internal class SplitHandE2ETest : SplitViewTestBase() {
 
     // Devices that report pen and fingers as pointers of one stream: every event carries them all.
 
-    private class Contact(val id: Int, val pane: CanvasHostView, val fx: Float, val fy: Float, val tool: Int)
+    /** A contact at a share of [pane] where that lies when the contact begins; the halves may move under it. */
+    private class Contact(val id: Int, val pane: CanvasHostView, val fx: Float, val fy: Float, val tool: Int, val place: Rect = Rect()) {
+        init {
+            if (place.isEmpty) IntArray(2).also(pane::getLocationInWindow).let { (x, y) -> place.set(x, y, x + pane.width, y + pane.height) }
+        }
+    }
 
-    private fun Contact.at(fx: Float, fy: Float = this.fy) = Contact(id, pane, fx, fy, tool)
+    private fun Contact.at(fx: Float, fy: Float = this.fy) = Contact(id, pane, fx, fy, tool, place)
 
     private var streamDown = 0L
 
@@ -287,9 +293,8 @@ internal class SplitHandE2ETest : SplitViewTestBase() {
         val props = Array(contacts.size) { i -> MotionEvent.PointerProperties().apply { id = contacts[i].id; toolType = contacts[i].tool } }
         val coords = Array(contacts.size) { i ->
             val c = contacts[i]
-            val loc = IntArray(2).also(c.pane::getLocationInWindow)
             MotionEvent.PointerCoords().apply {
-                x = loc[0] + c.pane.width * c.fx; y = loc[1] + c.pane.height * c.fy; pressure = 0.5f; size = 0.05f
+                x = c.place.left + c.place.width() * c.fx; y = c.place.top + c.place.height() * c.fy; pressure = 0.5f; size = 0.05f
                 touchMajor = mm(8f); touchMinor = mm(6f)
             }
         }
@@ -414,13 +419,12 @@ internal class SplitHandE2ETest : SplitViewTestBase() {
         val fraction = split.fraction
         together(MotionEvent.ACTION_DOWN, 0, hand)
         together(MotionEvent.ACTION_POINTER_DOWN, 1, hand, finger)
-        val at = right()
         for (i in 1..10) {
             pass(8)
-            together(MotionEvent.ACTION_MOVE, 0, hand, Contact(1, at, grip - i * 0.04f, 0.5f, MotionEvent.TOOL_TYPE_FINGER))
+            together(MotionEvent.ACTION_MOVE, 0, hand, finger.at(grip - i * 0.04f))
         }
         // Held still for a while: no long press on the page under it.
-        val last = Contact(1, at, grip - 0.4f, 0.5f, MotionEvent.TOOL_TYPE_FINGER)
+        val last = finger.at(grip - 0.4f)
         pass(1000)
         together(MotionEvent.ACTION_POINTER_UP, 1, hand, last)
         compose.waitForIdle()
@@ -438,7 +442,8 @@ internal class SplitHandE2ETest : SplitViewTestBase() {
         open(fingerDrawing = false)
         val pane = if (penLeft) left() else right()
         val fraction = split.fraction
-        fun hand(i: Int) = Contact(0, right(), if (slides) grip - i * 0.02f else grip, 0.5f, MotionEvent.TOOL_TYPE_FINGER)
+        val lies = Contact(0, right(), grip, 0.5f, MotionEvent.TOOL_TYPE_FINGER)
+        fun hand(i: Int) = lies.at(if (slides) grip - i * 0.02f else grip)
         fun pen(i: Int) = Contact(1, pane, 0.4f + i * 0.02f, 0.3f, MotionEvent.TOOL_TYPE_STYLUS)
         together(MotionEvent.ACTION_DOWN, 0, hand(0))
         for (i in 1..4) {

@@ -72,7 +72,6 @@ private fun panelShot(name: String, expanded: Boolean, dark: Boolean = false, an
                     controller = fixture.controller(),
                     onBack = {},
                     onSwitchDocument = {},
-                    onOpenInNewWindow = {},
                     chrome = chrome,
                     dockState = ToolbarDockState(anchor),
                     canvas = { modifier, padding -> PaddedPage(modifier, padding) },
@@ -138,6 +137,25 @@ class PagePanelScreenshotTest {
                     initialSelection = setOf(fixture.pages[4].id, fixture.pages[5].id, fixture.pages[9].id),
                     layout = OverviewLayout.Panel(expanded = true) {},
                 )
+            }
+        }
+    }
+
+    /** Two notebooks in sight: below the title stands whose pages these are, and the title does not move for it. */
+    @Test
+    @Config(qualifiers = "de-" + Devices.TABLET)
+    fun germanWithTheNameOfTheNotebook() {
+        for (expanded in listOf(false, true)) for (selecting in listOf(false, true)) {
+            val fixture = EditorFixture(written = WrittenPage.mixed)
+            screenshot("panel_de_pages_named_${if (expanded) "wide" else "narrow"}${if (selecting) "_selecting" else ""}", fixture.container, dark = true) {
+                PanelFrame(expanded) {
+                    PageOverviewContent(
+                        fixture.document.id, fixture.pages, 2, {}, {},
+                        initialSelection = if (selecting) setOf(fixture.pages[1].id, fixture.pages[2].id) else null,
+                        layout = OverviewLayout.Panel(expanded) {},
+                        name = "Vokabeln Englisch, Unit 4",
+                    )
+                }
             }
         }
     }

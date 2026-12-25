@@ -91,7 +91,7 @@ class OverviewScreenshotTest {
             setContent {
                 TestApp(fixture.container, dark) {
                     EditorScaffold(
-                        docId = fixture.document.id, controller = controller, onBack = {}, onSwitchDocument = {}, onOpenInNewWindow = {},
+                        docId = fixture.document.id, controller = controller, onBack = {}, onSwitchDocument = {},
                         chrome = chrome, dockState = ToolbarDockState(anchor),
                         canvas = { modifier, padding -> PagePlaceholder(modifier, padding) },
                     )

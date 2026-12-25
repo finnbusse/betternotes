@@ -225,7 +225,7 @@ engine but drawn by Kotlin; payload formats are in `core/model/ElementPayloads.k
   The library looks at the clock when the next label changes (`LibraryLogic.nextTimeLabel`), not
   in an interval, and only while it is seen (`LibraryClockTest`).
 - Undo/redo is per page in the engine; the controller keeps the document-level order. Controllers
-  of the same document (open in a second window) share that history and tell each other about
+  of the same document (in both halves of the split view, or in two windows) share that history and tell each other about
   changes (`canvas/SharedPages.kt`), because `PageStore` gives them the same engine pages.
 - Engine pixels reach bitmaps only through `render/EnginePixels.copy`, and come back through
   `read` (true colours on Android and on the BGRA host graphics used by JVM tests and screenshots).
@@ -532,16 +532,46 @@ Other additions in 1.2 (all additive, with defaults):
   `app.scope`, `ImportLedger`, `DefaultPdfImporter.importStagedFile` / `completeImport` (is an
   import complete whose end nobody noted?); drag into folders
   (`feature/library/LibraryDrag.kt`, `LibraryDragState`).
-- Split view (`feature/editor/SplitView.kt`): two documents side by side inside the editor on
-  windows of 840 dp and wider. `SplitViewState` (second document, divider fraction, active pane)
-  is hoisted in `AppNavHost` with `rememberSaveable`, so it survives tab switches, rotation and
-  process death, and ends when the library is shown. `EditorScreen` creates one controller per
-  pane and hands `EditorScaffold` the active one plus a `SplitHost`; the chrome exists once and
-  acts on the active pane. Below 840 dp the split is only out of sight: opening a tab replaces
-  the notebook shown and never uncovers the other one. The notebook that stays on screen keeps its
-  controller, and with it undo. The page a search hit leads to is used once, by the document it was
-  opened for.
-  - *Active pane.* `EditorController.onEngaged` switches it, without swallowing the touch. The
+- Split view: two documents at once inside the editor, side by side on windows of 840 dp and wider, one
+  above the other on windows higher than wide from 600 x 840 dp (`splitAxis`). Narrower ones show the
+  active one and the split waits. Four parts, all in `feature/editor`:
+  - `SplitViewState` says what belongs where: the document beside the editor's own one, whether it
+    stands first (`secondLeads`), the divider (`fraction`, share of the half that stands first), the
+    active half, and the half that asks for a notebook (`choosing`). The editor's own document is what
+    `EditorScreen` is given; functions that depend on it take it and return the one to show from then on
+    (`put`, `pick`, `show`, `closeSide`). `MainActivity` keeps the state in its instance state, so it
+    survives rotation and process death; it ends when the library is really shown again.
+  - `SplitScene.next` finds for every document that is asked for the half and the controller it already
+    has. A controller lives as long as its notebook is seen: changing places, another width and closing
+    the other half never make it anew, and undo stays. What leaves is saved at once and released when it
+    is out of sight.
+  - `SplitDesk` knows where the halves lie. The divider, the side of a half and the fade of a notebook
+    are numbers (`Moving`) that only layout and drawing read: opening, closing, changing places and a
+    finger on the divider compose nothing per frame. A canvas whose size or padding changes puts its
+    page into the new room at once and leaves tiles, new pages and saving the view for when it rests
+    (`CanvasEditorController.changeRoom`, `RoomPlace`). A room that only gets lower or higher covers
+    and uncovers the page from below; it does not move. While the pen writes everything stands still, also
+    without animations: a notebook keeps its place and its controller until its last stroke is finished
+    (`SplitPaper.isWrittenOn`), and a page the pen lands on is opaque at once. The desk ends
+    where the page panel begins, and above the keyboard while one searches in the lower half
+    (`SplitDesk.apart`, read in layout).
+  - `SplitPanes` draws it, `SplitHost` is what the chrome can ask: it changes the state and ends what
+    only the active half has (selection, text box, crop). The room the chrome takes comes with
+    `PageRoom`: the four edges, what lies at the end of the window and is no desk, and the bar at the top,
+    which covers pages but not the question of a half.
+  - *A lifted tab.* `TabLiftState` (`chrome/TabLift.kt`) has the tab under the finger. While it is held
+    over a half, `SplitViewState.offer` says so; it is never saved, and `SplitWish.of` turns it into what
+    is to be seen: letting go only decides what lies there already, taking it back removes the offer. The
+    card is drawn by `LiftedTabLayer` above the canvas. Let go it aims at where the half will be
+    (`SplitDesk.goalOf`) and hands over to the canvas once that has drawn its page (`FlightPage`, as when
+    a notebook opens). Whoever touches the editor meanwhile finds everything arrived. The order of
+    the tabs is stored by `LibraryRepository.reorderTabs`.
+  - *A tap that closes a menu* closes it and nothing else: `EditorController.onPressTaken` names the press
+    to the `GestureClassifier`, which then neither taps nor commits. A stroke that begins with it counts.
+  - *Another tab* is no navigation. The entry of the editor keeps which document is its own
+    (`AppNavHost`), so the chrome stands still, the other half keeps its history, and one step back
+    leads to the library. The page a search hit leads to is used once, by the document it was opened for.
+  - *Active half.* `EditorController.onEngaged` switches it, without swallowing the touch. The
     canvas calls it once per gesture, when `GestureClassifier` commits to one (`onCommit`): pen
     down at once, a finger when it draws, taps, pans or zooms. A resting hand never commits.
     `StylusPresence` (one per `EditorScreen`, handed to both controllers) says whether the pen
@@ -559,12 +589,12 @@ Other additions in 1.2 (all additive, with defaults):
     and `PageRepository.deletePages`, `setBookmarked` and `updatePaper` leave the pages of any
     other document alone.
   - *Divider.* The handle shares its input with the canvases below it: a finger pulling sideways
-    moves the divider, everything else (the pen, a tap, a scroll) reaches the page. It consumes
-    nothing, because Compose would keep the rest of the gesture, a pen included, from the canvas;
-    what the finger began on a page is taken back instead (`StylusPresence.takeFingers`). A pull
-    ends without effect as soon as the pen shows the finger to be the writing hand. TalkBack gets
-    a state and the actions wider, narrower, close left and close right; with a keyboard the
-    arrow keys move it.
+    moves the divider, and so does the pen where there is no page, in the gap; everything else (the pen
+    on paper, a tap, a scroll) reaches the page. It consumes nothing, because Compose would keep the rest
+    of the gesture, a pen included, from the canvas; what the finger began on a page is taken back instead
+    (`StylusPresence.takeFingers`). A pull ends without effect as soon as the pen shows the finger to be the writing hand. TalkBack gets
+    a state and the actions wider, narrower, change places, only the left and only the right one (none
+    that leads nowhere); with a keyboard the arrow keys move it.
   - The same document in both panes uses the shared pages of `SharedPages`; all live canvases
     share one tile budget (`SharedPages.TILE_BUDGET`, `TileCache.budgetBytes`).
   - `EditorController.cutSelectionWithPicture` cuts exactly what was selected when asked, with

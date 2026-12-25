@@ -32,11 +32,20 @@ internal const val PEN_HAS_RESTED_MS = 500L
  * keeps the room it has, whatever opens or lands beside it; once the pen has rested it glides the
  * rest of the way, in one go. Only read while laying out: nothing of this composes. And a pen that
  * comes down or goes up lays nothing out: that happens at every stroke.
+ *
+ * @param beyond what lies at the end of the window and is no desk for two notebooks: the page panel beside them, the keyboard below them
+ * @property bar what a bar that comes and goes below the chrome takes at the top. Pages go on under it
+ *   and do not move for it; what else is shown in their place begins below it.
  */
 @Stable
-internal class PageRoom(private val live: State<PaddingValues>, private val isDrawing: () -> Boolean) : PaddingValues {
-    /** What the canvas was given last, edge by edge: left, top, right, bottom. */
-    private val given = Array<Dp?>(4) { null }
+internal class PageRoom(
+    private val live: State<PaddingValues>,
+    private val beyond: () -> Dp = { 0.dp },
+    val bar: () -> Dp = { 0.dp },
+    private val isDrawing: () -> Boolean,
+) : PaddingValues {
+    /** What the canvas was given last, edge by edge: left, top, right, bottom, and what was no desk. */
+    private val given = Array<Dp?>(5) { null }
     private var direction = LayoutDirection.Ltr
 
     /** The pen is at work or has not rested yet: the page keeps what it was [given]. */
@@ -52,7 +61,8 @@ internal class PageRoom(private val live: State<PaddingValues>, private val isDr
             0 -> calculateLeftPadding(direction)
             1 -> calculateTopPadding()
             2 -> calculateRightPadding(direction)
-            else -> calculateBottomPadding()
+            3 -> calculateBottomPadding()
+            else -> beyond()
         }
     }
 
@@ -82,6 +92,9 @@ internal class PageRoom(private val live: State<PaddingValues>, private val isDr
 
     override fun calculateBottomPadding(): Dp = give(3)
 
+    /** What two notebooks leave free at the end of the window: they share the rest. */
+    fun apart(): Dp = give(4)
+
     /** Lets the page stand still while [drawing] and brings it to where it belongs by [spring] afterwards. */
     suspend fun follow(drawing: Flow<Boolean>, spring: AnimationSpec<Float>) = drawing.collectLatest { on ->
         if (on) {
@@ -101,10 +114,12 @@ internal class PageRoom(private val live: State<PaddingValues>, private val isDr
 
 /** [live] for the canvas whose pens are at work while one of [drawing] says so. */
 @Composable
-internal fun rememberPageRoom(live: PaddingValues, drawing: List<StateFlow<Boolean>>): PageRoom {
+internal fun rememberPageRoom(live: PaddingValues, drawing: List<StateFlow<Boolean>>, apart: () -> Dp = { 0.dp }, bar: () -> Dp = { 0.dp }): PageRoom {
     val latest = rememberUpdatedState(live)
     val pens by rememberUpdatedState(drawing)
-    val room = remember { PageRoom(latest) { pens.any { it.value } } }
+    val beyond by rememberUpdatedState(apart)
+    val below by rememberUpdatedState(bar)
+    val room = remember { PageRoom(latest, { beyond() }, { below() }) { pens.any { it.value } } }
     val spring = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
     LaunchedEffect(room, drawing) { room.follow(combine(drawing) { pen -> pen.any { it } }, spring) }
     return room
