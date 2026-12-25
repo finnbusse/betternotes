@@ -517,6 +517,15 @@ Other additions in 1.2 (all additive, with defaults):
     and uncovers the page from below; it does not move. While the pen writes everything stands still.
   - `SplitPanes` draws it, `SplitHost` is what the chrome can ask: it changes the state and ends what
     only the active half has (selection, text box, crop).
+  - *A lifted tab.* `TabLiftState` (`chrome/TabLift.kt`) has the tab under the finger. While it is held
+    over a half, `SplitViewState.offer` says so; it is never saved, and `SplitWish.of` turns it into what
+    is to be seen: letting go only decides what lies there already, taking it back removes the offer. The
+    card is drawn by `LiftedTabLayer` above the canvas. Let go it aims at where the half will be
+    (`SplitDesk.goalOf`) and hands over to the canvas once that has drawn its page (`FlightPage`, as when
+    a notebook opens). Whoever touches the editor meanwhile finds everything arrived. The order of
+    the tabs is stored by `LibraryRepository.reorderTabs`.
+  - *A tap that closes a menu* closes it and nothing else: `EditorController.onPressTaken` names the press
+    to the `GestureClassifier`, which then neither taps nor commits. A stroke that begins with it counts.
   - *Another tab* is no navigation. The entry of the editor keeps which document is its own
     (`AppNavHost`), so the chrome stands still, the other half keeps its history, and one step back
     leads to the library. The page a search hit leads to is used once, by the document it was opened for.
