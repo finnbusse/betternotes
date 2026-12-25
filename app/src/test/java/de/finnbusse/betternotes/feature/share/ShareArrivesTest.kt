@@ -3,9 +3,11 @@ package de.finnbusse.betternotes.feature.share
 import android.content.Intent
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -129,6 +131,21 @@ class ShareArrivesTest : ShareTestBase() {
         }
         assertEquals(6, pages(maths).size)
         assertEquals(6, pages(physics).size)
+    }
+
+    @Test
+    fun itAlsoArrivesWhileTheSettingsAreOpen() {
+        val maths = library.add("Analysis II", 5, pages = 2)
+        ActivityScenario.launch(MainActivity::class.java).use { activity ->
+            compose.waitFor("the library") { isShown("Neues Notizheft") }
+            val settings = (hasText("Einstellungen") or hasContentDescription("Einstellungen")) and hasClickAction()
+            compose.onAllNodes(settings).onFirst().performClick()
+            waitForText("Darstellung")
+            activity.hand(shareWith("Analysis II"))
+            activity.waitForEditor(maths, page = 1)
+            waitForText("4 Seiten eingefügt")
+        }
+        assertEquals(6, pages(maths).size)
     }
 
     @Test
