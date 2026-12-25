@@ -1016,8 +1016,10 @@ steps (`History`), and the engine has one for each page. Lines are recorded only
 disk; what another window wrote on the new page before that is put behind them (`History.order`), or undo would
 take the wrong one. When the lines are taken away again below such a stroke, the engine needs a step of its
 own for that, and undo of the stroke goes past it (`History.cleared`): else it would bring the lines
-back a second time. *Tests:* `WiredUndoE2ETest.theOtherHalfWritesOnTheNewPageBeforeTheLinesAreThere`,
-`…theOtherHalfWritesOnANewPageThatFindsNoRoomOnTheDisk`, `HistoryTest`.
+back a second time. Undo and redo wait while lines are on their way, whichever window they are pressed in
+(`SharedPages.movesLines`). *Tests:* `WiredUndoE2ETest.theOtherHalfWritesOnTheNewPageBeforeTheLinesAreThere`,
+`…theOtherHalfWritesOnANewPageThatFindsNoRoomOnTheDisk`,
+`…undoInTheOtherHalfMeansTheLinesThatAreJustGoing`, `HistoryTest`.
 
 ### Recordings
 

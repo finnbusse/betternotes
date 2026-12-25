@@ -366,6 +366,54 @@ internal class WiredUndoE2ETest : WiredEditorBase() {
     @Test
     fun theOtherHalfWritesOnANewPageThatFindsNoRoomOnTheDisk() = writtenInTheOtherHalf(full = true)
 
+    /** Undo is pressed in the right half while lines go to a new page in the left one: it means these lines there as well, whether they get there or not. */
+    @Test
+    fun undoInTheOtherHalfMeansTheLinesThatAreJustGoing() {
+        val disk = TestDisk()
+        setUp(container = disk.under(testContainer()))
+        val all = writtenNotebook(3, written).values.sumOf { it.size }
+        show(SplitViewState(a.id, secondActive = false))
+        rest()
+        val c = left().controller
+        val other = right().controller
+        c.view(0, HandwrittenPage.line(12), scale = 0.9f)
+        stroke(c, 13)
+        stroke(c, 14)
+        val before = files(c)
+        val was = picture(page(c).handle)
+        val source = page(c).handle
+        fun pressed(full: Boolean, start: () -> Unit) {
+            val slow = CountDownLatch(1)
+            disk.beforeSave = { if (it != source) slow.await() }
+            disk.full = { full && it != source }
+            start()
+            assertFalse("they are being written", c.makeRoom.isIdle)
+            compose.runOnUiThread { other.undo() }
+            disk.beforeSave = {}
+            slow.countDown()
+            rest()
+            disk.full = { false }
+            assertEquals("full: $full", was, picture(page(c).handle))
+            assertSame("full: $full", before, files(c))
+        }
+        for (full in listOf(false, true)) {
+            pressed(full) { toNewPage(c) }
+            toNewPage(c)
+            rest()
+            c.undo()
+            rest()
+            pressed(full) { c.redo() }
+            assertTrue(c.history.canRedo)
+        }
+        c.redo()
+        rest()
+        assertEquals(4, c.slots.size)
+        repeat(3) { other.undo() }
+        rest()
+        assertEquals("the strokes were steps all the time", all, everything(c))
+        assertFalse(c.history.canUndo)
+    }
+
     // ---------------------------------------------------------------- written on while it goes
 
     /**

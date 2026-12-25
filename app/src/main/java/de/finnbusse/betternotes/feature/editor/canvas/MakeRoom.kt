@@ -822,6 +822,8 @@ internal class MakeRoom(
         return busy
     }
 
+    val isBusy: Boolean get() = busy
+
     /** Lines are on their way to a new page. Undo can be pressed already, and takes them back when they are there. */
     val isWriting: Boolean get() = move != null
 
