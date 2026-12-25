@@ -166,6 +166,9 @@ internal class TabLiftState {
     private var sorted = 0
     private var rearranged = false
 
+    /** The two names of the halves have changed places under the finger. */
+    private var turned = false
+
     val isHeld: Boolean get() = lifted?.let { it.landing == null } == true
 
     /**
@@ -221,11 +224,15 @@ internal class TabLiftState {
         list.requestScrollToItem(list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset)
     }
 
-    fun take(tab: LiftedTab, at: Offset) {
+    /** A finger takes [tab]. False when another one holds a tab already: there is one card, and one answer. */
+    fun take(tab: LiftedTab, at: Offset): Boolean {
+        if (isHeld) return false
         lifted?.let(::finish)
+        turned = false
         tab.taken = at
         tab.pointer = at
         lifted = tab
+        return true
     }
 
     /** Follows the finger. In the bar the other tabs make room ([onSwap]). */
@@ -281,6 +288,8 @@ internal class TabLiftState {
         tab.aim = null
         offer(tab)
         order = null
+        if (turned) host?.swap()
+        turned = false
         tab.landing = LiftedTab.Landing(null, false, Offset.Zero)
         return true
     }
@@ -309,19 +318,32 @@ internal class TabLiftState {
         if (ids == mine || ids.size != mine.size || !ids.containsAll(mine)) order = null
     }
 
-    /** The tab under the finger takes the place it is held over, if that is one of a tab that has no half. */
+    /**
+     * The tab under the finger takes the place it is held over. The names of the two halves have their
+     * places among themselves, and the halves change theirs with them; so have all the others.
+     */
     private fun makeRoom(tab: LiftedTab): Boolean {
         val list = strip ?: return false
         val seen = list.layoutInfo.visibleItemsInfo
-        val own = seen.firstOrNull { it.key == tab.key }?.takeIf { it.index >= sorted } ?: return false
+        val own = seen.firstOrNull { it.key == tab.key } ?: return false
+        val paired = own.index < sorted
         val at = along(tab.pointer) ?: return false
-        val target = seen.firstOrNull { it.index >= sorted && it.index != own.index && at in it.offset.toFloat()..(it.offset + it.size).toFloat() } ?: return false
+        val target = seen.firstOrNull { it.index < sorted == paired && it.index != own.index && at in it.offset.toFloat()..(it.offset + it.size).toFloat() } ?: return false
         val middle = target.offset + target.size / 2f
         if (if (target.index > own.index) at < middle else at > middle) return false
+        if (paired) {
+            val host = host ?: return false
+            // Also not once more before the strip shows it.
+            if (host.documentOn(SplitSide.entries[own.index]) != tab.docId || host.documentOn(SplitSide.entries[target.index]) == tab.docId) return false
+            host.swap()
+            turned = !turned
+            return true
+        }
         val other = target.key as? String ?: return false
         val now = (order ?: tabs).toMutableList()
         val to = now.indexOf(other)
-        if (to < 0 || !now.remove(tab.docId)) return false
+        // The strip has still to show the last step.
+        if (to < 0 || to > now.indexOf(tab.docId) != target.index > own.index || !now.remove(tab.docId)) return false
         now.add(to, tab.docId)
         order = now
         rearranged = true
@@ -385,8 +407,15 @@ internal fun Modifier.liftsOut(state: TabLiftState, tab: () -> LiftedTab, onMenu
             var kept = false
             try {
                 if (!byMouse) {
+                    if (!state.take(held, press.position.inRoot())) {
+                        // Nor is it a tap for the clickable around it.
+                        do {
+                            val change = awaitPointerEvent().changes.firstOrNull { it.id == press.id } ?: break
+                            change.consume()
+                        } while (change.pressed)
+                        return@awaitEachGesture
+                    }
                     haptics.longPress()
-                    state.take(held, press.position.inRoot())
                 }
                 val moved = awaitTouchSlopOrCancellation(press.id) { change, _ -> change.consume() }
                 if (moved == null) {
@@ -399,7 +428,7 @@ internal fun Modifier.liftsOut(state: TabLiftState, tab: () -> LiftedTab, onMenu
                     }
                     return@awaitEachGesture
                 }
-                if (byMouse) state.take(held, down.position.inRoot())
+                if (byMouse && !state.take(held, down.position.inRoot())) return@awaitEachGesture
                 fun follow(at: Offset, time: Long) {
                     speed.addPosition(time, at)
                     state.moveTo(at, onSwap = haptics::tick)
