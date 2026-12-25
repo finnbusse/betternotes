@@ -45,7 +45,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.listSaver
@@ -57,6 +59,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -75,11 +78,11 @@ import de.finnbusse.betternotes.core.ui.components.BnIcon
 import de.finnbusse.betternotes.core.ui.components.BnIconButton
 import de.finnbusse.betternotes.core.ui.components.BnListGroup
 import de.finnbusse.betternotes.core.ui.components.DelayedLoading
-import de.finnbusse.betternotes.core.ui.components.EmptyState
 import de.finnbusse.betternotes.core.ui.moving
 import de.finnbusse.betternotes.core.ui.theme.BnPalette
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
 import de.finnbusse.betternotes.feature.editor.chrome.MenuTile
+import de.finnbusse.betternotes.feature.editor.chrome.fadingEdges
 import de.finnbusse.betternotes.feature.library.DocumentFilter
 import de.finnbusse.betternotes.feature.library.DragLogic
 import de.finnbusse.betternotes.feature.library.FolderNode
@@ -104,7 +107,9 @@ import de.finnbusse.betternotes.feature.library.components.LibraryMenuItem
 import de.finnbusse.betternotes.feature.library.components.LibraryMenuLabel
 import de.finnbusse.betternotes.feature.library.components.LibraryPopover
 import de.finnbusse.betternotes.feature.library.components.LocalShellChrome
+import de.finnbusse.betternotes.feature.library.components.PaneEmptyState
 import de.finnbusse.betternotes.feature.library.components.PaneHeaderRow
+import de.finnbusse.betternotes.feature.library.components.PaneMiddleFoot
 import de.finnbusse.betternotes.feature.library.components.PaneTitle
 import de.finnbusse.betternotes.feature.library.components.SearchAndOptions
 import de.finnbusse.betternotes.feature.library.components.atPaneEnd
@@ -361,18 +366,19 @@ private fun NotesGrid(
         grid
     }
     LaunchedEffect(grid) { stands[folderId] = Stand(list, grid) }
+    val rest = remember { Rest() }
     LazyVerticalGrid(
         columns = GridCells.Adaptive(chrome.cardWidth),
         state = grid,
-        modifier = Modifier.fillMaxSize().overhanging(chrome).dragScroll(drag, grid),
-        contentPadding = PaddingValues(start = chrome.contentPadding, end = chrome.contentPadding + chrome.overhang, top = 8.dp, bottom = 104.dp),
+        modifier = Modifier.fillMaxSize().then(rest.ofList).overhanging(chrome).dragScroll(drag, grid),
+        contentPadding = PaddingValues(start = chrome.contentPadding, end = chrome.contentPadding + chrome.overhang, bottom = ListFoot),
         horizontalArrangement = Arrangement.spacedBy(CardGap),
     ) {
         item(key = "goodnotes", span = { GridItemSpan(maxLineSpan) }, contentType = "goodnotes") {
-            GoodNotesImportRow(onOpen = actions.showImport, modifier = Modifier.toPaneEnd(chrome).padding(bottom = 12.dp))
+            GoodNotesImportRow(onOpen = actions.showImport, modifier = Modifier.then(rest.underImport).toPaneEnd(chrome).padding(bottom = 12.dp))
         }
         item(key = "filters", span = { GridItemSpan(maxLineSpan) }, contentType = "filters") {
-            FilterRow(filter, data.tags, { nav.filter = it }, { actions.show(Overlay.ManageTags) }, Modifier.toPaneEnd(chrome).padding(bottom = 16.dp))
+            FilterRow(filter, data.tags, { nav.filter = it }, { actions.show(Overlay.ManageTags) }, Modifier.then(rest.underFilters).toPaneEnd(chrome).padding(bottom = 16.dp))
         }
         documents(pinned, 0)
         if (list) {
@@ -401,11 +407,8 @@ private fun NotesGrid(
             // It comes up in its place, and gives way to the first notebook like the rest of the list.
             val way = if (rows == 0) Modifier.animateItem(placementSpec = null) else moving()
             StepContent(if (rows == 0) filter else null, way, contentKey = { it?.isActive }) { nothingFor ->
-                if (nothingFor != null) {
-                    Box(Modifier.toPaneEnd(chrome).padding(top = 48.dp), contentAlignment = Alignment.Center) {
-                        EmptyNotes(nothingFor, folderId, actions)
-                    }
-                }
+                // The list ends further down than the other screens, whose middle this is, and begins with the filters.
+                if (nothingFor != null) EmptyNotes(nothingFor, folderId, actions, rest.taken.padding(bottom = 64.dp + PaneMiddleFoot - ListFoot))
             }
         }
     }
@@ -413,6 +416,38 @@ private fun NotesGrid(
 
 /** The running import and the filters. */
 private const val ItemsAbove = 2
+
+/** Room for the button at the end of the list. */
+private val ListFoot = 104.dp
+
+/** What the running import and the filters leave of the list, for what stands in the middle of it. */
+private class Rest {
+    private val list = mutableIntStateOf(0)
+    private val import = mutableIntStateOf(0)
+    private val filters = mutableIntStateOf(0)
+
+    /** Known before anything in the list is measured. */
+    val ofList = Modifier.layout { measurable, constraints ->
+        list.intValue = constraints.maxHeight
+        val placeable = measurable.measure(constraints)
+        layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+    }
+    val underImport = under(import)
+    val underFilters = under(filters)
+
+    /** At least as high as what is left. */
+    val taken = Modifier.layout { measurable, constraints ->
+        val height = (list.intValue - import.intValue - filters.intValue - ListFoot.roundToPx()).coerceAtLeast(0)
+        val placeable = measurable.measure(constraints.copy(minHeight = height))
+        layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+    }
+
+    private fun under(height: MutableIntState) = Modifier.layout { measurable, constraints ->
+        val placeable = measurable.measure(constraints)
+        height.intValue = placeable.height
+        layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+    }
+}
 
 /** The rows of the list look like one group: round at its ends, almost square between. */
 private fun rowShape(position: Int, count: Int): Shape {
@@ -471,7 +506,13 @@ private fun BrowserHeader(
             }
         }
     }
-    PaneHeaderRow(navigation = leading.takeIf { openDrawer != null }, actions = { headerActions() }) {
+    PaneHeaderRow(
+        navigation = leading.takeIf { openDrawer != null },
+        actions = {
+            Spacer(Modifier.width(12.dp))
+            headerActions()
+        },
+    ) {
         StepContent(path, depth = { it.size }, contentKey = { it.lastOrNull()?.id }) { steps ->
             Box(Modifier.heightIn(min = 48.dp), contentAlignment = Alignment.CenterStart) {
                 if (steps.isEmpty()) {
@@ -545,9 +586,10 @@ private fun Modifier.dropMark(drag: LibraryDragState?, folderId: String?, shape:
 @Composable
 private fun Breadcrumb(path: List<FolderEntity>, drag: LibraryDragState?, onOpen: (folderId: String?) -> Unit) {
     val scheme = MaterialTheme.colorScheme
-    val scroll = rememberScrollState()
+    // Opens at its end: the folder one is in is always to be read.
+    val scroll = rememberScrollState(Int.MAX_VALUE)
     LaunchedEffect(path) { scroll.scrollTo(scroll.maxValue) }
-    Row(Modifier.horizontalScroll(scroll), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fadingEdges(scroll).horizontalScroll(scroll), verticalAlignment = Alignment.CenterVertically) {
         @Composable
         fun crumb(label: String, folderId: String?) {
             Text(
@@ -589,8 +631,9 @@ private fun FilterRow(
     modifier: Modifier = Modifier,
 ) {
     val haptics = rememberHaptics()
+    val scroll = rememberScrollState()
     Row(
-        modifier.horizontalScroll(rememberScrollState()),
+        modifier.fadingEdges(scroll).horizontalScroll(scroll),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -669,7 +712,7 @@ private fun SelectionBar(
     val allPinned = any && documents.all { it.favorite }
     val copyFormat = stringResource(R.string.library_copy_title)
     val haptics = rememberHaptics()
-    Box(Modifier.toPaneEnd(chrome).padding(top = chrome.topPadding).padding(horizontal = chrome.contentPadding - 8.dp)) {
+    Box(Modifier.toPaneEnd(chrome).padding(top = chrome.topPadding, bottom = chrome.headerGap).padding(horizontal = chrome.contentPadding - 8.dp)) {
         Surface(shape = CircleShape, color = BnTheme.cardSelected, contentColor = MaterialTheme.colorScheme.onSurface, modifier = Modifier.fillMaxWidth().height(48.dp)) {
             Row(Modifier.padding(horizontal = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                 BnIconButton(R.drawable.ms_close, stringResource(R.string.library_selection_close), onClose)
@@ -746,9 +789,10 @@ private fun SelectionBar(
 // ---------------------------------------------------------------------------------------------
 
 @Composable
-private fun EmptyNotes(filter: DocumentFilter, folderId: String?, actions: LibraryActions) {
+private fun EmptyNotes(filter: DocumentFilter, folderId: String?, actions: LibraryActions, modifier: Modifier) {
     when {
-        filter.isActive -> EmptyState(
+        filter.isActive -> PaneEmptyState(
+            modifier = modifier,
             icon = R.drawable.ms_filter_list,
             title = stringResource(R.string.library_empty_filter_title),
             message = stringResource(R.string.library_empty_filter_text),
@@ -758,7 +802,8 @@ private fun EmptyNotes(filter: DocumentFilter, folderId: String?, actions: Libra
                 }
             },
         )
-        else -> EmptyState(
+        else -> PaneEmptyState(
+            modifier = modifier,
             icon = if (folderId == null) R.drawable.ms_note_stack else R.drawable.ms_folder_open,
             title = stringResource(if (folderId == null) R.string.library_empty_notes_title else R.string.library_empty_folder_title),
             message = stringResource(R.string.library_empty_notes_text),

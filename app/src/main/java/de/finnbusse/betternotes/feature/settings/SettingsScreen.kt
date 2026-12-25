@@ -377,7 +377,7 @@ private fun Modifier.onSevenTaps(act: () -> Unit): Modifier = pointerInput(Unit)
 
 @Composable
 private fun Group(title: Int, first: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
-    Spacer(Modifier.height(if (first) 4.dp else 20.dp))
+    if (!first) Spacer(Modifier.height(20.dp))
     BnSectionHeader(stringResource(title))
     Spacer(Modifier.height(4.dp))
     BnListGroup(content = content)

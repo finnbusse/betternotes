@@ -13,17 +13,21 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.union
@@ -31,6 +35,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -39,6 +44,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.SheetState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TooltipAnchorPosition
 import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipDefaults
@@ -88,6 +94,7 @@ import de.finnbusse.betternotes.core.ui.components.BnIcon
 import de.finnbusse.betternotes.core.ui.components.BnListGroup
 import de.finnbusse.betternotes.core.ui.components.BnTextField
 import de.finnbusse.betternotes.core.ui.components.BnTextInputDialog
+import de.finnbusse.betternotes.core.ui.components.EmptyState
 import de.finnbusse.betternotes.core.ui.heldSheet
 import de.finnbusse.betternotes.core.ui.layoutBy
 import de.finnbusse.betternotes.core.ui.rememberLeavingSheetState
@@ -135,6 +142,9 @@ data class ShellChrome(
 
     /** Distance between the top of the pane and its first line. */
     val topPadding: Dp get() = if (compact) 12.dp else 24.dp
+
+    /** Free under the first line of the pane, also when the list below it is scrolled. */
+    val headerGap: Dp get() = 8.dp
 
     /** Smallest width of a card; Start and the notes lay out the same grid. */
     val cardWidth: Dp get() = if (compact) 150.dp else 200.dp
@@ -317,7 +327,7 @@ fun PaneHeaderRow(
     Row(
         modifier
             .toPaneEnd(chrome)
-            .padding(top = chrome.topPadding)
+            .padding(top = chrome.topPadding, bottom = chrome.headerGap)
             .padding(horizontal = chrome.contentPadding)
             .heightIn(min = 48.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -333,6 +343,35 @@ fun PaneHeaderRow(
         Row(verticalAlignment = Alignment.CenterVertically, content = actions)
     }
 }
+
+/** Text link at the end of a heading or a header: its words end where the content under it ends. */
+@Composable
+fun QuietLink(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    TextButton(
+        onClick = onClick,
+        shapes = ButtonDefaults.shapes(),
+        modifier = modifier.offset(x = 12.dp).heightIn(min = 48.dp),
+        contentPadding = PaddingValues(horizontal = 12.dp),
+    ) { Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1) }
+}
+
+/** The middle of what a pane has left under its header; what is said there stands at the same place on every screen. */
+@Composable
+fun PaneMiddle(modifier: Modifier = Modifier.fillMaxSize().padding(bottom = PaneMiddleFoot), content: @Composable BoxScope.() -> Unit) =
+    Box(Modifier.toPaneEnd(LocalShellChrome.current).then(modifier), contentAlignment = Alignment.Center, content = content)
+
+/** By how much the free room below the middle is taller than the one above it: a little higher looks centred. */
+internal val PaneMiddleFoot = 64.dp
+
+/** [EmptyState] in the [PaneMiddle]: there is nothing to show, why, and what one can do. */
+@Composable
+fun PaneEmptyState(
+    @DrawableRes icon: Int,
+    title: String,
+    message: String,
+    modifier: Modifier = Modifier.fillMaxSize().padding(bottom = PaneMiddleFoot),
+    action: (@Composable () -> Unit)? = null,
+) = PaneMiddle(modifier) { EmptyState(icon, title, message, action = action) }
 
 /**
  * Round button of a pane's header (menu, back, search, options), 48dp on a quiet card tone, the

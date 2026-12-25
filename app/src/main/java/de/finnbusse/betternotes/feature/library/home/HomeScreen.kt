@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -79,6 +80,9 @@ import de.finnbusse.betternotes.feature.library.components.LocalLibraryClock
 import de.finnbusse.betternotes.feature.library.components.LocalNow
 import de.finnbusse.betternotes.feature.library.components.LocalShellChrome
 import de.finnbusse.betternotes.feature.library.components.PaneHeader
+import de.finnbusse.betternotes.feature.library.components.PaneMiddle
+import de.finnbusse.betternotes.feature.library.components.PaneMiddleFoot
+import de.finnbusse.betternotes.feature.library.components.QuietLink
 import de.finnbusse.betternotes.feature.library.components.SearchAndOptions
 import de.finnbusse.betternotes.feature.library.components.atPaneEnd
 import de.finnbusse.betternotes.feature.library.components.filterLabel
@@ -144,7 +148,7 @@ private fun Start(data: LibraryData, actions: LibraryActions) {
                     item(key = "greeting", span = { GridItemSpan(maxLineSpan) }, contentType = "greeting") {
                         Column {
                             if (chrome.openDrawer != null) {
-                                Spacer(Modifier.height(16.dp))
+                                Spacer(Modifier.height(8.dp))
                                 Text(greeting(name), style = BnTheme.type.heroSerif, color = MaterialTheme.colorScheme.onSurface)
                             } else {
                                 Row(Modifier.padding(top = chrome.topPadding), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -162,23 +166,25 @@ private fun Start(data: LibraryData, actions: LibraryActions) {
                             Column(Modifier.toPaneEnd(chrome)) {
                                 Spacer(Modifier.height(20.dp))
                                 QuickCreate(actions)
-                                Spacer(Modifier.height(20.dp))
-                                GoodNotesImportRow(onOpen = actions.showImport, modifier = Modifier.padding(bottom = 20.dp))
+                                Spacer(Modifier.height(12.dp))
+                                GoodNotesImportRow(onOpen = actions.showImport, modifier = Modifier.padding(top = 8.dp, bottom = 12.dp))
                             }
                         }
                     }
                     if (shelves.next.isNotEmpty() || type != null) {
                         item(key = "next", span = { GridItemSpan(maxLineSpan) }, contentType = "header") {
-                            NextHeader(type, { type = null }, settings.startSort, shelves.next.isEmpty(), actions)
+                            // Cards on their way to another row pass over the words.
+                            NextHeader(type, { type = null }, settings.startSort, shelves.next.isEmpty(), actions, moving(Modifier.zIndex(-1f)))
                         }
                     }
                     documentCards(shelves.next, data, actions)
                     if (shelves.folders.isNotEmpty() || shelves.loose.isNotEmpty()) {
                         item(key = "notes", span = { GridItemSpan(maxLineSpan) }, contentType = "header") {
-                            Column(Modifier.zIndex(-1f).toPaneEnd(chrome).padding(top = 8.dp)) {
+                            Column(moving(Modifier.zIndex(-1f)).toPaneEnd(chrome).padding(top = 8.dp)) {
                                 BnSectionHeader(
                                     stringResource(R.string.library_nav_notes),
-                                    action = { QuietLink(R.string.library_home_all) { actions.nav.openFolder(null) } },
+                                    Modifier.heightIn(min = 48.dp),
+                                    action = { QuietLink(stringResource(R.string.library_home_all), { actions.nav.openFolder(null) }) },
                                 )
                                 Spacer(Modifier.height(4.dp))
                             }
@@ -311,10 +317,9 @@ private fun StartOptions(
 
 /** Heading of the first shelf; it says what the order is, and names a filter while there is one. */
 @Composable
-private fun NextHeader(type: DocumentType?, onClearType: () -> Unit, sort: StartSort, empty: Boolean, actions: LibraryActions) {
+private fun NextHeader(type: DocumentType?, onClearType: () -> Unit, sort: StartSort, empty: Boolean, actions: LibraryActions, modifier: Modifier) {
     val clear = stringResource(R.string.library_filter_reset)
-    // Cards on their way to another row pass over the words.
-    Column(Modifier.zIndex(-1f).toPaneEnd(LocalShellChrome.current)) {
+    Column(modifier.toPaneEnd(LocalShellChrome.current)) {
         BnSectionHeader(
             stringResource(
                 when (sort) {
@@ -322,8 +327,10 @@ private fun NextHeader(type: DocumentType?, onClearType: () -> Unit, sort: Start
                     StartSort.TITLE -> R.string.library_home_by_title
                 },
             ),
+            // As high with the link as without it: nothing under it moves when a filter comes.
+            Modifier.heightIn(min = 48.dp),
             // Only of one kind the notes show really all, from every folder; without a filter just the top level.
-            action = if (type == null) null else ({ QuietLink(R.string.library_home_all) { actions.nav.openFolder(null, DocumentFilter(type = type)) } }),
+            action = if (type == null) null else ({ QuietLink(stringResource(R.string.library_home_all), { actions.nav.openFolder(null, DocumentFilter(type = type)) }) }),
         )
         Spacer(Modifier.height(4.dp))
         if (type != null) {
@@ -348,21 +355,13 @@ private fun NextHeader(type: DocumentType?, onClearType: () -> Unit, sort: Start
     }
 }
 
-/** Text link at the end of a section header; its label ends flush with the content edge. */
-@Composable
-private fun QuietLink(label: Int, onClick: () -> Unit) {
-    TextButton(onClick = onClick, shapes = ButtonDefaults.shapes(), contentPadding = PaddingValues(horizontal = 12.dp), modifier = Modifier.offset(x = 12.dp)) {
-        Text(stringResource(label), color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
-
 /** Empty library: one serif line, one sentence, the three ways to begin. */
 @Composable
 private fun FirstRun(name: String, actions: LibraryActions, modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
     val chrome = LocalShellChrome.current
-    Box(Modifier.toPaneEnd(chrome).then(modifier).padding(horizontal = chrome.contentPadding), contentAlignment = Alignment.Center) {
-        Column(Modifier.widthIn(max = 520.dp).padding(bottom = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    PaneMiddle(modifier.padding(horizontal = chrome.contentPadding).padding(bottom = PaneMiddleFoot)) {
+        Column(Modifier.widthIn(max = 520.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             BnIcon(R.drawable.ms_stylus_note, null, Modifier.size(36.dp), scheme.onSurface)
             Spacer(Modifier.height(20.dp))
             Text(

@@ -5,7 +5,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -31,7 +30,6 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -84,14 +82,15 @@ import de.finnbusse.betternotes.core.ui.components.BnListGroup
 import de.finnbusse.betternotes.core.ui.components.BnListRow
 import de.finnbusse.betternotes.core.ui.components.BnSectionHeader
 import de.finnbusse.betternotes.core.ui.components.DelayedLoading
-import de.finnbusse.betternotes.core.ui.components.EmptyState
 import de.finnbusse.betternotes.core.ui.moving
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
 import de.finnbusse.betternotes.feature.handwriting.HwrModelStatus
 import de.finnbusse.betternotes.feature.library.components.DocumentPreview
 import de.finnbusse.betternotes.feature.library.components.HeaderButton
 import de.finnbusse.betternotes.feature.library.components.LocalShellChrome
+import de.finnbusse.betternotes.feature.library.components.PaneEmptyState
 import de.finnbusse.betternotes.feature.library.components.PaneHeaderRow
+import de.finnbusse.betternotes.feature.library.components.QuietLink
 import de.finnbusse.betternotes.feature.library.components.overhanging
 import de.finnbusse.betternotes.feature.library.components.toPaneEnd
 import de.finnbusse.betternotes.feature.library.components.typeLabel
@@ -176,8 +175,9 @@ fun SearchScreen(
                         vm.commit()
                         keyboard?.hide()
                     },
+                    // Ends where the results end; the button before it takes 60dp.
                     modifier = Modifier
-                        .widthIn(max = MaxWidth)
+                        .widthIn(max = MaxWidth - 60.dp)
                         .fillMaxWidth()
                         .focusRequester(focus)
                         .onPreviewKeyEvent { event ->
@@ -214,19 +214,16 @@ fun SearchScreen(
                     onDownloadModel = vm::downloadModel,
                 )
                 Below.WAITING -> DelayedLoading(Modifier.fillMaxSize())
-                Below.NOTHING -> Column(Modifier.padding(horizontal = chrome.contentPadding).toPaneEnd(chrome, MaxWidth).fillMaxSize()) {
+                Below.NOTHING -> Column(Modifier.padding(horizontal = chrome.contentPadding).fillMaxSize()) {
                     // Handwriting that was never read cannot be found: say so instead of "not there".
                     if (indexing && modelStatus != HwrModelStatus.READY) {
-                        Spacer(Modifier.height(16.dp))
-                        ModelHint(modelStatus, vm::downloadModel)
+                        ModelHint(modelStatus, vm::downloadModel, Modifier.toPaneEnd(chrome, MaxWidth).padding(top = 8.dp))
                     }
-                    Box(Modifier.fillMaxSize().padding(bottom = 64.dp), Alignment.Center) {
-                        EmptyState(
-                            icon = R.drawable.ms_search,
-                            title = stringResource(R.string.search_none_title),
-                            message = stringResource(R.string.search_none_text, found.query),
-                        )
-                    }
+                    PaneEmptyState(
+                        icon = R.drawable.ms_search,
+                        title = stringResource(R.string.search_none_title),
+                        message = stringResource(R.string.search_none_text, found.query),
+                    )
                 }
                 Below.RESULTS -> Results(found.state, folderNames, openHit)
             }
@@ -305,23 +302,15 @@ private fun Idle(
     val chrome = LocalShellChrome.current
     val scheme = MaterialTheme.colorScheme
     val hint = showModelHint && modelStatus != HwrModelStatus.READY
-    Column(Modifier.padding(horizontal = chrome.contentPadding).toPaneEnd(chrome, MaxWidth).fillMaxSize()) {
-        if (hint) {
-            Spacer(Modifier.height(16.dp))
-            ModelHint(modelStatus, onDownloadModel)
-        }
+    Column(Modifier.padding(horizontal = chrome.contentPadding).fillMaxSize()) {
+        if (hint) ModelHint(modelStatus, onDownloadModel, Modifier.toPaneEnd(chrome, MaxWidth).padding(top = 8.dp))
         if (recents.isNotEmpty()) {
-            Spacer(Modifier.height(12.dp))
             BnSectionHeader(
                 stringResource(R.string.search_recent),
-                action = {
-                    TextButton(onClick = onClearRecents, shapes = ButtonDefaults.shapes()) {
-                        Text(stringResource(R.string.search_recent_clear), color = scheme.onSurfaceVariant)
-                    }
-                },
+                Modifier.toPaneEnd(chrome, MaxWidth).padding(top = 4.dp, bottom = 4.dp).heightIn(min = 48.dp),
+                action = { QuietLink(stringResource(R.string.search_recent_clear), onClearRecents) },
             )
-            Spacer(Modifier.height(4.dp))
-            BnListGroup {
+            BnListGroup(Modifier.toPaneEnd(chrome, MaxWidth)) {
                 recents.forEach { recent ->
                     BnListRow(
                         headline = recent,
@@ -341,21 +330,19 @@ private fun Idle(
                 }
             }
         } else if (!hint) {
-            Box(Modifier.fillMaxSize().padding(bottom = 64.dp), Alignment.Center) {
-                EmptyState(
-                    icon = R.drawable.ms_search,
-                    title = stringResource(R.string.search_idle_title),
-                    message = stringResource(R.string.search_idle_text),
-                )
-            }
+            PaneEmptyState(
+                icon = R.drawable.ms_search,
+                title = stringResource(R.string.search_idle_title),
+                message = stringResource(R.string.search_idle_text),
+            )
         }
     }
 }
 
 /** Quiet offer to load the handwriting model so handwritten notes become searchable. */
 @Composable
-private fun ModelHint(status: HwrModelStatus, onDownload: () -> Unit) {
-    BnListGroup {
+private fun ModelHint(status: HwrModelStatus, onDownload: () -> Unit, modifier: Modifier = Modifier) {
+    BnListGroup(modifier) {
         BnListRow(
             headline = stringResource(R.string.search_model_title),
             supporting = stringResource(
@@ -390,7 +377,7 @@ private fun Results(state: SearchUiState, folderNames: Map<String, String>, onOp
     val chrome = LocalShellChrome.current
     LazyColumn(
         Modifier.fillMaxSize().overhanging(chrome),
-        contentPadding = PaddingValues(start = chrome.contentPadding, end = chrome.contentPadding + chrome.overhang, top = 16.dp, bottom = 32.dp),
+        contentPadding = PaddingValues(start = chrome.contentPadding, end = chrome.contentPadding + chrome.overhang, top = 8.dp, bottom = 32.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item(key = "summary") {
