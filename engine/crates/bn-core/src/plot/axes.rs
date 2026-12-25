@@ -10,7 +10,7 @@ use std::f64::consts::PI;
 
 use super::digits;
 use super::places::{Places, WRITING_GAP};
-use super::spec::Frame;
+use super::spec::{Frame, Key, Side};
 use crate::error::{EngineError, Result};
 use crate::geom::{dvec2, DVec2};
 
@@ -137,10 +137,10 @@ impl Scale {
 #[derive(Debug, Default)]
 pub(super) struct Drawing {
     /// Start, tip and the ends of the two barbs of each axis, x first.
-    pub arrows: Vec<[DVec2; 4]>,
-    pub ticks: Vec<[DVec2; 2]>,
+    pub arrows: Vec<(Key, [DVec2; 4])>,
+    pub ticks: Vec<(Key, [DVec2; 2])>,
     /// The strokes of the numbers and names.
-    pub writing: Vec<Vec<DVec2>>,
+    pub writing: Vec<(Key, Vec<Vec<DVec2>>)>,
 }
 
 /// Where the numbers of a coordinate system stand, relative to the origin.
@@ -208,6 +208,11 @@ fn tick_numbers(from: f64, to: f64, tick: f64) -> impl Iterator<Item = i64> {
     (first..=last).filter(|k| *k != 0)
 }
 
+/// Whether an axis that begins at `from` has no tick before the origin.
+pub(super) fn begins_at_origin(from: f64, tick: f64) -> bool {
+    ((from + TAIL_ROOM - ROOM_SLACK) / tick).ceil() >= 0.0
+}
+
 /// Every how many ticks there is a number: 1, 2, 5, 10, 20, … ticks, the first of them for which
 /// two numbers `fit` side by side, given the width of the widest one.
 fn label_step(labels: &[(i64, String)], fit: impl Fn(i64, f64) -> bool) -> i64 {
@@ -220,33 +225,59 @@ fn label_step(labels: &[(i64, String)], fit: impl Fn(i64, f64) -> bool) -> i64 {
     steps.clone().find(|step| fit(*step, widest(*step))).or(steps.last()).unwrap_or(1)
 }
 
+/// The numbers of one axis with their ticks and places.
+pub(super) type Numbers = Vec<(i64, String, [DVec2; PLACES])>;
+
+/// The numbers at the ticks `ticks` of an axis, as far as there is room for them side by side.
+pub(super) fn numbers(frame: &Frame, side: Side, scale: Scale, decimal: char) -> Numbers {
+    let layout = Layout::new(frame.tick);
+    let height = layout.height;
+    let labels: Vec<(i64, String)> = ticks(frame, side).filter_map(|k| Some((k, scale.label(k, decimal)?))).collect();
+    let step = label_step(&labels, |step, widest| match side {
+        Side::X => (widest + SPACE_BESIDE) * height <= step as f64 * frame.tick.x,
+        Side::Y => (1.0 + SPACE_ABOVE) * height <= step as f64 * frame.tick.y,
+    });
+    let shown = labels.into_iter().filter(|(k, _)| k % step == 0);
+    shown
+        .map(|(k, text)| {
+            let at = if side == Side::X { layout.at_x(&text, k) } else { layout.at_y(&text, k) };
+            (k, text, at)
+        })
+        .collect()
+}
+
+fn ticks(frame: &Frame, side: Side) -> impl Iterator<Item = i64> {
+    match side {
+        Side::X => tick_numbers(frame.left, frame.right, frame.tick.x),
+        Side::Y => tick_numbers(-frame.bottom, -frame.top, frame.tick.y),
+    }
+}
+
 /// Writes the numbers of an axis, each at the first free one of its places. A number without any is
 /// left out; when fewer than [`MIN_NUMBERS`] remain, those come back that cover the least of the
 /// graphs.
-fn write_numbers<'a>(places: &mut Places, numbers: impl Iterator<Item = (&'a str, [DVec2; PLACES])>, height: f64) -> Vec<Vec<DVec2>> {
+fn write_numbers(places: &mut Places, numbers: &Numbers, height: f64) -> Vec<(i64, Vec<Vec<DVec2>>)> {
     let mut writing = Vec::new();
     let mut left_out = Vec::new();
-    let mut written = 0;
-    for (text, at) in numbers {
+    for (k, text, at) in numbers {
         let (near, far) = at.split_at(NEAR_PLACES);
         let mut lines = places.write_at_first(text, near, WRITING_GAP, height);
         if lines.is_empty() {
             lines = places.write_at_first(text, far, FAR_GAP, height);
         }
         if lines.is_empty() {
-            left_out.push((text, at));
+            left_out.push((k, text, at));
         } else {
-            written += 1;
-            writing.extend(lines);
+            writing.push((*k, lines));
         }
     }
-    for _ in written..MIN_NUMBERS {
-        let clearest = left_out.iter().enumerate().map(|(i, (text, at))| (i, places.clearest(text, at, height)));
+    for _ in writing.len()..MIN_NUMBERS {
+        let clearest = left_out.iter().enumerate().map(|(i, (_, text, at))| (i, places.clearest(text, *at, height)));
         let Some((i, (_, at))) = clearest.min_by(|(_, (a, _)), (_, (b, _))| a.total_cmp(b)) else {
             break;
         };
-        let (text, _) = left_out.remove(i);
-        writing.extend(places.write(text, at, height));
+        let (k, text, _) = left_out.remove(i);
+        writing.push((*k, places.write(text, at, height)));
     }
     writing
 }
@@ -256,35 +287,27 @@ fn write_numbers<'a>(places: &mut Places, numbers: impl Iterator<Item = (&'a str
 pub(super) fn draw(frame: &Frame, decimal: char, places: &mut Places) -> Result<Drawing> {
     let scale = |unit: f64| Scale::new(unit).ok_or_else(|| EngineError::arg(format!("{unit} per tick cannot be written as a short number")));
     let (across, up) = (scale(frame.unit.x)?, scale(frame.unit.y)?);
-    let layout = Layout::new(frame.tick);
-    let height = layout.height;
+    let height = Layout::new(frame.tick).height;
     let mut drawing = Drawing::default();
-    drawing.arrows.push(arrow(dvec2(frame.left, 0.0), dvec2(frame.right, 0.0)));
-    drawing.arrows.push(arrow(dvec2(0.0, frame.bottom), dvec2(0.0, frame.top)));
+    drawing.arrows.push((Key::Axis(Side::X), arrow(dvec2(frame.left, 0.0), dvec2(frame.right, 0.0))));
+    drawing.arrows.push((Key::Axis(Side::Y), arrow(dvec2(0.0, frame.bottom), dvec2(0.0, frame.top))));
 
     // The names stand on the lines of their axes: x behind its arrow, y above it.
     let name = NAME_SCALE * height;
-    drawing.writing.extend(places.write("x", dvec2(frame.right + NAME_GAP, 0.33 * name), name));
-    drawing.writing.extend(places.write("y", dvec2(-0.5 * digits::width("y") * name, frame.top - NAME_GAP - 0.3 * name), name));
+    drawing.writing.push((Key::AxisName(Side::X), places.write("x", dvec2(frame.right + NAME_GAP, 0.33 * name), name)));
+    let above = dvec2(-0.5 * digits::width("y") * name, frame.top - NAME_GAP - 0.3 * name);
+    drawing.writing.push((Key::AxisName(Side::Y), places.write("y", above, name)));
 
-    let mut labels = Vec::new();
-    for k in tick_numbers(frame.left, frame.right, frame.tick.x) {
-        let x = k as f64 * frame.tick.x;
-        drawing.ticks.push([dvec2(x, -TICK), dvec2(x, TICK)]);
-        labels.extend(across.label(k, decimal).map(|text| (k, text)));
+    for (side, scale) in [(Side::X, across), (Side::Y, up)] {
+        drawing.ticks.extend(ticks(frame, side).map(|k| {
+            let line = match side {
+                Side::X => [-TICK, TICK].map(|y| dvec2(k as f64 * frame.tick.x, y)),
+                Side::Y => [-TICK, TICK].map(|x| dvec2(x, -k as f64 * frame.tick.y)),
+            };
+            (Key::Tick(side, k), line)
+        }));
+        let written = write_numbers(places, &numbers(frame, side, scale, decimal), height);
+        drawing.writing.extend(written.into_iter().map(|(k, lines)| (Key::Number(side, k), lines)));
     }
-    let step = label_step(&labels, |step, widest| (widest + SPACE_BESIDE) * height <= step as f64 * frame.tick.x);
-    let numbers = labels.iter().filter(|(k, _)| k % step == 0).map(|(k, text)| (text.as_str(), layout.at_x(text, *k)));
-    drawing.writing.extend(write_numbers(places, numbers, height));
-
-    let mut labels = Vec::new();
-    for k in tick_numbers(-frame.bottom, -frame.top, frame.tick.y) {
-        let y = -k as f64 * frame.tick.y;
-        drawing.ticks.push([dvec2(-TICK, y), dvec2(TICK, y)]);
-        labels.extend(up.label(k, decimal).map(|text| (k, text)));
-    }
-    let step = label_step(&labels, |step, _| (1.0 + SPACE_ABOVE) * height <= step as f64 * frame.tick.y);
-    let numbers = labels.iter().filter(|(k, _)| k % step == 0).map(|(k, text)| (text.as_str(), layout.at_y(text, *k)));
-    drawing.writing.extend(write_numbers(places, numbers, height));
     Ok(drawing)
 }

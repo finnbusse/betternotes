@@ -12,6 +12,7 @@ use std::collections::HashMap;
 
 use super::axes::{Layout, Scale, NAME_SCALE, TICK};
 use super::digits;
+use super::letters::Parameter;
 use crate::geom::{dvec2, vec2, DVec2, Rect, Vec2};
 use crate::model::{Element, ShapeKind, StrokeData, STROKE_EXACT_COLOR, STROKE_POLYLINE};
 use crate::page::PageView;
@@ -62,19 +63,19 @@ impl Axes {
 
 /// A line along one of the two directions.
 #[derive(Clone, Copy)]
-struct Span {
+pub(super) struct Span {
     /// Place across the direction.
-    at: f64,
-    from: f64,
-    to: f64,
+    pub at: f64,
+    pub from: f64,
+    pub to: f64,
 }
 
 impl Span {
-    fn horizontal(from: Vec2, to: Vec2) -> Option<Span> {
+    pub fn horizontal(from: Vec2, to: Vec2) -> Option<Span> {
         Span::new([from.x, from.y, to.x, to.y])
     }
 
-    fn vertical(from: Vec2, to: Vec2) -> Option<Span> {
+    pub fn vertical(from: Vec2, to: Vec2) -> Option<Span> {
         Span::new([from.y, from.x, to.y, to.x])
     }
 
@@ -88,7 +89,7 @@ impl Span {
         (self.to - self.from).abs()
     }
 
-    fn contains(&self, at: f64) -> bool {
+    pub fn contains(&self, at: f64) -> bool {
         let (low, high) = (self.from.min(self.to), self.from.max(self.to));
         at >= low - SKEW.1 && at <= high + SKEW.1
     }
@@ -142,7 +143,10 @@ struct Alphabet {
 
 impl Alphabet {
     fn new() -> Alphabet {
-        let glyphs: Vec<_> = digits::alphabet().iter().map(|glyph| (glyph, digits::strokes_of(glyph).collect::<Vec<_>>())).collect();
+        // Nothing of what is written at a slider is ever written at an axis.
+        let is_of_slider = |symbol: char| matches!(symbol, ' ' | '=') || Parameter::named(symbol).is_some();
+        let known = digits::alphabet().iter().filter(|glyph| !is_of_slider(glyph.symbol));
+        let glyphs: Vec<_> = known.map(|glyph| (glyph, digits::strokes_of(glyph).collect::<Vec<_>>())).collect();
         let mut by_first: HashMap<usize, Vec<usize>> = HashMap::new();
         for (i, (_, strokes)) in glyphs.iter().enumerate() {
             by_first.entry(strokes[0].len()).or_default().push(i);

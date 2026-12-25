@@ -2,6 +2,7 @@
 //! them (`xe^x`, `2πx`), and the signs a phone keyboard or a copied text may contain.
 
 use super::expr::Function;
+use super::letters::Parameter;
 use super::parse::{Fault, TermError};
 
 /// The smallest units of a term.
@@ -12,6 +13,8 @@ pub(super) enum Token {
     /// `e` or `π`.
     Constant(f64),
     X,
+    /// A letter that stands for a number.
+    Letter(Parameter),
     Function(Function),
     /// A logarithm to the given base; `log` without one is the logarithm to base 10.
     Log(f64),
@@ -30,7 +33,8 @@ pub(super) enum Token {
     End,
 }
 
-/// Everything that has a name. A name stands before the names it begins with.
+/// Everything that has a name. A name stands before the names it begins with. Letters that stand for
+/// numbers come after all of them: `abs` is a name, `a*b*s` a product.
 const NAMES: [(&str, Token); 26] = [
     ("arcsin", Token::Function(Function::Asin)),
     ("arccos", Token::Function(Function::Acos)),
@@ -195,11 +199,16 @@ impl<'a> Lexer<'a> {
         }
     }
 
-    /// The longest known name at the front; more names may follow without a space.
+    /// The longest known name at the front or, without one, a letter that stands for a number; more names
+    /// may follow without a space.
     fn name(&mut self) -> Result<Token, TermError> {
         let known = NAMES.iter().find(|(name, _)| self.rest.get(..name.len()).is_some_and(|text| text.eq_ignore_ascii_case(name)));
         let Some(&(name, token)) = known else {
-            return self.fault(Fault::Name);
+            let Some(letter) = self.peek().and_then(Parameter::named) else {
+                return self.fault(Fault::Name);
+            };
+            self.skip(1);
+            return Ok(Token::Letter(letter));
         };
         self.skip(name.len());
         if name == "log" {

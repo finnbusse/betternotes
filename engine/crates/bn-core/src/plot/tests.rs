@@ -2,24 +2,27 @@
 
 use std::f32::consts::PI;
 
+use super::draw::{Pen, MAX_STROKE_POINTS, NAME_WIDTH};
+use super::spec::Ink;
 use super::*;
 use crate::erase::{EraseMode, EraseSession};
-use crate::geom::{dvec2, vec2};
-use crate::model::kind;
+use crate::geom::{dvec2, vec2, DVec2, Vec2};
+use crate::model::{kind, Brush, Sample, ShapeKind, ShapeMeta, STROKE_POLYLINE};
 use crate::render::{fill_contours, render_tile, Viewport};
 use crate::render_tests::{viewport, write_png};
+use crate::shapes::shape_samples;
 use crate::storage::{decode, encode, FORMAT_VERSION};
 use crate::stroke::{polyline_contours, CapStyle};
 use crate::testutil::{open_page, stored, Rng};
 
 /// Two printed squares of 5 mm.
-const CM: f32 = 28.34;
+pub(super) const CM: f32 = 28.34;
 
-const AXES: &str = "axes ff1f1f1f 0.9\n";
+pub(super) const AXES: &str = "axes ff1f1f1f 0.9\n";
 const PARABOLA: &str = "graph ff1f1f1f 1.4 solid 0,5x^2 - 3x + 1\n";
 
 /// The first lines of a plot of `extent` ticks to the left, up, right and down of its origin.
-fn frame(origin: Vec2, tick: Vec2, units: &str, extent: [f32; 4]) -> String {
+pub(super) fn frame(origin: Vec2, tick: Vec2, units: &str, extent: [f32; 4]) -> String {
     let [l, t, r, b] = extent;
     let area = [origin.x - l * tick.x, origin.y - t * tick.y, origin.x + r * tick.x, origin.y + b * tick.y];
     format!(
@@ -29,13 +32,13 @@ fn frame(origin: Vec2, tick: Vec2, units: &str, extent: [f32; 4]) -> String {
 }
 
 /// 12 by 8 cm, one unit per cm.
-fn usual() -> String {
+pub(super) fn usual() -> String {
     frame(vec2(7.0 * CM, 5.0 * CM), vec2(CM, CM), "1 1", [6.0, 4.0, 6.0, 4.0])
 }
 
 /// Axes with `extent` ticks to the left, up, right and down as the app draws them: 14 pt from the
 /// last tick to the tip, 5 pt behind the first one.
-fn sheet(origin: Vec2, tick: Vec2, units: &str, extent: [f32; 4]) -> String {
+pub(super) fn sheet(origin: Vec2, tick: Vec2, units: &str, extent: [f32; 4]) -> String {
     let [l, t, r, b] = extent;
     frame(origin, tick, units, [l + 5.0 / tick.x, t + 14.0 / tick.y, r + 14.0 / tick.x, b + 5.0 / tick.y])
 }
@@ -81,7 +84,7 @@ fn a_plot_is_described_line_by_line() {
         (usual() + "graph ff000000 1e30 solid x + +", "Incomplete at 5"),
         (usual() + "graph ff000000 1 dotted x", "neither"),
         (usual() + "graph ff000000 1 solid", "Empty at 0"),
-        (usual() + "graph ff000000 1 solid ax²+bx+c", "Name at 0"),
+        (usual() + "graph ff000000 1 solid ux²+vx+w", "Name at 0"),
         (usual() + "tangent ff000000 1 solid x²", "no place"),
         (usual() + "tangent ff000000 1 solid ; x²", "Empty at 0"),
         (usual() + "avoid x²", "no number"),
@@ -128,7 +131,7 @@ fn faults_of_terms_carry_code_and_place() {
         ("(x+1", 3),
         ("2(x+1", 3 | 1 << 8),
         ("x $ 2", 4 | 2 << 8),
-        ("ax²+bx+c", 5),
+        ("ux²+vx+w", 5),
         ("x+1,2,3", 6 | 5 << 8),
     ] {
         assert_eq!(check(term), expected, "{term:?}");
@@ -309,7 +312,7 @@ fn a_plot_is_one_undo_step_and_selects_nothing() {
         assert!(s.samples.iter().all(|p| dirty.contains(p.pos())));
     }
     // The preview is what has been added, bit for bit.
-    let alone = PageView { id: 0, boxes: 0, elements: page.view().elements.iter().skip(1).cloned().collect(), selection: Arc::new(Vec::new()), replay: None };
+    let alone = PageView { id: 0, boxes: 0, elements: page.view().elements.iter().skip(1).cloned().collect(), selection: Arc::default(), lifted: Arc::default(), replay: None };
     assert!(export_outlines(&alone, Layer::Ink) == shown);
 
     let after = page.view();
@@ -420,27 +423,32 @@ fn numbers_give_way_to_graphs() {
     }
 }
 
+/// The strokes of a plot as they are before anything is remembered in them.
+fn bare(description: &str) -> Vec<StrokeData> {
+    let parts = draw::parts(&Spec::parse(description).expect("plot")).expect("parts");
+    parts.into_iter().flat_map(|part| part.strokes).collect()
+}
+
 #[test]
 fn axes_with_avoided_graphs_look_as_if_these_were_drawn() {
     let drawn = "graph ff1b4fd8 1.4 solid x^2-3\nderivative ff1b4fd8 1.4 dashed x^2-3\ntangent ff1b4fd8 2 dashed 1; x^2-3\n";
     let avoided = "avoid 1.4 x^2-3\navoid-derivative 1.4 x^2-3\navoid-tangent 2 1; x^2-3\n";
     let names = "name ff1b4fd8 f x^2-3\nname ff1b4fd8 g x\n";
     let writing = |plot: &str| {
-        let strokes = strokes(&Spec::parse(&(proposed() + AXES + plot + names)).expect("plot")).expect("strokes");
+        let strokes = bare(&(proposed() + AXES + plot + names));
         let graph = |s: &StrokeData| s.argb == 0xFF1B_4FD8 && s.width != NAME_WIDTH;
         strokes.into_iter().filter(|s| !graph(s)).collect::<Vec<StrokeData>>()
     };
     let with = writing(drawn);
     assert_eq!(with, writing(avoided));
     assert_ne!(with, writing(""));
-    assert_eq!(strokes(&Spec::parse(&(usual() + avoided)).expect("plot")).expect("strokes"), [], "nothing of them is drawn");
+    assert_eq!(bare(&(usual() + avoided)), [], "nothing of them is drawn");
 }
 
 #[test]
 fn numbers_stand_still_while_an_axis_is_pulled() {
     let sheet = |extent: [f32; 4]| sheet(vec2(200.0, 200.0), vec2(28.34, 28.34), "1 1", extent);
-    let lines = |frame: &str, rest: &str| elements(&(frame.to_owned() + rest)).expect("plot");
-    let outline = |e: &Arc<Element>| e.as_stroke().expect("stroke").data().samples.clone();
+    let lines = |frame: &str, rest: &str| bare(&(frame.to_owned() + rest));
     // The graph lies below the axes, until they reach down and it runs through the numbers.
     let term = "avoid 1.4 -0,3\naxes ff000000 0.7\n";
     let (short, long) = (sheet([3.0, 2.0, 5.0, 0.0]), sheet([3.0, 2.0, 5.0, 4.0]));
@@ -448,10 +456,9 @@ fn numbers_stand_still_while_an_axis_is_pulled() {
     let alone = lines(&long, term);
     let area = short.lines().find(|line| line.starts_with("area")).expect("area").replace("area", "within");
     let pulled = lines(&long, &format!("{term}{area}\n"));
-    let numbers = |of: &[Arc<Element>], among: &[Arc<Element>]| {
-        let writing = |e: &&Arc<Element>| e.as_stroke().expect("stroke").data().shape.is_none();
-        let there: Vec<_> = among.iter().map(outline).collect();
-        of.iter().filter(writing).filter(|e| !there.contains(&outline(e))).count()
+    let numbers = |of: &[StrokeData], among: &[StrokeData]| {
+        let is_there = |s: &&StrokeData| among.iter().any(|other| other.samples == s.samples);
+        of.iter().filter(|s| s.shape.is_none()).filter(|s| !is_there(s)).count()
     };
     assert_eq!(numbers(&before, &pulled), 0, "all that was written is where it was");
     assert!(numbers(&before, &alone) > 0, "without it the graph moves something");
@@ -718,7 +725,7 @@ fn numbers_are_read_at_each_of_their_places() {
                 let page = open_page("plot-each-place");
                 // The arrows and ticks, and some numbers of each axis at the place in question, later any.
                 let shapes: Vec<StrokeData> = strokes(&spec).expect("strokes").into_iter().filter(|s| s.shape.is_some()).collect();
-                let mut pen = Pen { origin: spec.frame.origin, flags: 0, strokes: shapes };
+                let mut pen = Pen { frame: &spec.frame, flags: 0, strokes: shapes };
                 let k = extent as i64;
                 for (axis, scale) in scales.into_iter().enumerate() {
                     for k in [-k, -k / 2, k].into_iter().filter(|k| *k != 0) {
@@ -754,7 +761,7 @@ fn numbers_side_by_side_are_told_apart() {
     let tick = vec2(12.5, 12.5);
     let spec = Spec::parse(&(sheet(vec2(300.0, 300.0), tick, "1 1", [12.0, 12.0, 12.0, 12.0]) + AXES)).expect("plot");
     let layout = axes::Layout::new(spec.frame.tick);
-    let mut pen = Pen { origin: spec.frame.origin, flags: 0, strokes: strokes(&spec).expect("strokes").into_iter().filter(|s| s.shape.is_some()).collect() };
+    let mut pen = Pen { frame: &spec.frame, flags: 0, strokes: strokes(&spec).expect("strokes").into_iter().filter(|s| s.shape.is_some()).collect() };
     let mut write = |text: &str, at: DVec2| digits::write(text, at, layout.height).iter().for_each(|line| pen.line(Ink { argb: 0xFF00_0000, width: 0.7 }, line));
     write("-2", layout.at_y("-2", -2)[0]);
     write("3", layout.at_y("3", 3)[0]);
@@ -890,8 +897,9 @@ fn axes_with_larger_digits_are_read() {
     let tick = dvec2(f64::from(CM), f64::from(CM));
     let layout = axes::Layout::with_digits(tick, 0.27);
     assert!(layout.height > axes::Layout::new(tick).height + 0.4);
-    let shapes = strokes(&Spec::parse(&(usual() + AXES)).expect("plot")).expect("strokes").into_iter().filter(|s| s.shape.is_some());
-    let mut pen = Pen { origin, flags: 0, strokes: shapes.collect() };
+    let spec = Spec::parse(&(usual() + AXES)).expect("plot");
+    let shapes = strokes(&spec).expect("strokes").into_iter().filter(|s| s.shape.is_some());
+    let mut pen = Pen { frame: &spec.frame, flags: 0, strokes: shapes.collect() };
     let ink = Ink { argb: 0xFF1F_1F1F, width: 0.9 };
     let mut write = |text: &str, at: DVec2, height: f64| digits::write(text, at, height).iter().for_each(|line| pen.line(ink, line));
     for k in (-5..=5i64).filter(|k| *k != 0) {
@@ -922,6 +930,9 @@ fn the_functions_in_axes_are_counted() {
         ("graph ff000000 1.4 solid 1/x\nderivative ff000000 1.4 dashed 1/x\ntangent ff000000 1.4 dashed 1; 1/x\n", 1),
         ("graph ff000000 1.4 solid x^2-3\ngraph ff000000 1.4 solid x\nname ff000000 f x^2-3\nname ff000000 g x\n", 2),
         ("graph ff000000 1.4 solid x\ngraph ff000000 1.4 solid x-9\ngraph ff000000 1.4 solid 2\nname ff000000 f x\nname ff000000 h 2\n", 3),
+        ("graph ff000000 1.4 solid x^2-3\nderivative ff000000 1.4 dashed x^2-3\nname ff000000 f x^2-3\nname ff000000 f' x^2-3\n", 1),
+        // Only functions count, and this is none.
+        ("derivative ff000000 1.4 dashed x^2-3\nname ff000000 g' x^2-3\n", 0),
     ] {
         let page = open_page("plot-count");
         page.add_plot(&(proposed() + AXES + graphs), 1).expect("plot");
@@ -1144,6 +1155,13 @@ fn bench_plot() {
     let show = |plot: &str| drop(preview(plot).expect("plot"));
     time("check of a term", &|| assert_eq!(check("0,5x^2 - 3x + 1"), 0));
     time("preview, axes and three graphs", &|| show(&three));
+    let all = usual()
+        + AXES
+        + "graph ff1f1f1f 1.4 solid (x^3-x^2-4x+4)/(x-1)\nderivative ff1f1f1f 1.4 dashed (x^3-x^2-4x+4)/(x-1)\n"
+        + "tangent ff2563eb 0.9 solid 2; (x^3-x^2-4x+4)/(x-1)\nmark ff1f1f1f 1.1 -2; (x^3-x^2-4x+4)/(x-1)\n"
+        + "mark ff1f1f1f 1.1 2; (x^3-x^2-4x+4)/(x-1)\nmark-derivative ff1f1f1f 1.1 0,5; (x^3-x^2-4x+4)/(x-1)\n"
+        + "name ff1f1f1f f (x^3-x^2-4x+4)/(x-1)\nname ff1f1f1f f' (x^3-x^2-4x+4)/(x-1)\n";
+    time("preview, a hole, a derivative, a tangent, three crosses, two names", &|| show(&all));
     time("preview, tan(x)", &|| show(&(usual() + "graph ff000000 1.4 solid tan(x)")));
     time("preview, whole budget (sin(1000x))", &|| show(&(usual() + "graph ff000000 1.4 solid sin(1000x)")));
     time("preview, whole budget, longest term", &|| show(&endless));
@@ -1162,7 +1180,7 @@ fn blend(rgb: &mut [u8], tile: &[u8]) {
 }
 
 /// The page on squared paper (5 mm, as `PaperPainter` draws it) as a picture.
-fn picture(page: &Page, vp: &Viewport, square: f32) -> Vec<u8> {
+pub(super) fn picture(page: &Page, vp: &Viewport, square: f32) -> Vec<u8> {
     let mut rgb = vec![255u8; (vp.width * vp.height * 3) as usize];
     let mut tile = vec![0u8; vp.byte_len()];
     let (w, h) = (vp.width as f32 / vp.scale, vp.height as f32 / vp.scale);
@@ -1256,9 +1274,31 @@ fn plots_to_look_at() {
     let vp = viewport(Rect { l: 0.0, t: 0.0, r: 26.0 * CM, b: 40.0 * CM }, 2.0);
     write_png("plot-crowded.png", &vp, &picture(&page, &vp, CM / 2.0));
 
+    // Rings, crosses, names with a prime, axes from 0, and what has been rubbed out.
+    let page = open_page("plot-look-parts");
+    let at = |i: usize, j: usize| vec2((6.0 + 13.0 * i as f32) * CM, (5.0 + 10.0 * j as f32) * CM);
+    let usual = |i: usize, j: usize| sheet(at(i, j), vec2(CM, CM), "1 1", [5.0, 4.0, 5.0, 4.0]) + "axes ff1f1f1f 0.7\n";
+    let cubic = "graph ff1f1f1f 1.4 solid x^3-3x\nderivative ff1b4fd8 1.4 dashed x^3-3x\nname ff1f1f1f f x^3-3x\nname ff1b4fd8 f' x^3-3x\n";
+    let crosses = ["-sqrt(3)", "-1", "0", "1", "sqrt(3)", "2"].map(|x| format!("mark ff1f1f1f 1.1 {x}; x^3-3x\n")).concat();
+    for plot in [
+        usual(0, 0) + cubic + &crosses + "mark-derivative ff1b4fd8 1.1 1; x^3-3x\n",
+        usual(1, 0) + "graph ff1f1f1f 1.4 solid (x^2-1)/(x-1)\ngraph ffd9483b 1.4 dashed (0,25x^3-x)/(x-2)-3\ngraph ff1b4fd8 0.9 solid sin(x)/x-2\n",
+        sheet(at(0, 1) - vec2(5.0 * CM, -4.0 * CM), vec2(CM, CM), "1 10", [0.0, 8.0, 10.0, 0.0]) + "axes ff1f1f1f 0.7\ngraph ff1f1f1f 1.4 solid 60-0,9(x-5)^2\ngraph ff1b4fd8 1.4 solid 7x+3\nmark ff1b4fd8 1.1 0; 7x+3\n",
+        usual(1, 1) + &cubic.replace("dashed x^3-3x\n", "dashed x^3-3x\ngap -0.5 0.75\n").replace("solid x^3-3x\n", "solid x^3-3x\ngap 1.2 2\n") + "without x 2\nwithout y -3\nwithout f\n",
+    ] {
+        page.add_plot(&plot, 1).expect("plot");
+    }
+    let vp = viewport(Rect { l: 0.0, t: 0.0, r: 26.0 * CM, b: 20.0 * CM }, 2.0);
+    write_png("plot-parts.png", &vp, &picture(&page, &vp, CM / 2.0));
+    let vp = viewport(Rect { l: 4.0 * CM, t: 1.0 * CM, r: 10.0 * CM, b: 8.0 * CM }, 7.0);
+    write_png("plot-parts-large.png", &vp, &picture(&page, &vp, CM / 2.0));
+    let vp = viewport(Rect { l: 17.0 * CM, t: 1.0 * CM, r: 23.0 * CM, b: 8.0 * CM }, 7.0);
+    write_png("plot-rings-large.png", &vp, &picture(&page, &vp, CM / 2.0));
+
     // The alphabet, small as on the page and large.
     let page = open_page("plot-look-digits");
-    let mut pen = Pen { origin: dvec2(0.0, 0.0), flags: 0, strokes: Vec::new() };
+    let frame = Spec::parse(&sheet(vec2(0.0, 0.0), vec2(CM, CM), "1 1", [1.0, 1.0, 1.0, 1.0])).expect("plot").frame;
+    let mut pen = Pen { frame: &frame, flags: 0, strokes: Vec::new() };
     let ink = |width: f32| Ink { argb: 0xFF1F_1F1F, width };
     for (text, x, y, height, width) in [
         ("0123456789", 14.0, 30.0, 7.1, 0.9),
@@ -1266,6 +1306,8 @@ fn plots_to_look_at() {
         ("0123456789", 14.0, 80.0, 28.0, 3.0),
         ("-,.πxy", 14.0, 124.0, 28.0, 3.0),
         ("fgh", 150.0, 124.0, 28.0, 3.0),
+        ("f′g′h′", 14.0, 160.0, 28.0, 3.8),
+        ("f′g′h′", 150.0, 160.0, 8.2, 1.1),
         ("361", 230.0, 124.0, 28.0, 3.0),
     ] {
         for line in digits::write(text, dvec2(x, y), height) {
@@ -1275,6 +1317,40 @@ fn plots_to_look_at() {
     for data in pen.strokes {
         page.add_stroke(|id| Stroke::new(StrokeData { id, ..data }));
     }
-    let vp = viewport(Rect { l: 0.0, t: 10.0, r: 320.0, b: 142.0 }, 5.0);
+    let vp = viewport(Rect { l: 0.0, t: 10.0, r: 320.0, b: 178.0 }, 5.0);
     write_png("plot-digits.png", &vp, &picture(&page, &vp, CM / 2.0));
+}
+
+/// A term as somebody might type it, `depth` parts deep.
+pub(super) fn random_term(rng: &mut Rng, depth: usize) -> String {
+    let number = |rng: &mut Rng| {
+        let v = (f64::from(rng.range(-6.0, 6.0)) * [1.0, 2.0, 10.0][(rng.unit() * 3.0) as usize]).round() / [1.0, 2.0, 10.0][(rng.unit() * 3.0) as usize];
+        let text = v.abs().to_string().replace('.', ",");
+        if v < 0.0 {
+            format!("(-{text})")
+        } else {
+            text
+        }
+    };
+    if depth == 0 {
+        return match (rng.unit() * 5.0) as usize {
+            0 => number(rng),
+            1 => "π".into(),
+            _ => "x".into(),
+        };
+    }
+    let kind = (rng.unit() * 12.0) as usize;
+    let a = random_term(rng, depth - 1);
+    match kind {
+        0..=1 => format!("({a}+{})", random_term(rng, depth - 1)),
+        2..=3 => format!("({a}-{})", random_term(rng, depth - 1)),
+        4..=5 => format!("({a}*{})", random_term(rng, depth - 1)),
+        6 => format!("({a})/({})", random_term(rng, depth - 1)),
+        7 => format!("({a})^({})", [2, 3, 4, -1][(rng.unit() * 4.0) as usize]),
+        8 => format!("({}*({a}))", number(rng)),
+        _ => {
+            let names = ["sin", "cos", "tan", "arcsin", "arctan", "sinh", "cosh", "tanh", "exp", "ln", "sqrt", "cbrt", "abs"];
+            format!("{}({a})", names[(rng.unit() * names.len() as f32) as usize])
+        }
+    }
 }

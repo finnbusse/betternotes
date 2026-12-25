@@ -57,12 +57,15 @@ pub struct PageView {
     /// Tells this view from every other one of any page since the program started; never 0.
     pub id: u64,
     /// The `id` of the first of the views that show the same box elements in the same state as
-    /// this one: as long as it stays, nothing but ink has changed.
+    /// this one and have the same plot lifted: as long as it stays, nothing but ink has changed.
     pub boxes: u64,
     /// Elements in z-order, bottom first.
     pub elements: ElementList,
     /// Ids of the selected elements, sorted ascending.
     pub selection: Arc<Vec<u64>>,
+    /// Ids of the strokes of the plot that is open for a change, sorted ascending: they are on the
+    /// page, but a tile can leave them out ([`Page::lift_plot`]). Some may be gone already.
+    pub lifted: Arc<Vec<u64>>,
     /// Active replay window.
     pub replay: Option<Replay>,
 }
@@ -77,6 +80,12 @@ impl PageView {
     #[inline]
     pub fn is_selected(&self, id: u64) -> bool {
         !self.selection.is_empty() && self.selection.binary_search(&id).is_ok()
+    }
+
+    /// True when the stroke with `id` belongs to the plot that is open for a change.
+    #[inline]
+    pub fn is_lifted(&self, id: u64) -> bool {
+        !self.lifted.is_empty() && self.lifted.binary_search(&id).is_ok()
     }
 
     /// True when the element is dimmed by the replay window.
@@ -104,6 +113,8 @@ pub(crate) struct PageState {
     /// Set by a mutation that added, changed and removed nothing but strokes.
     pub only_ink: bool,
     pub selection: Arc<Vec<u64>>,
+    /// Strokes that are being changed elsewhere, see [`PageView::lifted`].
+    pub lifted: Arc<Vec<u64>>,
     pub replay: Option<Replay>,
     next_id: u64,
     revision: u64,
@@ -125,6 +136,25 @@ pub(crate) struct PageState {
     fuller: VecDeque<(Content, u64)>,
     /// Something was added since the last of `fuller`.
     grown: bool,
+}
+
+/// Puts `ids` in the place of the `marked` ones and returns the area of the elements that are in only
+/// one of both.
+fn exchange(marked: &mut Arc<Vec<u64>>, mut ids: Vec<u64>, elements: &ElementList) -> Rect {
+    ids.sort_unstable();
+    ids.dedup();
+    let old = std::mem::replace(marked, Arc::new(ids));
+    if old == *marked {
+        return Rect::EMPTY;
+    }
+    let mut dirty = Rect::EMPTY;
+    for element in elements {
+        let id = element.id();
+        if old.binary_search(&id).is_ok() != marked.binary_search(&id).is_ok() {
+            dirty.extend(&element.bounds());
+        }
+    }
+    dirty.inflate(DIRTY_MARGIN)
 }
 
 impl PageState {
@@ -195,21 +225,14 @@ impl PageState {
     }
 
     /// Replaces the selection and returns the area of the elements whose selection state changed.
-    pub fn set_selection(&mut self, mut ids: Vec<u64>) -> Rect {
-        ids.sort_unstable();
-        ids.dedup();
-        let old = std::mem::replace(&mut self.selection, Arc::new(ids));
-        if *old == *self.selection {
-            return Rect::EMPTY;
-        }
-        let mut dirty = Rect::EMPTY;
-        for element in &self.elements {
-            let id = element.id();
-            if old.binary_search(&id).is_ok() != self.selection.binary_search(&id).is_ok() {
-                dirty.extend(&element.bounds());
-            }
-        }
-        dirty.inflate(DIRTY_MARGIN)
+    pub fn set_selection(&mut self, ids: Vec<u64>) -> Rect {
+        exchange(&mut self.selection, ids, &self.elements)
+    }
+
+    /// Replaces the lifted strokes ([`PageView::lifted`]) and returns the area of those that changed
+    /// between lifted and not.
+    pub fn set_lifted(&mut self, ids: Vec<u64>) -> Rect {
+        exchange(&mut self.lifted, ids, &self.elements)
     }
 
     /// Drops selected ids that no longer exist.
@@ -348,6 +371,7 @@ impl Page {
             redo: Vec::new(),
             only_ink: false,
             selection: Arc::new(Vec::new()),
+            lifted: Arc::default(),
             replay: None,
             next_id: content.next_id,
             revision: u64::from(recovery.recovered),
@@ -361,7 +385,14 @@ impl Page {
             grown: true,
         };
         let id = PageView::next_id();
-        let view = Arc::new(PageView { id, boxes: id, elements: state.elements.clone(), selection: state.selection.clone(), replay: None });
+        let view = Arc::new(PageView {
+            id,
+            boxes: id,
+            elements: state.elements.clone(),
+            selection: state.selection.clone(),
+            lifted: state.lifted.clone(),
+            replay: None,
+        });
         Ok(Arc::new(Page {
             path: path.to_owned(),
             log: Mutex::new(PageLog::new(disk.clone(), path, print, file, log_left, log_foreign)),
@@ -462,7 +493,7 @@ impl Page {
         state.only_ink = false;
         let result = f(&mut state);
         let last = self.view();
-        let same_boxes = state.selection == last.selection && state.replay == last.replay;
+        let same_boxes = state.selection == last.selection && state.lifted == last.lifted && state.replay == last.replay;
         // Whatever replaces the elements also moves the revision on.
         if same_boxes && state.revision == revision {
             return result;
@@ -473,6 +504,7 @@ impl Page {
             boxes: if same_boxes && state.only_ink { last.boxes } else { id },
             elements: state.elements.clone(),
             selection: state.selection.clone(),
+            lifted: state.lifted.clone(),
             replay: state.replay,
         });
         let mut views = self.views.write().unwrap_or_else(|poisoned| poisoned.into_inner());

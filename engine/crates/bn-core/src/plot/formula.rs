@@ -6,10 +6,14 @@
 //! answer depends on the term, so the derivative is worked out with and without multiplying out,
 //! and with and without common factors in front; the shortest text wins. That text is then read
 //! back and compared with the derivative that is drawn, so whatever is shown is true.
+//!
+//! Letters that stand for numbers stay letters (`2ax`), so the text must be true whatever they stand
+//! for: it is compared with several values of them.
 
 use std::f64::consts::{E, PI};
 
 use super::expr::{Function, Op, Term};
+use super::letters::{Parameter, Values, MOST};
 
 /// Longest derivative that is of use as a text, in signs as they are seen.
 const MAX_SIGNS: usize = 24;
@@ -27,6 +31,11 @@ const MAX_ARGUMENT: i32 = 30;
 const SAME: f64 = 1e-12;
 /// How far the text may be from the derivative that is drawn, compared to its size.
 const TRUE: f64 = 1e-7;
+/// What letters stand for when a text is checked, besides their own values: each row is tried from each
+/// of its places on. Numbers without anything in common, some below 0 and some far above.
+const PROBES: [f64; MOST] = [0.73, 1.37, -1.61, 2.83, 7.19];
+/// So many of these must tell something: with others the function may have no value anywhere.
+const TELLING: usize = 2;
 
 /// `constant` + factor · product + factor · product + …
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -41,6 +50,8 @@ type Product = Vec<(Base, Sum)>;
 #[derive(Clone, Debug, PartialEq)]
 enum Base {
     X,
+    /// A letter that stands for a number.
+    Letter(Parameter),
     /// A positive number under an exponent with x.
     Number(f64),
     /// Something in brackets.
@@ -104,6 +115,19 @@ impl Sum {
             }
         }
         self
+    }
+
+    /// The largest whole number that all parts can be divided by.
+    fn shared_factor(&self) -> f64 {
+        let numbers = self.parts.iter().map(|(factor, _)| *factor).chain(Some(self.constant));
+        let divisor = numbers.fold(0.0, |a: f64, b| {
+            let (mut a, mut b) = (a, if b.fract() == 0.0 && b.abs() <= LARGEST { b.abs() } else { 1.0 });
+            while b > 0.0 {
+                (a, b) = (b, a % b);
+            }
+            a
+        });
+        divisor.max(1.0)
     }
 
     /// The sum as one product with a factor in front.
@@ -261,6 +285,7 @@ impl Algebra {
             let of = |i: usize| sums[i].clone();
             let sum = match *op {
                 Op::Const(v) => Some(v).filter(|v| v.is_finite()).map(Sum::number)?,
+                Op::Letter(letter, _) => Sum::power(Base::Letter(letter), Sum::number(1.0)),
                 Op::X => Sum::x(),
                 Op::Neg(a) => of(a).scaled(-1.0),
                 Op::Add(a, b) => of(a).plus(of(b)),
@@ -306,6 +331,7 @@ impl Algebra {
         let one = || Sum::number(1.0);
         let (itself, inner) = match base {
             Base::X => (Sum::x(), one()),
+            Base::Letter(_) => (Sum::power(base.clone(), one()), Sum::default()),
             Base::Number(v) => (Sum::number(*v), Sum::default()),
             Base::Group(sum) => (sum.clone(), self.derivative(sum)?),
             Base::Call(function, argument) => {
@@ -396,15 +422,16 @@ impl Algebra {
                     Base::X => Sum::x(),
                     Base::Number(v) => Sum::number(v),
                     Base::Group(sum) => sum,
-                    call => Sum::power(call, Sum::number(1.0)),
+                    other => Sum::power(other, Sum::number(1.0)),
                 };
                 let power = self.power(itself, exponent)?;
                 part = self.times(part, power)?;
             }
             rest = rest.plus(part);
         }
-        let (factor, product) = rest.into_product();
-        Some(Sum::from_product(factor, merged(product, common)))
+        let shared = if common.iter().any(|(base, _)| matches!(base, Base::Letter(_))) { rest.shared_factor() } else { 1.0 };
+        let (factor, product) = rest.scaled(1.0 / shared).into_product();
+        Some(Sum::from_product(factor * shared, merged(product, common)))
     }
 }
 
@@ -489,12 +516,18 @@ fn name(function: Function) -> &'static str {
 }
 
 /// Factors side by side. A number needs no sign before letters and brackets, and neither does x
-/// before a bracket.
+/// before a bracket or a letter that stands for a number before a power of x or a bracket. Two letters
+/// have one between them, `a*b*s` is no `abs`, also when the second stands above x: `n*x^(n-1)`.
 fn joined(factors: &[String]) -> String {
     let mut text = String::new();
     for factor in factors {
         let number = text.ends_with(|c: char| c.is_ascii_digit()) && !text.contains('^');
-        let touches = if number { !factor.starts_with(|c: char| c.is_ascii_digit()) } else { text.ends_with('x') && factor.starts_with('(') };
+        let is_letter = !text.is_empty() && is_letter_last(&text);
+        let touches = if number {
+            !factor.starts_with(|c: char| c.is_ascii_digit())
+        } else {
+            (text.ends_with('x') || is_letter) && factor.starts_with('(') || is_letter && is_x(factor)
+        };
         if !text.is_empty() && !touches {
             text.push('*');
         }
@@ -503,11 +536,38 @@ fn joined(factors: &[String]) -> String {
     text
 }
 
+/// Whether the last factor of a product is a letter alone.
+fn is_letter_last(text: &str) -> bool {
+    let mut back = text.chars().rev();
+    let is_letter = back.next().and_then(Parameter::named).is_some();
+    is_letter && back.next().is_none_or(|c| c == '*' || c.is_ascii_digit())
+}
+
+/// Whether a factor is x or a power of it with a number above.
+fn is_x(factor: &str) -> bool {
+    factor.strip_prefix('x').is_some_and(|rest| rest.is_empty() || rest.starts_with('^') && !rest.contains(|c: char| c.is_alphabetic()))
+}
+
+/// The number of each letter in front of x, for the order of parts that are alike otherwise.
+fn letters_of(product: &Product) -> Vec<usize> {
+    let mut letters: Vec<usize> = product
+        .iter()
+        .filter_map(|(base, _)| match base {
+            Base::Letter(letter) => Some(letter.number()),
+            _ => None,
+        })
+        .collect();
+    letters.sort_unstable();
+    letters
+}
+
 fn power_text(base: &Base, exponent: &Sum) -> Option<String> {
     let root = exponent.is(0.5);
     let base = match base {
         Base::X if root => "(x)".to_owned(),
         Base::X => "x".to_owned(),
+        Base::Letter(letter) if root => format!("({})", letter.symbol()),
+        Base::Letter(letter) => letter.symbol().to_string(),
         Base::Number(v) if *v == E => "e".to_owned(),
         Base::Number(v) if *v == PI => "π".to_owned(),
         Base::Number(v) => decimal(*v)?,
@@ -531,15 +591,16 @@ fn power_text(base: &Base, exponent: &Sum) -> Option<String> {
 }
 
 fn product_text(factor: f64, product: &Product) -> Option<String> {
-    // x, then brackets, powers of numbers, functions.
-    let rank = |base: &Base| match base {
-        Base::X => 0,
-        Base::Group(_) => 1,
-        Base::Number(_) => 2,
-        Base::Call(..) => 3,
+    // Letters by the alphabet, x, then brackets, powers with x above, functions.
+    let rank = |(base, exponent): &(Base, Sum)| match base {
+        Base::Letter(letter) if exponent.as_number().is_some() => (0, letter.number()),
+        Base::X => (1, 0),
+        Base::Group(_) => (2, 0),
+        Base::Number(_) | Base::Letter(_) => (3, 0),
+        Base::Call(..) => (4, 0),
     };
     let mut factors: Vec<&(Base, Sum)> = product.iter().collect();
-    factors.sort_by_key(|(base, _)| rank(base));
+    factors.sort_by_key(|factor| rank(factor));
     let (mut above, mut below) = (Vec::new(), Vec::new());
     for (base, exponent) in factors {
         match exponent.as_number() {
@@ -559,12 +620,19 @@ fn product_text(factor: f64, product: &Product) -> Option<String> {
 /// The sum as a text. `inside` brackets and exponents a lone minus sign does not come first.
 fn sum_text(sum: &Sum, inside: bool) -> Option<String> {
     let mut parts: Vec<&(f64, Product)> = sum.parts.iter().collect();
-    let degree = |part: &(f64, Product)| match part.1.as_slice() {
-        [(Base::X, exponent)] => exponent.as_number(),
-        _ => None,
+    // The power of x, whatever letters stand in front of it.
+    let degree = |part: &(f64, Product)| {
+        let is_letter = |(base, exponent): &(Base, Sum)| matches!(base, Base::Letter(_)) && exponent.as_number().is_some();
+        let mut others = part.1.iter().filter(|factor| !is_letter(factor));
+        match (others.next(), others.next()) {
+            (Some((Base::X, exponent)), None) => exponent.as_number(),
+            (None, _) => Some(0.0),
+            _ => None,
+        }
     };
     if parts.iter().all(|part| degree(part).is_some()) {
-        parts.sort_by(|a, b| degree(b).partial_cmp(&degree(a)).unwrap_or(std::cmp::Ordering::Equal));
+        let by_degree = |a: &(f64, Product), b: &(f64, Product)| degree(b).partial_cmp(&degree(a)).unwrap_or(std::cmp::Ordering::Equal);
+        parts.sort_by(|a, b| by_degree(a, b).then_with(|| letters_of(&a.1).cmp(&letters_of(&b.1))));
     }
     let mut signed: Vec<(bool, String)> = Vec::with_capacity(parts.len() + 1);
     for (factor, product) in parts {
@@ -579,6 +647,12 @@ fn sum_text(sum: &Sum, inside: bool) -> Option<String> {
         };
         let first = inside && sum.constant > 0.0 && signed.iter().all(|(negative, _)| *negative);
         signed.insert(if first { 0 } else { signed.len() }, (sum.constant < 0.0, text));
+    }
+    let has_letter = || sum.parts.iter().flat_map(|(_, product)| product).any(|(base, _)| matches!(base, Base::Letter(_)));
+    if inside && signed[0].0 && has_letter() {
+        if let Some(i) = signed.iter().position(|(negative, _)| !negative) {
+            signed[..=i].rotate_right(1);
+        }
     }
     let mut text = String::new();
     for (i, (negative, part)) in signed.iter().enumerate() {
@@ -615,12 +689,13 @@ fn signs(text: &str) -> usize {
     count
 }
 
-/// Whether `text` has the values of `derivative` wherever that has any.
-fn is_true(text: &str, derivative: &Term) -> bool {
-    let Ok(term) = Term::parse(text) else {
-        return false;
+/// Whether `text` has the values of the derivative of `term` wherever that has any, with these values of
+/// the letters in both. `None` when it has none anywhere.
+fn is_true(text: &str, term: &str, values: &Values) -> Option<bool> {
+    let (Ok(written), Ok(drawn)) = (Term::with(values, text), Term::with(values, term).map(|term| term.derivative())) else {
+        return Some(false);
     };
-    let (mut written, mut drawn) = (term.evaluator(), derivative.evaluator());
+    let (mut written, mut drawn) = (written.evaluator(), drawn.evaluator());
     let mut compared = 0;
     // Places near the origin and further out that are no round numbers.
     for i in 0..60 {
@@ -629,17 +704,37 @@ fn is_true(text: &str, derivative: &Term) -> bool {
         if b.is_finite() {
             compared += 1;
             if (a - b).abs() > TRUE * b.abs().max(1.0) || a.is_nan() {
-                return false;
+                return Some(false);
             }
         }
     }
-    compared > 0
+    (compared > 0).then_some(true)
 }
 
-/// The derivative of a term as a term. `None` when it would have more than [`MAX_SIGNS`] signs,
-/// when it cannot be written without rounding, and for a term that cannot be read.
+/// Whether `text` is the derivative of `term` for the values the letters have and for others.
+fn is_always_true(text: &str, term: &str, values: &Values, letters: &[Parameter]) -> bool {
+    if is_true(text, term, values) != Some(true) {
+        return false;
+    }
+    let mut telling = 0;
+    for start in (0..PROBES.len()).filter(|_| !letters.is_empty()) {
+        let mut probe = *values;
+        letters.iter().enumerate().for_each(|(i, letter)| probe.set(*letter, PROBES[(start + i) % PROBES.len()]));
+        match is_true(text, term, &probe) {
+            Some(true) => telling += 1,
+            Some(false) => return false,
+            None => {}
+        }
+    }
+    letters.is_empty() || telling >= TELLING
+}
+
+/// The derivative of a term as a term, with the letters that stand for numbers in it. `None` when it would
+/// have more than [`MAX_SIGNS`] signs, when it cannot be written without rounding, and for a term that
+/// cannot be read.
 pub fn derivative(term: &str) -> Option<String> {
-    let term = Term::parse(term).ok()?;
+    let (values, text_of_term) = Values::split(term);
+    let (term, letters) = Term::read(&values, text_of_term, true).ok()?;
     let mut shortest: Option<(usize, String)> = None;
     for expand in [false, true] {
         let mut algebra = Algebra { expand, steps: 0 };
@@ -655,7 +750,7 @@ pub fn derivative(term: &str) -> Option<String> {
         }
     }
     let (_, text) = shortest?;
-    is_true(&text, &term.derivative()).then_some(text)
+    is_always_true(&text, text_of_term, &values, &letters).then_some(text)
 }
 
 #[cfg(test)]
@@ -721,6 +816,47 @@ mod tests {
     }
 
     #[test]
+    fn letters_stay_letters() {
+        for (term, expected) in [
+            ("a*x^(2)+b", "2ax"),
+            ("a*x^(2)", "2ax"),
+            ("a*x^(3)+b*x^(2)+c*x+d", "3ax^(2)+2bx+c"),
+            ("d+c*x+b*x^(2)+a*x^(3)", "3ax^(2)+2bx+c"),
+            ("x^(3)-k*x", "3x^(2)-k"),
+            ("a*sin(b*x)+c", "a*b*cos(bx)"),
+            ("a*sin(b*(x-c))+d", "a*b*cos(b(x-c))"),
+            ("x^(n)", "n*x^(n-1)"),
+            ("a*x^(n)", "a*n*x^(n-1)"),
+            ("e^(-k*x)", "-k*e^(-kx)"),
+            ("a*e^(k*x)", "a*k*e^(kx)"),
+            ("a*(x-b)^(2)+c", "2a(x-b)"),
+            ("(x-a)*(x-b)", "2x-a-b"),
+            ("m*x+b", "m"),
+            ("a", "0"),
+            ("a*b*s*x", "a*b*s"),
+            ("a/x", "-a/x^(2)"),
+            ("x/a", "1/a"),
+            ("x^(2)/(2a)", "x/a"),
+            ("sqrt(a*x)", "a/(2sqrt(ax))"),
+            ("ln(a*x)", "1/x"),
+            ("a^(2)*x", "a^(2)"),
+            ("a*b*x^(2)", "2a*bx"),
+            ("a*(x+1)*x", "2ax+a"),
+            ("a*x*sin(x)", "a*sin(x)+ax*cos(x)"),
+            ("2a*sin(3x)", "6a*cos(3x)"),
+        ] {
+            for prefix in ["", "a=-2|b=0|c=0.5|k=1|n=0.5|", "a=0.25|n=-3|k=-1|b=7|m=0|s=12|"] {
+                assert_eq!(derivative(&format!("{prefix}{term}")).as_deref(), Some(expected), "the derivative of {prefix}{term}");
+            }
+        }
+        assert_eq!(derivative("a=2|a^(x)").as_deref(), Some("a^(x)*ln(a)"));
+        assert_eq!(derivative("n=2|x^(n)").as_deref(), Some("n*x^(n-1)"), "2x is true for this value alone");
+        for none in ["a=-1|ln(a)*x", "a=-2|a^(x)", "a+b+c+d+k+m", "a=0|x/a", "a*x+", "a=1|", "sin(a*x)*cos(b*x)*e^(c*x)"] {
+            assert_eq!(derivative(none), None, "{none}");
+        }
+    }
+
+    #[test]
     fn long_and_wild_derivatives_have_no_text() {
         for term in ["", "x+", "sin(x)*cos(2x)*e^(3x)", "x^(x^(x))", "0,123456x^(2)", "1/0", "sin(e^(x^(2)))/x", "2^(0,1234567)x", "ln(-1)", "ln(-1-x^(2))"] {
             assert_eq!(derivative(term), None, "{term}");
@@ -735,15 +871,22 @@ mod tests {
     #[test]
     fn whatever_is_written_is_true_and_short() {
         let pieces = ["x", "2", "x^(2)", "sin(x)", "e^(-x)", "ln(x)", "sqrt(x)", "abs(x-1)", "0,5", "3", "π", "(x+1)", "cos(2x)", "1/3"];
+        assert_true_and_short(&pieces, "", 1_000);
+        let letters = ["x", "2", "x^(2)", "a", "b", "(x-a)", "e^(-k*x)", "sin(b*x)", "x^(n)", "a*x", "sqrt(a)", "ln(x)", "(a+b)", "1/a", "a^(2)"];
+        assert_true_and_short(&letters, "", 1_000);
+        assert_true_and_short(&letters, "a=0.3|b=-2.7|k=1.9|n=3|", 1_000);
+    }
+
+    fn assert_true_and_short(pieces: &[&'static str], prefix: &str, least: usize) {
         let signs_between = ["+", "-", "*", "/", "*"];
         let mut rng = Rng(5);
         let mut pick = |list: &[&'static str]| list[(rng.unit() * list.len() as f32) as usize % list.len()];
         let mut written = 0;
         for _ in 0..3_000 {
-            let mut term = pick(&pieces).to_owned();
+            let mut term = prefix.to_owned() + pick(pieces);
             for _ in 0..3 {
                 term += pick(&signs_between);
-                term += pick(&pieces);
+                term += pick(pieces);
             }
             let Some(text) = derivative(&term) else {
                 continue;
@@ -751,7 +894,7 @@ mod tests {
             written += 1;
             assert!(signs(&text) <= MAX_SIGNS && text.is_ascii() || text.contains('π'), "{term}: {text}");
             assert!(!text.contains("+-") && !text.contains("--") && !text.contains("1x") || text.contains('1'), "{term}: {text}");
-            let parsed = Term::parse(&text).unwrap_or_else(|e| panic!("{term}: {text}: {e:?}"));
+            let parsed = Term::parse(&format!("{prefix}{text}")).unwrap_or_else(|e| panic!("{term}: {text}: {e:?}"));
             let (mut a, truth) = (parsed.evaluator(), Term::parse(&term).expect("term").derivative());
             let mut b = truth.evaluator();
             for x in [0.31, 1.7, 2.9, -1.3] {
@@ -759,6 +902,6 @@ mod tests {
                 assert!(!b.is_finite() || (a - b).abs() <= 1e-6 * b.abs().max(1.0), "{term} at {x}: {text} is {a}, not {b}");
             }
         }
-        assert!(written > 1_000, "{written}");
+        assert!(written > least, "{written}");
     }
 }

@@ -1,6 +1,6 @@
 //! A small single-stroke alphabet, so that the numbers of a coordinate system are ink like
-//! everything else: digits, signs, `π`, the names of axes and functions, in the manner of
-//! technical lettering.
+//! everything else: digits, signs, `π`, the names of axes and functions with the prime of a
+//! derivative, and the letters that stand for a number, in the manner of technical lettering.
 //!
 //! Glyphs are drawn on a grid in which a digit is 1 high, with the baseline at 0 and y pointing
 //! up. Each one is a list of strokes, each stroke straight lines and arcs drawn in one go.
@@ -34,7 +34,7 @@ pub(super) const MAX_POINTS: usize = 80;
 /// Space between two characters.
 const SPACING: f64 = 0.24;
 
-const GLYPHS: [Glyph; 19] = [
+const GLYPHS: [Glyph; 34] = [
     Glyph { symbol: '0', width: 0.58, strokes: &[&[Arc(0.29, 0.5, 0.29, 0.5, 90.0, 450.0)]] },
     Glyph { symbol: '1', width: 0.3, strokes: &[&[To(0.0, 0.72), To(0.3, 1.0), To(0.3, 0.0)]] },
     Glyph { symbol: '2', width: 0.56, strokes: &[&[Arc(0.28, 0.71, 0.27, 0.29, 165.0, -38.0), To(0.0, 0.0), To(0.56, 0.0)]] },
@@ -81,7 +81,38 @@ const GLYPHS: [Glyph; 19] = [
         width: 0.5,
         strokes: &[&[Arc(0.25, 0.35, 0.25, 0.31, 40.0, 400.0)], &[To(0.5, 0.66), To(0.5, -0.06), Arc(0.25, -0.06, 0.25, 0.24, 0.0, -140.0)]],
     },
+    Glyph { symbol: '′', width: 0.16, strokes: &[&[To(0.16, 1.02), To(0.03, 0.68)]] },
     Glyph { symbol: 'h', width: 0.48, strokes: &[&[To(0.0, 1.0), To(0.0, 0.0)], &[To(0.0, 0.4), Arc(0.24, 0.4, 0.24, 0.26, 180.0, 0.0), To(0.48, 0.0)]] },
+    Glyph { symbol: ' ', width: 0.1, strokes: &[] },
+    Glyph { symbol: '=', width: 0.44, strokes: &[&[To(0.0, 0.57), To(0.44, 0.57)], &[To(0.0, 0.29), To(0.44, 0.29)]] },
+    Glyph { symbol: 'a', width: 0.5, strokes: &[&[Arc(0.25, 0.33, 0.25, 0.33, 0.0, 360.0)], &[To(0.5, 0.66), To(0.5, 0.0)]] },
+    Glyph { symbol: 'b', width: 0.5, strokes: &[&[To(0.0, 1.0), To(0.0, 0.0)], &[Arc(0.25, 0.33, 0.25, 0.33, 180.0, 540.0)]] },
+    Glyph { symbol: 'c', width: 0.46, strokes: &[&[Arc(0.26, 0.33, 0.26, 0.33, 48.0, 312.0)]] },
+    Glyph { symbol: 'd', width: 0.5, strokes: &[&[Arc(0.25, 0.33, 0.25, 0.33, 0.0, 360.0)], &[To(0.5, 1.0), To(0.5, 0.0)]] },
+    Glyph {
+        symbol: 'k',
+        width: 0.44,
+        strokes: &[&[To(0.0, 1.0), To(0.0, 0.0)], &[To(0.42, 0.66), To(0.0, 0.24)], &[To(0.13, 0.37), To(0.44, 0.0)]],
+    },
+    Glyph {
+        symbol: 'm',
+        width: 0.78,
+        strokes: &[
+            &[To(0.0, 0.66), To(0.0, 0.0)],
+            &[To(0.0, 0.44), Arc(0.195, 0.45, 0.195, 0.21, 180.0, 0.0), To(0.39, 0.0)],
+            &[To(0.39, 0.44), Arc(0.585, 0.45, 0.195, 0.21, 180.0, 0.0), To(0.78, 0.0)],
+        ],
+    },
+    Glyph { symbol: 'n', width: 0.46, strokes: &[&[To(0.0, 0.66), To(0.0, 0.0)], &[To(0.0, 0.42), Arc(0.23, 0.43, 0.23, 0.23, 180.0, 0.0), To(0.46, 0.0)]] },
+    Glyph { symbol: 'p', width: 0.5, strokes: &[&[To(0.0, 0.66), To(0.0, -0.34)], &[Arc(0.25, 0.33, 0.25, 0.33, 180.0, 540.0)]] },
+    Glyph { symbol: 'q', width: 0.5, strokes: &[&[Arc(0.25, 0.33, 0.25, 0.33, 0.0, 360.0)], &[To(0.5, 0.66), To(0.5, -0.34)]] },
+    Glyph { symbol: 'r', width: 0.3, strokes: &[&[To(0.0, 0.66), To(0.0, 0.0)], &[To(0.0, 0.38), Arc(0.26, 0.38, 0.26, 0.28, 180.0, 78.0)]] },
+    Glyph { symbol: 's', width: 0.42, strokes: &[&[Arc(0.21, 0.495, 0.19, 0.165, 42.0, 270.0), Arc(0.21, 0.165, 0.21, 0.165, 90.0, -142.0)]] },
+    Glyph {
+        symbol: 't',
+        width: 0.34,
+        strokes: &[&[To(0.13, 0.92), To(0.13, 0.17), Arc(0.3, 0.17, 0.17, 0.17, 180.0, 282.0)], &[To(0.0, 0.66), To(0.32, 0.66)]],
+    },
 ];
 
 /// The strokes of a glyph as lines through points, on the glyph grid.
@@ -155,7 +186,7 @@ mod tests {
             for line in strokes_of(glyph) {
                 assert!((2..=MAX_POINTS).contains(&line.len()), "{}: {} points", glyph.symbol, line.len());
                 for p in line {
-                    assert!((-0.02..=right).contains(&p.x) && (-0.31..=1.03).contains(&p.y), "{}: {p:?}", glyph.symbol);
+                    assert!((-0.02..=right).contains(&p.x) && (-0.341..=1.03).contains(&p.y), "{}: {p:?}", glyph.symbol);
                 }
             }
         }
@@ -173,6 +204,7 @@ mod tests {
             assert!((left - 100.0).abs() < 0.2 && (right - 100.0 - width(text) * 7.0).abs() < 0.2, "{text}: {left}..{right}");
         }
         assert_eq!(width(""), 0.0);
+        assert!((width("a = 1") - (0.5 + 0.1 + 0.44 + 0.1 + 0.3 + 4.0 * SPACING)).abs() < 1e-12, "a space has a width");
         assert!(write("äß", dvec2(0.0, 0.0), 7.0).is_empty(), "nothing for unknown characters");
     }
 }

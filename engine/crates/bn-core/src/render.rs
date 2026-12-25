@@ -51,6 +51,8 @@ pub const RENDER_PAPER: u32 = 2;
 pub const RENDER_ONLY_INK: u32 = 4;
 /// See [`RENDER_ONLY_INK`].
 pub const RENDER_ONLY_HIGHLIGHT: u32 = 8;
+/// Render flag: leave out the strokes of a lifted plot (`NativeEngine.RENDER_SKIP_LIFTED`).
+pub const RENDER_SKIP_LIFTED: u32 = 16;
 /// Position of the paper colour in the render flags.
 pub const RENDER_PAPER_SHIFT: u32 = 8;
 
@@ -561,9 +563,11 @@ pub fn update_tile(
 fn strokes_in<'a>(view: &'a PageView, layer: Layer, flags: u32, viewport: &Viewport) -> impl Iterator<Item = (&'a Arc<Element>, &'a Stroke)> {
     let clip = viewport.page_rect();
     let skip_selected = flags & RENDER_SKIP_SELECTED != 0 && !view.selection.is_empty();
+    let skip_lifted = flags & RENDER_SKIP_LIFTED != 0 && !view.lifted.is_empty();
     view.elements.iter().filter_map(move |element| {
         let stroke = element.as_stroke()?;
-        let shown = layer.contains(stroke) && stroke.bounds().intersects(&clip) && !(skip_selected && view.is_selected(stroke.id));
+        let left_out = || skip_selected && view.is_selected(stroke.id) || skip_lifted && view.is_lifted(stroke.id);
+        let shown = layer.contains(stroke) && stroke.bounds().intersects(&clip) && !left_out();
         shown.then_some((element, stroke))
     })
 }

@@ -14,7 +14,7 @@ use crate::geom::{vec2, Affine, Rect, Vec2};
 use crate::journal::settle_drafts;
 use crate::model::{kind, Brush, Sample, ShapeKind, Stroke, StrokeData};
 use crate::page::Page;
-use crate::render::{render_tile, update_tile, Layer, Paper, Viewport, RENDER_SKIP_SELECTED};
+use crate::render::{render_tile, update_tile, Layer, Paper, Viewport, RENDER_SKIP_LIFTED, RENDER_SKIP_SELECTED};
 use crate::session::{EdgeGuide, StrokeSession};
 use crate::shapes::{shape_samples, spanned_shape};
 use crate::sim_disk::SimDisk;
@@ -28,6 +28,9 @@ const TRUE_SIZE: f32 = 25.4 / 72.0;
 const THEN: i64 = 1_750_000_000_000;
 
 const PLOT: &str = "origin 170 420\nticks 20 20\nunits 1 1\narea 110 360 230 480\naxes ff1f1f1f 0.9\ngraph ff2563eb 1.4 solid x^2 - 1";
+
+/// A plot that is on the page from the beginning, and what becomes of it.
+const DRAWN: &str = "origin 400 620\nticks 20 20\nunits 1 1\narea 340 560 460 680\naxes ff1f1f1f 0.9\ngraph ff2563eb 1.4 solid x^2 - 1";
 
 fn index(rng: &mut Rng, n: usize) -> usize {
     ((rng.unit() * n as f32) as usize).min(n - 1)
@@ -113,6 +116,7 @@ impl Sheet {
         let second = word(&page, 40.0, 110.0, THEN + 5_000);
         let triangle = triangle(&page, vec2(150.0, 130.0), THEN + 9_000);
         let scratch = scratch(&page, 40.0, 60.0, THEN + 60_000);
+        page.add_plot(DRAWN, THEN + 65_000).expect("plot");
         page.set_draft(text, Some("{\"text\":\"being typed\"}".into()), 31.0);
         word(&other, 60.0, 200.0, THEN + 70_000);
         other.add_box(kind::TEXT, Affine::translation(60.0, 220.0), 80.0, 20.0, "{\"text\":\"there\"}".into(), THEN).expect("text");
@@ -141,7 +145,7 @@ struct Change {
     run: fn(&Sheet) -> Rect,
 }
 
-const CHANGES: [Change; 10] = [
+const CHANGES: [Change; 11] = [
     Change {
         name: "copies from another page",
         ink_alone: false,
@@ -170,6 +174,21 @@ const CHANGES: [Change; 10] = [
         run: |s| s.page.shape_set_points(s.triangle, &[160.0, 200.0, 230.0, 150.0, 170.5, 120.25]),
     },
     Change { name: "a plot", ink_alone: false, run: |s| s.page.add_plot(PLOT, THEN + 80_000).expect("plot").1 },
+    Change {
+        name: "a plot that is changed",
+        ink_alone: false,
+        run: |s| {
+            let low = vec2(400.0, 640.0);
+            let Some(lifted) = s.page.lift_plot(Some(low), 8.0) else { return Rect::EMPTY };
+            let (text, _) = s.page.plot_at(Some(low), 8.0).expect("it is open");
+            let term = if text.contains("0,5") { "x^2 - 1" } else { "0,5x^2 - 1" };
+            let graph = format!("graph ff2563eb 1.4 solid {term}");
+            let changed: Vec<&str> = text.lines().map(|line| if line.starts_with("graph") { &graph[..] } else { line }).collect();
+            let (_, dirty) = s.page.replace_plot(&changed.join("\n"), THEN + 85_000).expect("changed");
+            assert_eq!(dirty.union(&lifted), dirty);
+            dirty
+        },
+    },
     Change {
         name: "a stroke along an edge",
         ink_alone: true,
@@ -208,8 +227,14 @@ fn tiles() -> Vec<(Layer, u32, Viewport)> {
     let viewports = [
         Viewport { origin: vec2(0.0, 0.0), scale: 1.0, width: 300, height: 500 },
         Viewport { origin: vec2(101.3, 40.7), scale: 2.3, width: 256, height: 256 },
+        Viewport { origin: vec2(330.0, 550.0), scale: 1.5, width: 200, height: 200 },
     ];
-    let kinds = [(Layer::Ink, 0), (Layer::Highlight, 0), (Layer::Ink, Paper::flags(0x0016_181C) | RENDER_SKIP_SELECTED)];
+    let kinds = [
+        (Layer::Ink, 0),
+        (Layer::Highlight, 0),
+        (Layer::Ink, Paper::flags(0x0016_181C) | RENDER_SKIP_SELECTED),
+        (Layer::Ink, RENDER_SKIP_LIFTED),
+    ];
     viewports.iter().flat_map(|vp| kinds.map(|(layer, flags)| (layer, flags, *vp))).collect()
 }
 
