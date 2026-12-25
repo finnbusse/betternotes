@@ -62,7 +62,8 @@ internal fun BoxScope.GraphOnCanvas(desk: GraphDesk, card: GraphCardState?, room
         }
     }
     DisposableEffect(desk, card) {
-        onDispose { if (card != null) desk.closed(animate = true) }
+        // the page belongs to the next graph already when there is one
+        onDispose { if (card != null && desk.graphs.session.let { it == null || it === card.session }) desk.closed(animate = true) }
     }
     GraphCardHost(card, room.place, onInsert = { desk.graphs.insert() }, onCancel = { desk.graphs.cancel() })
 }

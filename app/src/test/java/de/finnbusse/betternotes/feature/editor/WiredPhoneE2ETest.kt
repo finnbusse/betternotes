@@ -14,6 +14,7 @@ import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.feature.editor.canvas.CanvasEditorController
 import de.finnbusse.betternotes.feature.editor.graph.PlotArea
+import de.finnbusse.betternotes.testing.HandwrittenPage.STEP
 import de.finnbusse.betternotes.testing.HandwrittenPage.line
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -57,6 +58,25 @@ internal class WiredPhoneE2ETest : WiredEditorBase() {
         assertFalse("$what: the axes $axes lie below the card $card", axes.overlaps(card))
         val window = Rect(0f, top, c.viewport.width.toFloat(), c.viewport.height.toFloat())
         assertTrue("$what: all of the axes $axes is in $window", axes.left >= window.left && axes.right <= window.right && axes.top >= window.top && axes.bottom <= window.bottom)
+    }
+
+    /** The page has room everywhere: the graph stands right below the task, and what has to be copied is still seen above it. */
+    @Test
+    fun aGraphStandsBelowItsTask() {
+        val (c, _) = openWritten(which = listOf(1, 3))
+        val task = bounds(page(c).handle, ids(page(c).handle).toLongArray())
+        for (scale in listOf(412f / 595f, 1.17f)) {
+            c.view(scale = scale)
+            openGraph(c, "0,5x")
+            if (scale < 1f) capture("phone_below_task")
+            val s = c.graphs.session!!
+            val top = PlotArea.of(s.originX, s.originY, s.tickX, s.tickY, s.range).top
+            assertTrue("the axes begin at $top, the writing ends at ${task[3]}", top > task[3] && top < task[3] + 3 * STEP)
+            assertTrue("its last line is seen", c.toScreenY(c.slots[0], task[3] - STEP) > pills())
+            assertSeenBeside("a page $scale dp per pt", c, pills())
+            click("Abbrechen")
+            rest()
+        }
     }
 
     @Test

@@ -407,6 +407,12 @@ engine but drawn by Kotlin; payload formats are in `core/model/ElementPayloads.k
   `MeasurePill` of that canvas. What the screen has to know of the three tools (rows of the menus,
   the card of the graph and the room it takes, their keys) is in `PageTools.kt`; `EditorScreen` only
   asks it.
+- **Where new things lie** is one question with one answer (`FreePlace` on an `InkMap`): of all crossings
+  of the printed lines the one with the least ink below, and of those the nearest. The map has the
+  ink of the page, its boxes and the guests that lie there. `PlotPlace` asks it for the axes, first
+  for the part of the page in view with ever smaller ones, then for the whole page; `SetSquares` for
+  the set square, first with 3 mm around all ink. The drawing and the search run on workers, some
+  milliseconds once per tap.
 - **Pages can glide on their own**: while making room adds a page, the layout has its new places
   already and the pages below are drawn where they are seen. Whoever needs to know what is under a
   point asks `CanvasEditorController.slotAt` and `pageTop`, never the layout.

@@ -1,12 +1,15 @@
 package de.finnbusse.betternotes.feature.editor.graph
 
+import android.graphics.RectF
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Rect
+import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.feature.editor.canvas.CanvasEditorController
 import de.finnbusse.betternotes.feature.editor.canvas.PageSlot
 import de.finnbusse.betternotes.feature.editor.canvas.PageView
+import de.finnbusse.betternotes.feature.editor.canvas.isNoticed
 import de.finnbusse.betternotes.feature.editor.canvas.printedLines
 import de.finnbusse.betternotes.feature.editor.graph.GraphSession.Companion.CENTIMETRE
 import de.finnbusse.betternotes.feature.editor.render.InkContrast
@@ -22,7 +25,8 @@ import kotlinx.coroutines.withTimeoutOrNull
  * does not lie below the card. One per canvas; main thread.
  *
  * [GraphOnCanvas] says what happens to the card: [cardIs] when it has come and each time it has
- * grown, [axesHaveChanged] when a handle was let go, [closed] when it is gone. `taken` is what covers the canvas in px ([GraphRoom.taken]).
+ * grown, [axesHaveChanged] when a handle was let go, [closed] when it is gone. `taken` is what
+ * covers the canvas in px ([GraphRoom.taken]).
  */
 internal class GraphDesk(private val c: CanvasEditorController, val graphs: GraphBuilder) {
     private var glide: PageGlide? = null
@@ -35,22 +39,40 @@ internal class GraphDesk(private val c: CanvasEditorController, val graphs: Grap
     var taken: List<Rect>? by mutableStateOf(null)
         private set
 
+    /** The card where it lies beside the page and not across all of the window; px. Null without one. */
+    val cardBeside: Rect? get() = taken?.lastOrNull()?.takeIf { it.left >= c.viewport.width * PageGlide.LEAST_BESIDE }
+
     /**
      * New axes on the page in the middle of the view, where they cover the least. False when nothing
-     * can be drawn there. A graph that is being built already stays the only one.
+     * can be drawn there, or the page does not get ready. There is one graph at a time: one that is
+     * being built out of sight comes into view, or makes way when it is still empty.
      */
     suspend fun start(taken: List<Rect>, isPhone: Boolean): Boolean {
+        val last = graphs.session
+        if (last != null && (isInView(last) || last.typedSigns > 0)) {
+            if (!isInView(last)) glide?.fetch(last, animate = true)
+            return true
+        }
         val ps = c.slots.getOrNull(c.viewport.centerPage()) ?: return false
-        if (graphs.session != null) return true
+        // one that has just come into view is still read from the disk
+        withTimeoutOrNull(PAGE_MS) { while (ps.engine == null && c.slot(ps.id) === ps) delay(FRAME_MS) }
+            ?: c.message(R.string.editor_action_failed)
         if (!canDraw(ps)) return false
         val spot = PlotPlace.look(c, ps, taken, isPhone)
         // somebody may have been faster than the worker
-        if (graphs.session != null) return true
+        if (graphs.session !== last) return true
         if (c.slot(ps.id) !== ps || !canDraw(ps)) return false
         closed(animate = false)
         first = spot.view
         show(ps, isPhone, null, spot.originX, spot.originY, spot.range)
         return true
+    }
+
+    /** So much of the axes of [session] is in view that nobody has to look for them. */
+    private fun isInView(session: GraphSession): Boolean {
+        val ps = graphs.pageId?.let(c::slot) ?: return false
+        val a = PlotArea.of(session.originX, session.originY, session.tickX, session.tickY, session.range)
+        return c.isNoticed(ps, RectF(a.left, a.top, a.right, a.bottom))
     }
 
     /** The axes in the selection, once it has settled; null when there are none, and then nothing can be added. */
@@ -96,6 +118,7 @@ internal class GraphDesk(private val c: CanvasEditorController, val graphs: Grap
         first?.let { glide.to(it, animate) }
         first = null
         glide.makeWay(session, taken, isPhone, animate)
+        c.makeRoom.reposition()
     }
 
     /**
@@ -132,6 +155,7 @@ internal class GraphDesk(private val c: CanvasEditorController, val graphs: Grap
         glide?.back(animate)
         glide = null
         first = null
+        c.makeRoom.reposition()
     }
 
     private companion object {
@@ -140,5 +164,9 @@ internal class GraphDesk(private val c: CanvasEditorController, val graphs: Grap
 
         /** By then the page has come to where it was going. */
         const val MOVE_MS = 2_000L
+
+        /** So long a graph waits for its page. */
+        const val PAGE_MS = 1_000L
+        const val FRAME_MS = 16L
     }
 }

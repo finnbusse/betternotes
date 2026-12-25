@@ -96,4 +96,206 @@ internal class WiredPlacesE2ETest : WiredEditorBase() {
             }
         }
     }
+
+    // ---------------------------------------------------------------- the graph and the card
+
+    /** Its handle would lie below the card, out of reach. While the finger holds it the page lies still. */
+    @Test
+    fun anAxisThatGrowsBelowTheCardComesOutAgain() {
+        val c = open()
+        openGraph(c, "x")
+        val at = c.handle(AxisEnd.RIGHT)
+        val was = c.where()
+        assertTrue(at.x < c.card().left)
+        finger(left(), at.x, at.y, at.x + 190f * c.density, at.y, lift = false)
+        rest()
+        assertEquals("still below the finger", was, c.where())
+        assertTrue("${c.onScreen(c.axes())} is below ${c.card()}", c.onScreen(c.axes()).right > c.card().left)
+        hand.send(left(), MotionEvent.ACTION_UP, FINGER, at.x + 190f * c.density to at.y)
+        rest()
+        assertSeen(c)
+        assertTrue("room for its name", c.card().left - c.handle(AxisEnd.RIGHT).x >= 12 * c.density)
+        assertEquals("as large as before", was[0], c.where()[0])
+        // whoever has laid it there by hand can pull it out as well
+        pause()
+        capture("graph_grown")
+        click("Abbrechen")
+        rest()
+        assertEquals("back where it was", was, c.where())
+    }
+
+    // ---------------------------------------------------------------- where it is free
+
+    /** All that is in view is written on, farther down there is room: the page goes there. */
+    @Test
+    fun aGraphComesBelowWhatIsWritten() {
+        val (c, _) = openWritten(which = HandwrittenPage.rows.filter { it <= 16 })
+        c.view()
+        openGraph(c)
+        capture("graph_below")
+        assertEquals("nothing is written there", 0, c.inkBelow(c.axes()))
+        assertEquals(GraphRange(-5, 5, -4, 4), c.graphs.session!!.range)
+        assertSeen(c)
+    }
+
+    /** Between two lines there is only room for a small one, and none farther down. */
+    @Test
+    fun aGraphBecomesSmallerBeforeItLiesOnWriting() {
+        val (c, _) = openWritten(which = HandwrittenPage.rows.filter { it <= 3 || it >= 14 })
+        c.view(below = 84f)
+        val was = c.where()
+        openGraph(c)
+        capture("graph_between")
+        assertEquals("nothing is written there", 0, c.inkBelow(c.axes()))
+        assertNotEquals(GraphRange(-5, 5, -4, 4), c.graphs.session!!.range)
+        assertEquals("the page stays", was, c.where())
+        assertSeen(c)
+    }
+
+    @Test
+    fun theSetSquareAndTheGraphLieBesideEachOther() {
+        val c = open()
+        laySetSquare(c)
+        openGraph(c)
+        capture("graph_beside_square")
+        fun assertApart() {
+            val axes = c.onScreen(c.axes())
+            assertFalse("$axes is below the glass", c.setSquare.square!!.covers(axes.left, axes.top, axes.right, axes.bottom))
+        }
+        assertApart()
+        click("Abbrechen")
+        putSetSquareAway(c)
+        // the other way round, on a page that has room for both beside the card once the graph is pushed up
+        c.view(scale = 1.05f)
+        openGraph(c)
+        val axes = c.onScreen(c.axes())
+        finger(left(), axes.left + 40f, axes.center.y + 60f, axes.left + 40f, axes.center.y + 60f - 130 * c.density)
+        rest()
+        laySetSquare(c)
+        capture("square_beside_graph")
+        assertApart()
+    }
+
+    /** Its tip and its edges end some millimetres before a drawing, where that is possible. */
+    @Test
+    fun theSetSquareTouchesNoDrawing() {
+        val c = open()
+        c.view(scale = 1.3f)
+        laySetSquare(c)
+        val (x, y) = c.onGlass(0f, 82f)
+        putSetSquareAway(c)
+        pen(left(), x - 300f, y, x + 300f, y)
+        rest()
+        assertEquals(1, strokes(c))
+        pause()
+        laySetSquare(c)
+        val mm = SetSquareShape.PT_PER_MM * c.viewport.scale
+        assertFalse("not nearer than 3 mm", c.setSquare.square!!.covers(x - 300f, y - 2.9f * mm, x + 300f, y + 2.9f * mm))
+    }
+
+    // ---------------------------------------------------------------- making room beside the card
+
+    @Test
+    fun theGripKeepsClearOfTheCard() {
+        val (c, _) = openWritten(which = HandwrittenPage.rows.filter { it <= 23 })
+        c.view()
+        openGraph(c)
+        val y = c.toPageY(c.slots[0], c.card().center.y)
+        val gap = (0..22).map { line(it) + 7.8f }.minBy { abs(it - y) }
+        openRoom(c, gap)
+        capture("room_beside_card")
+        val grip = c.makeRoom.grip
+        assertTrue("${grip.x} is beside ${c.card()}", grip.x < c.card().left - 12 * c.density)
+        assertTrue("and near to it", grip.x > c.card().left - 60 * c.density)
+        // above the card there is all of the page
+        val was = grip.x
+        click("Abbrechen")
+        rest()
+        assertTrue("${grip.x} goes out again", grip.x > was + 100 * c.density)
+    }
+
+    // ---------------------------------------------------------------- on another page
+
+    @Test
+    fun theSwitchSpeaksOfThePageInView() {
+        val (c, _) = openWritten(which = listOf(1, 3))
+        laySetSquare(c)
+        // turned by thirty degrees
+        val (x0, y0) = c.onGlass(-25f, 20f)
+        val (x1, y1) = c.onGlass(25f, 20f)
+        hand.touch(left(), 0, FINGER, x0, y0)
+        hand.touch(left(), 1, FINGER, x1, y1)
+        val mx = (x0 + x1) / 2
+        val my = (y0 + y1) / 2
+        for (i in 1..20) {
+            val a = Math.toRadians(1.5 * i)
+            val dx = (x1 - mx) * cos(a).toFloat()
+            val dy = (x1 - mx) * sin(a).toFloat()
+            hand.slide(left(), 0 to (mx - dx to my - dy), 1 to (mx + dx to my + dy))
+        }
+        hand.lift(1)
+        hand.lift(0)
+        rest()
+        pause()
+        val first = c.setSquare.square!!
+        val turn = first.pose[2]
+        assertEquals(30f, turn, 1f)
+        shapes(c)
+        compose.onNodeWithText("Geodreieck").assertIsOn()
+        press(listOf(Key.Escape))
+        c.view(page = 2)
+        shapes(c)
+        compose.onNodeWithText("Geodreieck").assertIsOff()
+        compose.onNodeWithText("Geodreieck").performClick()
+        waitUntil(message = "it is here") { c.setSquare.square?.ps === c.slots[2] }
+        rest()
+        assertTrue(c.setSquare.isOn)
+        assertEquals("as it lay there", turn, c.setSquare.square!!.pose[2], 0.01f)
+        assertSame("the other one is gone", c.setSquare.square, c.guests.find(SetSquare::class.java))
+        capture("square_fetched")
+    }
+
+    @Test
+    fun theRowOfTheGraphLeadsToTheGraph() {
+        val (c, _) = openWritten(which = listOf(1, 3))
+        openGraph(c)
+        c.view(page = 2)
+        shapes(c)
+        click("Koordinatensystem")
+        waitUntil(message = "the empty axes come here") { c.graphs.pageId == c.slots[2].id }
+        rest()
+        assertSeen(c)
+        assertNull("nothing was thrown away that is worth a word", c.graphs.takeIf { it.canBringBack })
+        type("0,5x")
+        val session = c.graphs.session
+        c.view(page = 0)
+        shapes(c)
+        click("Koordinatensystem")
+        rest()
+        assertSame("what was typed stays", session, c.graphs.session)
+        assertSeen(c)
+        // in view it only closes the menu
+        val was = c.where()
+        shapes(c)
+        click("Koordinatensystem")
+        rest()
+        assertEquals(was, c.where())
+    }
+
+    /** The page has just come into view and is still read from the disk. */
+    @Test
+    fun aGraphWaitsForItsPage() {
+        val goOn = CountDownLatch(1)
+        val disk = TestDisk()
+        val c = openWritten(pages = 24, container = disk.under(testContainer()), which = listOf(1)).first
+        disk.beforeOpen = { goOn.await(30, TimeUnit.SECONDS) }
+        compose.runOnUiThread { c.scrollToPage(20, animate = false) }
+        assertNull(c.slots[20].engine)
+        val begun = c.scope.async(Dispatchers.Main) { c.graphDesk.start(emptyList(), isPhone = false) }
+        compose.waitForIdle()
+        assertNull(c.graphs.session)
+        goOn.countDown()
+        waitUntil(message = "the axes") { c.graphs.session != null }
+        assertTrue(runBlocking { begun.await() })
+    }
 }

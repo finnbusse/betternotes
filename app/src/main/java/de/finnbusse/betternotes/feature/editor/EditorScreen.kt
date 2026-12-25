@@ -1300,7 +1300,7 @@ internal fun EditorScaffold(
                             initialEditColor = shown.editColor,
                             paperColor = currentPage?.let(controller::groundColor) ?: PaperColors.WHITE,
                             stripShown = chrome.fullStrip,
-                            setSquare = pageTools.isSetSquareOn,
+                            setSquare = pageTools.isSetSquareOn(shown),
                             onSetSquare = pageTools.setSquare(graphLayout),
                             onAxes = pageTools.axes(graphLayout),
                             onRoom = if (shown.tool == Tool.LASSO) pageTools.makeRoomInView() else null,

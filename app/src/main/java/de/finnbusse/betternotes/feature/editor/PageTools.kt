@@ -52,7 +52,13 @@ internal class PageTools(
     val graphing: CanvasEditorController?,
     val card: GraphCardState?,
 ) {
-    val isSetSquareOn: Boolean get() = canvas?.setSquare?.isOn == true
+    /** What the switch in the [menu] says: a set square that is out of sight when that opens is not there, and the switch brings it. */
+    @Composable
+    fun isSetSquareOn(menu: Any): Boolean {
+        val squares = canvas?.setSquare ?: return false
+        val isElsewhere = remember(menu, squares.square) { squares.isElsewhere }
+        return squares.isOn && !isElsewhere
+    }
 
     /** Lays the set square on the page or takes it away. */
     fun setSquare(layout: GraphLayout): ((Boolean) -> Unit)? {

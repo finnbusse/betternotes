@@ -181,10 +181,10 @@ internal class PageGuests(private val readOnly: () -> Boolean, private val redra
         for (g in guests) g.drawUnderInk(canvas, ps)
     }
 
-    /** True when one of them lies over a part of the area: wet ink there belongs below them. */
-    fun covers(left: Float, top: Float, right: Float, bottom: Float): Boolean {
+    /** True when one of them lies over a part of the area: wet ink there belongs below them. Those of the class [but] are left out. */
+    fun covers(left: Float, top: Float, right: Float, bottom: Float, but: Class<out PageGuest>? = null): Boolean {
         if (guests.isEmpty() || readOnly()) return false
-        for (g in guests) if (g.covers(left, top, right, bottom)) return true
+        for (g in guests) if (but?.isInstance(g) != true && g.covers(left, top, right, bottom)) return true
         return false
     }
 

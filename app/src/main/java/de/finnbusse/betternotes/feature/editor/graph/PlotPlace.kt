@@ -51,7 +51,14 @@ internal class PlotRoom(
     val page: Rect
         get() {
             if (pageWidth <= 0f) return window
-            return window.intersect(Rect(view.left, view.top, view.left + pageWidth * view.scale, view.top + pageHeight * view.scale))
+            return window.intersect(whole)
+        }
+
+    /** All of the page, px of the canvas; of a board as much as one would look for a place in, a window on each side. */
+    val whole: Rect
+        get() {
+            if (pageWidth <= 0f) return Rect(window.left - window.width, window.top - window.height, window.right + window.width, window.bottom + window.height)
+            return Rect(view.left, view.top, view.left + pageWidth * view.scale, view.top + pageHeight * view.scale)
         }
 }
 
@@ -59,8 +66,9 @@ internal class PlotRoom(
  * The answer: the origin in page pt and how far the axes reach.
  *
  * @property view where the page has to go so that all of it is seen; null when it can stay
+ * @property isFree they cover nothing there
  */
-internal class PlotSpot(val originX: Float, val originY: Float, val range: GraphRange, val view: PageView?)
+internal class PlotSpot(val originX: Float, val originY: Float, val range: GraphRange, val view: PageView?, val isFree: Boolean)
 
 internal object PlotPlace {
     /** The largest one that fits is taken; they shrink on all sides alike. */
@@ -81,46 +89,72 @@ internal object PlotPlace {
         return Reach(-a.left * scale + h[0], -a.top * scale + h[1], a.right * scale + h[2], a.bottom * scale + h[3])
     }
 
-    /** Any thread but the main one, once per tap. The [map] has all that should not be covered. */
+    /**
+     * The place for new axes on the part of the page in view; the [map] has all of it that should not be
+     * covered. The page stays where they fit beside everything, and they become smaller before they
+     * cover something. Any thread but the main one, once per tap.
+     */
     fun find(room: PlotRoom, map: InkMap, grid: PrintedGrid, tickX: Float, tickY: Float): PlotSpot {
         val v = room.view
         val closest = FreePlace.CLOSEST_CELLS * map.cell
-        fun spot(x: Float, y: Float, range: GraphRange, view: PageView?) = PlotSpot((x - v.left) / v.scale, (y - v.top) / v.scale, range, view)
-
+        val seen = inside(room, room.page, tickX, tickY)
+        val crossings = grid.crossings(v.left, v.top, v.scale, seen, closest)
+        var covering: PlotSpot? = null
         if (!room.isPhone) {
-            val place = inside(room, tickX, tickY, v.scale)
-            val free = FreePlace(map, FreeArea(place, room.taken, room.gap))
-            val crossings = grid.crossings(v.left, v.top, v.scale, place, closest)
+            val free = FreePlace(map, FreeArea(seen, room.taken, room.gap))
             for (range in RANGES) {
                 val r = reach(range, tickX, tickY, room.density, v.scale)
                 val found = free.forRect(crossings, r.left, r.top, r.right, r.bottom)
-                if (found.fits) return spot(found.x, found.y, range, view = null)
+                if (!found.fits || !found.isFree && covering != null) continue
+                val spot = PlotSpot((found.x - v.left) / v.scale, (found.y - v.top) / v.scale, range, view = null, found.isFree)
+                if (spot.isFree) return spot
+                covering = spot
             }
         }
 
-        // The page moves. It takes the axes to a part of the window that is large enough for them.
-        var best = RANGES.last()
-        var where = place(room, best, tickX, tickY)
-        for (range in RANGES) {
-            val there = place(room, range, tickX, tickY)
-            if (there.scale < v.scale && range != RANGES.last() && !room.isPhone) continue
-            best = range
-            where = there
-            break
-        }
-        // On the page they lie where the least ink is, no matter what of the chrome is above it now.
-        val seen = inside(room, tickX, tickY, v.scale)
+        // The page moves. It takes the axes to a part of the window that is large enough for them, and
+        // on the page they lie where the least ink is, no matter what of the chrome is above it now.
+        val best = moving(room, tickX, tickY).first()
         val now = reach(best, tickX, tickY, room.density, v.scale)
-        val crossings = grid.crossings(v.left, v.top, v.scale, seen, closest)
-        val free = FreePlace(map, FreeArea(seen, emptyList(), 0f)).forRect(crossings, now.left, now.top, now.right, now.bottom)
+        val free = FreePlace(map, FreeArea(seen, emptyList(), 0f)).forRect(crossings, now.left, now.top, now.right, now.bottom, follows = room.isPhone)
+        if (covering != null && !free.isFree) return covering
         // where only a strip of the page is in view, they may reach beyond that, but not beyond the page
         val edge = PlotGuest.EDGE_PT
         val board = room.pageWidth <= 0f
         val area = PlotArea.of(0f, 0f, tickX, tickY, best)
         val foundX = if (board) free.x else onLine(free.x, crossings.x0, crossings.dx, v.left + (edge - area.left) * v.scale, v.left + (room.pageWidth - edge - area.right) * v.scale)
         val foundY = if (board) free.y else onLine(free.y, crossings.y0, crossings.dy, v.top + (edge - area.top) * v.scale, v.top + (room.pageHeight - edge - area.bottom) * v.scale)
-        val at = spot(foundX, foundY, best, view = null)
-        return PlotSpot(at.originX, at.originY, best, viewIn(room, where, best, at.originX, at.originY, tickX, tickY))
+        return moved(room, best, foundX, foundY, tickX, tickY, free.isFree)
+    }
+
+    /**
+     * Where they cover nothing on all of the page, of which [map] is: as near as possible to what is in
+     * view, and further up only when there is no such place further down. Null when there is none. Any
+     * thread but the main one.
+     */
+    fun findOnPage(room: PlotRoom, map: InkMap, grid: PrintedGrid, tickX: Float, tickY: Float): PlotSpot? {
+        val v = room.view
+        val all = inside(room, room.whole, tickX, tickY)
+        val below = Rect(all.left, max(all.top, room.window.top), all.right, all.bottom)
+        for (range in moving(room, tickX, tickY)) for (area in listOf(below, all)) {
+            if (area.height <= 0f) continue
+            val r = reach(range, tickX, tickY, room.density, v.scale)
+            val crossings = grid.crossings(v.left, v.top, v.scale, area, FreePlace.CLOSEST_CELLS * map.cell)
+            val found = FreePlace(map, FreeArea(area, emptyList(), 0f), near = room.window.center).forRect(crossings, r.left, r.top, r.right, r.bottom)
+            if (found.isFree) return moved(room, range, found.x, found.y, tickX, tickY, isFree = true)
+        }
+        return null
+    }
+
+    /** Those that are seen as large as the page is now when it moves; on a phone the page takes another size for them. The smallest one is always there. */
+    private fun moving(room: PlotRoom, tickX: Float, tickY: Float) =
+        RANGES.dropWhile { !room.isPhone && it != RANGES.last() && place(room, it, tickX, tickY).scale < room.view.scale }
+
+    /** Axes with their origin at ([x], [y]) px, to which the page goes. */
+    private fun moved(room: PlotRoom, range: GraphRange, x: Float, y: Float, tickX: Float, tickY: Float, isFree: Boolean): PlotSpot {
+        val originX = (x - room.view.left) / room.view.scale
+        val originY = (y - room.view.top) / room.view.scale
+        return PlotSpot(originX, originY, range, viewIn(room, place(room, range, tickX, tickY), range, originX, originY, tickX, tickY), isFree)
     }
 
     /**
@@ -132,10 +166,10 @@ internal object PlotPlace {
         return viewIn(room, place(room, session.range, session.tickX, session.tickY), session.range, session.originX, session.originY, session.tickX, session.tickY)
     }
 
-    /** Nothing lies on the axes of [session] and their handles, or too near to them, and all of them is in the window. */
-    fun isClear(room: PlotRoom, session: GraphSession): Boolean {
+    /** Nothing lies on the axes of [session], as far as they reach or as far as [range] says, and their handles, or too near to them, and all of them is in the window. */
+    fun isClear(room: PlotRoom, session: GraphSession, range: GraphRange = session.range): Boolean {
         val v = room.view
-        val r = reach(session.range, session.tickX, session.tickY, room.density, v.scale)
+        val r = reach(range, session.tickX, session.tickY, room.density, v.scale)
         val x = v.left + session.originX * v.scale
         val y = v.top + session.originY * v.scale
         val all = Rect(x - r.left + ROUNDING, y - r.top + ROUNDING, x + r.right - ROUNDING, y + r.bottom - ROUNDING)
@@ -163,13 +197,13 @@ internal object PlotPlace {
         return if (line < low - ROUNDING) line + step else if (line > high + ROUNDING) line - step else line
     }
 
-    /** The part of the page in view where the axes with their handles may lie, so that the axes end 8 mm before its edges. */
-    private fun inside(room: PlotRoom, tickX: Float, tickY: Float, scale: Float): Rect {
-        val seen = room.page
+    /** The part of [seen] where the axes with their handles may lie, so that the axes end 8 mm before the edges of the page. */
+    private fun inside(room: PlotRoom, seen: Rect, tickX: Float, tickY: Float): Rect {
         if (room.pageWidth <= 0f) return seen
+        val v = room.view
+        val scale = v.scale
         val h = PlotGuest.roomOfHandles(tickX, tickY, room.density, scale)
         val edge = PlotGuest.EDGE_PT * scale
-        val v = room.view
         return seen.intersect(
             Rect(
                 v.left + max(0f, edge - h[0]), v.top + max(0f, edge - h[1]),
@@ -227,8 +261,11 @@ internal object PlotPlace {
     suspend fun look(c: CanvasEditorController, ps: PageSlot, taken: List<Rect>, isPhone: Boolean): PlotSpot {
         val room = roomOf(c, ps, c.viewOf(ps), taken, isPhone)
         val lines = ps.printedLines
-        val map = c.inkInView(ps)
-        return withContext(Dispatchers.Default) { find(room, map, lines, CENTIMETRE, CENTIMETRE) }
+        val map = c.inkInView(ps, of = PlotGuest::class.java)
+        val spot = withContext(Dispatchers.Default) { find(room, map, lines, CENTIMETRE, CENTIMETRE) }
+        if (spot.isFree) return spot
+        val all = c.inkInView(ps, of = PlotGuest::class.java, room.view, room.whole)
+        return withContext(Dispatchers.Default) { findOnPage(room, all, lines, CENTIMETRE, CENTIMETRE) } ?: spot
     }
 
     /** What there is around the page [ps] when it lies at [view]. */
@@ -248,8 +285,9 @@ internal class PageGlide(private val c: CanvasEditorController, private val page
     /** Where the page lies unless somebody moves it; null while it glides in a canvas that has got another size. */
     private var there: PageView? = now()
 
-    /** What was taken when the axes were looked after last. */
+    /** What was taken when the axes were looked after last, and how far they reached. */
     private var taken: List<Rect>? = null
+    private var range: GraphRange? = null
     private var isPhone = false
 
     /** Nothing lay on the axes before the canvas got another size; null while it has the one it had. */
@@ -302,12 +340,13 @@ internal class PageGlide(private val c: CanvasEditorController, private val page
     fun makeWay(session: GraphSession, taken: List<Rect>, isPhone: Boolean, animate: Boolean) {
         val last = this.taken
         this.taken = taken
+        range = session.range
         this.isPhone = isPhone
         if (last == taken || last != null && !(wasClear ?: isClear(session, last))) return
         show(session, animate)
     }
 
-    private fun isClear(session: GraphSession, taken: List<Rect>) = roomWith(taken)?.let { PlotPlace.isClear(it, session) } ?: false
+    private fun isClear(session: GraphSession, taken: List<Rect>, range: GraphRange = session.range) = roomWith(taken)?.let { PlotPlace.isClear(it, session, range) } ?: false
 
     /** See [GraphDesk.placing]. */
     fun placing(session: GraphSession?, x: Float, y: Float) {
@@ -352,9 +391,29 @@ internal class PageGlide(private val c: CanvasEditorController, private val page
         isResized = false
     }
 
-    /** The axes of [session] end somewhere else now. On a phone, where they are as wide as the window, all of them is seen again. */
+    /**
+     * The axes of [session] end somewhere else now. Where all of them was clear before, it is clear
+     * again, also on a page that somebody has moved: their handles do not go below the card for good.
+     * On a phone, where they are as wide as the window, all of them is seen in any case.
+     */
     fun follow(session: GraphSession, animate: Boolean) {
-        if (isPhone) show(session, animate)
+        val last = range
+        range = session.range
+        val wasClear = last != null && taken?.let { isClear(session, it, last) } == true
+        if (wasClear && isMoved) beginHere()
+        if (wasClear || isPhone) show(session, animate)
+    }
+
+    /** Somebody looks for the graph on another page: it comes into view again. */
+    fun fetch(session: GraphSession, animate: Boolean) {
+        beginHere()
+        show(session, animate)
+    }
+
+    /** The page lies where somebody has moved it. From there it goes on, and comes back to there. */
+    private fun beginHere() {
+        before = null
+        there = now()
     }
 
     private fun show(session: GraphSession, animate: Boolean) {
@@ -388,9 +447,9 @@ internal class PageGlide(private val c: CanvasEditorController, private val page
     private fun PageView.isNear(o: PageView) =
         abs(scale / o.scale - 1f) < SAME_SCALE && abs(left - o.left) < SAME_PX && abs(top - o.top) < SAME_PX
 
-    private companion object {
-        const val SAME_SCALE = 0.005f
-        const val SAME_PX = 2f
+    companion object {
+        private const val SAME_SCALE = 0.005f
+        private const val SAME_PX = 2f
 
         /** Less of the canvas than this beside a card is no room for a page: on a phone the card is as wide as the window. */
         const val LEAST_BESIDE = 0.25f

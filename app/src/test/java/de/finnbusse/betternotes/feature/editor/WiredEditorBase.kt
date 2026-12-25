@@ -319,6 +319,9 @@ internal class TestDisk : PageStore.Engine {
     /** Nothing can be written any more on the page with this handle. */
     @Volatile var full: (Long) -> Boolean = { false }
 
+    /** Called before a page file is read, on the thread that reads it. */
+    @Volatile var beforeOpen: () -> Unit = {}
+
     /** Called before a page file is written, on the thread that writes it. */
     @Volatile var beforeSave: (Long) -> Unit = {}
 
@@ -329,7 +332,10 @@ internal class TestDisk : PageStore.Engine {
     /** Whoever holds it sees the pages on the disk stand still. */
     val turn = Any()
 
-    override fun open(path: String): Long = NativeEngine.pageOpen(path)
+    override fun open(path: String): Long {
+        beforeOpen()
+        return NativeEngine.pageOpen(path)
+    }
     override fun close(handle: Long) = NativeEngine.pageClose(handle)
     override fun save(handle: Long): Boolean {
         beforeSave(handle)

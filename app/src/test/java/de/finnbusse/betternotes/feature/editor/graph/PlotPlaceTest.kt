@@ -111,6 +111,33 @@ class PlotPlaceTest {
         assertTrue(taken.none { it.inflate(12 * d - 1f).overlaps(spot.area(view)) })
     }
 
+    /** All that is in view is written on: they go to the nearest place that is free, further down before further up, and take the page along. */
+    @Test
+    fun theyLookOnAllOfThePage() {
+        val taken = listOf(pills, card(904f, 250f, 1264f, 716f))
+        // the page has been scrolled by 200 pt
+        val room = room(tablet.copy(top = tablet.top - 200 * tablet.scale), taken)
+        fun place(vararg written: ClosedFloatingPointRange<Float>): PlotSpot? {
+            val map = InkMap.of(room.whole, d)
+            for (y in written) map.addBox(Rect(room.whole.left, room.view.top + y.start * room.view.scale, room.whole.right, room.view.top + y.endInclusive * room.view.scale))
+            return PlotPlace.findOnPage(room, map, grid, CM, CM)
+        }
+        fun PlotSpot.onPage() = PlotArea.of(originX, originY, CM, CM, range)
+        val below = place(0f..500f)!!
+        assertTrue(below.isFree)
+        assertEquals(GraphRange(), below.range)
+        assertOnACrossing(below)
+        assertTrue("${below.onPage()}", below.onPage().top > 500 && below.onPage().top < 500 + CM && below.onPage().bottom < 842)
+        assertTrue("all of it is seen", taken.none { it.inflate(12 * d - 1f).overlaps(below.area(room.view)) })
+        val above = place(300f..842f)!!
+        assertTrue("${above.onPage()}", above.onPage().bottom < 300 && above.onPage().bottom > 300 - CM)
+        val both = place(300f..500f)!!
+        assertTrue("further down: ${both.onPage()}", both.onPage().top > 500)
+        val small = place(0f..500f, 690f..842f)!!
+        assertEquals("smaller before they cover something", GraphRange(-3, 3, -2, 2), small.range)
+        assertNull("there is no such place", place(0f..842f))
+    }
+
     @Test
     fun onAPhoneTheyAreAsWideAsTheWindow() {
         val view = PageView(412f / 595 * d, 0f, 118 * d)

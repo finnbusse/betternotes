@@ -215,6 +215,13 @@ Pressed states morph their shape (comes with the `shapes` parameters of the Mate
   card, grip) follows the theme. On white paper in the dark theme the set square is printed in ink
   and the pill on it is dark.
 - One measure is said at a time, in the measure pill, and never below the hand.
+- What comes onto the paper with a tap lies where nothing is: beside ink, images and whatever else lies
+  there. A graph becomes smaller, or takes the page to a free place further down, before it covers
+  writing. On a phone it stands right below the task, which stays in view.
+- The page moves only for something that would not be seen otherwise, and goes back when the card it
+  made way for is gone.
+- A button that cannot do its work yet is grey and says why when it is tapped, at the place where
+  something is missing ("Einfügen" on the card of a graph).
 
 ## Widgets
 

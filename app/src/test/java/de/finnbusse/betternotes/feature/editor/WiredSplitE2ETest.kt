@@ -311,10 +311,17 @@ internal class WiredSplitE2ETest : WiredEditorBase() {
         openGraph(c, "x")
         pause()
         val view = canvases().single()
-        finger(view, 500f, 700f, 300f, 500f)
+        // on the paper beside the axes, which lie below the first ones
+        val session = c.graphs.session!!
+        val left = PlotArea.of(session.originX, session.originY, session.tickX, session.tickY, session.range).left - 50f
+        val lay = c.viewport.ty
+        val x = c.toScreenX(c.slots[0], left)
+        val y = c.toScreenY(c.slots[0], session.originY)
+        finger(view, x, y, x - 200f, y + 200f)
         rest()
         pause()
         val height = c.viewport.ty
+        assertTrue("the page was moved", height - lay > 100f)
         click("Abbrechen")
         rest()
         assertEquals(height, c.viewport.ty, 1f)
