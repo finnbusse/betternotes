@@ -249,6 +249,34 @@ class UndecidedClaimTest {
     }
 
     @Test
+    fun aTapOnWhatWasTouchedIsTheFirstOfADoubleTapThatMeansThePage() {
+        val held = object : GestureListener by knob {
+            var takes = true
+            override fun onClaim(x: Float, y: Float, kind: PointerKind) = takes && knob.onClaim(x, y, kind)
+        }
+        val g = GestureClassifier(held, presence).apply {
+            touchSlop = 8f
+            decidePx = 8f
+        }
+        g.touch(100f, 100f, 0)
+        g.up(0, 100f, 100f, 60)
+        assertEquals(listOf("claim", "tap"), knob.log)
+        // it leaves the second one alone
+        held.takes = false
+        g.touch(101f, 100f, 200)
+        g.up(0, 101f, 100f, 250)
+        assertEquals(listOf("claim", "tap", "doubleTap"), knob.log)
+        // one that was held for long is no tap
+        held.takes = true
+        g.touch(100f, 100f, 5_000)
+        g.up(0, 100f, 100f, 6_000)
+        held.takes = false
+        g.touch(100f, 100f, 6_100)
+        g.up(0, 100f, 100f, 6_150)
+        assertEquals("pageTap", knob.log.last())
+    }
+
+    @Test
     fun thePenOnTheGlassIsToldFromOneThatHovers() {
         val g = classifier()
         assertFalse(presence.isOnGlass(0) || presence.isHovering(0) || presence.isNear(0))

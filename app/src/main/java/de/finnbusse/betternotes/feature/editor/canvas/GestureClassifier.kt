@@ -541,6 +541,8 @@ class GestureClassifier(private val listener: GestureListener, private val prese
                 } else {
                     val counts = !moved && gestureStart != takenPress
                     if (counts) commit()
+                    // what it touched may leave the second tap of two to the page
+                    if (counts && quick) noteTap(x, y, timeMs)
                     listener.onClaimEnd(x, y, cancelled = !counts, tap = counts && quick)
                 }
                 state = State.IGNORE
@@ -600,11 +602,15 @@ class GestureClassifier(private val listener: GestureListener, private val prese
             lastTapTime = Long.MIN_VALUE / 2
             listener.onDoubleTap(x, y)
         } else {
-            lastTapTime = timeMs
-            lastTapX = x
-            lastTapY = y
+            noteTap(x, y, timeMs)
             listener.onTap(x, y, false)
         }
+    }
+
+    private fun noteTap(x: Float, y: Float, timeMs: Long) {
+        lastTapTime = timeMs
+        lastTapX = x
+        lastTapY = y
     }
 
     /** A pointer was cancelled by the system (`FLAG_CANCELED`). */
