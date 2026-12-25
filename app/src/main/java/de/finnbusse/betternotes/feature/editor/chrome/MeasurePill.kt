@@ -648,6 +648,3 @@ private const val SMALL = 0.94f
 
 /** From the middle of a held handle to the nearest edge of the pill, in dp. */
 internal const val PILL_FROM_HANDLE_DP = 36f
-
-/** From the edge of a held grip to the nearest edge of the pill, in dp. */
-internal const val PILL_FROM_GRIP_DP = 8f

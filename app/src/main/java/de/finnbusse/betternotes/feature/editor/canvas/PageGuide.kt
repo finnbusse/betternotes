@@ -89,10 +89,6 @@ internal class DashedGuide(private val density: Float) {
         /** Number of whole dashes on a way of [length] dp. */
         fun dashes(length: Float): Int =
             floor((max(0f, length) + GAP_DP + ROUNDING) / (DASH_DP + GAP_DP)).toInt()
-
-        /** How long the guide is on a way of [length] dp. */
-        fun drawnLength(length: Float): Float =
-            dashes(length).let { if (it == 0) 0f else it * (DASH_DP + GAP_DP) - GAP_DP }
     }
 }
 

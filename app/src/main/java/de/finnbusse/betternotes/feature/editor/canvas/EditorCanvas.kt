@@ -134,7 +134,7 @@ fun EditorCanvas(
                     }
                 },
             )
-            // what lies on the page, for TalkBack and the keyboard, and the pill: beside the canvas, which is drawn as before
+            // what lies on the page, for TalkBack and the keyboard, and the pill: whatever they do, the canvas is not drawn for it
             MakeRoomGrip(canvas.makeRoom.grip)
             if (!canvas.readOnly) SetSquareNode(canvas.setSquare)
             canvas.graphs.guest?.let { PlotHandles(it) }

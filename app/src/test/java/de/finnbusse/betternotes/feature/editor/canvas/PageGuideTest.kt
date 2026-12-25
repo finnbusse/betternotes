@@ -40,9 +40,6 @@ class PageGuideTest {
     @Test
     fun aDashedGuideHasOnlyWholeDashes() {
         assertEquals(listOf(0, 0, 1, 1, 2, 2, 126), listOf(0f, 5.9f, 6f, 15.9f, 16f, 25.9f, 1256f).map(DashedGuide::dashes))
-        assertEquals(1256f, DashedGuide.drawnLength(1256f), 0f)
-        assertEquals(1246f, DashedGuide.drawnLength(1255f), 0f)
-        assertEquals(0f, DashedGuide.drawnLength(3f), 0f)
 
         for (density in floatArrayOf(1f, 2f, 2.625f)) {
             val wide = (300 * density).toInt()
