@@ -174,7 +174,7 @@ class PlotSpecTest {
     @Test
     fun drawnAxesAreFoundAgain() {
         for (range in listOf(GraphRange(), GraphRange(0, 7, 0, 3), GraphRange(-3, 1, -2, 6))) {
-            val session = testSession().apply { startWith(range) }.press("x")
+            val session = testSession(range = range).press("x")
             val page = page()
             val dirty = FloatArray(4)
             NativeEngine.plotCommit(page, sheet(session).inkText(), 1L, dirty)

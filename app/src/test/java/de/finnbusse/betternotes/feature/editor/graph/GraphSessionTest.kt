@@ -77,6 +77,45 @@ class GraphSessionTest {
         assertEquals("the sign of the app is said", listOf("."), (testSession(decimal = '.').press("x , + 1").f.state as LineState.Mistake).words)
     }
 
+    /** Where the cursor is something has to follow; in a line nobody writes in any more it is missing. */
+    @Test
+    fun aLineThatWasLeftUnfinishedSaysSo() {
+        val session = testSession().press("x² −")
+        val f = session.f
+        val ends = LineState.Mistake(R.string.graph_mistake_end, emptyList(), 4..4)
+        session.addFunction()
+        assertEquals(ends, f.state)
+        session.press("0 , 5 x")
+        assertEquals(LineState.Valid, session.current.state)
+        assertEquals(ends to false, f.state to session.canInsert)
+        session.setCursor(f, f.formula.signs.size)
+        assertEquals(LineState.Unfinished, f.state)
+        session.select(session.lines[1])
+        assertEquals(ends, f.state)
+        // the tangent of a function, and the other way round
+        session.setCursor(f, f.formula.signs.size)
+        session.press("3")
+        session.addTangent(f)
+        session.press("⌫ −")
+        val tangent = session.current
+        assertEquals(LineState.Unfinished, tangent.state)
+        session.select(f)
+        assertEquals(LineState.Mistake(R.string.graph_mistake_end, emptyList(), 0..0), tangent.state)
+        session.press("·")
+        session.select(tangent)
+        assertEquals(LineState.Unfinished, tangent.state)
+        assertEquals(LineState.Mistake(R.string.graph_mistake_end, emptyList(), 6..6), f.state)
+        // the line that is written in goes: it goes on in the one above it
+        session.setCursor(f, f.formula.signs.size)
+        session.press("⌫ ⌫ ⌫ ⌫ ⌫ x +")
+        session.select(session.lines.last())
+        assertTrue(f.state is LineState.Mistake)
+        session.removeLine(session.current)
+        session.removeLine(tangent)
+        assertSame(f, session.current)
+        assertEquals(LineState.Unfinished, f.state)
+    }
+
     @Test
     fun theLastCompleteTermStaysUntilTheNext() {
         val session = testSession()
@@ -230,7 +269,7 @@ class GraphSessionTest {
         session.setRange(AxisEnd.LEFT, 3)
         session.setRange(AxisEnd.TOP, -2)
         assertEquals(GraphRange(0, 6, -4, 1), session.range)
-        session.startWith(GraphRange())
+        for (end in AxisEnd.entries) session.setRange(end, GraphRange()[end])
         session.fit()
         // -3 to 22, of which nine tenths end below 20
         assertEquals(TickUnit(5.0), session.unitY)
@@ -245,6 +284,20 @@ class GraphSessionTest {
         assertEquals(listOf(0.5, 1.0, 2.0, 5.0, 10.0, 20.0, 50.0, 100.0), (0..7).map { GraphSession.unitOf(it) })
         assertEquals(listOf("0.5", "1", "pi", "100"), listOf(TickUnit(0.5), TickUnit.ONE, TickUnit.PI_UNIT, TickUnit(100.0)).map { it.term })
         assertEquals(listOf(null, TickUnit.PI_UNIT, TickUnit(0.1)), listOf(Float.NaN, PI.toFloat(), 0.1f).map { TickUnit.read(it) })
+    }
+
+    /** Every unit it can choose is one the engine writes at the axes, however high the curve goes. */
+    @Test
+    fun fittedAxesCanBeInserted() {
+        for (typed in listOf("e xⁿ x", "x xⁿ 9 9", "0 − e xⁿ x", "x xⁿ 7")) for (unit in listOf(TickUnit.ONE, TickUnit(5.0), TickUnit(1000.0))) {
+            val session = testSession().press(typed)
+            session.setUnits(unit, session.unitY)
+            session.fit()
+            val sheet = PlotSheet.of(session, null, exact = false)!!
+            assertTrue("$typed, $unit: ${session.unitY}", NativeEngine.plotPreview(sheet.inkText()).isNotEmpty())
+            assertTrue(session.canInsert)
+            assertEquals(8, session.range.top - session.range.bottom)
+        }
     }
 
     @Test
