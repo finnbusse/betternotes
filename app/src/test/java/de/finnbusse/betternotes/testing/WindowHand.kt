@@ -91,7 +91,8 @@ class WindowHand(private val activity: () -> Activity) {
             MotionEvent.PointerCoords().apply { x = contacts[i].x; y = contacts[i].y; pressure = 0.6f; size = 0.05f; touchMajor = contacts[i].major; touchMinor = contacts[i].major }
         }
         val pointer = if (action == MotionEvent.ACTION_POINTER_DOWN || action == MotionEvent.ACTION_POINTER_UP) contacts.indexOfFirst { it.id == id } shl MotionEvent.ACTION_POINTER_INDEX_SHIFT else 0
-        val source = if (contacts.any { it.tool == MotionEvent.TOOL_TYPE_STYLUS }) InputDevice.SOURCE_STYLUS or InputDevice.SOURCE_TOUCHSCREEN else InputDevice.SOURCE_TOUCHSCREEN
+        // one stream comes from one device, whatever is on the glass: a source that changes would end the gesture on its way to the page
+        val source = InputDevice.SOURCE_STYLUS or InputDevice.SOURCE_TOUCHSCREEN
         val e = MotionEvent.obtain(downTime, now, action or pointer, contacts.size, props, coords, 0, 0, 1f, 1f, 0, 0, source, flags)
         activity().window.decorView.dispatchTouchEvent(e)
         e.recycle()

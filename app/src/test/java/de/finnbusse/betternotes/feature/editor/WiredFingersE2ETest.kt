@@ -1,5 +1,10 @@
 package de.finnbusse.betternotes.feature.editor
 
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.core.model.AppSettings
 import de.finnbusse.betternotes.feature.editor.canvas.CanvasEditorController
@@ -9,6 +14,7 @@ import de.finnbusse.betternotes.testing.HandwrittenPage
 import de.finnbusse.betternotes.testing.HandwrittenPage.STEP
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -263,6 +269,47 @@ internal class WiredFingersE2ETest : WiredEditorBase() {
         }
     }
 
+    /** The pen has the line or an end of the axes, and the hand that holds it lies on the page and slips. */
+    @Test
+    fun thePenPullsWhileTheHandLiesOnThePage() {
+        val (c, rows) = openWritten(which = HandwrittenPage.rows.filter { it < 20 })
+        c.view(0, 0f)
+        openRoom(c, HandwrittenPage.line(6) + 7.8f)
+        val was = bounds(page(c).handle, rows.getValue(7))[1]
+        val sight = c.sight()
+        fun pull(from: Pair<Float, Float>, way: Pair<Float, Float>, tool: Int, major: Float) {
+            val palm = from by (-260f to 180f)
+            draw(left(), List(31) { from by (way.first * it / 30 to way.second * it / 30) }) { i ->
+                when (i) {
+                    4 -> hand.touch(left(), 1, tool, palm.first, palm.second, major)
+                    in 5..25 -> hand.slide(left(), 1 to (palm by (3f * i to 4f * i)))
+                }
+            }
+            hand.lift(1)
+            rest()
+            pause()
+        }
+        for ((i, palm) in listOf(FINGER to 30f, PALM to 200f).withIndex()) {
+            pull(c.makeRoom.grip.x to c.makeRoom.grip.y, 0f to STEP * c.viewport.scale, palm.first, palm.second)
+            assertEquals("a line lower each time", was + (i + 1) * STEP, bounds(page(c).handle, rows.getValue(7))[1], 0.1f)
+            assertEquals("the page lies still", sight, c.sight())
+            assertEquals("nothing is written", rows.values.sumOf { it.size }, everything(c))
+        }
+        shapes(c)
+        click("Koordinatensystem")
+        waitUntil(message = "the card") { c.graphs.session != null }
+        rest()
+        pause()
+        val s = c.graphs.session!!
+        val view = c.sight()
+        val right = s.range.right
+        val end = c.graphs.guest!!.nodes[AxisEnd.RIGHT.ordinal].let { it.x to it.y }
+        pull(end, -2 * s.tickX * c.viewport.scale to 0f, FINGER, 30f)
+        assertEquals("two ticks shorter", right - 2, s.range.right)
+        assertEquals("the page lies still", view, c.sight())
+        assertEquals("nothing is written", rows.values.sumOf { it.size }, everything(c))
+    }
+
     // ---------------------------------------------------------------- drawing with the finger
 
     @Test
@@ -335,6 +382,34 @@ internal class WiredFingersE2ETest : WiredEditorBase() {
         rest()
         assertEquals(was, bounds(page(c).handle, rows.getValue(7))[1], 0f)
         assertFalse("each pull was one step", c.history.canUndo)
+    }
+
+    /** A button that is tapped twice before anything could be drawn does what it does once. */
+    @Test
+    fun aGraphIsInsertedOnceHoweverOftenThatIsTapped() {
+        val c = open()
+        fun tapTwice(text: String) {
+            awaitNode(hasText(text))
+            val act = compose.onNodeWithText(text).fetchSemanticsNode().let { node -> generateSequence(node) { it.parent }.firstNotNullOf { it.config.getOrNull(SemanticsActions.OnClick)?.action } }
+            compose.runOnUiThread { repeat(2) { act() } }
+            rest()
+        }
+        shapes(c)
+        tapTwice("Koordinatensystem")
+        waitUntil(message = "the card") { c.graphs.session != null }
+        rest()
+        assertEquals("one card", 1, compose.onAllNodesWithText("Einfügen").fetchSemanticsNodes().size)
+        tapTwice("Einfügen")
+        assertNull(c.graphs.session)
+        val one = everything(c)
+        assertTrue(one > 0)
+        c.undo()
+        rest()
+        assertEquals("all of it was one graph", 0, everything(c))
+        assertFalse(c.history.canUndo)
+        c.redo()
+        rest()
+        assertEquals(one, everything(c))
     }
 
     private companion object {
