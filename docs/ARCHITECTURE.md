@@ -616,23 +616,29 @@ Other additions in 1.2 (all additive, with defaults):
   - *Taking in.* `ShareActivity`, a sheet over the other app in a task of its own, hands the
     addresses to an `IncomingShare`, which belongs to the process and is found again by its id. It
     copies up to 30 files into `cache/shared/<id>/` at once, because the permission to read them ends
-    with the activity, judges each by its content (`PickedFiles.format`), turns a photo upright and
-    makes a PDF page of it (`ImagePdf`). Files of this app itself are refused, except exports.
-  - *Where to.* `SharePlace.likely`: behind the page the notebook opened last was left at; one
-    picture also on that page; pictures on a whiteboard if that was opened last. The rest is chosen
-    in the `NotebookPicker`. Until then nothing in the library changes, and closing the sheet removes
-    the copies.
+    with the activity, and judges each by its content (`PickedFiles.format`). Then it makes pages of
+    them, a photo upright as a PDF of its own (`ImagePdf`); pictures that go on a page do not wait for
+    that. Files of this app itself are refused, except exports.
+  - *Where to.* `SharePlace.likely`: behind the page the notebook opened last was left at, or behind
+    the whole sheet if that page is of one that was shared; one picture also on that page; pictures on
+    a whiteboard if that was opened last. The rest is chosen in the `NotebookPicker`. Until then
+    nothing in the library changes, and closing the sheet removes the copies. If the place is gone by
+    then (deleted, or in the trash), the sheet asks again.
   - *Bringing there.* `ShareImport.put` in one transaction. The PDFs are called `pdf-<share>-<n>.pdf`,
     and a new notebook has the id of the share, so that a share that is taken up again after the
     process ended finds what has arrived (`ShareImport.find`) and brings nothing twice.
   - *Arriving.* `MainActivity.open` with the first new page. An editor that shows the notebook already
-    stays and turns to it. `ShareArrivalNotices` says there what came, and takes the pages out again
-    except those written on since (`ShareImport.takeBack`); a picture for a page is laid there by the
-    canvas (`layPicture`), a step of its undo, where it covers the least (`FreePlace`).
-- Handing in (`TodaysPages`, `ExportSheet`): the pages with elements created since midnight where the
-  device is (`NativeEngine.pageInkSince`), offered when none were marked and these are not all. Only
-  pages whose files changed since midnight are opened. `ExportRequest.name` is what the file, the PDF
-  in it and the print job are called. An export removes those of the day before from `cache/exports/`.
+    stays and turns to it. `ShareArrivals` keeps what came until an editor shows its notebook, and
+    `ShareArrivalNotices` says it there and takes the pages out again except those written on since
+    (`ShareImport.takeBack`). A picture for a page is laid there by the canvas (`layPicture`), a step
+    of its undo, where it covers the least (`FreePlace`). Until then `PictureNote` in the folder of
+    the share says which page it goes on, so that the next process lays it there.
+- Pages of today (`TodaysPages`, `ExportSheet`): those with elements created today where the device is
+  (`NativeEngine.pageInkSince`), and those with text whose files changed today, since a text box only
+  knows when it was made. The day begins at four in the morning. They are a choice when none were
+  marked and they are not all, and never chosen by themselves. Only pages whose files changed today are
+  opened. The file, the PDF in it and the print job are called `ExportRequest.name`: like the notebook,
+  with the date for the pages of today. An export removes those of the day before from `cache/exports/`.
 - GoodNotes import (`feature/library/goodnotes/`): `GoodNotesImportSheet(onDismiss)` (library
   create menu, first-run start screen, Settings › Data), `GoodNotesImport.of(app)` running in
   `app.scope`, `ImportLedger`, `DefaultPdfImporter.importStagedFile` / `completeImport` (is an

@@ -1570,10 +1570,10 @@ class CanvasEditorController internal constructor(
         return id
     }
 
-    internal fun selectById(ps: PageSlot, id: Long) {
+    internal fun selectById(ps: PageSlot, vararg ids: Long) {
         val ep = ps.engine ?: return
         selectionState.clear()
-        val n = engineCall { NativeEngine.selectIds(ep.handle, longArrayOf(id), dirty) } ?: 0
+        val n = engineCall { NativeEngine.selectIds(ep.handle, ids, dirty) } ?: 0
         if (n > 0) selectionState.refresh(ps)
     }
 
@@ -1592,8 +1592,8 @@ class CanvasEditorController internal constructor(
         return !disposed && placePicture(ImagePayload(asset = imported.name), imported.width.toFloat(), imported.height.toFloat(), place, maxSide)
     }
 
-    /** Waits until [isOpened]; false when that takes too long. */
-    internal suspend fun awaitOpened(): Boolean = withTimeoutOrNull(OPEN_TIMEOUT_MS) { opened.await() } != null
+    /** Waits until [isOpened]; false when that takes too long, or the editor is closed. */
+    internal suspend fun awaitOpened(): Boolean = withTimeoutOrNull(OPEN_TIMEOUT_MS) { opened.await() } != null && !disposed
 
     override fun insertSticker(assetOrPath: String) {
         if (assetOrPath.startsWith(ImagePayload.STICKER_PREFIX)) {

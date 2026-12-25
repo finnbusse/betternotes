@@ -17,6 +17,16 @@
         <item quantity="one">%d page added</item>
         <item quantity="other">%d pages added</item>
     </plurals>
+    <string name="share_file_locked">%s is locked</string>
+    <string name="share_file_missing">%s is missing</string>
+    <plurals name="share_files_missing">
+        <item quantity="one">%d file is missing</item>
+        <item quantity="other">%d files are missing</item>
+    </plurals>
+    <plurals name="share_pictures_failed">
+        <item quantity="one">%1$d of %2$d images could not be added.</item>
+        <item quantity="other">%1$d of %2$d images could not be added.</item>
+    </plurals>
     <plurals name="share_pages_written_on">
         <item quantity="one">The page you wrote on stays.</item>
         <item quantity="other">%d pages you wrote on stay.</item>

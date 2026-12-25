@@ -17,6 +17,16 @@
         <item quantity="one">%d Seite eingefügt</item>
         <item quantity="other">%d Seiten eingefügt</item>
     </plurals>
+    <string name="share_file_locked">%s ist geschützt</string>
+    <string name="share_file_missing">%s fehlt</string>
+    <plurals name="share_files_missing">
+        <item quantity="one">%d Datei fehlt</item>
+        <item quantity="other">%d Dateien fehlen</item>
+    </plurals>
+    <plurals name="share_pictures_failed">
+        <item quantity="one">%1$d von %2$d Bildern konnte nicht eingefügt werden.</item>
+        <item quantity="other">%1$d von %2$d Bildern konnten nicht eingefügt werden.</item>
+    </plurals>
     <plurals name="share_pages_written_on">
         <item quantity="one">Die beschriebene Seite bleibt.</item>
         <item quantity="other">%d beschriebene Seiten bleiben.</item>

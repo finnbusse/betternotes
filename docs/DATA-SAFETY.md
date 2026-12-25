@@ -67,7 +67,7 @@ names its own.
 | When every file was read the last time | `no_backup/upkeep.json` | `Upkeep` | one file | every file is read again |
 | **Can be made again** | | | | |
 | Thumbnails, shared exports | `cache/thumbs/`, `cache/exports/` | | go first when storage runs low | nothing |
-| Files another app has just shared | `cache/shared/<share>/` | `IncomingShare` | until they are in a notebook or the sheet is closed; a day at most | shared again |
+| Files another app has just shared | `cache/shared/<share>/` | `IncomingShare` | until they are in a notebook or the sheet is closed; a day at most, pictures that go on a page 30 days | shared again |
 
 ## 2. Page files
 
@@ -346,7 +346,7 @@ interruption leaves something harmless:
 | Paste of images into another notebook | image files copied to the target first (synced), then the elements are pasted | an image file nobody uses |
 | PDF import | PDF copied to a temporary file and read; then the document row, the file renamed into `assets/`, the page rows | a document without pages or an unused PDF file; the importer removes its half-made document when it fails while the app runs |
 | Scan of a worksheet | the scanner's PDF stays in the cache until its pages are in the notebook, or the user was told that they could not be (`PdfInserts`) | the scan has to be made again; nothing else is touched |
-| Files shared by another app | copied to the cache at once; once a place was chosen the PDFs are renamed into `assets/` (synced), then the page rows with their texts (one transaction) | before the choice: the sheet comes back with the copies; before the commit: it fetches the PDFs out of the notebook again (`ShareImport.fetchBack`); after it: it finds its pages by the name of their PDF and adds none |
+| Files shared by another app | copied to the cache at once; once a place was chosen the PDFs are renamed into `assets/` (synced), then the page rows with their texts (one transaction) | before the choice: the sheet comes back with the copies; before the commit: it fetches the PDFs out of the notebook again (`ShareImport.fetchBack`); after it: it finds its pages by the name of their PDF and adds none. Pictures that go on a page stay in the cache with a note of the page (`PictureNote`) until the page that shows them is on disk |
 | Restore of a backup | unpack and validate in `files/restore-staging`, journal, swap folders by rename, replace tables in one transaction, take over the settings, put the previous files aside for 30 days (section 17); each step is on disk before the next | `BackupManager.recoverInterruptedRestore` finishes or rolls back at the next start, before the library opens |
 
 **A copy of a damaged page is not worse than the page.** Whoever copies a page file that cannot be read

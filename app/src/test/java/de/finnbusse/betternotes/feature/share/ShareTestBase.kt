@@ -22,11 +22,14 @@ import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
+import androidx.test.platform.app.InstrumentationRegistry
+import de.finnbusse.betternotes.BetterNotesApp
 import de.finnbusse.betternotes.MainActivity
 import de.finnbusse.betternotes.app.AppContainer
 import de.finnbusse.betternotes.appContainer
 import de.finnbusse.betternotes.core.data.db.DocumentEntity
 import de.finnbusse.betternotes.core.data.db.PageEntity
+import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.feature.editor.canvas.CanvasHostView
 import de.finnbusse.betternotes.feature.editor.canvas.resetSettings
 import de.finnbusse.betternotes.feature.editor.canvas.waitUntil
@@ -63,6 +66,8 @@ abstract class ShareTestBase {
     fun openLibrary() {
         warmUpNativeGraphics()
         app = context.appContainer
+        // The start of the app opens the library; a test that closes it does that afterwards.
+        runBlocking { (context as BetterNotesApp).startUp.join() }
         resetSettings(app)
         library = WidgetTestLibrary(app)
         Robolectric.setupContentProvider(OtherApp::class.java, OtherApp.AUTHORITY)
@@ -137,6 +142,10 @@ abstract class ShareTestBase {
 
     protected fun noneOpened() = assertEquals(null, shadowOf(context as android.app.Application).nextStartedActivity)
 
+    /** Brings [intent] to the app that is open already. */
+    protected fun ActivityScenario<MainActivity>.hand(intent: Intent) =
+        onActivity { InstrumentationRegistry.getInstrumentation().callActivityOnNewIntent(it, intent) }
+
     /** The canvases on the screen from left to right. */
     internal fun ActivityScenario<MainActivity>.canvases(): List<CanvasHostView> {
         val found = ArrayList<CanvasHostView>()
@@ -170,6 +179,13 @@ abstract class ShareTestBase {
 
     protected fun pages(docId: String): List<PageEntity> = runBlocking { app.pages.getPages(docId) }
 
+    /** How many elements of [kinds] lie on page [index] of [docId]. */
+    protected fun elements(docId: String, index: Int, kinds: Int = NativeEngine.KIND_ALL): Int = runBlocking {
+        app.pageStore.withPage(docId, pages(docId)[index].id) { NativeEngine.pageElementCount(it.handle, kinds) }
+    }
+
+    protected fun images(docId: String, index: Int = 0): Int = elements(docId, index, NativeEngine.KIND_IMAGE)
+
     /** Everything the library consists of: each row of the database and each file of a document. */
     protected fun wholeLibrary(): Map<String, Any> {
         val db = app.db.openHelper.readableDatabase
@@ -192,8 +208,8 @@ abstract class ShareTestBase {
     // Without the composition: waiting for one that has ended takes its time.
     protected fun waitUntilNothingIsStaged() = waitUntil(20_000, "an empty cache") { IncomingShare.folder(app).list().orEmpty().isEmpty() }
 
-    /** Lets everything go by that could still come after the sheet is gone. */
-    protected fun letEnd() = repeat(15) {
+    /** Lets everything go by that could still come after the sheet is gone or out of sight, where waiting for the composition takes seconds. */
+    protected fun letEnd(rounds: Int = 15) = repeat(rounds) {
         Thread.sleep(30)
         ShadowLooper.idleMainLooper(30, TimeUnit.MILLISECONDS)
     }

@@ -55,8 +55,8 @@ class ShareActivity : ComponentActivity() {
                 when (stage) {
                     // Whoever has gone somewhere else meanwhile is not called back.
                     is ShareStage.Done -> lifecycle.withStateAtLeast(Lifecycle.State.STARTED) { open(stage.arrival) }
-                    is ShareStage.Failed -> if (isLeft) finishAndRemoveTask()
-                    else -> Unit
+                    ShareStage.Working -> Unit
+                    is ShareStage.Failed, ShareStage.Choosing -> if (isLeft) finishAndRemoveTask()
                 }
             }
         }
@@ -64,10 +64,8 @@ class ShareActivity : ComponentActivity() {
 
     private fun open(arrival: Arrival) {
         if (isFinishing) return
-        ShareArrivals.of(appContainer).announce(arrival)
-        share.handedOver(arrival)
-        // Pictures go where the page is being looked at; new pages are turned to.
-        startActivity(MainActivity.open(this, arrival.docId, arrival.pageIds.firstOrNull().takeIf { arrival.pictures.isEmpty() }))
+        // New pages are turned to; pictures go where the page is being looked at.
+        startActivity(MainActivity.open(this, arrival.docId, arrival.pageIds.firstOrNull()))
         finishAndRemoveTask()
     }
 

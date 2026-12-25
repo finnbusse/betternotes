@@ -562,7 +562,7 @@ internal fun EditorScaffold(
         accepts = { event -> event is IntegrityEvent.StorageLow || panes.any { event.isAbout(it.docId) } },
         onStartOver = { event -> paneOf(event.docId)?.controller?.startOverOnDamagedPage(event.pageId) },
     )
-    ShareArrivalNotices(snackbar) { paneOf(it)?.controller }
+    ShareArrivalNotices(snackbar, onArrival = { chrome.sheet = null }) { paneOf(it)?.controller }
     // How a recording ended: that it is there and where, or that it broke off.
     val panesNow by rememberUpdatedState(panes)
     val splitNow by rememberUpdatedState(split)

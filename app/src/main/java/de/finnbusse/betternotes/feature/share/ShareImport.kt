@@ -20,33 +20,46 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** Where a share has arrived. */
+/** Where the share [share] has arrived. */
 internal data class Arrival(
+    val share: String,
     val docId: String,
-    /** The new pages in their order, or the page [pictures] go on. */
-    val pageIds: List<String>,
+    /** The new pages in their order; none when pictures go on a page that was there before. */
+    val pageIds: List<String> = emptyList(),
     /** The notebook was made for them. */
     val isNew: Boolean = false,
+    /** The page the notebook was left at. */
+    val before: String? = null,
+    /** The page [pictures] go on. */
+    val onPage: String? = null,
     /** Files that are still to be laid on that page. Only an editor can do that: it is a step that can be undone there. */
     val pictures: List<File> = emptyList(),
     val leftOut: List<SharedFile.LeftOut> = emptyList(),
 )
+
+/** The notebook or the page that was chosen has been deleted meanwhile. */
+internal class PlaceGoneException : IOException("the place is gone")
 
 /** Puts shared files into the library in one step: all of them are there, or nothing has changed. */
 internal object ShareImport {
     /** The PDF of file [index] of the share [id]. By this name a share that is taken up again finds its pages. */
     private fun asset(id: String, index: Int) = "pdf-$id-$index.pdf"
 
+    private val AssetName = Regex("pdf-(\\w{8}(?:-\\w{4}){3}-\\w{12})-\\d+\\.pdf")
+
+    /** The share a page with the PDF [asset] came with, or null when it came another way. */
+    fun shareOf(asset: String?): String? = asset?.let { AssetName.matchEntire(it)?.groupValues?.get(1) }
+
     /** Where the share [id] has arrived already, or null. */
     suspend fun find(app: AppContainer, id: String): Arrival? {
         if (app.library.getDocument(id)?.trashedAt == null) {
             val made = app.pages.getPages(id)
-            if (made.isNotEmpty()) return Arrival(id, made.map { it.id }, isNew = true)
+            if (made.isNotEmpty()) return Arrival(id, id, made.map { it.id }, isNew = true)
         }
-        val pages = app.db.safetyDao().getPageFileRefs().filter { it.pdfAsset?.startsWith("pdf-$id-") == true }
-        val docId = pages.firstOrNull()?.docId ?: return null
-        val ids = pages.mapTo(HashSet()) { it.id }
-        return Arrival(docId, app.pages.getPages(docId).filter { it.id in ids }.map { it.id })
+        val docId = app.db.safetyDao().getPageFileRefs().firstOrNull { shareOf(it.pdfAsset) == id }?.docId ?: return null
+        val pages = app.pages.getPages(docId)
+        val first = pages.indexOfFirst { shareOf(it.pdfAsset) == id }
+        return Arrival(id, docId, pages.filter { shareOf(it.pdfAsset) == id }.map { it.id }, before = pages.getOrNull(first - 1)?.id)
     }
 
     /**
@@ -64,44 +77,57 @@ internal object ShareImport {
         }
     }
 
-    /** Puts [files] of the share [id] at [place], in their order. Has to run to its end once it was begun. */
-    suspend fun put(app: AppContainer, id: String, files: List<SharedFile.Pages>, place: SharePlace): Arrival = when (place) {
-        is SharePlace.On -> {
-            val page = app.pages.getPageAt(place.document.id, place.index) ?: throw IOException("the page is gone")
-            Arrival(place.document.id, listOf(page.id), pictures = files.mapNotNull { it.picture })
-        }
-        is SharePlace.After -> into(app, id, files, place.document.id, place.position)
-        SharePlace.NewNotebook -> newNotebook(app, id, files)
+    /** Puts [files] of the share [id], whose folder is [dir], at [place], in their order. Has to run to its end once it was begun. */
+    suspend fun put(app: AppContainer, id: String, dir: File, files: List<SharedFile>, place: SharePlace): Arrival = when (place) {
+        is SharePlace.On -> onPage(app, id, dir, files.filterIsInstance<SharedFile.Picture>().map { it.file }, place)
+        is SharePlace.After -> into(app, id, files.filterIsInstance<SharedFile.Pages>(), place)
+        SharePlace.NewNotebook -> newNotebook(app, id, files.filterIsInstance<SharedFile.Pages>())
     }
 
-    private suspend fun into(app: AppContainer, id: String, files: List<SharedFile.Pages>, docId: String, position: Int): Arrival {
-        if (app.library.getDocument(docId) == null) throw IOException("the notebook is gone")
-        val targets = files.indices.map { app.files.assetFile(docId, asset(id, it)) }
+    private suspend fun onPage(app: AppContainer, id: String, dir: File, pictures: List<File>, place: SharePlace.On): Arrival {
+        val docId = place.document.id
+        checkIsThere(app, docId)
+        val page = app.pages.getPageAt(docId, place.index)?.id ?: throw PlaceGoneException()
+        withContext(Dispatchers.IO) { PictureNote.write(dir, docId, page, pictures) }
+        return Arrival(id, docId, onPage = page, pictures = pictures)
+    }
+
+    private suspend fun into(app: AppContainer, id: String, files: List<SharedFile.Pages>, place: SharePlace.After): Arrival {
+        val docId = place.document.id
+        checkIsThere(app, docId)
+        val moves = files.mapIndexed { i, file -> file.pdf to app.files.assetFile(docId, asset(id, i)) }
         return try {
             withContext(Dispatchers.IO) {
-                files.zip(targets).forEach { (file, target) ->
-                    move(file.pdf, target)
+                moves.forEach { (from, to) ->
+                    move(from, to)
                     // On disk before the pages that show it.
-                    DurableFiles.syncTree(target)
+                    DurableFiles.syncTree(to)
                 }
             }
             app.db.withTransaction {
-                if (app.library.getDocument(docId) == null) throw IOException("the notebook is gone")
-                Arrival(docId, addPages(app, id, files, docId, position))
+                checkIsThere(app, docId)
+                val before = app.pages.getPageAt(docId, SharePlace.shown(place.document))?.id
+                Arrival(id, docId, addPages(app, id, files, docId, place.position), before = before)
             }
         } catch (e: Exception) {
-            // Only when no page shows them, now or after the next start.
-            withContext(Dispatchers.IO) { if (CommitDurability.failedCommitIsGone(app.db)) targets.forEach { it.delete() } }
+            withContext(Dispatchers.IO) {
+                // Only when no page shows them, now or after the next start.
+                if (CommitDurability.failedCommitIsGone(app.db)) moves.forEach { (from, to) -> if (to.exists()) runCatching { move(to, from) } }
+            }
             throw e
         }
+    }
+
+    /** A notebook in the trash is not there: nobody would find the pages in it. */
+    private suspend fun checkIsThere(app: AppContainer, docId: String) {
+        val document = app.library.getDocument(docId)
+        if (document == null || document.trashedAt != null) throw PlaceGoneException()
     }
 
     private suspend fun newNotebook(app: AppContainer, id: String, files: List<SharedFile.Pages>): Arrival {
         // The share gives the notebook its id, so that it is not made twice.
         val docId = id.takeIf { app.library.getDocument(it) == null && !app.files.peekDocDir(it).exists() } ?: newId()
-        val sheet = files.firstOrNull { it.picture == null }
-        // A camera calls its photos by numbers: nobody wants that on a notebook.
-        val title = sheet?.let { DefaultPdfImporter.documentTitle(it.name, it.info.title) } ?: QuickCreate.freeTitle(app, DocumentType.NOTEBOOK)
+        val title = files.firstOrNull { !it.isPhoto }?.let(::titleOf) ?: QuickCreate.freeTitle(app, DocumentType.NOTEBOOK)
         val first = files.first().info.pages.first()
         app.files.busy += docId
         withContext(Dispatchers.IO) {
@@ -117,13 +143,20 @@ internal object ShareImport {
         return try {
             app.db.withTransaction {
                 app.library.createDocument(DocumentType.PDF, title, spec = PageSpec(first.w, first.h, PaperTemplate.BLANK, DefaultPdfImporter.WHITE), id = docId)
-                Arrival(docId, addPages(app, id, files, docId, 0), isNew = true)
+                Arrival(id, docId, addPages(app, id, files, docId, 0), isNew = true)
             }
         } catch (e: Exception) {
             withContext(Dispatchers.IO) { if (CommitDurability.failedCommitIsGone(app.db) && app.library.getDocument(docId) == null) app.files.deleteDocument(docId) }
             throw e
         }
     }
+
+    /**
+     * What a sheet is called, as a title. A stroke in it is part of the name ("Aufgaben 3/4"), and
+     * only a sheet has one: a camera calls its photos by numbers, and nobody wants that on a notebook.
+     */
+    private fun titleOf(sheet: SharedFile.Pages): String =
+        sheet.name.let { if (it.endsWith(".pdf", ignoreCase = true)) it.dropLast(4).trim() else it }.ifEmpty { DefaultPdfImporter.documentTitle(null, sheet.info.title) }
 
     private suspend fun addPages(app: AppContainer, id: String, files: List<SharedFile.Pages>, docId: String, position: Int): List<String> {
         val ids = ArrayList<String>()

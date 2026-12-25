@@ -18,6 +18,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import de.finnbusse.betternotes.MainActivity
+import de.finnbusse.betternotes.app.LibraryState
 import de.finnbusse.betternotes.app.LocalAppContainer
 import de.finnbusse.betternotes.core.model.AccentColor
 import de.finnbusse.betternotes.core.model.DocumentType
@@ -148,6 +149,16 @@ class SharePicturesTest : ShareTestBase() {
     fun aLockedPdf() {
         library.seed()
         sheet("share_locked_phone", pdf("Zeugnis.pdf", fixture = "locked.pdf"), waitFor = "Dieses PDF ist geschützt")
+    }
+
+    @Test
+    fun aLibraryThatStaysClosed() {
+        app.libraryState.value = LibraryState.BLOCKED
+        try {
+            sheet("share_closed_tablet", worksheet(), waitFor = "Erneut versuchen")
+        } finally {
+            app.libraryState.value = LibraryState.READY
+        }
     }
 
     @Test

@@ -10,16 +10,23 @@ import androidx.activity.ComponentDialog
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.lifecycle.Lifecycle
+import androidx.room.withTransaction
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.MainActivity
+import de.finnbusse.betternotes.app.LibraryState
 import de.finnbusse.betternotes.core.model.DocumentType
 import de.finnbusse.betternotes.feature.editor.canvas.waitUntil
+import de.finnbusse.betternotes.feature.pdf.NativePdfToolkit
+import de.finnbusse.betternotes.feature.pdf.PdfToolkit
 import de.finnbusse.betternotes.feature.widget.WidgetTestLibrary
 import de.finnbusse.betternotes.testing.waitFor
 import java.io.File
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.math.abs
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -243,6 +250,80 @@ class ShareActivityTest : ShareTestBase() {
         }
     }
 
+    /** While the file is on its way to a notebook, [away] takes the notebook away. The question comes back, and the file is still there. */
+    private fun assertAskedAgain(away: (docId: String, letItArrive: () -> Unit) -> Unit) {
+        val maths = library.add("Analysis II", 5)
+        val physics = library.add("Physik", 60)
+        val hold = CountDownLatch(1).also { OtherApp.hold = it }
+        share(pdf("Blatt.pdf")).use {
+            tap("Analysis II")
+            letPass(1_000)
+            waitForText("Wird eingefügt …")
+            away(maths, hold::countDown)
+            compose.waitFor("the question without it") { isShown("Wohin?") && isShown("Physik") && !isShown("Analysis II") }
+            noneOpened()
+            tap("Physik")
+            opened()
+        }
+        assertEquals(WORKSHEET, sizes(physics).drop(1))
+        assertTrue(pages(maths).none { it.pdfAsset != null })
+        assertEquals("nothing of it is left there", emptyList<String>(), app.files.peekDocDir(maths).resolve("assets").list().orEmpty().toList())
+        waitUntilNothingIsStaged()
+    }
+
+    @Test
+    fun aNotebookThatWasPutInTheTrashMeanwhileGetsNothing() = assertAskedAgain { maths, letItArrive ->
+        runBlocking { app.library.trashDocuments(listOf(maths)) }
+        letItArrive()
+    }
+
+    @Test
+    fun aNotebookThatWasDeletedMeanwhileGetsNothing() = assertAskedAgain { maths, letItArrive ->
+        runBlocking {
+            app.library.trashDocuments(listOf(maths))
+            app.library.deleteDocumentsPermanently(listOf(maths))
+        }
+        letItArrive()
+    }
+
+    /** The file lies in the notebook already, its pages do not. */
+    @Test
+    fun aNotebookThatGoesInTheLastMomentGivesTheFileBack() = assertAskedAgain { maths, letItArrive ->
+        val begun = CountDownLatch(1)
+        val arrived = CountDownLatch(1)
+        app.scope.launch(Dispatchers.IO) {
+            app.db.withTransaction {
+                begun.countDown()
+                arrived.await(20, TimeUnit.SECONDS)
+                app.library.trashDocuments(listOf(maths))
+            }
+        }
+        begun.await(20, TimeUnit.SECONDS)
+        letItArrive()
+        compose.waitFor("the file in the notebook") { app.files.assetsDir(maths).list().orEmpty().isNotEmpty() }
+        arrived.countDown()
+    }
+
+    @Test
+    fun aLibraryThatStaysClosedSaysSo() {
+        val maths = library.add("Analysis II", 5)
+        app.libraryState.value = LibraryState.BLOCKED
+        try {
+            share(pdf("Blatt.pdf")).use {
+                waitForText("Deine Notizen sind sicher")
+                letPass(1_000)
+                assertTrue(isShown("Erneut versuchen"))
+                assertFalse(isShown("Wohin?"))
+                tap("Erneut versuchen")
+                tap("Analysis II")
+                opened()
+            }
+        } finally {
+            app.libraryState.value = LibraryState.READY
+        }
+        assertEquals(5, pages(maths).size)
+    }
+
     @Test
     fun theRecentAppsDoNotShareAgain() {
         library.add("Analysis II", 5)
@@ -300,7 +381,7 @@ class ShareActivityTest : ShareTestBase() {
             opened()
         }
         assertEquals(1 + 4, pages(maths).size)
-        val left = ShareArrivals.of(app).waiting!!.leftOut
+        val left = ShareArrivals.of(app).waiting.single().leftOut
         assertEquals(listOf("Zeugnis.pdf", "weg.pdf"), left.map { it.name })
     }
 
@@ -329,6 +410,37 @@ class ShareActivityTest : ShareTestBase() {
         assertEquals("Blatt 7", made.title)
         assertEquals(WORKSHEET, sizes(made.id))
         waitUntilNothingIsStaged()
+    }
+
+    @Test
+    fun aNotebookIsCalledWhatTheFileIsCalled() {
+        for ((name, title) in listOf("Aufgaben 3/4.pdf" to "Aufgaben 3/4", "../../../../databases/x.pdf" to "x", "Blatt 7.PDF" to "Blatt 7")) {
+            pdf("s.pdf")
+            OtherApp.names["s.pdf"] = name
+            share(OtherApp.uri("s.pdf")).use {
+                tap("Neues Notizheft")
+                opened()
+            }
+            assertEquals(1, documents().count { it.title == title })
+        }
+    }
+
+    /** To lie on a board a photo does not have to become a page first. */
+    @Test
+    fun photosForAWhiteboardDoNotWaitForPages() {
+        library.add("Ideen", 5, DocumentType.WHITEBOARD)
+        val hold = CountDownLatch(1)
+        val slow = object : PdfToolkit by NativePdfToolkit {
+            override fun inspect(path: String) = hold.await(20, TimeUnit.SECONDS).let { NativePdfToolkit.inspect(path) }
+        }
+        val share = IncomingShare.of(app, null, List(3) { picture("$it.jpg", 300, 400) }, "image/*", slow)
+        try {
+            share.choose(SharePlace.On(documents().single(), 0))
+            waitUntil(message = "the pictures without their pages") { share.stage is ShareStage.Done }
+            assertEquals(3, (share.stage as ShareStage.Done).arrival.pictures.size)
+        } finally {
+            hold.countDown()
+        }
     }
 
     @Test
@@ -374,7 +486,7 @@ class ShareActivityTest : ShareTestBase() {
             // Where on the board only the editor knows, which looks at it.
             assertNull(opened().getStringExtra(MainActivity.EXTRA_PAGE_ID))
         }
-        assertEquals(2, ShareArrivals.of(app).waiting!!.pictures.size)
+        assertEquals(2, ShareArrivals.of(app).waiting.single().pictures.size)
     }
 
     @Test

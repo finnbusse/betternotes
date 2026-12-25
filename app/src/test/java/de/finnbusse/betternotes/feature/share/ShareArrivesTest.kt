@@ -1,19 +1,19 @@
 package de.finnbusse.betternotes.feature.share
 
 import android.content.Intent
+import android.net.Uri
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.platform.app.InstrumentationRegistry
 import de.finnbusse.betternotes.MainActivity
-import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.core.model.DocumentType
 import de.finnbusse.betternotes.feature.editor.canvas.CanvasEditorController
@@ -37,9 +37,6 @@ import org.robolectric.annotation.GraphicsMode
 class ShareArrivesTest : ShareTestBase() {
     private fun open(docId: String): ActivityScenario<MainActivity> = ActivityScenario.launch(MainActivity.open(context, docId, null))
 
-    private fun ActivityScenario<MainActivity>.hand(intent: Intent) =
-        onActivity { InstrumentationRegistry.getInstrumentation().callActivityOnNewIntent(it, intent) }
-
     /** Shares a worksheet of four pages with the notebook named [title], and returns what the app is opened with. */
     private fun shareWith(title: String): Intent = share(pdf("Blatt.pdf")).use {
         waitForText("Wohin?")
@@ -47,12 +44,8 @@ class ShareArrivesTest : ShareTestBase() {
         opened()
     }
 
-    private fun elements(docId: String, page: Int, kinds: Int = NativeEngine.KIND_ALL): Int = runBlocking {
-        app.pageStore.withPage(docId, pages(docId)[page].id) { NativeEngine.pageElementCount(it.handle, kinds) }
-    }
-
     /** Where the pictures on the only page of [docId] lie, in pt. */
-    private fun images(docId: String): List<Rect> = runBlocking {
+    private fun imagesOn(docId: String): List<Rect> = runBlocking {
         val json = app.pageStore.withPage(docId, pages(docId).single().id) { NativeEngine.elementsJson(it.handle, NativeEngine.KIND_IMAGE) }
         BoxItem.parse(json).map { Rect(it.bounds[0], it.bounds[1], it.bounds[2], it.bounds[3]) }
     }
@@ -68,8 +61,68 @@ class ShareArrivesTest : ShareTestBase() {
             assertEquals(7, pages(maths).size)
             tap("Rückgängig")
             compose.waitFor("the notebook as before") { pages(maths).map { it.id } == before }
+            settle(40)
+            assertEquals("back at the page that was open", 1, activity.canvases().single().controller.currentPageIndex.value)
+        }
+    }
+
+    @Test
+    fun undoInANotebookThatWasOpenGoesBackToThePageBefore() {
+        val maths = library.add("Analysis II", 5, pages = 6, last = 2)
+        open(maths).use { activity ->
+            activity.waitForEditor(maths, page = 2)
             settle()
-            assertEquals(1, activity.canvases().single().controller.currentPageIndex.value.coerceAtMost(1))
+            activity.hand(shareWith("Analysis II"))
+            activity.waitForEditor(maths, page = 3)
+            tap("Rückgängig")
+            compose.waitFor("the notebook as before") { pages(maths).size == 6 }
+            settle(40)
+            assertEquals(2, activity.canvases().single().controller.currentPageIndex.value)
+        }
+    }
+
+    /** Two messages of the same teacher, shared one after the other. */
+    @Test
+    fun aSecondWorksheetLiesBehindTheFirst() {
+        val maths = library.add("Analysis II", 5, pages = 2)
+        open(maths).use { activity ->
+            activity.waitForEditor(maths)
+            settle()
+            activity.hand(shareWith("Analysis II"))
+            activity.waitForEditor(maths, page = 1)
+            // Where one is gets stored a moment later.
+            settle(40)
+            activity.hand(
+                share(pdf("Blatt 2.pdf")).use {
+                    waitForText("Nach Seite 5")
+                    tap("Analysis II")
+                    opened()
+                },
+            )
+            activity.waitForEditor(maths, page = 5)
+        }
+        val sheets = pages(maths).map { it.pdfAsset }
+        assertEquals(listOf(null) + List(4) { sheets[1] } + List(4) { sheets[5] } + null, sheets)
+        assertTrue(sheets[1] != sheets[5])
+    }
+
+    /** What has just been shared is wanted, not what was open before. */
+    @Test
+    fun anOpenSheetMakesRoomForWhatArrives() {
+        val maths = library.add("Analysis II", 5, pages = 2)
+        open(maths).use { activity ->
+            activity.waitForEditor(maths)
+            compose.onAllNodes(hasContentDescription("Mehr") and hasClickAction()).onFirst().performClick()
+            compose.waitForIdle()
+            compose.onNodeWithContentDescription("Teilen").performClick()
+            waitForText("Speichern unter …")
+            activity.hand(shareWith("Analysis II"))
+            activity.waitForEditor(maths, page = 1)
+            waitForText("4 Seiten eingefügt")
+            settle(30)
+            assertFalse(isShown("Speichern unter …"))
+            tap("Rückgängig")
+            compose.waitFor("the notebook as before") { pages(maths).size == 2 }
         }
     }
 
@@ -183,7 +236,7 @@ class ShareArrivesTest : ShareTestBase() {
         assertEquals("nothing is on the page before it is looked at", written, elements(maths, 1))
         ActivityScenario.launch<MainActivity>(intent).use { activity ->
             activity.waitForEditor(maths, page = 1)
-            compose.waitFor("the picture") { elements(maths, 1, NativeEngine.KIND_IMAGE) == 1 }
+            compose.waitFor("the picture") { images(maths, 1) == 1 }
             assertEquals(3, pages(maths).size)
             waitUntilNothingIsStaged()
             settle()
@@ -203,8 +256,8 @@ class ShareArrivesTest : ShareTestBase() {
         }
         ActivityScenario.launch<MainActivity>(intent).use { activity ->
             activity.waitForEditor(maths, page = 0)
-            compose.waitFor("the picture") { elements(maths, 0, NativeEngine.KIND_IMAGE) == 1 }
-            val picture = images(maths).single()
+            compose.waitFor("the picture") { images(maths) == 1 }
+            val picture = imagesOn(maths).single()
             assertTrue("$picture", picture.left >= 0 && picture.right <= 595 && picture.top > 485 && picture.bottom <= 842)
         }
     }
@@ -217,10 +270,10 @@ class ShareArrivesTest : ShareTestBase() {
         }
         ActivityScenario.launch<MainActivity>(intent).use { activity ->
             activity.waitForEditor(board)
-            compose.waitFor("the pictures") { elements(board, 0, NativeEngine.KIND_IMAGE) == 3 }
+            compose.waitFor("the pictures") { images(board) == 3 }
             waitUntilNothingIsStaged()
             look(activity.canvases().single().controller)
-            return images(board)
+            return imagesOn(board)
         }
     }
 
@@ -247,17 +300,45 @@ class ShareArrivesTest : ShareTestBase() {
         assertApart(pictures + drawing)
     }
 
+    private fun shareAll(vararg uris: Uri, type: String = "application/pdf", place: String = "Analysis II"): Intent = share(*uris, type = type).use {
+        // The notebook in the editor under it is called the same.
+        waitForText("Wohin?")
+        tap(place)
+        opened()
+    }
+
+    private fun broken(name: String) = OtherApp.offer(name, "%PDF-1.7\nthis is all there is".toByteArray())
+
     @Test
-    fun whatWasLeftOutIsSaid() {
+    fun whatWasLeftOutIsSaidTogetherWithTheWayBack() {
         val maths = library.add("Analysis II", 5)
-        val intent = share(pdf("Zeugnis.pdf", fixture = "locked.pdf"), pdf("Blatt.pdf")).use {
-            tap("Analysis II")
-            opened()
-        }
-        ActivityScenario.launch<MainActivity>(intent).use { activity ->
+        ActivityScenario.launch<MainActivity>(shareAll(pdf("Lösungen.pdf", fixture = "locked.pdf"), pdf("Blatt.pdf"))).use { activity ->
             activity.waitForEditor(maths, page = 1)
-            waitForText(context.getString(R.string.editor_pdf_failed_password))
+            waitForText("4 Seiten eingefügt · Lösungen.pdf ist geschützt")
+            activity.hand(shareAll(broken("a.pdf"), pdf("Blatt.pdf"), pdf("Lösungen.pdf", fixture = "locked.pdf")))
+            waitForText("4 Seiten eingefügt · 2 Dateien fehlen")
+            tap("Rückgängig")
+            compose.waitFor("the first four alone") { pages(maths).size == 5 }
+            activity.hand(shareAll(broken("Ein sehr langer Name für ein Arbeitsblatt zu Vulkanen.pdf"), pdf("Blatt.pdf")))
+            waitForText("4 Seiten eingefügt · Ein sehr langer…lkanen.pdf fehlt")
         }
+    }
+
+    @Test
+    fun aNewNotebookSaysWhatIsMissing() {
+        val intent = shareAll(pdf("Blatt.pdf"), pdf("Lösungen.pdf", fixture = "locked.pdf"), place = "Neues Notizheft")
+        ActivityScenario.launch<MainActivity>(intent).use {
+            waitForText("Lösungen.pdf ist geschützt")
+            assertFalse(isShown("Rückgängig"))
+        }
+    }
+
+    @Test
+    fun picturesThatAreNoneAreCounted() {
+        library.add("Ideen", 5, DocumentType.WHITEBOARD)
+        fun none(name: String) = OtherApp.offer(name, "no picture".toByteArray())
+        val intent = shareAll(picture("a.jpg", 400, 300), none("b.jpg"), picture("c.jpg", 400, 300), none("d.jpg"), type = "image/*", place = "Ideen")
+        ActivityScenario.launch<MainActivity>(intent).use { waitForText("2 von 4 Bildern konnten nicht eingefügt werden.") }
     }
 
     @Test

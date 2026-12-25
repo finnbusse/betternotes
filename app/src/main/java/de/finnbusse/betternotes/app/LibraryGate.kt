@@ -52,14 +52,17 @@ fun LibraryGate(container: AppContainer, content: @Composable () -> Unit) {
                     titleStyle = BnTheme.type.headlineSerif.copy(lineBreak = LineBreak.Heading),
                 ) {
                     Button(
-                        onClick = {
-                            container.libraryState.value = LibraryState.RECOVERING
-                            container.scope.launch { BackupManager(container).recoverInterruptedRestore() }
-                        },
+                        onClick = container::recoverLibrary,
                         shapes = ButtonDefaults.shapes(),
                     ) { Text(stringResource(R.string.settings_server_restore_retry)) }
                 }
             }
         }
     }
+}
+
+/** Tries again to put the notes back after a restore that was interrupted. */
+internal fun AppContainer.recoverLibrary() {
+    libraryState.value = LibraryState.RECOVERING
+    scope.launch { BackupManager(this@recoverLibrary).recoverInterruptedRestore() }
 }

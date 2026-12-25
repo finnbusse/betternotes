@@ -1,5 +1,6 @@
 package de.finnbusse.betternotes.feature.share
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Spacer
@@ -20,6 +21,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -30,8 +32,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.app.AppContainer
+import de.finnbusse.betternotes.app.LibraryState
 import de.finnbusse.betternotes.app.LocalAppContainer
+import de.finnbusse.betternotes.app.recoverLibrary
 import de.finnbusse.betternotes.core.data.db.DocumentEntity
+import de.finnbusse.betternotes.core.data.db.PageEntity
 import de.finnbusse.betternotes.core.model.DocumentType
 import de.finnbusse.betternotes.core.ui.StepContent
 import de.finnbusse.betternotes.core.ui.components.BnIcon
@@ -47,9 +52,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 
 /** What the sheet shows, in the order in which it comes. */
-private enum class ShareStep { LOADING, PLACES, WORKING, FAILED }
+private enum class ShareStep { LOADING, CLOSED, PLACES, WORKING, FAILED }
 
 /**
  * Asks where [share] shall go. One tap answers it; going back leaves everything as it was
@@ -58,8 +65,10 @@ private enum class ShareStep { LOADING, PLACES, WORKING, FAILED }
 @Composable
 internal fun ShareSheet(share: IncomingShare, onDismiss: () -> Unit) {
     val app = LocalAppContainer.current
-    val documents by remember(app) { documentsOnceReady(app) }.collectAsState(null)
+    val library by remember(app) { libraryOnceReady(app) }.collectAsState(null)
+    val state by app.libraryState.collectAsState()
     val stage = share.stage
+    val isClosed = state == LibraryState.BLOCKED
     // The sheet comes with its rows in it, unless they keep everybody waiting.
     var late by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
@@ -67,7 +76,7 @@ internal fun ShareSheet(share: IncomingShare, onDismiss: () -> Unit) {
         late = true
     }
     var shown by remember { mutableStateOf(false) }
-    if (stage is ShareStage.Failed || stage !is ShareStage.Done && (late || share.isKnown && documents != null)) shown = true
+    if (stage is ShareStage.Failed || stage !is ShareStage.Done && (late || isClosed || share.isKnown && library != null)) shown = true
     if (!shown) return
 
     // Most are there before anybody could read how far they are.
@@ -82,25 +91,33 @@ internal fun ShareSheet(share: IncomingShare, onDismiss: () -> Unit) {
     if (stage is ShareStage.Failed) failed.value = stage
     val step = when {
         stage is ShareStage.Failed -> ShareStep.FAILED
+        isClosed -> ShareStep.CLOSED
         slow -> ShareStep.WORKING
-        documents == null || !share.isKnown -> ShareStep.LOADING
+        library == null || !share.isKnown -> ShareStep.LOADING
         else -> ShareStep.PLACES
     }
     var picking by rememberSaveable { mutableStateOf(false) }
 
     val why = failed.value?.why
-    LibrarySheet(stringResource(if (step == ShareStep.FAILED) failureTitle(why) else R.string.share_title), onDismiss) {
+    val title = when (step) {
+        ShareStep.FAILED -> failureTitle(why)
+        ShareStep.CLOSED -> R.string.safety_library_closed_title
+        else -> R.string.share_title
+    }
+    LibrarySheet(stringResource(title), onDismiss) {
         StepContent(step, Modifier.weight(1f, fill = false), depth = { it.ordinal }) { shownStep ->
             Column(Modifier.fillMaxWidth()) {
                 when (shownStep) {
                     ShareStep.LOADING -> DelayedLoading(Modifier.fillMaxWidth().height(160.dp))
-                    ShareStep.PLACES -> Places(share, documents.orEmpty(), onOther = { picking = true })
+                    ShareStep.CLOSED -> Message(R.string.safety_library_closed, R.string.settings_server_restore_retry, app::recoverLibrary)
+                    ShareStep.PLACES -> library?.let { Places(share, it, onOther = { picking = true }) }
                     ShareStep.WORKING -> ProgressLine(stringResource(R.string.share_working), share.progress, Modifier.padding(bottom = 8.dp))
-                    ShareStep.FAILED -> Failure(why, onDismiss)
+                    ShareStep.FAILED -> Message(failureText(why), R.string.action_close, onDismiss)
                 }
             }
         }
     }
+    val scope = rememberCoroutineScope()
     if (picking && step == ShareStep.PLACES) {
         NotebookPickerDialog(
             count = 0,
@@ -109,7 +126,7 @@ internal fun ShareSheet(share: IncomingShare, onDismiss: () -> Unit) {
             onDismiss = { picking = false },
             onPick = {
                 picking = false
-                share.choose(SharePlace.of(it))
+                scope.launch { share.choose(SharePlace.of(it, app.pages.getPages(it.id))) }
             },
             title = stringResource(R.string.share_other_title),
             whiteboards = share.pictures > 0,
@@ -118,7 +135,7 @@ internal fun ShareSheet(share: IncomingShare, onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun ColumnScope.Places(share: IncomingShare, documents: List<DocumentEntity>, onOther: () -> Unit) {
+private fun ColumnScope.Places(share: IncomingShare, library: Library, onOther: () -> Unit) {
     val quiet = MaterialTheme.colorScheme.onSurfaceVariant
     Text(
         when {
@@ -132,7 +149,7 @@ private fun ColumnScope.Places(share: IncomingShare, documents: List<DocumentEnt
         overflow = TextOverflow.MiddleEllipsis,
     )
     Spacer(Modifier.height(16.dp))
-    val likely = remember(documents, share.pictures) { SharePlace.likely(documents, share.pictures) }
+    val likely = remember(library, share.pictures) { SharePlace.likely(library.documents, share.pictures, library.pages) }
     BnListGroup(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
         likely.forEach { place ->
             val choose = { share.choose(place) }
@@ -145,22 +162,24 @@ private fun ColumnScope.Places(share: IncomingShare, documents: List<DocumentEnt
         }
         PickerRow(RowShape, stringResource(R.string.library_new_notebook), null, { share.choose(SharePlace.NewNotebook) }) { BnIcon(R.drawable.ms_add, null, Modifier.size(22.dp), quiet) }
         val offered = likely.mapNotNullTo(HashSet()) { place -> (place as? SharePlace.After)?.document?.id ?: (place as? SharePlace.On)?.document?.id }
-        if (documents.any { it.id !in offered && (share.pictures > 0 || it.type != DocumentType.WHITEBOARD) }) {
+        if (library.documents.any { it.id !in offered && (share.pictures > 0 || it.type != DocumentType.WHITEBOARD) }) {
             PickerRow(RowShape, stringResource(R.string.share_other), null, onOther) { BnIcon(R.drawable.ms_docs, null, Modifier.size(22.dp), quiet) }
         }
     }
 }
 
+/** What is the matter, if the title does not say all of it, and the one thing that can be done. */
 @Composable
-private fun ColumnScope.Failure(why: SharedFile.LeftOut?, onClose: () -> Unit) {
-    val text = when (why?.reason) {
-        ImportFailure.PASSWORD_PROTECTED -> R.string.library_import_locked_text
-        ImportFailure.UNREADABLE -> R.string.library_import_unreadable_text.takeIf { !why.isPicture }
-        ImportFailure.IO, null -> R.string.library_import_io_text
-    }
+private fun ColumnScope.Message(@StringRes text: Int?, @StringRes action: Int, onAction: () -> Unit) {
     if (text != null) Text(stringResource(text), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Spacer(Modifier.height(20.dp))
-    TextButton(onClick = onClose, shapes = ButtonDefaults.shapes(), modifier = Modifier.align(Alignment.End)) { Text(stringResource(R.string.action_close)) }
+    TextButton(onClick = onAction, shapes = ButtonDefaults.shapes(), modifier = Modifier.align(Alignment.End)) { Text(stringResource(action)) }
+}
+
+private fun failureText(why: SharedFile.LeftOut?): Int? = when (why?.reason) {
+    ImportFailure.PASSWORD_PROTECTED -> R.string.library_import_locked_text
+    ImportFailure.UNREADABLE -> R.string.library_import_unreadable_text.takeIf { !why.isPicture }
+    ImportFailure.IO, null -> R.string.library_import_io_text
 }
 
 private fun failureTitle(why: SharedFile.LeftOut?): Int = when (why?.reason) {
@@ -172,10 +191,13 @@ private fun failureTitle(why: SharedFile.LeftOut?): Int = when (why?.reason) {
 @Composable
 private fun titleOf(document: DocumentEntity): String = document.title.ifBlank { stringResource(R.string.editor_untitled) }
 
-/** The documents as soon as the library may be opened; nothing is read before. */
-private fun documentsOnceReady(app: AppContainer): Flow<List<DocumentEntity>> = flow {
+/** The [documents], and the [pages] of the notebook that was open last. */
+private class Library(val documents: List<DocumentEntity>, val pages: List<PageEntity>)
+
+/** The library as soon as it may be opened; nothing is read before. */
+private fun libraryOnceReady(app: AppContainer): Flow<Library> = flow {
     app.awaitLibrary()
-    emitAll(app.library.observeDocuments())
+    emitAll(app.library.observeDocuments().map { documents -> Library(documents, SharePlace.lastNotebook(documents)?.let { app.pages.getPages(it.id) }.orEmpty()) })
 }
 
 private val RowShape = RoundedCornerShape(6.dp)
