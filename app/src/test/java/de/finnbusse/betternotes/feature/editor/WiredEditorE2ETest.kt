@@ -1,38 +1,29 @@
 package de.finnbusse.betternotes.feature.editor
 
-import android.graphics.Bitmap
-import android.graphics.Canvas
 import android.view.MotionEvent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
-import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pressKey
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.github.takahirom.roborazzi.captureScreenRoboImage
 import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.core.model.PageSpec
 import de.finnbusse.betternotes.core.model.PaperColors
 import de.finnbusse.betternotes.core.model.PaperTemplate
 import de.finnbusse.betternotes.core.model.Tool
-import de.finnbusse.betternotes.feature.editor.canvas.CanvasEditorController
-import de.finnbusse.betternotes.feature.editor.canvas.CanvasHostView
 import de.finnbusse.betternotes.feature.editor.canvas.SetSquareShape
 import de.finnbusse.betternotes.feature.editor.graph.GraphLine
 import de.finnbusse.betternotes.testing.HandwrittenPage
 import de.finnbusse.betternotes.testing.HandwrittenPage.STEP
 import de.finnbusse.betternotes.testing.HandwrittenPage.line
 import de.finnbusse.betternotes.testing.RealInk
-import de.finnbusse.betternotes.testing.WindowHand
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.sin
@@ -51,64 +42,7 @@ import org.robolectric.annotation.GraphicsMode
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(qualifiers = "de-w1280dp-h800dp-land-xhdpi")
-internal class WiredEditorE2ETest : SplitViewTestBase() {
-    private val hand = WindowHand { compose.activity }
-
-    private fun open(second: Boolean = false): CanvasEditorController {
-        setUp()
-        show(if (second) SplitViewState(b.id) else SplitViewState())
-        rest()
-        return left().controller
-    }
-
-    private fun pen(view: CanvasHostView, x0: Float, y0: Float, x1: Float, y1: Float) {
-        hand.pen(view, x0, y0, x1, y1)
-        compose.waitForIdle()
-    }
-
-    private fun finger(view: CanvasHostView, x0: Float, y0: Float, x1: Float, y1: Float, lift: Boolean = true) {
-        hand.finger(view, x0, y0, x1, y1, lift = lift)
-        compose.waitForIdle()
-    }
-
-    private fun rest() {
-        repeat(8) {
-            compose.waitForIdle()
-            waitUntil(message = "the canvases rest") { canvases().all { it.controller.isRenderIdle && it.controller.makeRoom.isIdle && !it.controller.animator.isRunning } }
-            for (c in canvases().map { it.controller }) {
-                val probe = Bitmap.createBitmap(c.viewport.width, c.viewport.height, Bitmap.Config.ARGB_8888)
-                c.renderer.drawPages(Canvas(probe))
-                c.renderer.drawOverlay(Canvas(probe))
-            }
-            Thread.sleep(20)
-            compose.mainClock.advanceTimeBy(200)
-        }
-    }
-
-    private fun capture(name: String) {
-        rest()
-        captureScreenRoboImage("build/outputs/roborazzi/wired_$name.png")
-    }
-
-    private fun click(text: String) {
-        awaitNode(hasText(text))
-        compose.onNodeWithText(text).performClick()
-        compose.waitForIdle()
-    }
-
-    private fun shapes(c: CanvasEditorController) {
-        if (c.tools.active != Tool.SHAPE) {
-            compose.onNodeWithContentDescription("Formen").performClick()
-            waitUntil(message = "the shapes tool") { c.tools.active == Tool.SHAPE }
-        }
-        compose.waitForIdle()
-        compose.onNodeWithContentDescription("Formen").performClick()
-        awaitNode(hasText("Geodreieck"))
-        rest()
-    }
-
-    private fun strokes(c: CanvasEditorController, page: Int = 0) = NativeEngine.pageElementCount(c.slots[page].engine!!.handle, NativeEngine.KIND_STROKE)
-
+internal class WiredEditorE2ETest : WiredEditorBase() {
     @Test
     fun theSetSquareLiesOnThePage() {
         val c = open()
