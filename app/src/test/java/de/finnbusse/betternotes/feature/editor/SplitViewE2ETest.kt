@@ -32,6 +32,7 @@ import de.finnbusse.betternotes.testing.Devices
 import de.finnbusse.betternotes.testing.TestApp
 import de.finnbusse.betternotes.testing.testContainer
 import de.finnbusse.betternotes.testing.waitFor
+import kotlin.math.abs
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -102,7 +103,7 @@ internal class SplitViewE2ETest : SplitViewTestBase() {
     }
 
     @Test
-    fun thePenWritesUpToTheDividerAndNeverMovesIt() {
+    fun thePenWritesUpToTheDividerAndMovesItOnlyAtItsHandle() {
         setUp()
         val split = SplitViewState(b.id, secondActive = true)
         show(split)
@@ -112,11 +113,18 @@ internal class SplitViewE2ETest : SplitViewTestBase() {
         // 4 dp inside the left pane's inner edge, away from the handle: the canvas gets the pen.
         contact(loc[0] + l.width - 4 * dp, loc[1] + l.height * 0.2f, -80f * dp, MotionEvent.TOOL_TYPE_STYLUS)
         assertFalse(split.secondActive)
-        // A pen stroke across the handle does not move the divider.
         val handle = compose.onNodeWithTag(SPLIT_DIVIDER_TAG).fetchSemanticsNode().boundsInWindow.center
-        contact(handle.x, handle.y, -200f * dp, MotionEvent.TOOL_TYPE_STYLUS)
+        // Beside the gap begins the page, also where a finger could take the handle, and elsewhere in the gap there is nothing for a pen.
+        contact(handle.x - 9f * dp, handle.y, -200f * dp, MotionEvent.TOOL_TYPE_STYLUS)
+        contact(handle.x, handle.y - 90f * dp, -200f * dp, MotionEvent.TOOL_TYPE_STYLUS)
         assertEquals(0.5f, split.fraction, 0.001f)
+        val written = canvases().map(::count)
+        // In the gap it takes the handle like a mouse.
+        contact(handle.x, handle.y, -200f * dp, MotionEvent.TOOL_TYPE_STYLUS)
+        waitUntil(message = "a third") { abs(split.fraction - 1f / 3f) < 0.001f }
         assertEquals(b.id, split.secondDocId)
+        waitForCanvases(2)
+        assertEquals("on no page", written, canvases().map(::count))
     }
 
     @Test

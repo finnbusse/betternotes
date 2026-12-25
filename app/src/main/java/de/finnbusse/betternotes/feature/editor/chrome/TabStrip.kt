@@ -69,6 +69,8 @@ internal class TabActions(
     /** The halves a tab can be laid into; none where there is no room for two notebooks. */
     val sides: (docId: String) -> List<SplitSide> = { emptyList() },
     val onPut: (docId: String, side: SplitSide) -> Unit = { _, _ -> },
+    /** The name of the notebook one works on was tapped, in a pair: one asks which half that is. */
+    val onWhere: (SplitSide) -> Unit = {},
     /** The halves lie one above the other. */
     val stacked: Boolean = false,
 )
@@ -176,7 +178,14 @@ internal fun TabStrip(
                     else LabelWidth((if (label(entry).isEmpty()) TabMinWidth else TabHeight - LabelEdge * 2).roundToPx(), maxTabWidth.roundToPx(), cross)
                 },
                 stateText = if (pair != null && entry.side != null) stringResource(entry.side.named(actions.stacked, SideName)) else null,
-                onClick = { if (active) actions.onRename() else actions.onSwitch(entry.docId, entry.side) },
+                onClick = {
+                    when {
+                        !active -> actions.onSwitch(entry.docId, entry.side)
+                        // The first tap may have made it the active one: a second one does not ask for a new name.
+                        entry.side != null -> actions.onWhere(entry.side)
+                        else -> actions.onRename()
+                    }
+                },
                 onClose = { actions.onClose(entry.docId, entry.side) },
                 onMenu = { bounds -> actions.onMenu(entry.docId, entry.side, bounds) },
                 sides = actions.sides(entry.docId),
@@ -214,15 +223,16 @@ private class PairShares(density: Density, first: Int, last: Int, others: Boolea
     private val last = last.coerceAtMost(most)
     private val bare = with(density) { (LabelEdge * 4 + TabGap).roundToPx() }
     private val cross = with(density) { (CrossEdge - LabelEdge).roundToPx() }
-    private val more = if (others) with(density) { (AfterPair + FadeEdge + TabMinWidth / 2).roundToPx() } else 0
+    private val edge = if (others) with(density) { FadeEdge.roundToPx() } else 0
+    private val more = if (others) edge + with(density) { (AfterPair + TabMinWidth / 2).roundToPx() } else 0
 
     /** In a strip where the names could not be read otherwise, notebooks are closed by the menu. */
     fun hasCross(strip: Int): Boolean = strip - bare - cross >= 2 * least
 
     fun at(strip: Int, index: Int): Int {
         val room = strip - bare - if (hasCross(strip)) cross else 0
-        // The next tab looks out behind them, if that leaves them their names.
-        return shareOut(if (room - more >= 2 * least) room - more else room, first, last, least)[index]
+        // The next tab looks out behind them, if that leaves them their names. Without it they end before the strip fades out.
+        return shareOut(if (room - more >= 2 * least) room - more else room - edge, first, last, least)[index]
     }
 }
 
@@ -315,7 +325,7 @@ private fun TabChip(
         onMenu(spot.bounds())
     }
     val menuLabel = stringResource(R.string.editor_tab_menu)
-    val puts = sides.map { side -> CustomAccessibilityAction(stringResource(side.named(stacked, OpenOnSide))) { onPut(side); true } }
+    val puts = sides.map { side -> CustomAccessibilityAction(stringResource(side.named(stacked, if (active || entry.side != null) LayOnSide else OpenOnSide))) { onPut(side); true } }
     Layout(
         content = {
             Text(
@@ -365,7 +375,7 @@ private fun TabChip(
             .combinedClickable(
                 // Nobody presses what is not there: the shine of the press goes when the tab is lifted.
                 enabled = !isAway,
-                onClickLabel = stringResource(if (active) R.string.action_rename else R.string.editor_tab_switch),
+                onClickLabel = if (!active) stringResource(R.string.editor_tab_switch) else if (entry.side == null) stringResource(R.string.action_rename) else null,
                 onLongClickLabel = menuLabel,
                 onLongClick = if (lift == null) menu else null,
                 onClick = onClick,
@@ -387,7 +397,10 @@ private fun TabChip(
 
 /** What the halves are called, each time for left, right, top and bottom. */
 internal val SideName = intArrayOf(R.string.editor_split_is_left, R.string.editor_split_is_right, R.string.editor_split_is_top, R.string.editor_split_is_bottom)
+
+/** Of a notebook that is not on screen yet, and of one that only moves. */
 internal val OpenOnSide = intArrayOf(R.string.editor_split_open_left, R.string.editor_split_open_right, R.string.editor_split_open_top, R.string.editor_split_open_bottom)
+internal val LayOnSide = intArrayOf(R.string.editor_split_lay_left, R.string.editor_split_lay_right, R.string.editor_split_lay_top, R.string.editor_split_lay_bottom)
 
 /** The one of [names] that is about this side. Left and right are the sides of the screen, whatever the reading direction. */
 @Composable

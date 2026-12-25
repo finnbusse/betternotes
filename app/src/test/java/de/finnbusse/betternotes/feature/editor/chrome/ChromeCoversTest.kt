@@ -26,7 +26,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
@@ -44,6 +43,8 @@ import de.finnbusse.betternotes.core.ui.components.BnSnackbarHost
 import de.finnbusse.betternotes.core.ui.components.CanvasCovers
 import de.finnbusse.betternotes.core.ui.components.LocalCanvasCovers
 import de.finnbusse.betternotes.core.ui.components.coversCanvas
+import de.finnbusse.betternotes.core.ui.theme.BnTheme
+import de.finnbusse.betternotes.feature.audio.AudioState
 import de.finnbusse.betternotes.feature.editor.EditorScaffold
 import de.finnbusse.betternotes.feature.editor.SelectionInfo
 import de.finnbusse.betternotes.feature.editor.SplitHost
@@ -57,6 +58,7 @@ import de.finnbusse.betternotes.feature.editor.rememberSplitDesk
 import de.finnbusse.betternotes.feature.editor.splitGapColor
 import de.finnbusse.betternotes.testing.Devices
 import de.finnbusse.betternotes.testing.TestApp
+import de.finnbusse.betternotes.testing.pretendAudio
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -77,7 +79,7 @@ class ChromeCoversTest {
     private val paper = Color(0xFF00FF00)
 
     /** What is seen where there is no canvas. */
-    private var between = Color.Unspecified
+    private var between = emptyList<Color>()
 
     /** The editor with a canvas of one colour. */
     private fun assertCovered(
@@ -87,12 +89,15 @@ class ChromeCoversTest {
         selection: SelectionInfo? = null,
         textEdit: TextEditInfo? = null,
         dark: Boolean = false,
+        audio: AudioState = AudioState.Idle,
         leaves: (EditorChromeState.() -> Unit)? = null,
         chrome: EditorChromeState.() -> Unit = {},
     ) {
         val fixture = EditorFixture()
         runBlocking { fixture.container.settings.update { it.copy(pagePanelExpanded = false) } }
         val state = EditorChromeState().apply(chrome)
+        val spoken = if (audio is AudioState.Recording) audio.copy(docId = fixture.document.id) else audio
+        fixture.container.pretendAudio(spoken)
         assertCovered(what, fixture, dark, leaves = leaves?.let { { state.it() } }) {
             EditorScaffold(
                 docId = fixture.document.id,
@@ -109,7 +114,7 @@ class ChromeCoversTest {
     @OptIn(ExperimentalTestApi::class)
     private fun assertCovered(what: String, fixture: EditorFixture, dark: Boolean = false, leaves: (() -> Unit)? = null, frames: Int = 6, content: @Composable () -> Unit) {
         val covers = CanvasCovers()
-        between = Color.Unspecified
+        between = emptyList()
         runAndroidComposeUiTest<ComponentActivity> {
             setContent {
                 TestApp(fixture.container, dark) { CompositionLocalProvider(LocalCanvasCovers provides covers, content = content) }
@@ -137,10 +142,10 @@ class ChromeCoversTest {
         PixelCopy.request(activity.window, bmp, {}, Handler(Looper.getMainLooper()))
         val px = IntArray(bmp.width * bmp.height).also { bmp.getPixels(it, 0, bmp.width, 0, 0, bmp.width, bmp.height) }
         val plain = paper.value.shr(32).toInt()
-        val none = between.takeIf { it.isSpecified }?.toArgb() ?: plain
+        val none = between.map { it.toArgb() }
         var seen = 0
         val bare = px.indices.filter { i ->
-            if (px[i] == plain || px[i] == none) return@filter false
+            if (px[i] == plain || px[i] in none) return@filter false
             seen++
             val x = (i % bmp.width).toFloat()
             val y = (i / bmp.width).toFloat()
@@ -161,6 +166,7 @@ class ChromeCoversTest {
         assertCovered("the toolbar at the side", anchor = ToolbarAnchor.END)
         assertCovered("the folded toolbar") { toolbarCollapsed = true }
         assertCovered("focus mode") { focusMode = true }
+        for (dark in listOf(false, true)) assertCovered("focus mode with a recording", dark = dark, audio = AudioState.Recording("", "r", 0, 134_000, 0.6f)) { focusMode = true }
         assertCovered("the hint for the pen") { stylusHint = true }
         assertCovered("reading", tool = Tool.PAN) { toolBeforeReading = Tool.PEN }
     }
@@ -205,9 +211,9 @@ class ChromeCoversTest {
         }
     }
 
-    /** Two halves of one colour; between them is the desk, which is no canvas. */
+    /** Two halves of one colour; between them is the desk, which is no canvas. Halves that [pass] each other leave it bare at their outer edges, too. */
     @Composable
-    private fun Halves(split: SplitViewState, axis: Orientation) {
+    private fun Halves(split: SplitViewState, axis: Orientation, pass: Boolean = false) {
         val desk = rememberSplitDesk()
         val wish = SplitWish.of("own", split, axis)
         val scene = remember(wish, desk.scene) { desk.scene.next(wish) }
@@ -218,7 +224,7 @@ class ChromeCoversTest {
             // one that is alone has nothing above it
             Box(Modifier.size(20.dp).coversCanvas().background(Color.Red))
         }
-        between = splitGapColor()
+        between = listOfNotNull(splitGapColor(), BnTheme.backdrop.takeIf { pass })
     }
 
     @Test
@@ -232,16 +238,16 @@ class ChromeCoversTest {
     @Test
     fun theHalvesOnTheirWay() {
         for (axis in Orientation.entries) {
-            fun check(what: String, split: SplitViewState, change: SplitViewState.() -> Unit) =
-                assertCovered("$what, $axis", EditorFixture(), leaves = { split.change() }, frames = 40) { Halves(split, axis) }
+            fun check(what: String, split: SplitViewState, pass: Boolean = false, change: SplitViewState.() -> Unit) =
+                assertCovered("$what, $axis", EditorFixture(), leaves = { split.change() }, frames = 40) { Halves(split, axis, pass) }
             check("one more comes", SplitViewState()) { open("other") }
             check("the last goes", SplitViewState("other")) { closeSide(SplitSide.END, "own") }
-            check("they change places", SplitViewState("other")) { swap() }
+            check("they change places", SplitViewState("other"), pass = true) { swap() }
             check("one asks for a notebook", SplitViewState("other")) { choose(SplitSide.END) }
             for (split in listOf(SplitViewState(), SplitViewState("other"))) {
                 check("a tab is held over a half, split ${split.isSplit}", split) { offer("third", SplitSide.START, "own") }
             }
-            check("one of them is held over the other half", SplitViewState("other")) { offer("own", SplitSide.END, "own") }
+            check("one of them is held over the other half", SplitViewState("other"), pass = true) { offer("own", SplitSide.END, "own") }
         }
     }
 

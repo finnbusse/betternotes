@@ -21,12 +21,13 @@ import de.finnbusse.betternotes.feature.editor.SplitSide
 
 /**
  * The menu of a tab. A notebook that lies in one of two halves ([side]) can be exchanged there, change
- * places with the other one or stay alone; any other tab can be laid into a half.
+ * places with the other one or stay alone; any other tab can be laid into a half. Every tab can be
+ * renamed and closed.
  *
  * @param alone it is the only tab
  */
 @Composable
-internal fun TabMenu(docId: String, side: SplitSide?, split: SplitHost?, alone: Boolean, onClose: () -> Unit, onDone: () -> Unit) {
+internal fun TabMenu(docId: String, side: SplitSide?, split: SplitHost?, alone: Boolean, onRename: () -> Unit, onClose: () -> Unit, onDone: () -> Unit) {
     fun act(what: () -> Unit): () -> Unit = {
         onDone()
         what()
@@ -42,11 +43,13 @@ internal fun TabMenu(docId: String, side: SplitSide?, split: SplitHost?, alone: 
                 } else if (alone) {
                     MenuRow(stringResource(R.string.editor_split_choose), icon = halfIcon(SplitSide.END, stacked), onClick = act { split.choose(SplitSide.END) })
                 } else {
+                    val names = if (split.isShown(docId)) LayOnSide else OpenOnSide
                     for (to in split.sidesFor(docId, tabs = 2)) {
-                        MenuRow(stringResource(to.named(stacked, OpenOnSide)), icon = halfIcon(to, stacked), onClick = act { split.put(docId, to) })
+                        MenuRow(stringResource(to.named(stacked, names)), icon = halfIcon(to, stacked), onClick = act { split.put(docId, to) })
                     }
                 }
             }
+            MenuRow(stringResource(R.string.action_rename), icon = R.drawable.ms_edit, onClick = act(onRename))
             MenuRow(stringResource(R.string.editor_tab_close), icon = R.drawable.ms_close, onClick = act(onClose))
         }
     }
@@ -54,7 +57,7 @@ internal fun TabMenu(docId: String, side: SplitSide?, split: SplitHost?, alone: 
 
 /**
  * What the handle between two halves offers, in the order in which they lie: the first one alone,
- * both the other way round, the last one alone.
+ * both the other way round, the last one alone. A half that asks for a notebook cannot stay alone.
  *
  * @param byKey it was opened with a key, which goes on in it
  */
@@ -63,24 +66,31 @@ internal fun DividerMenu(split: SplitHost, byKey: Boolean, onDone: () -> Unit) {
     val stacked = split.isStacked
     val first = remember { FocusRequester() }
     if (byKey) LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
-    Row(Modifier.width(272.dp).padding(ChromeDefaults.PillPadding).focusRequester(first).focusGroup(), Arrangement.spacedBy(ChromeDefaults.PillPadding)) {
-        MenuTile(halfIcon(SplitSide.START, stacked), stringResource(SplitSide.START.named(stacked, OnlySide)), {
-            onDone()
-            split.close(SplitSide.END)
-        }, description = stringResource(SplitSide.START.named(stacked, OnlySideHint)))
+    val sides = SplitSide.entries.filter(split::canStayAlone)
+    val gap = ChromeDefaults.PillPadding
+    Row(Modifier.width((TileWidth + gap) * (sides.size + 1) + gap).padding(gap).focusRequester(first).focusGroup(), Arrangement.spacedBy(gap)) {
+        val only = @Composable { side: SplitSide ->
+            if (side in sides) {
+                MenuTile(halfIcon(side, stacked), stringResource(side.named(stacked, OnlySide)), {
+                    onDone()
+                    split.close(side.other)
+                }, description = stringResource(side.named(stacked, OnlySideHint)))
+            }
+        }
+        only(SplitSide.START)
         MenuTile(swapIcon(stacked), stringResource(R.string.editor_split_swap_short), {
             onDone()
             split.swap()
         }, description = stringResource(R.string.editor_split_swap))
-        MenuTile(halfIcon(SplitSide.END, stacked), stringResource(SplitSide.END.named(stacked, OnlySide)), {
-            onDone()
-            split.close(SplitSide.START)
-        }, description = stringResource(SplitSide.END.named(stacked, OnlySideHint)))
+        only(SplitSide.END)
     }
 }
 
+/** As wide as a tile is, however many there are. */
+private val TileWidth = 86.dp
+
 private val OnlySide = intArrayOf(R.string.editor_split_only_left, R.string.editor_split_only_right, R.string.editor_split_only_top, R.string.editor_split_only_bottom)
-private val OnlySideHint = intArrayOf(R.string.editor_split_only_left_hint, R.string.editor_split_only_right_hint, R.string.editor_split_only_top_hint, R.string.editor_split_only_bottom_hint)
+internal val OnlySideHint = intArrayOf(R.string.editor_split_only_left_hint, R.string.editor_split_only_right_hint, R.string.editor_split_only_top_hint, R.string.editor_split_only_bottom_hint)
 private val HalfIcon = intArrayOf(R.drawable.ms_splitscreen_left, R.drawable.ms_splitscreen_right, R.drawable.ms_splitscreen_top, R.drawable.ms_splitscreen_bottom)
 
 @Composable

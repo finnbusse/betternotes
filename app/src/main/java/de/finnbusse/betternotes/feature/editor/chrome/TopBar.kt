@@ -6,6 +6,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -32,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -49,6 +51,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
@@ -377,7 +380,17 @@ internal class NameTags {
     private val known = HashMap<SplitSide, String?>()
     private val shown = mutableStateMapOf<SplitSide, Boolean>()
 
+    private val asked = mutableStateMapOf<SplitSide, Int>()
+
     fun isShown(side: SplitSide): Boolean = shown[side] == true
+
+    /** How often the name on [side] was asked for ([again]): each time [onHalf] says it once more. */
+    fun asked(side: SplitSide): Int = asked[side] ?: 0
+
+    fun again(side: SplitSide) {
+        known.remove(side)
+        asked[side] = asked(side) + 1
+    }
 
     /** [docId] lies in the half on [side], or nothing does: a new one is named for a moment, and only once. */
     suspend fun onHalf(side: SplitSide, docId: String?) {
@@ -443,7 +456,7 @@ internal fun PageIndicator(
                     Text(
                         name,
                         style = MaterialTheme.typography.labelLarge,
-                        color = scheme.onSurface,
+                        color = color,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         // The pill says it, as long as it is there.
@@ -473,21 +486,40 @@ internal fun PageIndicator(
     }
 }
 
+/** The mark of a recording at the edge of the handle. */
+private val DotSize = 10.dp
+
 /** The pill with a name is no wider than this, and says none that would be cut to less than that. */
 private val NameWidth = 280.dp
 private val NameLeast = 52.dp
 
-/** The tiny handle that brings the chrome back in focus mode. */
+/**
+ * The tiny handle that brings the chrome back in focus mode. Of all the chrome only a recording goes on
+ * meanwhile: its dot is there while one is [recording] (null: none, false: it has been paused), and it
+ * does not step back with the handle ([strength], read while drawing) while one writes.
+ */
 @Composable
-internal fun FocusRestoreHandle(onClick: () -> Unit, modifier: Modifier = Modifier) {
-    BnFloatingSurface(modifier) {
-        BnIconButton(
-            R.drawable.ms_fullscreen_exit,
-            stringResource(R.string.editor_focus_exit),
-            onClick,
-            size = 40.dp,
-            iconSize = 20.dp,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+internal fun FocusRestoreHandle(onClick: () -> Unit, modifier: Modifier = Modifier, recording: Boolean? = null, strength: () -> Float = { 1f }) {
+    val scheme = MaterialTheme.colorScheme
+    val dot = animateFloatAsState(if (recording != null) 1f else 0f, MaterialTheme.motionScheme.fastEffectsSpec(), label = "recordingDot")
+    val color = animateColorAsState(if (recording == false) scheme.onSurfaceVariant else scheme.tertiary, MaterialTheme.motionScheme.fastEffectsSpec(), label = "recordingDotColor")
+    val state = if (recording == null) null else stringResource(if (recording) R.string.editor_focus_recording else R.string.editor_focus_recording_paused)
+    Box(modifier) {
+        BnFloatingSurface(Modifier.graphicsLayer { alpha = strength() }) {
+            BnIconButton(
+                R.drawable.ms_fullscreen_exit,
+                stringResource(R.string.editor_focus_exit),
+                onClick,
+                if (state == null) Modifier else Modifier.semantics { stateDescription = state },
+                size = 40.dp,
+                iconSize = 20.dp,
+                tint = scheme.onSurfaceVariant,
+            )
+        }
+        Box(
+            Modifier.align(Alignment.TopEnd).size(DotSize).drawBehind {
+                if (dot.value > 0f) drawCircle(color.value, alpha = dot.value.coerceIn(0f, 1f))
+            },
         )
     }
 }

@@ -18,12 +18,16 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
@@ -54,6 +58,7 @@ import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
@@ -106,6 +111,7 @@ import de.finnbusse.betternotes.feature.audio.AudioError
 import de.finnbusse.betternotes.feature.audio.AudioState
 import de.finnbusse.betternotes.feature.audio.RecordingsSheet
 import de.finnbusse.betternotes.feature.audio.barVisibleFor
+import de.finnbusse.betternotes.feature.audio.docId
 import de.finnbusse.betternotes.feature.audio.withoutTicks
 import de.finnbusse.betternotes.feature.editor.canvas.EditorCanvas
 import de.finnbusse.betternotes.feature.editor.canvas.StylusPresence
@@ -146,6 +152,7 @@ import de.finnbusse.betternotes.feature.editor.chrome.PageIndicator
 import de.finnbusse.betternotes.feature.editor.chrome.PageOverviewPanel
 import de.finnbusse.betternotes.feature.editor.chrome.PageOverviewSheet
 import de.finnbusse.betternotes.feature.editor.chrome.PEN_HAS_RESTED_MS
+import de.finnbusse.betternotes.feature.editor.chrome.PageRoom
 import de.finnbusse.betternotes.feature.editor.chrome.PanelPadding
 import de.finnbusse.betternotes.feature.editor.chrome.PaperSheet
 import de.finnbusse.betternotes.feature.editor.chrome.PasteSource
@@ -339,6 +346,8 @@ fun EditorScreen(
                         handle = handle,
                         modifier = canvasModifier,
                         stylus = stylus,
+                        apart = padding::apart,
+                        bar = padding.bar,
                         canvas = { place, paper, room ->
                             // Out of its card and back into it flies the page of the notebook one works
                             // on, and out of the strip that of the tab that was let go here.
@@ -392,7 +401,7 @@ internal fun EditorScaffold(
     chrome: EditorChromeState = rememberEditorChromeState(),
     dockState: ToolbarDockState = rememberToolbarDockState(),
     split: SplitHost? = null,
-    canvas: @Composable (Modifier, PaddingValues) -> Unit = { canvasModifier, padding -> EditorCanvas(controller, canvasModifier, padding) },
+    canvas: @Composable (Modifier, PageRoom) -> Unit = { canvasModifier, padding -> EditorCanvas(controller, canvasModifier, padding) },
 ) {
     val app = LocalAppContainer.current
     val context = LocalContext.current
@@ -444,6 +453,7 @@ internal fun EditorScaffold(
     val onScreen = split?.panes
     val panes = remember(onScreen, docId, controller) { onScreen ?: listOf(SplitPane(docId, controller)) }
     val isSplit = split?.isSplit == true
+    val hasTwo = panes.any { it.docId != docId }
     val lift = split?.lift
     var rootWidth by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
@@ -721,10 +731,31 @@ internal fun EditorScaffold(
             app.library.closeTab(id)
             if (id == docId) {
                 val next = tabs.getOrNull(index + 1) ?: tabs.getOrNull(index - 1)
-                if (next != null && next.docId != docId) onSwitchDocument(next.docId) else onBack()
+                when {
+                    next == null || next.docId == docId -> onBack()
+                    split != null -> split.follow(next.docId)
+                    else -> onSwitchDocument(next.docId)
+                }
             }
         }
     }
+
+    /** Another notebook: beside a second one it is chosen in its half, and while a half asks already, from all there are. */
+    fun addNotebook() {
+        when {
+            split?.isSplit != true -> chrome.sheet = ChromeSheet.Documents
+            split.state.choosing != null -> split.chooser.all = true
+            else -> split.choose(split.state.activeSide)
+        }
+    }
+
+    /** Looks for something in the notebook one works on: nobody chooses another one meanwhile, the panel would lie over it. */
+    fun find() {
+        if (split?.isSplit == true && split.state.choosing != null) split.stopChoosing()
+        chrome.findOpen = true
+    }
+    val asks = split?.isSplit == true && split.state.choosing != null
+    LaunchedEffect(asks) { if (asks) chrome.findOpen = false }
 
     fun newPage() {
         scope.launch {
@@ -785,7 +816,7 @@ internal fun EditorScaffold(
                 }
                 else -> false
             }
-            EditorShortcut.FIND -> chrome.findOpen = true
+            EditorShortcut.FIND -> find()
             EditorShortcut.COPY -> if (selection != null) copySelection(cut = false) else return false
             // Reading changes nothing: only leaving, finding and copying stay.
             else -> if (chrome.readMode) return false else when (action) {
@@ -816,10 +847,21 @@ internal fun EditorScaffold(
     BackHandler(enabled = escapes) { shortcut(EditorShortcut.ESCAPE) }
 
     // ----------------------------------------------------------------- layout
+    // The shortcuts of a keyboard are the editor's again as soon as nobody types any more: neither in a
+    // field of the chrome nor on a page.
     val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    var hasFocus by remember { mutableStateOf(false) }
+    LaunchedEffect(hasFocus, textEditing) { if (!hasFocus && !textEditing) runCatching { focus.requestFocus() } }
     val imeVisible = WindowInsets.isImeVisible
-    val insets = WindowInsets.safeDrawing.asPaddingValues()
+    // A keyboard that has come for the search of a half that asks is there for that half ([searched]) until
+    // it has gone again, and takes nothing from the page beside it. Typing on that page is something else.
+    val keys = WindowInsets.ime
+    val hasKeys = derived { keys.getBottom(density) > 0 }
+    var searched by remember { mutableStateOf<SplitSide?>(null) }
+    val searches = split?.takeIf { asks && imeVisible && it.chooser.searches }?.state?.choosing
+    LaunchedEffect(searches, hasKeys) { if (searches != null) searched = searches else if (!hasKeys) searched = null }
+    val searching = searched != null && !textEditing
+    val insets = (if (searching) WindowInsets.systemBars.union(WindowInsets.displayCutout) else WindowInsets.safeDrawing).asPaddingValues()
     val layoutDirection = LocalLayoutDirection.current
 
     BoxWithConstraints(
@@ -830,6 +872,7 @@ internal fun EditorScaffold(
                 origin = it.positionInRoot()
                 rootWidth = it.size.width
             }
+            .onFocusChanged { hasFocus = it.hasFocus }
             .focusRequester(focus)
             .focusable()
             .onPreviewKeyEvent { event ->
@@ -875,7 +918,37 @@ internal fun EditorScaffold(
             bottom = insets.calculateBottomPadding() + ChromeDefaults.Margin,
         )
         val besideChrome = remember(chromePadding, pagePanel, dockRoom) { PanelPadding(chromePadding, pagePanel, dockRoom) }
-        val pageRoom = rememberPageRoom(besideChrome, remember(panes) { panes.map { it.controller.isDrawing } })
+        // What comes to a place waits until what was there has gone: the handle of focus mode and the
+        // actions have one corner, the pill of read mode and the toolbar one edge.
+        val handleState = rememberFloatingState(chrome.focusMode)
+        val chromeShown = !chrome.focusMode && derived { handleState.isGone }
+        val actionsState = rememberFloatingState(chromeShown)
+        // Same rule as the audio bar itself: playback of another document's recording shows nothing.
+        // In the split view the bar of a recording or playback in either pane stays.
+        val audioDoc = panes.firstOrNull { audioState.barVisibleFor(it.docId) }?.docId ?: docId
+        // Whose it is, where another notebook is in sight as well.
+        val audioTitle = audioState.docId?.let { id -> tabs.firstOrNull { it.docId == id } }?.title?.takeIf { it.isNotBlank() && panes.any { pane -> pane.docId != audioState.docId } }
+        // Measured, while recording and while playing: the player is higher than a pill, and wraps on a phone.
+        val barHeights = remember { mutableStateMapOf<Boolean, Int>() }
+        val barHeight = with(density) { (barHeights[audioState is AudioState.Recording] ?: 0).toDp() }
+        val audioRoom = if (audioState.barVisibleFor(audioDoc)) maxOf(ChromeDefaults.PillHeight, barHeight) + ChromeDefaults.Gap else 0.dp
+        // Pills glide out of the way of the bar and back with its edge, which takes its place without a swing; read only while laying out.
+        val withTheBar = MaterialTheme.motionScheme.slowEffectsSpec<Dp>()
+        val pillRoom = animateDpAsState(audioRoom, withTheBar, label = "pillRoom")
+        val noticeRoom = animateDpAsState(if (chromeShown) audioRoom else 0.dp, withTheBar, label = "noticeRoom")
+        val pageRoom = rememberPageRoom(
+            besideChrome,
+            remember(panes) { panes.map { it.controller.isDrawing } },
+            apart = {
+                when {
+                    split?.isStacked != true -> pagePanel.space
+                    // The lower half has room for its search above the keyboard, and the upper one gives way.
+                    searched == SplitSide.END -> with(density) { keys.getBottom(this).toDp() }
+                    else -> 0.dp
+                }
+            },
+            bar = { noticeRoom.value },
+        )
         val panelRoom = remember(pagePanel) { PanelPadding(PaddingValues(), pagePanel) }
         canvas(Modifier.fillMaxSize(), pageRoom)
         if (split != null) {
@@ -888,24 +961,8 @@ internal fun EditorScaffold(
 
         Box(Modifier.fillMaxSize().padding(panelRoom).windowInsetsPadding(WindowInsets.safeDrawing)) {
             val topRow = margin + ChromeDefaults.PillHeight + ChromeDefaults.Gap
-            // What comes to a place waits until what was there has gone: the handle of focus mode and the
-            // actions have one corner, the pill of read mode and the toolbar one edge.
-            val handleState = rememberFloatingState(chrome.focusMode)
-            val chromeShown = !chrome.focusMode && derived { handleState.isGone }
-            val actionsState = rememberFloatingState(chromeShown)
-            // Same rule as the audio bar itself: playback of another document's recording shows nothing.
-            // In the split view the bar of a recording or playback in either pane stays.
-            val audioDoc = panes.firstOrNull { audioState.barVisibleFor(it.docId) }?.docId ?: docId
-            // Measured, while recording and while playing: the player is higher than a pill, and wraps on a phone.
-            val barHeights = remember { mutableStateMapOf<Boolean, Int>() }
-            val barHeight = with(density) { (barHeights[audioState is AudioState.Recording] ?: 0).toDp() }
-            val audioRoom = if (audioState.barVisibleFor(audioDoc)) maxOf(ChromeDefaults.PillHeight, barHeight) + ChromeDefaults.Gap else 0.dp
             // Where the chrome goes on below the bar; it stays there while all of it goes.
             val topReserved = topRow + audioRoom
-            // Pills glide out of the way of the bar and back with its edge, which takes its place without a swing; read only while laying out.
-            val withTheBar = MaterialTheme.motionScheme.slowEffectsSpec<Dp>()
-            val pillRoom = animateDpAsState(audioRoom, withTheBar, label = "pillRoom")
-            val noticeRoom = animateDpAsState(if (chromeShown) audioRoom else 0.dp, withTheBar, label = "noticeRoom")
             // Room for a message above whatever is at the bottom.
             val messageRoom = margin + maxOf(bottomDock, ChromeDefaults.PillHeight + ChromeDefaults.Gap)
             // On narrow windows a bottom toolbar spans the width: the page indicator moves up.
@@ -915,6 +972,9 @@ internal fun EditorScaffold(
             val indicatorOnTop by remember(anchor, windowWidth, pagePanel, sideInsets, margin, toolState) {
                 derivedStateOf { anchor == ToolbarAnchor.BOTTOM && sideRoom() < 112.dp }
             }
+
+            // What has come into a half says its name there for a moment.
+            val names = remember { NameTags() }
 
             // Top row: document pill and actions pill, each from its corner.
             Row(
@@ -929,7 +989,7 @@ internal fun EditorScaffold(
                             tabs = tabs,
                             onBack = onBack,
                             actions = TabActions(
-                                onRename = { chrome.renaming = true },
+                                onRename = { chrome.renaming = docId },
                                 onSwitch = { id, side ->
                                     when {
                                         side == null || split == null -> onSwitchDocument(id)
@@ -942,9 +1002,10 @@ internal fun EditorScaffold(
                                 onMenu = { id, side, bounds -> chrome.popover = ChromePopover.TabMenu(id, bounds, side) },
                                 sides = { id -> split?.sidesFor(id, tabs.size).orEmpty() },
                                 onPut = { id, side -> split?.put(id, side) },
+                                onWhere = names::again,
                                 stacked = split?.isStacked == true,
                             ),
-                            onAdd = { chrome.sheet = ChromeSheet.Documents },
+                            onAdd = ::addNotebook,
                             compact = compact,
                             pair = split?.tabPair,
                             lift = lift?.takeIf { split.axis != null && (tabs.size > 1 || split.state.isSplit) },
@@ -976,6 +1037,7 @@ internal fun EditorScaffold(
                     .padding(top = topRow, start = margin, end = margin)
                     .graphicsLayer { alpha = secondaryAlpha() },
                 visible = chromeShown,
+                title = audioTitle,
                 onHeight = { recording, px -> if (px > 0) barHeights[recording] = px },
             )
             FloatingVisibility(
@@ -1007,14 +1069,15 @@ internal fun EditorScaffold(
             // Page indicator; in the split view one per half, in its outer corner. It makes room for the
             // toolbar that is held over the top: let go there, that is at the top itself.
             val numberOnTop = indicatorOnTop && !derived { dockState.dragAnchor == ToolbarAnchor.TOP }
-            // What has come into a half says its name there for a moment.
-            val names = remember { NameTags() }
             val stacked = split?.axis == Orientation.Vertical
+            // The keyboard is for the half that asks: what stands above it would only lie over what one looks for there.
+            val typing = textEditing && imeVisible || searching
             for (side in SplitSide.entries) key(side) {
-                val here = panes.firstOrNull { isSplit && it.side == side }
+                // Where it is seen: while the halves pass each other the numbers are gone, and change meanwhile.
+                val here = derived { panes.firstOrNull { isSplit && it.sideNow == side } }
                 val pane = rememberLastNonNull(here)
                 val isOffered = split?.state?.offer != null
-                LaunchedEffect(here?.docId, isOffered) { if (!isOffered) names.onHalf(side, here?.docId) }
+                LaunchedEffect(here?.docId, isOffered, names.asked(side)) { if (!isOffered) names.onHalf(side, here?.docId) }
                 val upper = stacked && side == SplitSide.START
                 // The end of the upper half is in the middle of the window, where a toolbar at the side is.
                 val atStart = if (stacked) upper && anchor == ToolbarAnchor.END else side == SplitSide.START
@@ -1030,7 +1093,7 @@ internal fun EditorScaffold(
                     }
                     val corner = BiasAlignment(if (atStart) -1f else 1f, if (onTop) -1f else 1f)
                     FloatingVisibility(
-                        here != null && chromeShown && hasRoom && !(textEditing && imeVisible),
+                        here != null && chromeShown && hasRoom && !typing,
                         when {
                             onTop -> Modifier.align(corner).padding(top = topRow, start = margin, end = margin).below(pillRoom)
                             upper -> Modifier.align(corner).padding(margin).above(pane, split, insets)
@@ -1043,16 +1106,19 @@ internal fun EditorScaffold(
                         PanePageIndicator(
                             controller = pane.controller,
                             active = pane.controller === controller,
-                            tag = NameTag(names.isShown(side), atStart) {
+                            // At the top it would lie over the first line of the page.
+                            tag = NameTag(names.isShown(side) && !onTop, atStart) {
                                 val panel = if (stacked || side == SplitSide.END) maxOf(pagePanel.space, pagePanel.targetSpace) else 0.dp
                                 val half = (pane.bounds?.width?.toDp() ?: windowWidth) - panel - margin * 2
                                 if (besideToolbar) minOf(half, sideRoom() - margin - ChromeDefaults.Gap) else half
                             },
                             onClick = { infinitePane ->
+                                val wasActive = pane.controller === controller
                                 split?.activate(pane.side)
                                 when {
                                     infinitePane -> pane.controller.zoomToFit()
-                                    else -> chrome.pagePanelOpen = !chrome.pagePanelOpen
+                                    // Open for the other notebook, the panel shows the pages of this one.
+                                    else -> chrome.pagePanelOpen = !wasActive || !chrome.pagePanelOpen
                                 }
                             },
                             modifier = Modifier.graphicsLayer { alpha = secondaryAlpha() * (1f - pane.fade) },
@@ -1061,7 +1127,7 @@ internal fun EditorScaffold(
                 }
             }
             for (onTop in TopAndBottom) FloatingVisibility(
-                !isSplit && chromeShown && (if (onTop) numberOnTop && !chrome.findOpen else !indicatorOnTop) && pageCount > 0 && !(textEditing && imeVisible),
+                !isSplit && chromeShown && (if (onTop) numberOnTop && !chrome.findOpen else !indicatorOnTop) && pageCount > 0 && !typing,
                 if (onTop) Modifier.align(Alignment.TopEnd).padding(top = topRow, end = margin).below(pillRoom) else Modifier.align(Alignment.BottomEnd).padding(margin),
                 origin = if (onTop) Alignment.TopEnd else Alignment.BottomEnd,
             ) {
@@ -1083,7 +1149,7 @@ internal fun EditorScaffold(
 
             // The tool pill; it steps back entirely while reading.
             val readState = rememberFloatingState(chrome.readMode && chromeShown)
-            val toolbarShown = chromeShown && !(textEditing && imeVisible) && !chrome.readMode && derived { readState.isGone }
+            val toolbarShown = chromeShown && !(if (anchor == ToolbarAnchor.TOP) textEditing && imeVisible else typing) && !chrome.readMode && derived { readState.isGone }
             val toolbarState = rememberFloatingState(toolbarShown)
             FloatingVisibility(
                 toolbarShown,
@@ -1232,7 +1298,7 @@ internal fun EditorScaffold(
                 origin = Alignment.TopEnd,
                 state = handleState,
             ) {
-                FocusRestoreHandle({ chrome.focusMode = false }, Modifier.graphicsLayer { alpha = if (stepBack) 0.3f else 0.8f })
+                FocusRestoreHandle({ chrome.focusMode = false }, recording = (audioState as? AudioState.Recording)?.let { !it.paused }, strength = { if (stepBack) 0.3f else 0.8f })
             }
 
             BnSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = messageRoom))
@@ -1252,6 +1318,7 @@ internal fun EditorScaffold(
                 onJump = { index -> controller.scrollToPage(index) },
                 onExport = { ids -> chrome.sheet = ChromeSheet.Export(ids) },
                 onTransferred = ::announceTransfer,
+                name = title.takeIf { hasTwo },
             )
         }
 
@@ -1360,7 +1427,7 @@ internal fun EditorScaffold(
                                 },
                                 onFind = {
                                     chrome.popover = null
-                                    chrome.findOpen = true
+                                    find()
                                 },
                                 onAudio = {
                                     chrome.popover = null
@@ -1432,6 +1499,7 @@ internal fun EditorScaffold(
                             side = shown.side,
                             split = split,
                             alone = tabs.size < 2,
+                            onRename = { chrome.renaming = shown.docId },
                             onClose = { closeTab(shown.docId, shown.side) },
                             onDone = { chrome.popover = null },
                         )
@@ -1572,13 +1640,13 @@ internal fun EditorScaffold(
             )
         }
     }
-    if (chrome.renaming) {
+    chrome.renaming?.let { id ->
         RenameDialog(
-            current = title,
-            onDismiss = { chrome.renaming = false },
+            current = if (id == docId) title else tabs.firstOrNull { it.docId == id }?.title.orEmpty(),
+            onDismiss = { chrome.renaming = null },
             onRename = { name ->
-                chrome.renaming = false
-                scope.launch { app.library.renameDocument(docId, name) }
+                chrome.renaming = null
+                scope.launch { app.library.renameDocument(id, name) }
             },
         )
     }

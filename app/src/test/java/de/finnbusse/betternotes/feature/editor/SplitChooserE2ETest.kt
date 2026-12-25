@@ -115,6 +115,19 @@ internal class SplitChooserE2ETest : SplitTouchBase() {
         assertEquals(1280, canvases().single().width)
     }
 
+    /** The only notebook is closed while the other half asks: the next tab takes its place, and the question stays. */
+    @Test
+    fun theCrossOfTheTabBesideTheQuestion() {
+        ask()
+        compose.onNode(hasContentDescription("Tab schließen")).performClick()
+        rest()
+        assertEquals(listOf(b.id), runBlocking { app.library.observeTabs().first().map { it.docId } })
+        assertEquals(listOf(b.id), shown())
+        assertEquals("where the other one was", 0f, placeOf(of(b.id)!!).left, 0f)
+        assertEquals(SplitSide.END, split.choosing)
+        assertTrue(isThere("Was kommt dazu?"))
+    }
+
     /** Asked for another one, a half keeps its notebook until there is one. */
     @Test
     fun whatWasThereComesBack() {
@@ -124,7 +137,7 @@ internal class SplitChooserE2ETest : SplitTouchBase() {
         val second = of(b.id)!!
         act { choose(SplitSide.END) }
         rest()
-        assertTrue(isThere("Was kommt dazu?"))
+        assertTrue("it is asked for another one", isThere("Welches Heft stattdessen?"))
         assertEquals("its own notebook is not offered", 0, compose.onAllNodes(onShelf("Vokabeln")).fetchSemanticsNodes().size)
         compose.onNode(hasContentDescription("Schließen")).performClick()
         rest()

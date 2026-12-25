@@ -6,7 +6,11 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.core.model.PaperTemplate
@@ -149,6 +153,71 @@ internal class SplitNamesE2ETest : SplitTouchBase() {
         assertEquals(SplitSide.END, split.activeSide)
         assertEquals(sheets, canvases())
         assertEquals(emptyList<String>(), switched)
+    }
+
+    /** A tap on the name one writes in already says once more where it lies; it opens no dialog. */
+    @Test
+    fun aTapOnTheActiveNameSaysWhereItLies() {
+        open(SplitViewState())
+        act { open(b.id) }
+        rest()
+        frame(300)
+        rest()
+        fun tapTab(title: String) = placeOfTab(title).center.let {
+            touch(android.view.MotionEvent.ACTION_DOWN, it.x, it.y)
+            frame(3)
+            touch(android.view.MotionEvent.ACTION_UP, it.x, it.y)
+        }
+        assertTrue("${number("Vokabeln")}", number("Vokabeln").width < 75f)
+        tapTab("Vokabeln")
+        frame(50)
+        assertTrue("${number("Vokabeln")}", number("Vokabeln").width > 100f)
+        assertTrue("only that one", number("Mechanik").width < 75f)
+        assertEquals("no dialog", 0, compose.onAllNodes(isDialog()).fetchSemanticsNodes().size)
+        frame(250)
+        assertTrue("it goes again", number("Vokabeln").width < 75f)
+        // the name itself is changed in the menu, for either of them
+        hold("Mechanik")
+        release()
+        rest()
+        compose.onNode(hasText("Umbenennen") and hasClickAction()).performClick()
+        rest()
+        compose.onNode(hasSetTextAction()).performTextReplacement("Optik")
+        compose.onNode(hasText("Speichern") and hasClickAction()).performClick()
+        waitUntil(message = "renamed") { frame(); runBlocking { app.library.getDocument(a.id)!!.title } == "Optik" }
+        assertEquals("Vokabeln", runBlocking { app.library.getDocument(b.id)!!.title })
+    }
+
+    /** With the page panel open the two names never fade out within themselves: what does not fit is cut with dots. */
+    @Test
+    @Config(qualifiers = "de-w800dp-h1280dp-port-mdpi")
+    fun bothNamesEndInTheirCapsuleBesideThePanelUpright() = assertBothEndInTheCapsule()
+
+    @Test
+    @Config(qualifiers = "de-w840dp-h700dp-land-mdpi")
+    fun bothNamesEndInTheirCapsuleBesideThePanel() = assertBothEndInTheCapsule()
+
+    private fun assertBothEndInTheCapsule() {
+        val other = "Analysis II, Vorlesung und Übungen"
+        open(SplitViewState()) {
+            a = notebook(long, PaperTemplate.BLANK)
+            b = notebook(other, PaperTemplate.GRID)
+            runBlocking {
+                app.library.openTab(a.id)
+                app.library.openTab(b.id)
+                for (title in listOf("Chemie", "Geschichte", "Physik", "Informatik")) app.library.openTab(notebook(title, PaperTemplate.RULED).id)
+            }
+        }
+        act { open(b.id) }
+        rest()
+        compose.onNode(hasContentDescription(text(R.string.editor_pages)) and hasClickAction()).performClick()
+        rest()
+        val names = listOf(long, other).map { placeOfTab(it) }
+        val end = names.maxOf { it.right }
+        // where the strip ends there is the button for one more tab
+        val more = places(hasContentDescription(text(R.string.editor_tab_open)) and hasClickAction()).single()
+        assertTrue("$names before the fading edge at $more", end <= more.left - 16f)
+        assertTrue("$names", names.all { it.width >= 64f })
     }
 
     /** Two long names, six more tabs, the narrowest window and the page panel: both can be read. */

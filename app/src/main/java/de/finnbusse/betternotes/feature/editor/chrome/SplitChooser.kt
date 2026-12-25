@@ -26,9 +26,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
@@ -45,6 +47,7 @@ import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.app.LocalAppContainer
 import de.finnbusse.betternotes.core.data.db.DocumentEntity
 import de.finnbusse.betternotes.core.data.db.OpenTab
+import de.finnbusse.betternotes.core.model.DocumentType
 import de.finnbusse.betternotes.core.ui.StepContent
 import de.finnbusse.betternotes.core.ui.components.BnIcon
 import de.finnbusse.betternotes.core.ui.components.BnIconButton
@@ -53,14 +56,19 @@ import de.finnbusse.betternotes.core.ui.components.BnListRow
 import de.finnbusse.betternotes.core.ui.theme.BnDimens
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
 import de.finnbusse.betternotes.feature.editor.HalfPadding
+import de.finnbusse.betternotes.feature.library.QuickCreate
 import de.finnbusse.betternotes.feature.library.components.DocumentCard
 import de.finnbusse.betternotes.feature.library.components.PictureRatio
+import kotlinx.coroutines.launch
 
 /** How deep one has gone into the chooser of a half. */
 @Stable
 internal class SplitChooserState {
     /** The whole library is shown, not the shelf with what one is likely to want. */
     var all by mutableStateOf(false)
+
+    /** One is in its search field: a keyboard comes for the half that asks. */
+    var searches by mutableStateOf(false)
 
     /** One level up; false on the shelf, from where one leaves the chooser. */
     fun back(): Boolean = all.also { all = false }
@@ -85,15 +93,25 @@ internal fun SplitChooser(
     onPick: (docId: String) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val library = LocalAppContainer.current.library
+    val app = LocalAppContainer.current
+    val library = app.library
     val documents by remember(library) { library.observeDocuments() }.collectAsStateWithLifecycle(initialValue = null)
     val folders by remember(library) { library.observeFolders() }.collectAsStateWithLifecycle(initialValue = emptyList())
     val tabs by remember(library) { library.observeTabs() }.collectAsStateWithLifecycle(initialValue = emptyList())
     val likely = remember(documents, tabs, beside, covered) { documents?.let { likelyBeside(it, tabs, beside, covered) } }
     val shelf = rememberLastNonNull(likely.takeIf { used }).orEmpty()
-    DisposableEffect(state) { onDispose { state.all = false } }
+    DisposableEffect(state) { onDispose { state.all = false; state.searches = false } }
+    val instead = rememberLastNonNull((covered != null).takeIf { used }) == true
+    val scope = rememberCoroutineScope()
+    var creates by remember { mutableStateOf(false) }
+    val create: () -> Unit = {
+        if (used && !creates) {
+            creates = true
+            scope.launch { onPick(QuickCreate.create(app, DocumentType.NOTEBOOK)) }.invokeOnCompletion { creates = false }
+        }
+    }
     val beneath = remember(room) { Beneath(room) }
-    Box(Modifier.fillMaxSize().padding(remember(room) { Above(room) }).aboveKeyboard(room), Alignment.TopCenter) {
+    Box(Modifier.fillMaxSize().padding(remember(room) { Above(room) }).aboveKeyboard(room).onFocusChanged { state.searches = state.all && it.hasFocus }, Alignment.TopCenter) {
         StepContent(state.all, Modifier.widthIn(max = MaxWidth).fillMaxSize(), depth = { if (it) 1 else 0 }) { all ->
             if (all) {
                 Column(Modifier.fillMaxSize()) {
@@ -110,19 +128,19 @@ internal fun SplitChooser(
                     NotebookList(documents, folders, excludeDocId = "", onPick = { if (used) onPick(it.id) }, whiteboards = true, recentLimit = 0, inset = Side, contentPadding = beneath)
                 }
             } else {
-                Shelf(shelf, beneath, { if (used) onPick(it) }, onAll = { if (used) state.all = true }, onDismiss = { if (used) onDismiss() })
+                Shelf(shelf, instead, beneath, { if (used) onPick(it) }, onNew = create, onAll = { if (used) state.all = true }, onDismiss = { if (used) onDismiss() })
             }
         }
     }
 }
 
 @Composable
-private fun Shelf(documents: List<DocumentEntity>, beneath: Beneath, onPick: (docId: String) -> Unit, onAll: () -> Unit, onDismiss: () -> Unit) {
+private fun Shelf(documents: List<DocumentEntity>, instead: Boolean, beneath: Beneath, onPick: (docId: String) -> Unit, onNew: () -> Unit, onAll: () -> Unit, onDismiss: () -> Unit) {
     var fits by remember { mutableIntStateOf(0) }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(start = Side, top = 12.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
-                stringResource(R.string.editor_chooser_title),
+                stringResource(if (instead) R.string.editor_chooser_title_instead else R.string.editor_chooser_title),
                 Modifier.weight(1f).semantics { heading() },
                 style = BnTheme.type.headlineSerif,
                 color = MaterialTheme.colorScheme.onSurface,
@@ -145,6 +163,7 @@ private fun Shelf(documents: List<DocumentEntity>, beneath: Beneath, onPick: (do
             items(documents.take(fits), key = { it.id }) { DocumentCard(it, tags = emptyList(), onClick = { onPick(it.id) }) }
             item(key = "all", span = { GridItemSpan(maxLineSpan) }) {
                 BnListGroup {
+                    BnListRow(stringResource(R.string.editor_chooser_new), icon = R.drawable.ms_note_add, onClick = onNew)
                     BnListRow(
                         stringResource(R.string.editor_chooser_all),
                         icon = R.drawable.ms_library_books,
@@ -176,8 +195,9 @@ private const val MaxOnShelf = 12
 private val Side = 24.dp
 private val MaxWidth = 760.dp
 
-/** As wide as a cover on the shelf is at least. Two stand beside each other in any half. */
+/** As wide as a cover on the shelf would like to be. Two that are less wide stand beside each other, down to what is still a cover. */
 private val CoverWidth = 160.dp
+private val CoverLeast = 112.dp
 
 private val ShelfCells = object : GridCells {
     override fun Density.calculateCrossAxisCellSizes(availableSize: Int, spacing: Int): List<Int> {
@@ -187,21 +207,23 @@ private val ShelfCells = object : GridCells {
     }
 }
 
-private fun Density.shelfColumns(width: Int, gap: Int): Int = ((width + gap) / (CoverWidth.roundToPx() + gap)).coerceAtLeast(2)
+private fun Density.shelfColumns(width: Int, gap: Int): Int = maxOf((width + gap) / (CoverWidth.roundToPx() + gap), minOf(2, (width + gap) / (CoverLeast.roundToPx() + gap)), 1)
 
-/** So many covers fit into [constraints] with the way into the library below them; one row there always is. */
+/** So many covers fit into [constraints] with the ways on from there below them; one row there always is. */
 private fun Density.shelfRoom(constraints: Constraints, below: Dp): Int {
     val gap = BnDimens.cardGap.roundToPx()
     val width = constraints.maxWidth
     val columns = shelfColumns(width, gap)
     val cover = (width - gap * (columns - 1)) / columns - 20.dp.roundToPx()
     val row = cover / PictureRatio + 32.dp.toPx() + 36.sp.toPx() + gap
-    val free = constraints.maxHeight - (Beneath.Top + below + 56.dp).toPx()
+    val free = constraints.maxHeight - (Beneath.Top + below + 112.dp).toPx()
     return columns * (free / row).toInt().coerceAtLeast(1)
 }
 
-/** What the chrome takes of a half at its top and its sides. Below, the content goes on under it. */
+/** What the chrome takes of a half at its top and its sides, a bar below it included. At the bottom the content goes on under it. */
 private class Above(private val room: HalfPadding) : PaddingValues by room {
+    override fun calculateTopPadding(): Dp = room.belowBar()
+
     override fun calculateBottomPadding(): Dp = 0.dp
 }
 

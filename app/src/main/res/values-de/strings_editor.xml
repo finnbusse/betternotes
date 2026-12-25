@@ -94,6 +94,8 @@
     <string name="editor_menu_finger_hint">Aus: Finger verschieben die Seite</string>
     <string name="editor_menu_focus">Fokusmodus</string>
     <string name="editor_focus_exit">Fokusmodus beenden</string>
+    <string name="editor_focus_recording">Aufnahme läuft</string>
+    <string name="editor_focus_recording_paused">Aufnahme pausiert</string>
     <string name="editor_page_of">%1$d / %2$d</string>
     <string name="editor_zoom_percent">%1$d %%</string>
     <string name="editor_pages_bookmarks">Lesezeichen</string>
@@ -267,18 +269,18 @@
     <string name="editor_split_state">Links %1$d %%, rechts %2$d %%</string>
     <string name="editor_split_wider">Linkes Heft breiter</string>
     <string name="editor_split_narrower">Linkes Heft schmaler</string>
-    <string name="editor_split_close_left">Linkes Heft schließen</string>
-    <string name="editor_split_close_right">Rechtes Heft schließen</string>
     <string name="editor_split_state_stacked">Oben %1$d %%, unten %2$d %%</string>
     <string name="editor_split_taller">Oberes Heft höher</string>
     <string name="editor_split_shorter">Oberes Heft niedriger</string>
-    <string name="editor_split_close_top">Oberes Heft schließen</string>
-    <string name="editor_split_close_bottom">Unteres Heft schließen</string>
     <string name="editor_split_swap">Hefte tauschen</string>
     <string name="editor_split_open_left">Links öffnen</string>
     <string name="editor_split_open_right">Rechts öffnen</string>
     <string name="editor_split_open_top">Oben öffnen</string>
     <string name="editor_split_open_bottom">Unten öffnen</string>
+    <string name="editor_split_lay_left">Nach links legen</string>
+    <string name="editor_split_lay_right">Nach rechts legen</string>
+    <string name="editor_split_lay_top">Nach oben legen</string>
+    <string name="editor_split_lay_bottom">Nach unten legen</string>
     <string name="editor_split_only_left">Nur links</string>
     <string name="editor_split_only_right">Nur rechts</string>
     <string name="editor_split_only_top">Nur oben</string>
@@ -290,11 +292,13 @@
     <string name="editor_split_swap_short">Tauschen</string>
     <string name="editor_split_menu">Aufteilung ändern</string>
     <string name="editor_split_another">Anderes Heft wählen</string>
-    <string name="editor_split_alone">Allein zeigen</string>
+    <string name="editor_split_alone">Nur dieses Heft zeigen</string>
     <string name="editor_split_is_left">Links</string>
     <string name="editor_split_is_right">Rechts</string>
     <string name="editor_split_is_top">Oben</string>
     <string name="editor_split_is_bottom">Unten</string>
     <string name="editor_chooser_title">Was kommt dazu?</string>
+    <string name="editor_chooser_title_instead">Welches Heft stattdessen?</string>
+    <string name="editor_chooser_new">Neues Heft</string>
     <string name="editor_chooser_all">Alle Hefte</string>
 </resources>

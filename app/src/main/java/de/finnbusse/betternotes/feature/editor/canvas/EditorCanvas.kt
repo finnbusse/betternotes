@@ -31,7 +31,6 @@ import de.finnbusse.betternotes.core.ui.LocalFlightPage
 import de.finnbusse.betternotes.core.ui.components.LocalCanvasCovers
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
 import de.finnbusse.betternotes.feature.editor.EditorController
-import kotlin.math.max
 
 /**
  * Creates the controller of the document [docId] and keeps it alive across recompositions and
@@ -117,12 +116,15 @@ fun EditorCanvas(
             }.layout { measurable, constraints ->
                 val p = contentPadding
                 val bottom = p.calculateBottomPadding().toPx()
+                // One that belongs to somebody else takes nothing of this room.
+                val keys = ime.getBottom(this) - below()
+                val keyboard = if (bottom < keys) 0f else (keys - (bars.getBottom(this) - below()).coerceAtLeast(0)).toFloat().coerceIn(0f, bottom)
                 canvas.setContentPadding(
                     p.calculateLeftPadding(layoutDirection).toPx(),
                     p.calculateTopPadding().toPx(),
                     p.calculateRightPadding(layoutDirection).toPx(),
                     bottom,
-                    keyboard = (ime.getBottom(this) - max(bars.getBottom(this), below())).toFloat().coerceIn(0f, bottom),
+                    keyboard = keyboard,
                 )
                 val placeable = measurable.measure(constraints)
                 layout(placeable.width, placeable.height) { placeable.place(0, 0) }

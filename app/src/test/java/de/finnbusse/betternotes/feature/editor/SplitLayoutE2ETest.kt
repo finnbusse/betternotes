@@ -222,7 +222,7 @@ internal class SplitLayoutE2ETest : SplitViewTestBase() {
         open(SplitViewState(b.id), upright)
         assertEquals("Oben 50 %, unten 50 %", dividerState())
         val actions = compose.onNodeWithTag(SPLIT_DIVIDER_TAG).fetchSemanticsNode().config[SemanticsActions.CustomActions]
-        assertEquals(listOf("Oberes Heft höher", "Oberes Heft niedriger", "Hefte tauschen", "Oberes Heft schließen", "Unteres Heft schließen"), actions.map { it.label })
+        assertEquals(listOf("Oberes Heft höher", "Oberes Heft niedriger", "Hefte tauschen", "Nur das obere Heft zeigen", "Nur das untere Heft zeigen"), actions.map { it.label })
         val handle = compose.onNodeWithTag(SPLIT_DIVIDER_TAG).fetchSemanticsNode().boundsInWindow
         assertTrue("$handle", handle.width > handle.height)
         // sideways nothing moves, along the axis it does
@@ -230,7 +230,7 @@ internal class SplitLayoutE2ETest : SplitViewTestBase() {
         assertEquals(0.5f, split.fraction, 0f)
         contact(handle.center.x, handle.center.y, 0f, MotionEvent.TOOL_TYPE_FINGER, touchMajor = 40f, dy = 200f)
         assertEquals(2f / 3f, split.fraction, 0.001f)
-        compose.runOnUiThread { actions.first { it.label == "Oberes Heft schließen" }.action() }
+        compose.runOnUiThread { actions.first { it.label == "Nur das untere Heft zeigen" }.action() }
         compose.waitForIdle()
         waitForCanvases(1)
         assertEquals(b.id, own)

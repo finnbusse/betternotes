@@ -24,8 +24,16 @@ internal data class SplitPane(
 
     val origin: Offset get() = bounds?.topLeft?.toOffset() ?: Offset.Zero
 
-    /** How far (0..1) the half has gone because it is about to close, still comes in or is cleared for a tab that is held over it. */
-    val fade: Float get() = desk?.scene?.places?.firstOrNull { it.half === half }?.let { maxOf(desk.fadeOf(it), it.half.cleared.value.coerceIn(0f, 1f)) } ?: 0f
+    /**
+     * How far (0..1) what belongs to the half has gone from it: it is about to close, still comes in, is
+     * cleared for a tab that is held over it or passes the other one.
+     */
+    val fade: Float
+        get() = desk?.scene?.places?.firstOrNull { it.half === half }
+            ?.let { maxOf(desk.fadeOf(it), it.half.cleared.value.coerceIn(0f, 1f), (desk.crossing * 4f).coerceIn(0f, 1f)) } ?: 0f
+
+    /** The side it is seen on now: while the halves change places they pass each other in the middle. */
+    val sideNow: SplitSide get() = if (half == null) side else if (half.lead.value < 0.5f) SplitSide.START else SplitSide.END
 }
 
 /**
@@ -67,6 +75,9 @@ internal class SplitHost(
     /** The two notebooks one sees as the tab strip shows them; null when there are not two. */
     val tabPair: TabPair? = pair?.takeIf { axis != null && state.isOpen }?.let { TabPair(it[0], it[1], state.activeSide) }
 
+    /** One sees [docId] already: its tab is laid somewhere else, not opened. */
+    fun isShown(docId: String): Boolean = panes.any { it.docId == docId }
+
     /** The document that lies in the half on [side]; null when that has none, or there is no such half. */
     fun documentOn(side: SplitSide): String? = if (state.isSplit) state.documentOn(side, own) else null
 
@@ -78,6 +89,9 @@ internal class SplitHost(
         axis == null || !state.isSplit && tabs < 2 -> emptyList()
         else -> SplitSide.entries.filter { it == state.choosing || documentOn(it) != docId }
     }
+
+    /** Whether the notebook on [side] can have the window for itself: a half that asks for one has none. */
+    fun canStayAlone(side: SplitSide): Boolean = documentOn(side) != null
 
     private inline fun change(act: () -> String?) {
         val before = desk.scene.active?.paper
@@ -174,6 +188,9 @@ internal class SplitHost(
         close(if (docId == pair[0]) SplitSide.START else SplitSide.END)
         return true
     }
+
+    /** The editor's own notebook has been closed and [docId] takes its place. A half that asks for a notebook goes on asking. */
+    fun follow(docId: String) = change { docId }
 
     /** Brings [docId] to the front, asked for from outside: a third notebook takes the place of both. */
     fun bring(docId: String) = change {

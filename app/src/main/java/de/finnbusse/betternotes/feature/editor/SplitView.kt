@@ -7,7 +7,6 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -19,7 +18,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -31,16 +30,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.InputMode
@@ -87,6 +83,8 @@ import de.finnbusse.betternotes.core.ui.components.coversCanvas
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
 import de.finnbusse.betternotes.feature.editor.canvas.StylusPresence
 import de.finnbusse.betternotes.feature.editor.chrome.ChromeDefaults
+import de.finnbusse.betternotes.feature.editor.chrome.OnlySideHint
+import de.finnbusse.betternotes.feature.editor.chrome.named
 import de.finnbusse.betternotes.feature.editor.chrome.outOfReach
 import de.finnbusse.betternotes.feature.editor.chrome.rememberChromeHaptics
 import kotlin.math.abs
@@ -124,18 +122,12 @@ internal class SplitHandle(
     val onPlaced: (Rect) -> Unit = {},
 )
 
-/** The mark of the active half: a line along its edge at the gap that ends some way round the corners. */
-private object Mark {
-    val Width = 2.dp
-    val Reach = 72.dp
-    const val STRENGTH = 0.55f
-}
-
 /**
  * The canvases of the editor on their [desk]: one that fills the window, or two halves with the
  * divider between them, beside each other or one above the other. [padding] is what the chrome
- * covers of the whole window; each half takes what of it reaches into it. [canvas] shows a notebook,
- * [chooser] what a half shows in which one is being chosen.
+ * covers of the whole window; each half takes what of it reaches into it. The halves share what
+ * [apart] leaves of the window at its end, and a bar that comes and goes below the chrome at the top
+ * takes [bar] more: pages go on under it. [canvas] shows a notebook, [chooser] what a half shows in which one is being chosen.
  *
  * While the divider is dragged the halves follow the finger. Where they lie is only read while
  * laying out and drawing: no step of it composes anything. While the pen is near ([stylus]), a
@@ -154,8 +146,12 @@ internal fun SplitPanes(
     onSwap: () -> Unit = {},
     handle: SplitHandle = remember { SplitHandle() },
     stylus: StylusPresence = remember { StylusPresence() },
+    apart: () -> Dp = { 0.dp },
+    bar: () -> Dp = { 0.dp },
 ) {
     val tone = splitGapColor()
+    val ground = BnTheme.backdrop
+    SideEffect { desk.apart = apart }
     Box(
         modifier
             .layout { measurable, constraints ->
@@ -163,11 +159,18 @@ internal fun SplitPanes(
                 val placeable = measurable.measure(constraints)
                 layout(placeable.width, placeable.height) { placeable.place(0, 0) }
             }
-            .drawBehind { if (scene.places.size > 1) drawRect(tone) },
+            .drawBehind {
+                if (scene.places.size < 2) return@drawBehind
+                // The desk is seen in the gap and behind the corners at it. Beside halves that pass each other it is as quiet as what they lie on.
+                drawRect(ground)
+                val gap = (SplitDefaults.Gap / 2 + SplitDefaults.Corner).toPx()
+                val at = desk.centre.let { if (desk.axis == Orientation.Horizontal && layoutDirection == LayoutDirection.Rtl) size.width - it else it } - gap
+                if (desk.axis == Orientation.Vertical) drawRect(tone, Offset(0f, at), Size(size.width, 2 * gap)) else drawRect(tone, Offset(at, 0f), Size(2 * gap, size.height))
+            },
     ) {
         val active = scene.active
         for (place in scene.places) key(place.half) {
-            Half(desk, place, isActive = scene.isSplit && place === active, axis = scene.axis.takeIf { scene.places.size > 1 }, padding) { room ->
+            Half(desk, place, isActive = scene.isSplit && place === active, axis = scene.axis.takeIf { scene.places.size > 1 }, padding, bar) { room ->
                 val top = place.papers.indexOf(place.paper)
                 place.papers.forEachIndexed { i, paper ->
                     key(paper) {
@@ -191,7 +194,8 @@ internal fun SplitPanes(
         }
         val axis = scene.axis
         if (axis != null && scene.places.size > 1) {
-            SplitDivider(desk, axis, fraction, isInUse = scene.isDecided, onSettle, onSwap, handle, stylus)
+            val stay = SplitSide.entries.filter { side -> scene.places.any { !it.leaves && it.side == side && it.paper != null } }
+            SplitDivider(desk, axis, fraction, stay, isInUse = scene.isDecided, onSettle, onSwap, handle, stylus)
         }
     }
 }
@@ -213,13 +217,11 @@ internal fun splitGapColor(): Color = with(MaterialTheme.colorScheme) { if (BnTh
 
 /** One half: a sheet with round corners at the gap. [axis] is that of the two halves, null for one that is alone. */
 @Composable
-private fun Half(desk: SplitDesk, place: SplitPlace, isActive: Boolean, axis: Orientation?, padding: PaddingValues, content: @Composable (HalfPadding) -> Unit) {
+private fun Half(desk: SplitDesk, place: SplitPlace, isActive: Boolean, axis: Orientation?, padding: PaddingValues, bar: () -> Dp, content: @Composable (HalfPadding) -> Unit) {
     val half = place.half
     val backdrop = BnTheme.backdrop
-    val ink = MaterialTheme.colorScheme.primary
-    val room = remember(desk, half, padding) { HalfPadding(desk, half, padding) }
-    val mark = animateFloatAsState(if (isActive) Mark.STRENGTH else 0f, MaterialTheme.motionScheme.defaultEffectsSpec(), label = "splitMark")
-    val fades by remember { derivedStateOf { mark.value > 0f } }
+    val belowBar by rememberUpdatedState(bar)
+    val room = remember(desk, half, padding) { HalfPadding(desk, half, padding) { belowBar() } }
     Box(
         Modifier
             .zIndex(if (isActive) 1f else 0f)
@@ -232,16 +234,10 @@ private fun Half(desk: SplitDesk, place: SplitPlace, isActive: Boolean, axis: Or
                 clip = true
                 shape = desk.shapeOf(half)
             }
-            .drawWithContent {
-                if (desk.fadeOf(place) > 0f) drawRect(backdrop)
-                drawContent()
-                if (mark.value > 0f) drawMark(desk, half, ink.copy(alpha = mark.value))
-            },
+            .drawBehind { if (desk.fadeOf(place) > 0f) drawRect(backdrop) },
     ) {
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - desk.fadeOf(place) }) { content(room) }
-        // What is leaving takes no new touches; a stroke that is still being written there goes on.
-        if (place.leaves) Box(Modifier.fillMaxSize().pointerInput(Unit) {})
-        if (axis != null) EdgeCovers(desk, place, axis, isMarked = isActive || fades)
+        if (axis != null) EdgeCovers(desk, place, axis)
     }
 }
 
@@ -262,7 +258,7 @@ private fun HalfField(half: SplitHalf, room: HalfPadding) {
             if (cleared > 0f) drawRect(ground, alpha = cleared)
             // Clear of the chrome, which leaves a small gap around itself already.
             fun inset(chrome: Dp) = if (chrome > 0.dp) (chrome + Field.Inset - ChromeDefaults.Gap).toPx() else Field.Inset.toPx()
-            val at = Offset(inset(room.calculateLeftPadding(layoutDirection)), inset(room.calculateTopPadding()))
+            val at = Offset(inset(room.calculateLeftPadding(layoutDirection)), inset(room.belowBar()))
             val area = Size(
                 (size.width - at.x - inset(room.calculateRightPadding(layoutDirection))).coerceAtLeast(0f),
                 (size.height - at.y - inset(room.calculateBottomPadding())).coerceAtLeast(0f),
@@ -279,64 +275,27 @@ private fun HalfField(half: SplitHalf, room: HalfPadding) {
     )
 }
 
-/** The line that says which half is the active one, on its edge at the gap. */
-private fun ContentDrawScope.drawMark(desk: SplitDesk, half: SplitHalf, color: Color) {
-    val corner = desk.cornerOf(half)
-    if (corner <= 0f) return
-    val line = Mark.Width.toPx()
-    val reach = Mark.Reach.toPx() + corner
-    val lead = half.lead.value.coerceIn(0f, 1f)
-    val stacked = desk.axis == Orientation.Vertical
-    // the half that stands first has the gap at its end, on the left in RTL
-    val atEnd = (lead < 0.5f) != (!stacked && layoutDirection == LayoutDirection.Rtl)
-    val length = if (stacked) size.height else size.width
-    val edge = if (atEnd) length else 0f
-    val far = if (atEnd) length - reach else reach
-    val clear = color.copy(alpha = 0f)
-    val brush = if (stacked) {
-        Brush.verticalGradient(0f to clear, 1f to color, startY = far, endY = edge)
-    } else {
-        Brush.horizontalGradient(0f to clear, 1f to color, startX = far, endX = edge)
-    }
-    // Closed far outside of the window, where nobody sees it: the line has no ends.
-    val beyond = reach + corner
-    val left = line / 2f - if (!stacked && atEnd) beyond else 0f
-    val top = line / 2f - if (stacked && atEnd) beyond else 0f
-    drawRoundRect(
-        brush,
-        topLeft = Offset(left, top),
-        size = Size(size.width - line + if (stacked) 0f else beyond, size.height - line + if (stacked) beyond else 0f),
-        cornerRadius = CornerRadius(corner - line / 2f),
-        style = Stroke(line),
-    )
-}
-
 /**
- * What lies over the canvas of a half at its edge at the gap: the round corners cut it off, and the
- * mark is drawn on it. Only these strips: ink anywhere else is drawn on its own surface.
+ * What lies over the canvas of a half at its edge at the gap: the round corners cut it off. Only
+ * there: ink anywhere else is drawn on its own surface.
  */
 @Composable
-private fun EdgeCovers(desk: SplitDesk, place: SplitPlace, axis: Orientation, isMarked: Boolean) {
+private fun EdgeCovers(desk: SplitDesk, place: SplitPlace, axis: Orientation) {
     val half = place.half
     val stacked = axis == Orientation.Vertical
-    for (last in Ends) {
-        // where the gap is now: at the end of the half that stands first, at the start of the other one
-        fun Modifier.atGap(along: Dp, across: Dp?): Modifier = layout { measurable, constraints ->
-            val a = along.roundToPx()
-            val b = across?.roundToPx() ?: if (stacked) constraints.maxWidth else constraints.maxHeight
-            val placeable = measurable.measure(if (stacked) Constraints.fixed(b, a) else Constraints.fixed(a, b))
+    for (last in Ends) Box(
+        Modifier.layout { measurable, constraints ->
+            val corner = SplitDefaults.Corner.roundToPx()
+            val placeable = measurable.measure(Constraints.fixed(corner, corner))
             layout(constraints.maxWidth, constraints.maxHeight) {
+                // where the gap is now: at the end of the half that stands first, at the start of the other one
                 val first = (half.lead.value < 0.5f) != (!stacked && layoutDirection == LayoutDirection.Rtl)
-                val length = if (stacked) constraints.maxHeight else constraints.maxWidth
-                val across0 = if (last) (if (stacked) constraints.maxWidth else constraints.maxHeight) - b else 0
-                val along0 = if (first) length - a else 0
-                if (stacked) placeable.place(across0, along0) else placeable.place(along0, across0)
+                val along = if (first) (if (stacked) constraints.maxHeight else constraints.maxWidth) - corner else 0
+                val across = if (last) (if (stacked) constraints.maxWidth else constraints.maxHeight) - corner else 0
+                if (stacked) placeable.place(across, along) else placeable.place(along, across)
             }
-        }
-        Box(Modifier.atGap(SplitDefaults.Corner, SplitDefaults.Corner).coversCanvas())
-        if (isMarked) Box(Modifier.atGap(SplitDefaults.Corner + Mark.Reach, Mark.Width).coversCanvas())
-        if (isMarked && last) Box(Modifier.atGap(Mark.Width, null).coversCanvas())
-    }
+        }.coversCanvas(),
+    )
     // While the halves change places one lies over the other, and one that is about to close fades.
     Box(
         Modifier.layout { measurable, constraints ->
@@ -356,14 +315,15 @@ private const val FarAway = 10_000
  * The divider: a handle in the gap, dragged with a finger to resize or to an edge to close, tapped
  * for its menu and tapped twice for two equal halves. A wider grip around the handle makes it easy
  * to find; it lies over the inner edges of the pages, so it shares its input with them: the pen and
- * a scroll that start there reach the page. A pen opens the menu only where there is no page, in
- * the gap itself, and it never moves the divider.
+ * a scroll that start there reach the page. A pen takes the handle only where there is no page, in
+ * the gap itself.
  */
 @Composable
 private fun SplitDivider(
     desk: SplitDesk,
     axis: Orientation,
     fraction: Float,
+    stay: List<SplitSide>,
     isInUse: Boolean,
     onSettle: (SplitSettle) -> Unit,
     onSwap: () -> Unit,
@@ -403,14 +363,21 @@ private fun SplitDivider(
 
     // The grip lies over the gap and shares its input with it: a finger is followed once.
     val taken = remember { Taken() }
-    val input: suspend PointerInputScope.(mouse: Boolean) -> Unit = { mouse ->
+    val input: suspend PointerInputScope.(inGap: Boolean) -> Unit = { inGap ->
         detectPull(
             axis,
             taken,
-            accepts = { (it.type == PointerType.Touch && !stylus.isNear(it.uptimeMillis)) || (mouse && it.type == PointerType.Mouse) },
+            begins = { it.type != PointerType.Stylus || isAtHandle(it.position) },
+            accepts = {
+                when (it.type) {
+                    PointerType.Touch -> !stylus.isNear(it.uptimeMillis)
+                    PointerType.Mouse, PointerType.Stylus -> inGap
+                    else -> false
+                }
+            },
             onTouched = { touched = it },
             onTap = { at, time ->
-                if (!mouse || isAtHandle(at)) {
+                if (!inGap || isAtHandle(at)) {
                     stylus.takeFingers()
                     tapped(time)
                 }
@@ -452,15 +419,7 @@ private fun SplitDivider(
             Modifier
                 .atDivider(desk, axis)
                 .then(if (stacked) Modifier.height(SplitDefaults.Gap).fillMaxWidth() else Modifier.width(SplitDefaults.Gap).fillMaxHeight())
-                .pointerInput(desk, axis, rtl) { input(true) }
-                .pointerInput(desk, axis) {
-                    awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                        if (down.type != PointerType.Stylus || !isAtHandle(down.position)) return@awaitEachGesture
-                        val up = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) { waitForUpOrCancellation(PointerEventPass.Initial) }
-                        if (up != null && (up.position - down.position).getDistance() <= viewConfiguration.touchSlop) tapped(up.uptimeMillis)
-                    }
-                },
+                .pointerInput(desk, axis, rtl) { input(true) },
         )
     }
     Box(
@@ -474,7 +433,7 @@ private fun SplitDivider(
                     Modifier
                         .testTag(SPLIT_DIVIDER_TAG)
                         .onGloballyPositioned { asks.onPlaced(it.boundsInRoot()) }
-                        .dividerSemantics(fraction, axis, rtl, onSwap, onMenu = { asks.onMenu(false) }) { settle(it) }
+                        .dividerSemantics(fraction, axis, rtl, stay, onSwap, onMenu = { asks.onMenu(false) }) { settle(it) }
                         .onKeyEvent { event ->
                             if (event.key in OpeningKeys) {
                                 if (event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount == 0) asks.onMenu(true)
@@ -533,18 +492,19 @@ private fun Modifier.atDivider(desk: SplitDesk, axis: Orientation): Modifier = z
 }
 
 /**
- * Follows contacts that [accepts] takes and that pull along [axis], one at a time ([taken]): once the
- * pull is past the touch slop comes [onBegin], then [onPull] with every step in px and [onEnd] with
- * whether it was let go (false = cancelled) and its speed. One that soon goes up where it came down is
- * [onTap]. [accepts] is asked on every step: a contact that turns out to be the hand of a pen ends its
- * pull without effect. Whoever is underneath sees every contact to its end, and nothing is consumed:
- * Compose would keep the rest of the gesture, the pen included, from a canvas one of whose contacts was
- * consumed. Runs in the initial pass, ahead of what lies underneath, so the step that starts the pull is
- * no longer input for the page.
+ * Follows contacts that [accepts] takes and that pull along [axis], one at a time ([taken]), from where
+ * they may take hold ([begins]): once the pull is past the touch slop comes [onBegin], then [onPull] with
+ * every step in px and [onEnd] with whether it was let go (false = cancelled) and its speed. One that soon
+ * goes up where it came down is [onTap]. [accepts] is asked on every step: a contact that turns out to be
+ * the hand of a pen ends its pull without effect. Whoever is underneath sees every contact to its end, and
+ * nothing is consumed: Compose would keep the rest of the gesture, the pen included, from a canvas one of
+ * whose contacts was consumed. Runs in the initial pass, ahead of what lies underneath, so the step that
+ * starts the pull is no longer input for the page.
  */
 private suspend fun PointerInputScope.detectPull(
     axis: Orientation,
     taken: Taken,
+    begins: (PointerInputChange) -> Boolean,
     accepts: (PointerInputChange) -> Boolean,
     onTouched: (Boolean) -> Unit,
     onTap: (at: Offset, time: Long) -> Unit,
@@ -555,7 +515,7 @@ private suspend fun PointerInputScope.detectPull(
     fun Offset.along() = if (axis == Orientation.Vertical) y else x
     fun Offset.across() = if (axis == Orientation.Vertical) x else y
     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-    if (taken.isTaken || !accepts(down)) return@awaitEachGesture
+    if (taken.isTaken || !accepts(down) || !begins(down)) return@awaitEachGesture
     val slop = viewConfiguration.touchSlop
     val speed = VelocityTracker()
     var place = Offset.Zero
@@ -634,10 +594,11 @@ private fun dividerKey(key: Key, fraction: Float, axis: Orientation, rtl: Boolea
 
 /**
  * What screen readers say about the divider and offer instead of dragging it. Left and right are the
- * sides of the screen, whatever the reading direction.
+ * sides of the screen, whatever the reading direction. [stay]: the halves that can have the window for
+ * themselves.
  */
 @Composable
-private fun Modifier.dividerSemantics(fraction: Float, axis: Orientation, rtl: Boolean, onSwap: () -> Unit, onMenu: () -> Unit, onSettle: (SplitSettle) -> Unit): Modifier {
+private fun Modifier.dividerSemantics(fraction: Float, axis: Orientation, rtl: Boolean, stay: List<SplitSide>, onSwap: () -> Unit, onMenu: () -> Unit, onSettle: (SplitSettle) -> Unit): Modifier {
     val stacked = axis == Orientation.Vertical
     val description = stringResource(R.string.editor_split_divider)
     val first = ((if (rtl) 1f - fraction else fraction) * 100).roundToInt()
@@ -646,8 +607,7 @@ private fun Modifier.dividerSemantics(fraction: Float, axis: Orientation, rtl: B
     val smaller = stringResource(if (stacked) R.string.editor_split_shorter else R.string.editor_split_narrower)
     val swap = stringResource(R.string.editor_split_swap)
     val menu = stringResource(R.string.editor_split_menu)
-    val closeFirst = stringResource(if (stacked) R.string.editor_split_close_top else R.string.editor_split_close_left)
-    val closeLast = stringResource(if (stacked) R.string.editor_split_close_bottom else R.string.editor_split_close_right)
+    val only = stay.map { it to stringResource(it.named(stacked, OnlySideHint)) }
     return semantics {
         contentDescription = description
         stateDescription = stateText
@@ -657,8 +617,7 @@ private fun Modifier.dividerSemantics(fraction: Float, axis: Orientation, rtl: B
             splitStep(fraction, if (rtl) -1 else 1)?.let { offer(larger) { onSettle(SplitSettle.Snap(it)) } }
             splitStep(fraction, if (rtl) 1 else -1)?.let { offer(smaller) { onSettle(SplitSettle.Snap(it)) } }
             offer(swap, onSwap)
-            offer(closeFirst) { onSettle(if (rtl) SplitSettle.KeepFirst else SplitSettle.KeepSecond) }
-            offer(closeLast) { onSettle(if (rtl) SplitSettle.KeepSecond else SplitSettle.KeepFirst) }
+            for ((side, label) in only) offer(label) { onSettle(if (side == SplitSide.START) SplitSettle.KeepFirst else SplitSettle.KeepSecond) }
         }
     }
 }
@@ -669,7 +628,10 @@ internal const val SPLIT_DIVIDER_TAG = "split-divider"
  * What of the editor's [whole] padding reaches into [half]: at an edge of the window all of it, less
  * the farther the half is from there. Read while laying out, like the place of the half.
  */
-internal class HalfPadding(private val desk: SplitDesk, private val half: SplitHalf, private val whole: PaddingValues) : PaddingValues {
+internal class HalfPadding(private val desk: SplitDesk, private val half: SplitHalf, private val whole: PaddingValues, private val bar: () -> Dp = { 0.dp }) : PaddingValues {
+    /** The room at the top for what is no page: it begins below a bar that comes and goes there. */
+    fun belowBar(): Dp = rest(whole.calculateTopPadding() + bar(), desk.boundsOf(half).top)
+
     /** How far (px) the half ends above the bottom edge of the window. */
     fun below(): Int = max(0, desk.windowSize.height - desk.boundsOf(half).bottom)
 

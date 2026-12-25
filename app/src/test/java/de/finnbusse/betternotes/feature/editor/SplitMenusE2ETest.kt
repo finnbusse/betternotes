@@ -191,7 +191,7 @@ internal class SplitMenusE2ETest : SplitTouchBase() {
     fun theNameOfAHalfShowsItAlone() {
         two()
         menuOf("Vokabeln")
-        choose("Allein zeigen")
+        choose("Nur dieses Heft zeigen")
         assertEquals(listOf(b.id), shown())
         assertFalse(split.isSplit)
         assertEquals(listOf(a.id, b.id).sorted(), titles().sorted())

@@ -1,6 +1,9 @@
 package de.finnbusse.betternotes.feature.editor
 
 import android.graphics.Color
+import android.os.Looper
+import android.os.SystemClock
+import android.view.InputDevice
 import android.view.MotionEvent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -13,6 +16,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.core.model.PaperTemplate
 import de.finnbusse.betternotes.testing.Devices
+import java.time.Duration
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -24,6 +28,7 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -321,6 +326,44 @@ internal class SplitTabsE2ETest : SplitTouchBase() {
         assertTrue(placeOfTab("Chemie").left < placeOfTab("Mechanik").left)
     }
 
+    /** The two names of the halves change places like all other tabs, and the halves go with them. */
+    @Test
+    fun oneNameIsPulledOverTheOther() {
+        open(SplitViewState())
+        act { open(b.id) }
+        rest()
+        val before = order()
+        val first = placeOfTab("Mechanik")
+        val second = placeOfTab("Vokabeln")
+        hold("Mechanik")
+        carry(second.center - Offset(12f, 0f))
+        frame(5)
+        assertFalse("not yet past the middle", split.secondLeads)
+        val ticks = felt.size
+        carry(second.center + Offset(20f, 0f), steps = 4)
+        frame(30)
+        assertTrue(split.secondLeads)
+        assertEquals("one tick", ticks + 1, felt.size)
+        assertTrue(placeOfTab("Vokabeln").left <= first.left + 1f)
+        // and back again
+        carry(first.center - Offset(20f, 0f), steps = 8)
+        frame(30)
+        assertFalse(split.secondLeads)
+        carry(second.center + Offset(20f, 0f), steps = 8)
+        release()
+        rest()
+        assertEquals(listOf(b.id, a.id), shown())
+        assertEquals("the tabs keep the order they have", before, order())
+        // taken away in the middle of it, everything is as it was
+        hold("Mechanik")
+        carry(first.center - Offset(20f, 0f), steps = 8)
+        frame(30)
+        assertFalse(split.secondLeads)
+        touch(MotionEvent.ACTION_CANCEL, at.x, at.y)
+        rest()
+        assertEquals(listOf(b.id, a.id), shown())
+    }
+
     /** Many tabs: a finger that does not wait moves the strip, and at its ends a held tab does. */
     @Test
     @Config(qualifiers = "de-w840dp-h700dp-land-mdpi")
@@ -356,8 +399,8 @@ internal class SplitTabsE2ETest : SplitTouchBase() {
         rest()
         assertEquals(listOf(b.id, a.id), shown())
         // where it lies already nothing is offered that would do nothing
-        assertEquals(listOf("Rechts öffnen"), actions("Vokabeln").map { it.label })
-        assertEquals(listOf("Links öffnen"), actions("Mechanik").map { it.label })
+        assertEquals(listOf("Nach rechts legen"), actions("Vokabeln").map { it.label })
+        assertEquals(listOf("Nach links legen"), actions("Mechanik").map { it.label })
         assertNotNull(tab("Mechanik").fetchSemanticsNode().config.getOrNull(SemanticsActions.OnLongClick))
     }
 
@@ -377,7 +420,7 @@ internal class SplitTabsE2ETest : SplitTouchBase() {
         rest()
         assertEquals(listOf(a.id, b.id), shown())
         assertEquals(646f, placeOf(of(b.id)!!).top, 1f)
-        assertEquals(listOf("Oben öffnen"), tab("Vokabeln").fetchSemanticsNode().config.getOrNull(SemanticsActions.CustomActions).orEmpty().map { it.label })
+        assertEquals(listOf("Nach oben legen"), tab("Vokabeln").fetchSemanticsNode().config.getOrNull(SemanticsActions.CustomActions).orEmpty().map { it.label })
     }
 
     /** Without room for two notebooks a tab has its menu, at once, and stays where it is. */
@@ -427,6 +470,56 @@ internal class SplitTabsE2ETest : SplitTouchBase() {
         assertEquals(listOf(a.id, b.id), shown())
     }
 
+    /** One card at a time: a second finger that rests on another tab lifts nothing, and lets nothing go. */
+    @Test
+    fun aSecondFingerLiftsNothing() {
+        open(SplitViewState()) { notebook("Chemie", PaperTemplate.DOTTED).also { runBlocking { app.library.openTab(it.id) } } }
+        val places = linkedMapOf<Int, Offset>()
+        var begun = 0L
+        fun send(action: Int, id: Int) {
+            val ids = places.keys.toList()
+            if (action == MotionEvent.ACTION_DOWN) begun = SystemClock.uptimeMillis()
+            val props = Array(ids.size) { i -> MotionEvent.PointerProperties().apply { this.id = ids[i]; toolType = MotionEvent.TOOL_TYPE_FINGER } }
+            val coords = Array(ids.size) { i -> MotionEvent.PointerCoords().apply { places.getValue(ids[i]).let { x = it.x; y = it.y }; pressure = 0.5f; size = 0.05f } }
+            val masked = action or (ids.indexOf(id) shl MotionEvent.ACTION_POINTER_INDEX_SHIFT)
+            val e = MotionEvent.obtain(begun, SystemClock.uptimeMillis(), masked, ids.size, props, coords, 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0)
+            compose.runOnUiThread { window.dispatchTouchEvent(e) }
+            e.recycle()
+        }
+        fun step(count: Int) = repeat(count) {
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16))
+            frame()
+        }
+        fun go(id: Int, to: Offset) {
+            val from = places.getValue(id)
+            for (i in 1..16) {
+                places[id] = from + (to - from) * (i / 16f)
+                send(MotionEvent.ACTION_MOVE, id)
+                step(1)
+            }
+        }
+        places[0] = placeOfTab("Vokabeln").center
+        send(MotionEvent.ACTION_DOWN, 0)
+        step(44)
+        places[1] = placeOfTab("Chemie").center
+        send(MotionEvent.ACTION_POINTER_DOWN, 1)
+        step(44)
+        go(0, onTheRight)
+        step(20)
+        assertEquals("the first one is the one that is held", b.id, split.offer?.docId)
+        go(1, onTheLeft)
+        step(20)
+        assertEquals("and stays it", b.id, split.offer?.docId)
+        assertEquals(SplitSide.END, split.offer?.side)
+        send(MotionEvent.ACTION_POINTER_UP, 1)
+        places.remove(1)
+        step(10)
+        assertFalse("the second finger has nothing to let go", split.isSplit)
+        send(MotionEvent.ACTION_UP, 0)
+        rest()
+        assertEquals(listOf(a.id, b.id), shown())
+    }
+
     /** Somebody writes: the tab goes home, the pen goes on. */
     @Test
     fun thePenTakesPrecedenceOverAHeldTab() {
@@ -436,11 +529,11 @@ internal class SplitTabsE2ETest : SplitTouchBase() {
         frame(60)
         val page = of(a.id)!!
         val from = page.controller.run { slots[0].let { Offset(toScreenX(it, 120f), toScreenY(it, 300f)) } }
-        val down = android.os.SystemClock.uptimeMillis()
+        val down = SystemClock.uptimeMillis()
         fun pen(action: Int, dx: Float) {
             val props = arrayOf(MotionEvent.PointerProperties().apply { id = 0; toolType = MotionEvent.TOOL_TYPE_STYLUS })
             val coords = arrayOf(MotionEvent.PointerCoords().apply { x = from.x + dx; y = from.y; pressure = 0.5f; size = 0.05f })
-            val e = MotionEvent.obtain(down, android.os.SystemClock.uptimeMillis(), action, 1, props, coords, 0, 0, 1f, 1f, 0, 0, android.view.InputDevice.SOURCE_STYLUS, 0)
+            val e = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, 1, props, coords, 0, 0, 1f, 1f, 0, 0, android.view.InputDevice.SOURCE_STYLUS, 0)
             compose.runOnUiThread { page.dispatchTouchEvent(e) }
             e.recycle()
             frame()

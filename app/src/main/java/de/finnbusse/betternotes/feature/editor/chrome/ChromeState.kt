@@ -68,7 +68,9 @@ internal class EditorChromeState(private val layout: EditorLayoutState = EditorL
     var findOpen by mutableStateOf(false)
     var focusMode by mutableStateOf(false)
     var toolbarCollapsed by layout::toolbarCollapsed
-    var renaming by mutableStateOf(false)
+
+    /** The document whose name is being changed. */
+    var renaming by mutableStateOf<String?>(null)
     var stylusHint by mutableStateOf(false)
 
     /** The page overview as a side panel (wide windows; narrow ones use [ChromeSheet.Pages]). */
@@ -146,7 +148,7 @@ internal class EditorChromeState(private val layout: EditorLayoutState = EditorL
     fun closeQuestions() {
         popover = null
         sheet = null
-        renaming = false
+        renaming = null
     }
 
     /** Closes the top-most transient UI; false when nothing was open. */

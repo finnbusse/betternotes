@@ -94,6 +94,8 @@
     <string name="editor_menu_finger_hint">Off: fingers move and zoom</string>
     <string name="editor_menu_focus">Focus mode</string>
     <string name="editor_focus_exit">Leave focus mode</string>
+    <string name="editor_focus_recording">Recording</string>
+    <string name="editor_focus_recording_paused">Recording paused</string>
     <string name="editor_page_of">%1$d / %2$d</string>
     <string name="editor_zoom_percent">%1$d %%</string>
     <string name="editor_pages_bookmarks">Bookmarks</string>
@@ -267,18 +269,18 @@
     <string name="editor_split_state">Left %1$d%%, right %2$d%%</string>
     <string name="editor_split_wider">Make left notebook wider</string>
     <string name="editor_split_narrower">Make left notebook narrower</string>
-    <string name="editor_split_close_left">Close left notebook</string>
-    <string name="editor_split_close_right">Close right notebook</string>
     <string name="editor_split_state_stacked">Top %1$d%%, bottom %2$d%%</string>
     <string name="editor_split_taller">Make top notebook taller</string>
     <string name="editor_split_shorter">Make top notebook shorter</string>
-    <string name="editor_split_close_top">Close top notebook</string>
-    <string name="editor_split_close_bottom">Close bottom notebook</string>
     <string name="editor_split_swap">Swap notebooks</string>
     <string name="editor_split_open_left">Open on the left</string>
     <string name="editor_split_open_right">Open on the right</string>
     <string name="editor_split_open_top">Open at the top</string>
     <string name="editor_split_open_bottom">Open at the bottom</string>
+    <string name="editor_split_lay_left">Move to the left</string>
+    <string name="editor_split_lay_right">Move to the right</string>
+    <string name="editor_split_lay_top">Move to the top</string>
+    <string name="editor_split_lay_bottom">Move to the bottom</string>
     <string name="editor_split_only_left">Left only</string>
     <string name="editor_split_only_right">Right only</string>
     <string name="editor_split_only_top">Top only</string>
@@ -290,11 +292,13 @@
     <string name="editor_split_swap_short">Swap</string>
     <string name="editor_split_menu">Change the layout</string>
     <string name="editor_split_another">Choose another notebook</string>
-    <string name="editor_split_alone">Show alone</string>
+    <string name="editor_split_alone">Show only this notebook</string>
     <string name="editor_split_is_left">Left</string>
     <string name="editor_split_is_right">Right</string>
     <string name="editor_split_is_top">Top</string>
     <string name="editor_split_is_bottom">Bottom</string>
     <string name="editor_chooser_title">What goes here?</string>
+    <string name="editor_chooser_title_instead">Which notebook instead?</string>
+    <string name="editor_chooser_new">New notebook</string>
     <string name="editor_chooser_all">All notebooks</string>
 </resources>

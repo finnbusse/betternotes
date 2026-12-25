@@ -514,9 +514,15 @@ Other additions in 1.2 (all additive, with defaults):
     finger on the divider compose nothing per frame. A canvas whose size or padding changes puts its
     page into the new room at once and leaves tiles, new pages and saving the view for when it rests
     (`CanvasEditorController.changeRoom`, `RoomPlace`). A room that only gets lower or higher covers
-    and uncovers the page from below; it does not move. While the pen writes everything stands still.
+    and uncovers the page from below; it does not move. While the pen writes everything stands still, also
+    without animations: a notebook keeps its place and its controller until its last stroke is finished
+    (`SplitPaper.isWrittenOn`), and a page the pen lands on is opaque at once. The desk ends
+    where the page panel begins, and above the keyboard while one searches in the lower half
+    (`SplitDesk.apart`, read in layout).
   - `SplitPanes` draws it, `SplitHost` is what the chrome can ask: it changes the state and ends what
-    only the active half has (selection, text box, crop).
+    only the active half has (selection, text box, crop). The room the chrome takes comes with
+    `PageRoom`: the four edges, what lies at the end of the window and is no desk, and the bar at the top,
+    which covers pages but not the question of a half.
   - *A lifted tab.* `TabLiftState` (`chrome/TabLift.kt`) has the tab under the finger. While it is held
     over a half, `SplitViewState.offer` says so; it is never saved, and `SplitWish.of` turns it into what
     is to be seen: letting go only decides what lies there already, taking it back removes the offer. The
@@ -547,12 +553,12 @@ Other additions in 1.2 (all additive, with defaults):
     and `PageRepository.deletePages`, `setBookmarked` and `updatePaper` leave the pages of any
     other document alone.
   - *Divider.* The handle shares its input with the canvases below it: a finger pulling sideways
-    moves the divider, everything else (the pen, a tap, a scroll) reaches the page. It consumes
-    nothing, because Compose would keep the rest of the gesture, a pen included, from the canvas;
-    what the finger began on a page is taken back instead (`StylusPresence.takeFingers`). A pull
-    ends without effect as soon as the pen shows the finger to be the writing hand. TalkBack gets
-    a state and the actions wider, narrower, close left and close right; with a keyboard the
-    arrow keys move it.
+    moves the divider, and so does the pen where there is no page, in the gap; everything else (the pen
+    on paper, a tap, a scroll) reaches the page. It consumes nothing, because Compose would keep the rest
+    of the gesture, a pen included, from the canvas; what the finger began on a page is taken back instead
+    (`StylusPresence.takeFingers`). A pull ends without effect as soon as the pen shows the finger to be the writing hand. TalkBack gets
+    a state and the actions wider, narrower, change places, only the left and only the right one (none
+    that leads nowhere); with a keyboard the arrow keys move it.
   - The same document in both panes uses the shared pages of `SharedPages`; all live canvases
     share one tile budget (`SharedPages.TILE_BUDGET`, `TileCache.budgetBytes`).
   - `EditorController.cutSelectionWithPicture` cuts exactly what was selected when asked, with
