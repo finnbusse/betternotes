@@ -137,12 +137,14 @@ class TabStripTest {
     fun theFingerScrollsWhereItLikes() {
         width = 640.dp
         show()
-        compose.onNodeWithTag("strip").performTouchInput {
-            down(center)
-            repeat(20) { moveBy(Offset(60f, 0f)) }
-            up()
+        repeat(4) {
+            compose.onNodeWithTag("strip").performTouchInput {
+                down(Offset(centerX, 30f))
+                repeat(10) { moveBy(Offset(60f, 0f)) }
+                up()
+            }
+            compose.waitForIdle()
         }
-        compose.waitForIdle()
         assertEquals("the first tab is seen", strip.left, place(names.first())!!.left, 0.5f)
         // and only what happens next brings the open one back
         width = 600.dp

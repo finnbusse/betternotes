@@ -240,8 +240,8 @@ internal class SplitLayoutE2ETest : SplitViewTestBase() {
     @Test
     fun theHandleStandsInTheMiddleOfThePagesWhateverIsBesideThem() {
         setUp()
-        runBlocking { app.settings.update { it.copy(pagePanelOpen = true) } }
         open(SplitViewState(b.id), upright)
+        compose.onNodeWithContentDescription(text(R.string.editor_pages)).performClick()
         fun handle() = compose.onNodeWithTag(SPLIT_DIVIDER_TAG).fetchSemanticsNode().boundsInWindow.center.x
         waitUntil(message = "the panel is there") { compose.waitForIdle(); of(a.id).controller.viewport.padRight > 200f }
         compose.waitForIdle()

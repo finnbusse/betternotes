@@ -69,6 +69,7 @@ internal class MarksOnPaperE2ETest : BackdropCanvas() {
     fun frameHandlesAndLassoFollowThePaper() {
         for ((paper, ink, fill) in listOf(Triple(PaperColors.WHITE, dark, PaperColors.WHITE), Triple(PaperColors.INK, light, 0xFF224422.toInt()))) {
             open(paper)
+            tools { it.copy(active = Tool.PEN) }
             h.stroke(trace(150f, 150f, 400f, 300f))
             tools { it.copy(active = Tool.LASSO) }
             var line = 0
