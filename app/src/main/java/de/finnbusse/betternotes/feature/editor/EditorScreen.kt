@@ -1354,6 +1354,7 @@ internal fun EditorScaffold(
                                 onFormat = controller::applyTextFormat,
                                 onMenu = { kind, bounds -> chrome.toggle(ChromePopover.TextMenu(kind, bounds)) },
                                 onDone = controller::finishTextEditing,
+                                compact = compact,
                             )
                         }
                     }

@@ -113,11 +113,11 @@ internal val FadeEdge = 28.dp
  * Fades the content out towards an edge behind which it continues, so a cut-off tab or button
  * reads as "more" instead of as a clipped one.
  */
-internal fun Modifier.fadingEdges(state: ScrollableState): Modifier = this
+internal fun Modifier.fadingEdges(state: ScrollableState, width: Dp = FadeEdge): Modifier = this
     .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
     .drawWithContent {
         drawContent()
-        val edge = FadeEdge.toPx().coerceAtMost(size.width / 3f)
+        val edge = width.toPx().coerceAtMost(size.width / 3f)
         if (state.canScrollBackward) {
             drawRect(
                 Brush.horizontalGradient(listOf(Color.Transparent, Color.Black), startX = 0f, endX = edge),
