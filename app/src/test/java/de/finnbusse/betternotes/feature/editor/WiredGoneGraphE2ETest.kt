@@ -183,6 +183,32 @@ internal class WiredGoneGraphE2ETest : WiredEditorBase() {
         assertEquals("and there is still one", 1, open().filterNotNull().size)
     }
 
+    /** The one that is wanted opens faster than the notebook in its place fades: what was begun in that is offered all the same. */
+    @Test
+    fun aGraphOnItsWayOutIsNotThrownAwayForTheOneThatComes() {
+        setUp()
+        host(b.id)
+        openGraph(left().controller, "0,5x")
+        val third = notebook("Physik", PaperTemplate.RULED)
+        compose.runOnUiThread { route = third.id }
+        waitUntil(message = "the third") { canvases().size == 2 && left().controller.docId == third.id }
+        compose.waitForIdle()
+        compose.runOnUiThread { split.secondActive = true }
+        compose.waitForIdle()
+        begin(right().controller, "7", "x", "plus", "1", "2")
+        hold(hasText("Rückgängig"))
+        val limit = System.nanoTime() + 10_000_000_000
+        while (canvases().none { it.controller.docId == a.id && formula(it.controller) == "0,5x" } && System.nanoTime() < limit) {
+            // the disk has its time, the notebook that goes has little of it
+            Thread.sleep(60)
+            frame()
+        }
+        assertEquals("the one before is still seen", 3, canvases().size)
+        end()
+        assertEquals(1, offers())
+        undoOffered("7x+12")
+    }
+
     /** What was thrown away in one half is offered there for as long as that is open, whatever comes into the other one meanwhile. */
     @Test
     fun anOfferStaysWhenTheNotebookBesideItChanges() {
