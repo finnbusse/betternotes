@@ -332,8 +332,8 @@ internal data class KeyboardForm(
     /** … to its formula, when it [isAlone] or not, … */
     fun formula(isAlone: Boolean): Dp = if (!isWide) 42.dp else if (isAlone && isRoomy) 62.dp else 56.dp
 
-    /** … and to the value behind words, where units are typed. */
-    val value: Dp get() = if (isWide) 236.dp else 214.dp
+    /** … and to the value behind words, where units are typed: these need more the larger they are, but a value has its room as well. */
+    val value: Dp get() = (if (isWide) 236.dp else 214.dp).let { min(it * words, max(it, linesWidth - VALUE)) }
 
     /** Lines stand on the grid of the rows of keys, as long as these are enough for them. */
     private fun linePitch(lines: Int): Dp = when {
@@ -488,6 +488,9 @@ internal data class KeyboardForm(
 
         /** How small a line that stands alone may become in a narrow window. */
         private val FAR = 28.dp
+
+        /** A value of a unit has so much room behind the words in front of it. */
+        private val VALUE = 132.dp
 
         /** From the row of letters to its key, and to the edges of the window. */
         private val TO_LETTERS = 8.dp
