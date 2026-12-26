@@ -1071,7 +1071,7 @@ object NativeEngine {
     /**
      * The number of strokes [scratchPlan] has to look at for the finished stroke [strokeId]; 0 when
      * there is nothing to decide. For ordinary writing that takes a microsecond. Deciding takes
-     * some 15 microseconds for each of these strokes on a fast computer.
+     * some 10 microseconds for each of these strokes on a fast computer.
      */
     @JvmStatic external fun scratchNear(page: Long, strokeId: Long, glassMmPerPt: Float): Int
 

@@ -221,7 +221,7 @@ internal class WetInkPainter(private val c: CanvasEditorController) {
 
     private fun contours(canvas: Canvas, w: WetStroke, argb: Int) {
         fill.color = argb or OPAQUE
-        for (p in w.chunks) canvas.drawPath(p, fill)
+        for (i in w.chunks.indices) canvas.drawPath(w.chunks[i], fill)
         canvas.drawPath(w.current, fill)
         canvas.drawPath(w.tail, fill)
     }

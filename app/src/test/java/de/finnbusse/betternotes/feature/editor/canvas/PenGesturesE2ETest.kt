@@ -36,6 +36,8 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowChoreographer
+import com.sun.management.ThreadMXBean
+import java.lang.management.ManagementFactory
 import java.time.Duration
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -712,6 +714,47 @@ internal class PenGesturesE2ETest : BackdropCanvas() {
         assertTrue("nothing of it still glides", followed.sameAs(h.renderOverlay()))
         lift(Pt(at.x + 30f, at.y + 20f))
         assertEquals(1, h.count())
+    }
+
+    // ------------------------------------------------------------------ what it costs
+
+    private fun allocated(run: () -> Unit): Long {
+        val threads = ManagementFactory.getThreadMXBean() as ThreadMXBean
+        repeat(3000) { run() }
+        val before = threads.currentThreadAllocatedBytes
+        repeat(1000) { run() }
+        return threads.currentThreadAllocatedBytes - before
+    }
+
+    /** Hundreds of times a second while the pen writes, and in every frame of what fades or closes. */
+    @Test
+    fun nothingIsAllocatedOnTheWay() {
+        open()
+        write()
+        val c = h.controller
+        val silent = SilentCanvas()
+        go(trace(300f, 400f, 340f, 400f))
+        val writing = allocated { c.gestures.move(c.assists.stroke) }
+        lift(Pt(340f, 400f))
+        assertTrue("$writing bytes in 1000 moves", writing < 1000 * 8)
+        h.advance(1000)
+
+        go(scratch)
+        lift(scratch.last())
+        waitUntil(message = "it fades") { h.renderPages(); c.effects.isRunning && c.isRenderIdle }
+        h.advance(48)
+        assertTrue(c.effects.isRunning)
+        val fading = allocated { c.effects.draw(silent, belowInk = true) }
+        assertTrue("$fading bytes in 1000 frames", fading < 1000 * 8)
+        h.advance(1000)
+
+        write()
+        go(loop())
+        h.advance(1068)
+        assertTrue(c.effects.isRunning)
+        val closing = allocated { c.effects.draw(silent, belowInk = false) }
+        assertTrue("$closing bytes in 1000 frames", closing < 1000 * 8)
+        lift(loop().last())
     }
 
     private companion object {
