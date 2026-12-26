@@ -204,6 +204,20 @@ class PlotViewTest {
         assertTrue("never smaller than this for them", PlotView.near(stage, PlotScene(graph, boxes, first = boxes[4])).centimetre >= 23.99)
     }
 
+    /** Title, task, graph and two sliders on squares: a little smaller, and nobody has to guess what the title was. */
+    @Test
+    fun onAPhoneTheTitleIsReadWholeToo() {
+        val stage = stage(412, 915, 24)
+        val sliders = listOf(Rect(32f, 408f, 208f, 450f), Rect(32f, 452f, 208f, 494f))
+        fun scene(vararg rows: InkRow) = PlotScene(graph(177f, 258f), sliders, sliders.last(), rows.toList())
+        val largest = PlotView.near(stage, scene()).centimetre
+        val written = scene(InkRow(48f, 74f), InkRow(96f, 114f))
+        val at = PlotView.near(stage, written)
+        assertEquals(PlotView.Cut.NOTHING, PlotView.cut(stage, written, emptyList(), at))
+        assertTrue("$largest ${at.centimetre}", at.centimetre < largest && at.centimetre >= .9 * largest)
+        assertTrue("the numbers of the lower slider", at.top + 494f * at.scale <= stage.bottom - 12f + .01f)
+    }
+
     @Test
     fun aBoardHasNoEdgesButTheGraphComesToTheMiddle() {
         val stage = stage(1707, 971).copy(pageWidth = 0f)

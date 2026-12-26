@@ -103,6 +103,9 @@ internal object PlotView {
     private const val FOR_SLIDERS = 44f / CENTIMETRE
     private const val FOR_SLIDERS_NARROW = 24f / CENTIMETRE
 
+    /** On a phone everything is small already: there it gets smaller by a tenth at most. */
+    private const val LITTLE = .9f
+
     /** In such steps it is tried. */
     private const val STEP = .25f / CENTIMETRE
 
@@ -148,9 +151,9 @@ internal object PlotView {
     }
 
     /**
-     * Where the page goes when the keyboard comes: the graph with its handles, its sliders and, on a page
-     * that is wide enough, one whole line of what is written above it. No line is cut by the pills or by
-     * the edge of the window, if that can be, and no word by a pill beside it or by the side of the window.
+     * Where the page goes when the keyboard comes: the graph with its handles, its sliders and one whole
+     * line of what is written above it, if there is room for that. No line is cut by the pills or by the edge
+     * of the window, if that can be, and no word by a pill beside it or by the side of the window.
      * In dp and dp per pt, see [inPx].
      *
      * @param gaps what is seen between the pills
@@ -164,8 +167,8 @@ internal object PlotView {
         val need = if (fits) all else need(scene, listOfNotNull(scene.first), stage.isNarrow)
         val most = scaleOf(stage, need).coerceAtLeast(least)
 
-        if (!stage.isNarrow && scene.rows.isNotEmpty()) {
-            val low = min(most, FOR_ROWS)
+        if (scene.rows.isNotEmpty()) {
+            val low = if (stage.isNarrow) max(least, most * LITTLE) else min(most, FOR_ROWS)
             // rather a word that is cut than half a line
             for (looksAtWords in booleanArrayOf(true, false)) {
                 // lines that are written close together leave no more than a hair between one and the next

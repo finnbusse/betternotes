@@ -286,8 +286,9 @@ Pressed states morph their shape (comes with the `shapes` parameters of the Mate
 - The page moves only for something that would not be seen otherwise, and goes back together with the keyboard it
   made way for. It moves once and never under a hand, and whoever moves it himself has decided:
   then it stays.
-- What is written above a graph is read whole or not at all: no line half behind the pills, no word cut by one of them. Only a phone
-  has no room for that.
+- What is written above a graph is read whole or not at all: no line half behind the pills, no word cut by one of them. The
+  graph becomes a little smaller for it, never so small that it is hard to read. Where even that is not room enough, a line is cut
+  rather than the graph.
 - What comes and goes together is one movement: page and formula keyboard set off in the same frame, a message
   above it goes with its edge, and what only gives way fades where it is and as it is.
 - A button that cannot do its work yet is grey and says why when it is tapped, at the place where
