@@ -102,6 +102,11 @@ internal class EditorChromeState(private val layout: EditorLayoutState = EditorL
     /** Something was laid on the page from the options of the shapes tool: they close, and the hand has its pen again. */
     fun onPageTool(select: (Tool) -> Unit) {
         popover = null
+        giveBackTool(select)
+    }
+
+    /** The shapes tool was only chosen for what stands above its shapes: the hand has the tool it had before. */
+    fun giveBackTool(select: (Tool) -> Unit) {
         beforeShapes?.let(select)
         beforeShapes = null
     }
@@ -110,6 +115,10 @@ internal class EditorChromeState(private val layout: EditorLayoutState = EditorL
     var activeToolBounds by mutableStateOf(Rect.Zero)
     var insertBounds by mutableStateOf(Rect.Zero)
     var dockBounds by mutableStateOf(Rect.Zero)
+
+    /** The same of the two pills at the top; not observed. */
+    var tabsBounds = Rect.Zero
+    var actionsBounds = Rect.Zero
 
     /** The same of the handle between the halves. */
     var dividerBounds by mutableStateOf(Rect.Zero)

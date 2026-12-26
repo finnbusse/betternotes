@@ -138,6 +138,9 @@ internal class PlotGuest(
 
     /** All of it, and the handles alone. */
     private val presence = Fade(0f)
+
+    /** New axes come when the menu they were chosen in has faded; so many seconds are left until then. */
+    private var comesIn = if (ink == null && was == null) MENU_GOES_S else 0f
     private val handles = Fade(1f)
 
     /** The handles on the left and below, which are not shown when the page is small. */
@@ -417,7 +420,10 @@ internal class PlotGuest(
             if (session.isKnobMovingOn || canvas.now - movedMs <= KnobPull.REST_MS) moves = true
         }
         if (sliders.step(dt, ::ask)) moves = true
-        if (presence.step(dt)) moves = true
+        if (phase == Phase.HERE && comesIn > 0f && glides) {
+            comesIn -= dt
+            moves = true
+        } else if (presence.step(dt)) moves = true
         if (handles.step(dt)) moves = true
         if (outer.step(dt)) moves = true
         if (upper.step(dt)) moves = true
@@ -1404,6 +1410,9 @@ internal class PlotGuest(
 
         /** After the keyboard has come a tap was still meant for the curve that was ink. */
         private const val COMING_MS = 500L
+
+        /** A menu has faded after so long. */
+        private const val MENU_GOES_S = 0.09f
 
         /** Paper around the digits a tangent runs through. */
         private const val RIM_DP = 1.5f

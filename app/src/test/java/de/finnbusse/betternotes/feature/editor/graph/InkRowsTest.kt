@@ -40,6 +40,15 @@ class InkRowsTest {
         assertEquals(2, rows().size)
     }
 
+    /** A heading and a date at the other end of the line are two; between the letters of a word there is less. */
+    @Test
+    fun whatStandsFarApartIsNotOneWord() {
+        ink(10, 20, wide = 6, left = 10)
+        ink(12, 18, wide = 5, left = 20)
+        ink(12, 19, wide = 8, left = 85)
+        assertEquals(listOf(Reach(20f, 50f), Reach(170f, 186f)), InkRows.of(map).single().words)
+    }
+
     @Test
     fun aPictureIsNotCutIntoLines() {
         ink(10, 90)

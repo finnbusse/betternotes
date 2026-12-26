@@ -294,6 +294,20 @@ class KeyboardFormTest {
         assertEquals(304.0, small.letters.width(small.letterCell).value.toDouble(), .01)
     }
 
+    /** "1 cm auf der x-Achse sind": the value moves on as the words in front of it get larger, but keeps its own room. */
+    @Test
+    fun theValueOfAUnitMakesRoomForLargeWords() {
+        fun value(width: Int, height: Int, scale: Float) = KeyboardForm(width.dp, height.dp, typeScale = scale).run { value to linesWidth }
+        assertEquals(236.dp, value(1707, 971, 1f).first)
+        assertEquals(236f * 1.3f, value(1707, 971, 2f).first.value, .01f)
+        for ((width, height) in listOf(1280 to 800, 1067 to 1610, 412 to 915, 360 to 780, 915 to 412)) {
+            val (usual, _) = value(width, height, 1f)
+            val (large, room) = value(width, height, 2f)
+            assertTrue("$width: $large", large >= usual)
+            assertTrue("$width: $large of $room", large == usual || room - large >= 131.dp)
+        }
+    }
+
     @Test
     fun theLetterAboveTheFingerIsChosen() {
         val row = LetterRow.WIDE

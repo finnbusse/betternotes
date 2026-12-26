@@ -94,6 +94,34 @@ class PlotGuestTest {
         assertEquals(4, g.nodes.size)
     }
 
+    /** The menu they were chosen in lies over them when they are new, and is gone before they are seen. */
+    @Test
+    fun newAxesComeWhenTheMenuHasGone() {
+        fun firstSeen(was: PlotSheet?): Int {
+            val session = testSession().press("x² − 3")
+            val g = PlotGuest(session, page, pill, PLAIN, background = AtOnce, main = AtOnce, engine = engine, was = was)
+            guests.add(g)
+            g.sync()
+            var first = -1
+            page.frames(guests) { frame ->
+                picture.eraseColor(0)
+                draw()
+                if (first < 0 && isInked()) first = frame * 16
+            }
+            guests.remove(g)
+            return first
+        }
+        val new = firstSeen(null)
+        assertTrue("after $new ms", new in 80..130)
+        val sheet = PlotSheet.of(testSession().press("x² − 3"), null, true)!!
+        assertTrue("one that is brought back is there at once", firstSeen(sheet) <= 32)
+    }
+
+    private fun isInked(): Boolean {
+        val all = IntArray(picture.width * picture.height).also { picture.getPixels(it, 0, picture.width, 0, 0, picture.width, picture.height) }
+        return all.any { it ushr 24 > 8 }
+    }
+
     // ------------------------------------------------------------------------- handles
 
     @Test

@@ -125,6 +125,17 @@ internal class FormulaKeyboardState(internal val computing: CoroutineContext = D
     private var arrivedBottom by mutableIntStateOf(0)
     private var arrivedRight by mutableIntStateOf(0)
 
+    /**
+     * What it covers at the right edge from when it begins to come until it has gone. What stands beside it
+     * there is laid out once when it comes and once when it is gone, and in between drawn along its [edge].
+     */
+    var beside by mutableIntStateOf(0)
+        private set
+
+    /** It has begun to come, and not to go again: the page sets off in the same frame, both ways. */
+    var isUp by mutableStateOf(false)
+        internal set
+
     /** What of it is drawn, and where; null as long as it is away. */
     private var drawn: Drawn? by mutableStateOf(null)
 
@@ -184,6 +195,7 @@ internal class FormulaKeyboardState(internal val computing: CoroutineContext = D
         coversBottom = bottom
         arrivedRight = min(arrivedRight, right)
         arrivedBottom = min(arrivedBottom, bottom)
+        beside = if (drawn?.isSide == true) max(beside, right) else right
         this.drawn = drawn
     }
 
@@ -359,7 +371,9 @@ internal fun FormulaKeyboard(
         if (session != null && ime.getBottom(density) > 0) state.there.snapTo(to)
         // interrupted it turns round where it is, and has only that much of the way
         val way = abs(to - state.there.value)
-        state.there.animateTo(to, tween((curve.ms * way).roundToInt(), easing = curve.easing))
+        state.there.animateTo(to, tween((curve.ms * way).roundToInt(), easing = curve.easing)) { state.isUp = session != null }
+        // also when there was no way to go
+        state.isUp = session != null
         if (session == null) state.isAway = true
     }
     if (shown == null || session == null && state.isAway || isUnder) {

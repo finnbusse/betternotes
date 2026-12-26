@@ -1,13 +1,11 @@
 package de.finnbusse.betternotes.feature.editor
 
-import android.os.Looper
 import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.ViewGroup
 import androidx.activity.BackEventCompat
 import androidx.activity.OnBackPressedDispatcher
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasClickAction
@@ -29,7 +27,6 @@ import de.finnbusse.betternotes.feature.editor.graph.press
 import de.finnbusse.betternotes.feature.editor.graph.seen
 import de.finnbusse.betternotes.testing.Compositions
 import de.finnbusse.betternotes.testing.HandwrittenPage
-import java.time.Duration
 import kotlin.math.abs
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -38,10 +35,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import org.robolectric.shadows.ShadowChoreographer
 
 /** What the window looks like beside the formula keyboard: what gives way to it, what stays, and what takes its place. */
 @RunWith(AndroidJUnit4::class)
@@ -66,38 +61,6 @@ internal class WiredChromeE2ETest : WiredEditorBase() {
         val slider = s.sliders.first { it.letter == letter }
         val slot = slots[0]
         return toScreenX(slot, s.originX + slider.place!!.x + slider.value.value.toFloat() * GraphSession.CENTIMETRE) to toScreenY(slot, s.originY + slider.place!!.y)
-    }
-
-    /** One frame, for Compose, for the views and for the page that glides. */
-    private fun frame(count: Int = 1) = repeat(count) {
-        compose.mainClock.advanceTimeByFrame()
-        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(FRAME))
-    }
-
-    /** "Koordinatensystem" is tapped, and the clock stands at the frame in which the keyboard begins to come. Nothing may wait for rest until [end]. */
-    private fun begin(c: CanvasEditorController) {
-        shapes(c)
-        val tap = awaitNode(hasText("Koordinatensystem")).fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
-        compose.mainClock.autoAdvance = false
-        // otherwise a frame that is asked for comes at once, and the page is there before the first one
-        ShadowChoreographer.setPaused(true)
-        ShadowChoreographer.setFrameDelay(Duration.ofMillis(FRAME))
-        tap()
-        val end = System.nanoTime() + 10_000_000_000
-        while (c.graphs.session == null && System.nanoTime() < end) {
-            Thread.sleep(2)
-            frame()
-        }
-        frame()
-    }
-
-    /** From here on time goes by itself again. */
-    private fun end() {
-        frame(60)
-        ShadowChoreographer.setPaused(false)
-        compose.mainClock.autoAdvance = true
-        frame()
-        rest()
     }
 
     private fun imeIs(height: Int) {
@@ -162,21 +125,38 @@ internal class WiredChromeE2ETest : WiredEditorBase() {
     @Config(qualifiers = UPRIGHT)
     fun norOnATabletThatStandsUpright() = assertNoLineIsCut(openWritten(which = HandwrittenPage.rows.filter { it <= 9 }).first)
 
+    /** Every slider takes room below the graph or beside it, and the page goes up or gets smaller for them. */
+    @Test
+    fun norWhenThePageMakesRoomForSliders() {
+        val (c, _) = openWritten(which = listOf(1, 3))
+        assertNoLineIsCut(c)
+        for (typed in listOf(" + a x", " + b", " + c x²", " + d", " + k")) {
+            compose.runOnUiThread { c.graphs.session!!.press(typed) }
+            rest()
+            linesSeen(c)
+        }
+        assertEquals(5, c.graphs.session!!.sliders.size)
+    }
+
     private fun assertNoLineIsCut(c: CanvasEditorController) {
         openGraph(c, "x")
+        assertTrue("one at least is seen", linesSeen(c) >= 1)
+    }
+
+    /** How many lines are seen below the pills; none of them is cut. */
+    private fun linesSeen(c: CanvasEditorController): Int {
         val slot = c.slots[0]
         val rows = c.graphs.session!!.run { runBlocking { c.inkRows(slot, originX, originY) } }
         assertTrue("$rows", rows.size > 1)
         val bars = c.graphDesk.taken!![0].bottom
         val end = c.graphDesk.taken!![1].top
-        val whole = rows.count { row ->
+        return rows.count { row ->
             val top = c.toScreenY(slot, row.top)
             val bottom = c.toScreenY(slot, row.bottom)
             assertTrue("the line from $top to $bottom is not cut by the pills that end at $bars", bottom <= bars + 1 || top >= bars - 1)
             assertTrue("nor by the keyboard at $end", bottom <= end + 1)
             top >= bars - 1
         }
-        assertTrue("one at least is seen", whole >= 1)
     }
 
     /** One thing with every Back, the uppermost first; a gesture that is taken back closes nothing. */
@@ -384,6 +364,5 @@ internal class WiredChromeE2ETest : WiredEditorBase() {
 
     private companion object {
         const val SHELL = "feature.editor.EditorScaffold"
-        const val FRAME = 16L
     }
 }

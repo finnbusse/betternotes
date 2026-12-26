@@ -30,7 +30,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -67,7 +66,9 @@ internal class GraphOnCanvasTest : BackdropCanvas() {
             canvas = { Rect(0f, 0f, size.width.toFloat(), size.height.toFloat()) },
             sides = { 0f to 0f },
             bars = { (bars - 56) * d..bars * d },
+            tabs = { emptyList() },
             keyboard = { IntSize(keyboard.covers.getRight(density, LayoutDirection.Ltr), keyboard.covers.getBottom(density)) },
+            isUp = { keyboard.isUp },
             pageWidth = { h.slot().clipW },
         )
         c.setContentPadding(0f, (bars + 8) * d, 0f, 16 * d)
@@ -145,7 +146,8 @@ internal class GraphOnCanvasTest : BackdropCanvas() {
         guest.move(to.x, to.y)
         rest()
         assertEquals("the page lies still under the finger", seen, now)
-        assertFalse(isSeen)
+        // another thread draws the longer axis
+        waitUntil(message = "the end of the axis out of sight") { settle(); !isSeen }
         guest.end(to.x, to.y, 0f, 0f, tap = false, cancelled = false)
         rest()
     }

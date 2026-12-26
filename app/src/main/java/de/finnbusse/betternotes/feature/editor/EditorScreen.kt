@@ -73,6 +73,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
@@ -230,6 +231,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
@@ -452,7 +454,7 @@ internal fun EditorScaffold(
         remember { controller.pages.orUntilThen(app.pages.observePages(docId)) { it.isNotEmpty() } }.collectAsStateWithLifecycle(controller.pages.value)
     }
     val pageIndex by key(controller) { controller.currentPageIndex.collectAsState() }
-    val zoom by key(controller) { controller.zoom.collectAsState() }
+    val zoom = key(controller) { controller.zoom.collectAsState() }
     val isDrawing by key(controller) { controller.isDrawing.collectAsState() }
     val toolState by key(controller) { controller.toolState.collectAsState() }
     val canUndo by key(controller) { controller.canUndo.collectAsState() }
@@ -920,8 +922,9 @@ internal fun EditorScaffold(
     var hasFocus by remember { mutableStateOf(false) }
     val screen = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
-    LaunchedEffect(hasFocus, textEditing, screen) {
-        if (!hasFocus && !textEditing) screen.withResumed { runCatching { focus.requestFocus() } }
+    // watched and not composed: whatever takes them away and is gone again would compose all of this twice
+    LaunchedEffect(textEditing, screen) {
+        if (!textEditing) snapshotFlow { hasFocus }.filter { !it }.collect { screen.withResumed { runCatching { focus.requestFocus() } } }
     }
     val imeVisible = WindowInsets.isImeVisible
     // A keyboard that has come for the search of a half that asks is there for that half ([searched]) until
@@ -1037,7 +1040,7 @@ internal fun EditorScaffold(
             bar = { noticeRoom.value },
         )
         val panelRoom = remember(pagePanel) { PanelPadding(PaddingValues(), pagePanel) }
-        val chromeRoom = remember(panelRoom, insets, formulaKeyboard, margin, density) { BesideKeyboard(panelRoom, insets, formulaKeyboard.covers, margin - ChromeDefaults.Gap, density) }
+        val beside = remember(panelRoom, insets, formulaKeyboard, margin, density) { BesideKeyboard(formulaKeyboard, insets, panelRoom, margin - ChromeDefaults.Gap, density) }
         canvas(Modifier.fillMaxSize(), pageRoom)
         if (split != null) {
             val barEnd = with(density) { (insets.calculateTopPadding() + margin + ChromeDefaults.PillHeight).toPx() }
@@ -1047,7 +1050,7 @@ internal fun EditorScaffold(
             LiftedTabLayer(split.lift)
         }
 
-        Box(Modifier.fillMaxSize().padding(chromeRoom).windowInsetsPadding(WindowInsets.safeDrawing)) {
+        Box(Modifier.fillMaxSize().padding(panelRoom).windowInsetsPadding(WindowInsets.safeDrawing)) {
             // Where the chrome goes on below the first row; also what a toolbar at a side has above it, as it has a pill below it.
             val topRow = margin + ChromeDefaults.PillHeight + ChromeDefaults.Gap
             val bottomRow = margin + ChromeDefaults.PillHeight
@@ -1066,11 +1069,11 @@ internal fun EditorScaffold(
 
             // Top row: document pill and actions pill, each from its corner.
             Row(
-                Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(margin).graphicsLayer { alpha = secondaryAlpha() },
+                Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(beside.room).padding(margin).graphicsLayer { alpha = secondaryAlpha() },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(Modifier.weight(1f)) {
-                    FloatingVisibility(chromeShown, origin = Alignment.TopStart) {
+                    FloatingVisibility(chromeShown, if (rtl) Modifier.along(beside) else Modifier, origin = Alignment.TopStart) {
                         DocumentPill(
                             title = title,
                             activeDocId = docId,
@@ -1097,11 +1100,12 @@ internal fun EditorScaffold(
                             narrow = narrow,
                             pair = split?.tabPair,
                             lift = lift?.takeIf { split.axis != null && (tabs.size > 1 || split.state.isSplit) },
+                            modifier = Modifier.onGloballyPositioned { chrome.tabsBounds = it.boundsInRoot() },
                         )
                     }
                 }
                 Spacer(Modifier.width(ChromeDefaults.Gap))
-                FloatingVisibility(chromeShown, origin = Alignment.TopEnd, state = actionsState) {
+                FloatingVisibility(chromeShown, if (rtl) Modifier else Modifier.along(beside), origin = Alignment.TopEnd, state = actionsState) {
                     ActionsPill(
                         canUndo = canUndo && !chrome.readMode,
                         canRedo = canRedo && !chrome.readMode,
@@ -1114,6 +1118,7 @@ internal fun EditorScaffold(
                         narrow = narrow,
                         overflowOpen = chrome.popover is ChromePopover.Overflow,
                         pagesOpen = pagePanelOpen,
+                        modifier = Modifier.onGloballyPositioned { chrome.actionsBounds = it.boundsInRoot() },
                     )
                 }
             }
@@ -1131,7 +1136,7 @@ internal fun EditorScaffold(
             )
             AudioBar(
                 audioDoc,
-                recordingPlace.modifier(topRow, margin).graphicsLayer { alpha = secondaryAlpha() },
+                Modifier.padding(beside.room).along(beside, HALF).then(recordingPlace.modifier(topRow, margin)).graphicsLayer { alpha = secondaryAlpha() },
                 visible = chromeShown,
                 title = audioTitle,
                 onHeight = { recording, px -> if (px > 0) barHeights[recording] = px },
@@ -1139,7 +1144,7 @@ internal fun EditorScaffold(
             FloatingVisibility(
                 chrome.findOpen && chromeShown,
                 // Below the audio bar when one is shown, so the two never overlap.
-                Modifier.align(Alignment.TopEnd).padding(top = topRow, start = margin, end = margin).below(pillRoom).padding(dockRoom.beside),
+                Modifier.align(Alignment.TopEnd).padding(beside.room).along(beside).padding(top = topRow, start = margin, end = margin).below(pillRoom).padding(dockRoom.beside),
                 origin = Alignment.TopEnd,
             ) {
                 FindPanel(
@@ -1156,7 +1161,13 @@ internal fun EditorScaffold(
             }
             FloatingVisibility(
                 notice != null,
-                Modifier.align(Alignment.TopCenter).padding(top = topRow).padding(horizontal = ChromeDefaults.Gap).offset { IntOffset(0, (noticeRoom.value + dockRoom.top).roundToPx()) },
+                Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(beside.room)
+                    .along(beside, HALF)
+                    .padding(top = topRow)
+                    .padding(horizontal = ChromeDefaults.Gap)
+                    .offset { IntOffset(0, (noticeRoom.value + dockRoom.top).roundToPx()) },
                 origin = Alignment.TopCenter,
             ) {
                 NoticePill(rememberLastNonNull(notice).orEmpty(), busy = true)
@@ -1232,7 +1243,7 @@ internal fun EditorScaffold(
                 PageIndicator(
                     pageIndex = pageIndex,
                     pageCount = pageCount,
-                    zoom = zoom,
+                    zoom = zoom::value,
                     infinite = infinite,
                     onClick = {
                         when {
@@ -1251,7 +1262,10 @@ internal fun EditorScaffold(
             val toolbarState = rememberFloatingState(toolbarShown)
             // For a keyboard it only fades: the two are nowhere near each other, and nothing else moves there.
             val fades = remember { BooleanArray(1) }
-            if (givesWay) fades[0] = true else if (toolbarState.isIdle && toolbarState.currentState) fades[0] = false
+            if (givesWay) fades[0] = true
+            LaunchedEffect(givesWay, toolbarState) {
+                if (!givesWay) snapshotFlow { toolbarState.isIdle && toolbarState.currentState }.first { it }.also { fades[0] = false }
+            }
             FloatingVisibility(
                 toolbarShown,
                 state = toolbarState,
@@ -1263,8 +1277,8 @@ internal fun EditorScaffold(
                     ToolbarAnchor.END -> Alignment.CenterEnd
                 },
             ) {
-                // Reading begins with the hand: the toolbar that goes still looks as it was used.
-                val tools = rememberLastNonNull(toolState.takeUnless { chrome.readMode || it.active == Tool.PAN }) ?: toolState
+                // Reading begins with the hand, and a graph gives back the pen: the toolbar that goes still looks as it was used.
+                val tools = rememberLastNonNull(toolState.takeUnless { !toolbarShown || chrome.readMode || it.active == Tool.PAN }) ?: toolState
                 val toolbarActions = ToolbarActions(
                     onToolTap = { tool -> pageTools.onToolTap(tool, toolState.active, controller::selectTool) },
                     onInsert = chrome::toggleInsert,
@@ -1321,7 +1335,12 @@ internal fun EditorScaffold(
             // Stylus hint, just above a bottom toolbar.
             FloatingVisibility(
                 chrome.stylusHint,
-                Modifier.align(Alignment.BottomCenter).above(formulaKeyboard, insets).padding(bottom = messageRoom + ChromeDefaults.Gap).padding(horizontal = ChromeDefaults.Gap),
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(beside.room)
+                    .along(beside, HALF)
+                    .above(formulaKeyboard, insets, rests = messageRoom + ChromeDefaults.Gap, clear = margin)
+                    .padding(horizontal = ChromeDefaults.Gap),
                 origin = Alignment.BottomCenter,
             ) {
                 NoticePill(
@@ -1339,7 +1358,7 @@ internal fun EditorScaffold(
                 if (shownSelection != null) {
                     ContextBarLayout(
                         rememberLastPlace { selection?.bounds?.translate(canvasOrigin()) },
-                        Modifier.windowInsetsPadding(formulaKeyboard.covers.only(WindowInsetsSides.Bottom)),
+                        Modifier.padding(beside.room).windowInsetsPadding(formulaKeyboard.covers.only(WindowInsetsSides.Bottom)),
                         topInset = { topRow - margin + topDock + pillRoom.value },
                         bottomInset = if (givesWay) 0.dp else bottomDock,
                         // The knob that turns the selection stands above it; the crop frame has none.
@@ -1391,7 +1410,7 @@ internal fun EditorScaffold(
                     } else {
                         ContextBarLayout(
                             rememberLastPlace { textEdit?.bounds?.translate(canvasOrigin()) },
-                            Modifier.windowInsetsPadding(formulaKeyboard.covers.only(WindowInsetsSides.Bottom)),
+                            Modifier.padding(beside.room).windowInsetsPadding(formulaKeyboard.covers.only(WindowInsetsSides.Bottom)),
                             topInset = { topRow - margin + topDock + pillRoom.value },
                             bottomInset = if (givesWay) 0.dp else bottomDock,
                         ) { bar() }
@@ -1402,14 +1421,14 @@ internal fun EditorScaffold(
             // Focus mode: only this small handle remains.
             FloatingVisibility(
                 chrome.focusMode && derived { actionsState.isGone },
-                Modifier.align(Alignment.TopEnd).padding(margin),
+                Modifier.align(Alignment.TopEnd).padding(beside.room).along(beside).padding(margin),
                 origin = Alignment.TopEnd,
                 state = handleState,
             ) {
                 FocusRestoreHandle({ chrome.focusMode = false }, recording = (audioState as? AudioState.Recording)?.let { !it.paused }, strength = { if (stepBack) 0.3f else 0.8f })
             }
 
-            BnSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).above(formulaKeyboard, insets).padding(bottom = if (givesWay) margin else messageRoom))
+            BnSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(beside.room).along(beside, HALF).above(formulaKeyboard, insets, rests = messageRoom, clear = margin))
         }
 
         // Page overview as a side panel on wide windows; the chrome above keeps clear of it.
@@ -1811,14 +1830,14 @@ private fun PanePageIndicator(
     val document by controller.document.collectAsState()
     val pages by controller.pages.collectAsState()
     val pageIndex by controller.currentPageIndex.collectAsState()
-    val zoom by controller.zoom.collectAsState()
+    val zoom = controller.zoom.collectAsState()
     val pageCount = derived { pages.size }
     if (pageCount == 0) return
     val infinite = derived { document?.type == DocumentType.WHITEBOARD || pages.getOrNull(pageIndex)?.isInfinite == true }
     PageIndicator(
         pageIndex = pageIndex,
         pageCount = pageCount,
-        zoom = zoom,
+        zoom = zoom::value,
         infinite = infinite,
         onClick = { onClick(infinite) },
         modifier = modifier,
@@ -1861,19 +1880,42 @@ private class ChromePadding(private val insets: PaddingValues, private val top: 
     override fun calculateBottomPadding(): Dp = insets.calculateBottomPadding() + ChromeDefaults.Margin
 }
 
-/** The [room] of the chrome, ended by a keyboard that stands at the right edge of the window: up to there its own margin may lie under it by [under]. */
+/**
+ * What of the chrome stays while the [keyboard] stands at the right edge of the window. It is laid out once
+ * beside that, and drawn where the edge of the keyboard leaves it just now ([along]). [insets] and [panel] are
+ * what the chrome keeps clear of anyway; its own margin may lie under the keyboard by [under].
+ */
 private class BesideKeyboard(
-    private val room: PaddingValues, private val insets: PaddingValues, private val covers: WindowInsets, private val under: Dp, private val density: Density,
-) : PaddingValues by room {
-    override fun calculateRightPadding(layoutDirection: LayoutDirection): Dp {
-        val keyboard = with(density) { covers.getRight(this, layoutDirection).toDp() }
-        return maxOf(room.calculateRightPadding(layoutDirection), keyboard - under - insets.calculateRightPadding(layoutDirection))
+    private val keyboard: FormulaKeyboardState, private val insets: PaddingValues, private val panel: PaddingValues, private val under: Dp, private val density: Density,
+) {
+    private fun roomFor(covered: Float): Float = with(density) {
+        val taken = insets.calculateRightPadding(LayoutDirection.Ltr) + panel.calculateRightPadding(LayoutDirection.Ltr) + under
+        (covered - taken.toPx()).coerceAtLeast(0f)
     }
+
+    /** Read only while laying out. */
+    val room: PaddingValues = object : PaddingValues {
+        override fun calculateLeftPadding(layoutDirection: LayoutDirection): Dp = 0.dp
+        override fun calculateTopPadding(): Dp = 0.dp
+        override fun calculateRightPadding(layoutDirection: LayoutDirection): Dp = with(density) { roomFor(keyboard.beside.toFloat()).toDp() }
+        override fun calculateBottomPadding(): Dp = 0.dp
+    }
+
+    /** So far to the right of its place in that room the edge of the keyboard is, px; read only while drawing. */
+    val shift: Float get() = roomFor(keyboard.beside.toFloat()) - roomFor(keyboard.edge.x)
 }
 
-/** Above the edge of the [keyboard], wherever that is just now: read only while drawing. [insets] is what the window has around its chrome. */
-private fun Modifier.above(keyboard: FormulaKeyboardState, insets: PaddingValues): Modifier =
-    graphicsLayer { translationY = -(keyboard.edge.y - insets.calculateBottomPadding().toPx()).coerceAtLeast(0f) }
+/** Goes with the edge of a keyboard at the side, by [part] of its way: something in the middle has [HALF] of it. */
+private fun Modifier.along(beside: BesideKeyboard, part: Float = 1f): Modifier = graphicsLayer { translationX = beside.shift * part }
+
+private const val HALF = .5f
+
+/**
+ * [rests] above the lower edge of the chrome, and [clear] above the [keyboard] where its edge is higher than that
+ * just now: read only while drawing. [insets] is what the window has around its chrome.
+ */
+private fun Modifier.above(keyboard: FormulaKeyboardState, insets: PaddingValues, rests: Dp, clear: Dp): Modifier =
+    graphicsLayer { translationY = -(keyboard.edge.y - insets.calculateBottomPadding().toPx() + (clear - rests).toPx()).coerceAtLeast(0f) }.padding(bottom = rests)
 
 /** Lower by [room], which is on its way: read only while laying out. */
 private fun Modifier.below(room: State<Dp>): Modifier = offset { IntOffset(0, room.value.roundToPx()) }
