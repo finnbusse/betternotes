@@ -452,6 +452,8 @@ internal class PlotGuest(
     private fun go() {
         phase = Phase.GONE
         drawer.close()
+        mask?.recycle()
+        mask = null
         canvas.redraw()
         onGone()
     }
@@ -655,6 +657,10 @@ internal class PlotGuest(
         return !room.isEmpty && isIn(left, top, right, bottom, 0f)
     }
 
+    /** What [touches] looks at. It stays for the next time: an eraser asks with every event. */
+    private var mask: Bitmap? = null
+    private val pixels by lazy { IntArray(MASK * MASK) }
+
     /**
      * Whether something of the graph that is seen lies on the line through the first [n] points of [xy]
      * (page, pt), at most [radius] beside it; with [isArea] also inside of that line. Something is about
@@ -672,15 +678,13 @@ internal class PlotGuest(
         if (painter.axes == null) return true
         // as a small picture: whatever it is made of, and where it stands on its way, is where it is drawn
         val scale = MASK / max(there.width(), there.height())
-        val picture = Bitmap.createBitmap(MASK, MASK, Bitmap.Config.ARGB_8888)
+        val picture = mask?.also { it.eraseColor(0) } ?: Bitmap.createBitmap(MASK, MASK, Bitmap.Config.ARGB_8888).also { mask = it }
         val canvas = Canvas(picture)
         canvas.scale(scale, scale)
         canvas.translate(-there.left, -there.top)
         sliders.draw(canvas, this.canvas.ground, 1f)
         painter.draw(canvas, this.canvas.ground, glide.curves, 1f, exact, 0f)
-        val pixels = IntArray(MASK * MASK)
         picture.getPixels(pixels, 0, MASK, 0, 0, MASK, MASK)
-        picture.recycle()
         for (i in pixels.indices) {
             if (pixels[i] ushr 24 < SEEN) continue
             val x = there.left + (i % MASK + 0.5f) / scale

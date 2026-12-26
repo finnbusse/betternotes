@@ -11,6 +11,7 @@ import de.finnbusse.betternotes.feature.editor.canvas.PrintedGrid
 import de.finnbusse.betternotes.feature.editor.canvas.Tick
 import de.finnbusse.betternotes.feature.editor.canvas.warmUpNativeGraphics
 import de.finnbusse.betternotes.feature.editor.chrome.MeasurePillState
+import java.lang.management.ManagementFactory
 import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -383,5 +384,31 @@ class PlotTouchTest {
         other.sync()
         page.frames(guests)
         assertEquals(listOf("1"), letters("slider"))
+    }
+
+    // -------------------------------------------------------------------- an eraser near it
+
+    /** An eraser asks with every event as long as it has not met the graph. */
+    @Test
+    fun anEraserLearnsWhatItTouchesAndLeavesNoGarbageBehind() {
+        val session = testSession(range = GraphRange(-3, 3, -3, 3)).press("x² + 1")
+        val g = guest(session)
+        fun touches(x: Float, y: Float) = g.touches(floatArrayOf(session.originX + x * CM, session.originY - y * CM), 1, 4f)
+        val threads = ManagementFactory.getThreadMXBean() as com.sun.management.ThreadMXBean
+        val me = Thread.currentThread().id
+        repeat(3) {
+            assertTrue("the curve", touches(1f, 2f))
+            assertFalse("between curve and axis", touches(-2f, 2f))
+        }
+        val from = threads.getThreadAllocatedBytes(me)
+        repeat(200) { touches(-2f, 2f) }
+        val bytes = (threads.getThreadAllocatedBytes(me) - from) / 200
+        assertTrue("$bytes bytes for each", bytes < 8_000)
+        // it is where it is drawn, also when it has just been carried
+        session.moveOrigin(session.originX + 60f, session.originY)
+        g.sync()
+        page.wait(guests, 1_000)
+        assertTrue("the curve elsewhere", touches(1f, 2f))
+        assertFalse(touches(-2f, 2f))
     }
 }
