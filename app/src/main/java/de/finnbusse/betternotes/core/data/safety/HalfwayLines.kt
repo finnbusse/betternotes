@@ -15,7 +15,7 @@ import kotlinx.coroutines.withContext
 /**
  * Lines that were on their way to another page when an earlier process ended ([ArrivalNotes]). As
  * long as one is still on the page it comes from, it has not moved: what the other page has of it is
- * a copy, and goes. A page that has nothing else goes with it.
+ * a copy, and goes. A page that was made for them and has nothing else goes with it.
  *
  * Nothing is taken from one page that is not on the disk on the other.
  */
@@ -48,10 +48,10 @@ internal class HalfwayLines(
             when {
                 times.isEmpty() -> Left.AS_IT_IS
                 !store.flush(from.pageId) -> Left.UNKNOWN
-                else -> store.withPage(note.document, to) { takeBack(it, times, note.others.toSet()) }
+                else -> store.withPage(note.document, to) { takeBack(it, times, note) }
             }
         }
-        // there was never anything on it but copies: that is nothing for the trash
+        // it was made for the copies, and there was never anything else on it: that is nothing for the trash
         if (left == Left.NOTHING) trash.deleteForever(pages.deletePages(note.document, listOf(to)).items.filter { it.folder != null })
         return left != Left.UNKNOWN && store.flush(to)
     }
@@ -59,14 +59,15 @@ internal class HalfwayLines(
     /** What there is on the page the lines were on their way to. */
     private enum class Left { AS_IT_IS, NOTHING, UNKNOWN }
 
-    /** Takes from [page] what was written at one of [times], except for the [others]: a duplicate has the time of what it was made from. */
-    private fun takeBack(page: EnginePage, times: Set<Long>, others: Set<Long>): Left {
+    /** Takes from [page] what was written at one of [times], except for the others in [note]: a duplicate has the time of what it was made from. */
+    private fun takeBack(page: EnginePage, times: Set<Long>, note: ArrivalNotes.Note): Left {
+        val others = note.others.toSet()
         val copies = NativeEngine.elementIds(page.handle).filter { it !in others && NativeEngine.elementTime(page.handle, it) in times }
         if (copies.isNotEmpty()) {
             NativeEngine.spreadApply(page.handle, LongArray(0), 0f, copies.toLongArray(), FloatArray(4))
             store.markChanged(page)
         }
-        return if (NativeEngine.pageElementCount(page.handle, NativeEngine.KIND_ALL) == 0) Left.NOTHING else Left.AS_IT_IS
+        return if (!note.stays && NativeEngine.pageElementCount(page.handle, NativeEngine.KIND_ALL) == 0) Left.NOTHING else Left.AS_IT_IS
     }
 
     private companion object {

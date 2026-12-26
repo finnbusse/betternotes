@@ -553,6 +553,171 @@ class RoomCommitTest {
         assertEquals(order().indexOf(pdf.id) + 1, order().indexOf(new.id))
     }
 
+    // ---------------------------------------------------------------- what was selected goes to a page that is there
+
+    /** Rows 20 and 21 go to the next page: a little to the right, and higher. */
+    private val way = floatArrayOf(1f, 0f, 0f, 1f, 30f, -40f)
+    private val going get() = ids(20, 21)
+
+    private fun move(target: EnginePage, moved: (RoomStep) -> Unit = {}): Pair<RoomResult, RoomStep?> = runBlocking {
+        var step: RoomStep? = null
+        val result = commit.move(source, target, going, way) {
+            step = it
+            moved(it)
+        }
+        assertEquals(result == RoomResult.DONE, step != null)
+        result to step
+    }
+
+    /** What the disk has of the elements [of] the page they are on, and of their copies on the next one, whatever was there [before]. */
+    private fun assertSomewhere(message: String, before: Int) {
+        val here = onDisk(sourceId)
+        val there = onDisk(nextId) - before
+        assertTrue("$message: $here and $there", here == everything && there in listOf(0, count(20, 21)) || here == everything - count(20, 21) && there == count(20, 21))
+    }
+
+    @Test
+    fun whatIsPulledToAnotherPageLiesThereAndComesBack() {
+        val next = open(nextId)
+        line(next, 700f)
+        val before = picture(source)
+        val (own, from) = picture(next) to bounds(source, going)
+        val times = going.map { NativeEngine.elementTime(source.handle, it) }
+        val (result, step) = move(next)
+        assertEquals(RoomResult.DONE, result)
+        assertEquals("what the canvas is told", listOf("copied", "target", "source"), pages.said)
+        assertEquals(everything - count(20, 21), count(source))
+        assertEquals(1 + count(20, 21), count(next))
+        assertArrayEquals(floatArrayOf(from[0] + 30f, from[1] - 40f, from[2] + 30f, from[3] - 40f), bounds(next, step!!.copies), 0.05f)
+        assertEquals("they were written when they were", times, step.copies.map { NativeEngine.elementTime(next.handle, it) })
+        assertEquals("on the disk", everything - count(20, 21) to 1 + count(20, 21), onDisk(sourceId) to onDisk(nextId))
+        assertTrue("nothing is on its way", app.files.arrivals.read().isEmpty())
+        val (after, there) = picture(source) to picture(next)
+        repeat(2) {
+            assertTrue(runBlocking { commit.undo(step) })
+            assertEquals(before to own, picture(source) to picture(next))
+            assertEquals(RoomResult.DONE, runBlocking { commit.redo(step) })
+            assertEquals(after to there, picture(source) to picture(next))
+        }
+        assertEquals(listOf(sourceId, nextId), order())
+        assertTrue(app.integrity.pending.value.isEmpty())
+    }
+
+    /** It was not made for them, and may be a page somebody has just added. */
+    @Test
+    fun anEmptyPageTheyWerePulledToStaysWithoutThem() {
+        val next = open(nextId)
+        val step = move(next).second!!
+        assertTrue(runBlocking { commit.undo(step) })
+        assertEquals(everything to 0, count(source) to count(next))
+        assertEquals(listOf(sourceId, nextId), order())
+        assertEquals(RoomResult.DONE, runBlocking { commit.redo(step) })
+        assertTrue(runBlocking { commit.undo(step) })
+        runBlocking { repository.deletePages(docId, listOf(nextId)) }
+        assertFalse(commit.isAtHand(step))
+        val result = runBlocking {
+            commit.find(step)
+            commit.redo(step)
+        }
+        assertEquals("the page is gone, and no other one comes for them", RoomResult.OVER, result)
+        assertEquals(listOf(sourceId), order())
+        assertEquals(everything, count(source))
+    }
+
+    @Test
+    fun whateverCannotBeWrittenLeavesBothPagesAsTheyWere() {
+        val next = open(nextId)
+        line(next, 700f)
+        assertTrue(runBlocking { store.flush(nextId) })
+        val before = picture(source) to picture(next)
+        for (full in listOf<(Long) -> Boolean>({ it == next.handle }, { true })) {
+            disk.full = full
+            disk.noLogs = true
+            assertEquals(RoomResult.NOT_WRITTEN, move(next).first)
+            disk.full = { false }
+            disk.noLogs = false
+            assertEquals(before, picture(source) to picture(next))
+            assertEquals(listOf(sourceId, nextId), order())
+            runBlocking { commit.settle() }
+            assertTrue("nothing is on its way", app.files.arrivals.read().isEmpty())
+            assertEquals(everything to 1, onDisk(sourceId) to onDisk(nextId))
+        }
+        assertEquals("and then it works", RoomResult.DONE, move(next).first)
+    }
+
+    @Test
+    fun whatIsPulledIsAlwaysOnOneOfThePagesWhenTheAppEnds() {
+        val next = open(nextId)
+        line(next, 700f)
+        assertTrue(runBlocking { store.flush(nextId) })
+        for (stage in RoomStage.entries.filter { it > RoomStage.PAGE_ADDED }) {
+            commit.fault = { if (it == stage) throw PowerCut() }
+            assertThrows(PowerCut::class.java) { move(next) }
+            commit.fault = null
+            assertSomewhere("$stage", before = 1)
+            assertTrue("$stage: the next start knows of it", app.files.arrivals.read().getValue(nextId).let { it.stays && it.from == sourceId && it.others.size == 1 })
+            runBlocking { store.awaitMoved() }
+            assertSomewhere("$stage, a moment later", before = 1)
+            if (stage < RoomStage.SOURCE_CHANGED) assertEquals("$stage: nothing has left", everything, onDisk(sourceId))
+            runBlocking {
+                if (stage == RoomStage.SOURCE_CHANGED) assertTrue(NativeEngine.undo(source.handle, FloatArray(4)))
+                assertTrue(NativeEngine.undo(next.handle, FloatArray(4)))
+                listOf(source, next).forEach(store::markChanged)
+                assertTrue(store.flush(sourceId) && store.flush(nextId))
+                app.files.arrivals.settled(nextId)
+            }
+            assertEquals(everything to 1, count(source) to count(next))
+        }
+    }
+
+    /** There, back and there again: what the disk has before and after every single write. */
+    @Test
+    fun noWriteLeavesThemOnNeitherPage() {
+        val next = open(nextId)
+        line(next, 700f)
+        assertTrue(runBlocking { store.flush(nextId) })
+        var writes = 0
+        val look = { _: Long -> writes++; assertSomewhere("write $writes", before = 1) }
+        disk.saving = look
+        disk.logging = look
+        disk.written = look
+        val step = move(next).second!!
+        val once = writes
+        assertTrue("$once writes", once > 3)
+        assertTrue(runBlocking { commit.undo(step) })
+        assertEquals(RoomResult.DONE, runBlocking { commit.redo(step) })
+        runBlocking { store.awaitMoved() }
+        assertTrue(writes > 2 * once)
+        disk.saving = {}
+        disk.logging = {}
+        disk.written = {}
+    }
+
+    /** The eraser takes one of them on its page while the other page is written; and the pen writes on that one. */
+    @Test
+    fun bothPagesCanBeUsedMeanwhile() {
+        val next = open(nextId)
+        for (at in listOf(RoomStage.COPIED, RoomStage.TARGET_SAVED)) {
+            commit.fault = {
+                if (it == at) {
+                    assertTrue(NativeEngine.spreadApply(source.handle, LongArray(0), 0f, longArrayOf(going[0]), FloatArray(4)))
+                    store.markChanged(source)
+                    line(next, 700f)
+                }
+            }
+            val step = move(next).second!!
+            commit.fault = null
+            assertEquals("$at", everything - count(20, 21), count(source))
+            assertEquals("$at", count(20, 21) - 1 + 1, count(next))
+            assertTrue(runBlocking { commit.undo(step) })
+            assertEquals("$at: what was erased stays erased", everything - 1, count(source))
+            assertEquals("$at: what was written there stays", 1, count(next))
+            assertTrue(NativeEngine.undo(source.handle, FloatArray(4)))
+            assertTrue(NativeEngine.spreadApply(next.handle, LongArray(0), 0f, NativeEngine.elementIds(next.handle), FloatArray(4)))
+            assertEquals(everything to 0, count(source) to count(next))
+        }
+    }
+
     private class PowerCut : Error()
 
     private companion object {
@@ -565,17 +730,22 @@ class RoomCommitTest {
         @Volatile var closed = false
         @Volatile var noLogs = false
         @Volatile var saving: (Long) -> Unit = {}
+        @Volatile var logging: (Long) -> Unit = {}
+        @Volatile var written: (Long) -> Unit = {}
 
         override fun open(path: String): Long = if (closed) throw IOException("cannot be read") else NativeEngine.pageOpen(path)
         override fun close(handle: Long) = NativeEngine.pageClose(handle)
         override fun save(handle: Long): Boolean {
             saving(handle)
-            return if (full(handle)) throw IllegalStateException("no space left") else NativeEngine.pageSave(handle)
+            return if (full(handle)) throw IllegalStateException("no space left") else NativeEngine.pageSave(handle).also { written(handle) }
         }
         override fun isDirty(handle: Long): Boolean = NativeEngine.pageIsDirty(handle)
         override fun health(handle: Long): Int = NativeEngine.pageHealth(handle)
         override fun resetDamaged(handle: Long): Boolean = NativeEngine.pageResetDamaged(handle)
-        override fun log(handle: Long, sync: Boolean) = if (noLogs) throw IllegalStateException("no space left") else NativeEngine.pageLog(handle, sync)
+        override fun log(handle: Long, sync: Boolean) = if (noLogs) throw IllegalStateException("no space left") else {
+            logging(handle)
+            NativeEngine.pageLog(handle, sync).also { written(handle) }
+        }
         override fun draft(handle: Long, id: Long, payload: String?, height: Float) = NativeEngine.pageDraft(handle, id, payload, height)
         override fun recovery(handle: Long): Int = NativeEngine.pageRecovery(handle)
         override fun moveBegin(handle: Long) = NativeEngine.pageMoveBegin(handle)
