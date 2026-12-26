@@ -339,6 +339,8 @@ class GestureClassifier(private val listener: GestureListener, private val prese
                 maxFingers = maxOf(maxFingers, fingerCount())
                 startBaseline()
             }
+            // what draws unless it holds something is a stroke by now: the hand that comes down beside it means nothing
+            State.UNDECIDED if drawsOtherwise && timeMs - gestureStart >= fingerDrawTakeoverMs -> ignored[id] = true
             State.CLAIMED, State.UNDECIDED -> when (listener.onClaimPair(px[primaryId], py[primaryId], x, y)) {
                 ClaimPair.HELD -> {
                     secondId = id

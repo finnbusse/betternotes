@@ -334,6 +334,42 @@ internal class KnobPullTouchTest : KnobPage() {
     }
 
     @Test
+    fun aLetterWrittenWithAFingerIsThereWhateverItIsWrittenOnAndHoweverTheHandComesDown() {
+        open()
+        h.configure({ it.copy(fingerDrawing = true, stylusSeen = false) })
+        rest()
+        val k = knob()
+        val places = mapOf("paper" to (100f to 500f), "the knob" to (k.x to k.y - 4f), "the value" to k.box!!.center.let { it.x to it.y })
+        val top = h.controller.viewport.ty
+        for ((name, at) in places) for ((from, until) in listOf(17 to 19, 17 to 20, 18 to 30)) {
+            // whatever is taken for two taps with two fingers takes this one back
+            h.stroke(trace(60f, 400f, 200f, 400f), kind = PointerKind.FINGER)
+            h.advance(9000)
+            rest()
+            val n = h.count(NativeEngine.KIND_STROKE)
+            val (x, y) = h.sx(at.first) to h.sy(at.second)
+            h.press(x, y)
+            for (i in 1..20) {
+                val w = i / 20f * 2 * Math.PI.toFloat()
+                h.slide(x + 5 * dp * kotlin.math.sin(w), y + 5 * dp * (1 - kotlin.math.cos(w)))
+                frame(16)
+                if (i == from) h.press(x + 150 * dp, y + 160 * dp, id = 1)
+                if (i == until) h.lift(1)
+            }
+            h.lift(0)
+            if (until > 20) { frame(16); h.lift(1) }
+            h.idle()
+            frame(600)
+            rest()
+            val message = "on $name, the hand from $from to $until"
+            assertEquals(message, n + 1, h.count(NativeEngine.KIND_STROKE))
+            assertFalse(message, h.controller.canRedo.value)
+            assertEquals("$message: the page lies still", top, h.controller.viewport.ty, 0f)
+        }
+        assertEquals(1.5f, value(), 0f)
+    }
+
+    @Test
     fun whereFingersDrawFourteenDpDecide() {
         open()
         h.configure({ it.copy(fingerDrawing = true) })
