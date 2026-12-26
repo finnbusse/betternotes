@@ -6,6 +6,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import de.finnbusse.betternotes.core.model.DocumentType
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -90,6 +91,23 @@ class KeptPanelTest : PageFlightTestBase(motion = 1f) {
         assertTrue("beside it", pageAt()!!.second < panel()!!.left)
     }
 
+    /** What is written first on a whiteboard goes around its middle, and that is not under the panel. */
+    @Test
+    fun aNewWhiteboardHasItsMiddleBesideThePanel() {
+        open()
+        runBlocking {
+            app.settings.update { it.copy(pagePanelOpen = true, pagePanelExpanded = true) }
+            app.library.createDocument(DocumentType.WHITEBOARD, BOARD)
+        }
+        settleUntil("its card") { shown(BOARD) }
+        openEditor(BOARD)
+        val c = host()!!.controller
+        val panel = checkNotNull(compose.onAllNodesWithContentDescription("Als Leiste anzeigen").fetchSemanticsNodes().firstOrNull()) { "the panel is wide" }
+        val middle = c.viewport.tx
+        assertEquals("in the middle of what is free", c.viewport.focusX, middle, 1f)
+        assertTrue("$middle", middle < panel.boundsInRoot.left - c.viewport.padRight / 2f)
+    }
+
     @Test
     fun aFoldedToolbarIsUnfoldedTheNextTime() {
         open()
@@ -151,5 +169,9 @@ class KeptPanelTest : PageFlightTestBase(motion = 1f) {
         settle()
         assertNotNull("as a sheet", panel())
         assertTrue(kept)
+    }
+
+    private companion object {
+        const val BOARD = "Ideen"
     }
 }

@@ -587,7 +587,7 @@ class CanvasEditorController internal constructor(
                 vp.place(s, l.left(state.p) + state.x, l.top(state.p) + state.y, vp.focusX, if (state.m) vp.height / 2f else vp.focusY)
                 vp.stayWithin(state.t?.times(density))
             }
-            l.infinite -> vp.place(vp.baseScale, 0f, 0f, vp.width / 2f, vp.height / 3f)
+            l.infinite -> vp.place(vp.baseScale, 0f, 0f, vp.focusX, vp.height / 3f)
             else -> {
                 vp.pageTarget(doc.lastPageIndex.coerceIn(0, l.count - 1), target)
                 vp.place(target[0], target[1], target[2], vp.focusX, vp.focusY)
