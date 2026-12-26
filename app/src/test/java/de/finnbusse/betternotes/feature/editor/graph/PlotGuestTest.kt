@@ -141,6 +141,52 @@ class PlotGuestTest {
     }
 
     @Test
+    fun numbersStayWhileAnAxisIsPulledAndGiveWayWhenTheHandleRests() {
+        val session = testSession().press("x² − 3")
+        val g = guest(session)
+        val at = session.handle(AxisEnd.RIGHT)
+        g.take(at)
+        g.move(at.first + TICK * page.scale, at.second)
+        page.wait(guests, 100)
+        assertTrue("not yet: ${engine.asked.last()}", "\nwithin " in engine.asked.last { "\naxes" in it })
+        engine.asked.clear()
+        page.wait(guests, 100)
+        assertFalse("where they belong on the longer axis", "\nwithin " in engine.asked.single { "\naxes" in it })
+        val longer = PlotArea.of(session.originX, session.originY, session.tickX, session.tickY, session.range).right
+        g.move(at.first + 2 * TICK * page.scale, at.second)
+        val within = engine.asked.last { "\naxes" in it }.lines().first { it.startsWith("within ") }.split(' ')
+        assertEquals("and there they stay from now on", longer, within[3].toFloat(), 0.01f)
+        g.letGo()
+        assertFalse("\nwithin " in engine.asked.last { "\naxes" in it })
+    }
+
+    @Test
+    fun numbersStayWhileOneIsPulledInALine() {
+        val session = testSession().press("x² − 3")
+        val g = guest(session)
+        val line = session.lines.first()
+        session.grab(session.gripAt(line, line.typed!!.signs.lastIndex)!!)
+        engine.asked.clear()
+        val looked = engine.looked
+        for (i in 1..12) {
+            assertTrue(session.pull(i))
+            g.sync()
+            page.frames(guests, 64)
+        }
+        assertEquals("the axes stand still", emptyList<String>(), engine.asked.filter { "\naxes" in it })
+        assertTrue("and the curve goes along", engine.asked.size > 12)
+        page.wait(guests, 200)
+        assertEquals("they give way when it rests", 1, engine.asked.count { "\naxes" in it })
+        page.wait(guests, 2_000)
+        assertFalse(page.frameAsked)
+        session.letGo()
+        g.sync()
+        page.wait(guests, 200)
+        assertEquals("letting go changes nothing", 1, engine.asked.count { "\naxes" in it })
+        assertEquals("and a finger can find the places of the curve", looked + 1, engine.looked)
+    }
+
+    @Test
     fun anAxisEndsEightMillimetresBeforeTheEdgeOfThePage() {
         val session = testSession()
         val g = guest(session)

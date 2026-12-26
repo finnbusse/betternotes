@@ -118,9 +118,18 @@ internal class TestPlotCanvas(
 internal class CountingOutlines : PlotOutlines by PlotOutlines.Native {
     val asked = ArrayList<String>()
 
+    /** How often it has looked for the places of a curve. */
+    var looked = 0
+        private set
+
     override fun preview(spec: String): ByteArray {
         asked += spec
         return PlotOutlines.Native.preview(spec)
+    }
+
+    override fun places(question: PlacesQuestion): CurvePlaces {
+        looked++
+        return PlotOutlines.Native.places(question)
     }
 
     /** The terms of the curves that were drawn since the last call. */

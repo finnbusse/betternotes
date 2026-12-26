@@ -472,6 +472,8 @@ engine but drawn by Kotlin; payload formats are in `core/model/ElementPayloads.k
   `PlotDrawer` has the engine make a `PlotPicture` of every step beside the main thread, only the newest
   one when it falls behind, and `PlotPainter` draws that into the overlay without allocating. So nothing
   of it is ever composed, and a term that takes long makes the curve take larger steps, not the pen late.
+  While something is pulled, on the page or in a line, the numbers of the axes stay where they are; when that has
+  rested for 120 ms they give way to the curves once.
 - **Ink is the only file of a graph.** A tap on a finished curve, "Graph ändern" of a selection and a tap on the
   value of a slider read it back (`FinishedGraphs`, `NativeEngine.plotAt` into `GraphInk`): functions, colours, units, letters,
   sliders, crosses, and what has been rubbed out of it (`InkLeft`), which goes back as it was unless that curve or
