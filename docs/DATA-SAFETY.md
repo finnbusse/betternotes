@@ -1589,6 +1589,14 @@ What it does not try: a power cut here takes back names, not the content of file
 app syncs those before it relies on them; damaged page files; the pen, which has its own random tests in
 the engine (section 14); the copy on this tablet and the server (sections 13 and 17).
 
+The pen, the eraser, graphs, sliders, making room and selections have `LongDaysTest` in `…/feature/editor/graph/`:
+40 steps at random in one and two windows on one notebook, on a new one and on the libraries of 1.0 and 1.2.3, taken back
+and brought back step by step against what was there, with the app closed or ended in between. `MeanwhileTest`
+beside it has one half in the middle of something (a held slider, an open graph, lines that go to a new
+page, a text) while something happens to its page: deleted, moved, given another paper, written on in the other
+half. What was on the page is there afterwards, once, in the app, after its end and in a backup. Only a text that is
+still open while a backup is made is in that as it was before; leaving the app finishes it.
+
 ### When the app starts
 
 `BetterNotesApp` and `LibrarySafety`: finish or take back an interrupted restore; copy the database

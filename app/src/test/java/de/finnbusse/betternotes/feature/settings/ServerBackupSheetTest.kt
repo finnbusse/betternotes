@@ -99,9 +99,10 @@ class ServerBackupSheetTest : ServerBackupTestBase() {
     fun onlyTheBackupTriesAgainByItself() {
         var status = ""
         var line = ""
+        val failed = ServerBackupStatus(config = backup.status.value.config, problem = ServerProblem.NO_CONNECTION)
         compose.setContent {
             TestApp(app) {
-                status = serverBackupStatus(ServerBackupStatus(config = backup.status.value.config, problem = ServerProblem.NO_CONNECTION))
+                status = serverBackupStatus(failed)
                 line = stringResource(problemText(ServerProblem.NO_CONNECTION))
             }
         }
