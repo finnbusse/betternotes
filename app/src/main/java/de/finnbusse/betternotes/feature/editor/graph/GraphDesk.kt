@@ -28,7 +28,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  *
  * [GraphOnCanvas] says what happens around it: [stageIs] when the keyboard has come and each time
  * another part of the canvas is free, [changed] when the graph takes another part of the page,
- * [closed] when the keyboard is gone.
+ * [closed] when the keyboard goes.
  */
 internal class GraphDesk(private val c: CanvasEditorController, val graphs: GraphBuilder) {
     private var glide: PageGlide? = null
@@ -315,19 +315,32 @@ internal class GraphDesk(private val c: CanvasEditorController, val graphs: Grap
 
     /** A graph on the page [pageId] is about to be shown, perhaps while the keyboard is there for another one: it is looked after as if that had just come. */
     private fun showOther(pageId: String) {
-        val glide = glide
-        if (glide?.pageId != pageId) this.glide = null else if (glide.isMoved) glide.beginHere()
+        // one that waits to go back has not done so: the page is where it is wanted
+        val glide = glide ?: waitingToGo()
+        if (glide?.pageId != pageId) this.glide = null else this.glide = glide.also { if (it.isMoved) it.beginHere() }
         forget()
         c.makeRoom.close(atOnce = true)
     }
 
-    /** The keyboard is gone. The page glides back to where it was, unless somebody has moved it. */
-    fun closed(animate: Boolean) {
-        val glide = glide
+    /** The page is to go back, but waits for the keyboard or for a hand that holds it. */
+    private fun waitingToGo(): PageGlide? = last?.takeIf { waiting?.isActive == true && stage == null }
+
+    /**
+     * The keyboard goes. The page glides back to where it was, unless somebody has moved it: it waits until
+     * the keyboard [goes], so that the two set off in the same frame.
+     */
+    fun closed(animate: Boolean, goes: suspend () -> Unit = {}) {
+        val glide = glide ?: waitingToGo()
         this.glide = null
-        last = glide
         forget()
-        if (glide != null) if (animate) whenStill { glide.back(animate = true) } else glide.back(animate = false)
+        last = glide
+        if (glide != null) {
+            if (!animate) glide.back(animate = false) else waiting = c.scope.launch {
+                withTimeoutOrNull(GOES_MS) { goes() }
+                while (c.input.needsStillPage) delay(SETTLE_MS)
+                glide.back(animate = true)
+            }
+        }
         c.makeRoom.reposition()
     }
 
@@ -356,6 +369,9 @@ internal class GraphDesk(private val c: CanvasEditorController, val graphs: Grap
 
         /** In so long a window that is turned or unfolded has its new shape, with all that is in it. */
         private const val TURN_MS = 250L
+
+        /** A keyboard that is not seen to go, because its whole window does, is waited for no longer than this. */
+        private const val GOES_MS = 100L
 
         /** So long a graph waits for its page. */
         private const val PAGE_MS = 1_000L

@@ -4,6 +4,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.unit.Density
@@ -11,6 +13,7 @@ import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 
 /**
  * What lies over the window while a graph is being built: from it the page learns what of the canvas is
@@ -23,6 +26,7 @@ import kotlinx.coroutines.flow.filterNotNull
  * @param bars upper and lower edge of the pills at the top
  * @param keyboard what the formula keyboard covers of the window, at the right and at the bottom
  * @param pageWidth of the page of the graph, 0 for a board
+ * @param isUp the keyboard has begun to come, and not to go again
  */
  * @param tabs where the two pills at the top stand
 @Stable
@@ -35,6 +39,7 @@ internal class GraphRoom(
     private val bars: () -> ClosedFloatingPointRange<Float>,
     private val keyboard: () -> IntSize,
     private val pageWidth: () -> Float,
+    private val isUp: () -> Boolean,
 ) {
     val size: IntSize get() = window()
     private val tabs: () -> List<Rect>,
@@ -62,6 +67,7 @@ internal class GraphRoom(
 
     /** What is free of the canvas beside the keyboard, in dp of it; null while there is no keyboard, and until it sets off. */
     fun stage(): PlotStage? {
+        if (!isUp()) return null
         val on = canvas() ?: return null
         val covers = keyboard()
         if (covers.width == 0 && covers.height == 0) return null
@@ -96,8 +102,9 @@ internal fun GraphOnCanvas(desk: GraphDesk, session: GraphSession?, room: GraphR
         desk.gaps = room::gaps
             .filterNotNull().distinctUntilChanged().drop(1).collect { desk.changed() }
     }
+    val here by rememberUpdatedState(room)
     DisposableEffect(desk, session) {
         // the page belongs to the next graph already when there is one
-        onDispose { if (session != null && desk.graphs.session.let { it == null || it === session }) desk.closed(animate = true) }
+        onDispose { if (session != null && desk.graphs.session.let { it == null || it === session }) desk.closed(animate = true, goes = here::untilItGoes) }
     }
 }

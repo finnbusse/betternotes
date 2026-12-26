@@ -68,6 +68,7 @@ internal class GraphOnCanvasTest : BackdropCanvas() {
             bars = { (bars - 56) * d..bars * d },
             tabs = { emptyList() },
             keyboard = { IntSize(keyboard.covers.getRight(density, LayoutDirection.Ltr), keyboard.covers.getBottom(density)) },
+            isUp = { keyboard.isUp },
             pageWidth = { h.slot().clipW },
         )
         c.setContentPadding(0f, (bars + 8) * d, 0f, 16 * d)

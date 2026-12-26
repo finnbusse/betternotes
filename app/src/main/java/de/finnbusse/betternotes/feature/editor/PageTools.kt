@@ -187,6 +187,7 @@ internal class PageTools(
             }
                     tabs = { listOf(chrome.tabsBounds, chrome.actionsBounds) },
         }
+                    isUp = { keyboard.isUp },
     }
 
     private companion object {
