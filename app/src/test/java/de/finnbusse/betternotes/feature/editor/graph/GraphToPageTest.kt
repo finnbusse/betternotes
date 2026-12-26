@@ -89,6 +89,10 @@ internal class GraphToPageTest : KnobPage() {
         arrivedBack()
         assertEquals(listOf("ab", ""), pullable())
         assertArrayEquals("one undo brings all of it back", before, bytes())
+        h.controller.redo()
+        arrivedBack()
+        assertEquals("and redo takes all of it there again", listOf("", "ab"), pullable())
+        assertEquals(0, NativeEngine.pageElementCount(h.handle, NativeEngine.KIND_ALL))
     }
 
     /** The sliders alone are ordinary ink on another page, as when room is made between them; undo makes them sliders again. */
