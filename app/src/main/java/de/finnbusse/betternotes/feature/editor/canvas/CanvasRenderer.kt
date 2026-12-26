@@ -357,6 +357,16 @@ internal class CanvasRenderer(private val c: CanvasEditorController) {
         return true
     }
 
+    /** Adds the tiles to [out] that one sees on [area] (page pt, cut to the view) and that are drawn again next, because they are out of date or not there. */
+    fun outOfDate(ps: PageSlot, area: RectF, out: MutableCollection<Long>) {
+        if (ps.engine == null || c.makeRoom.hides(ps) || !cutToView(ps, area)) return
+        TileGrid.range(renderLevel, area.left, area.top, area.right, area.bottom, ps.clipW, ps.clipH, range)
+        for (row in range[1]..range[3]) for (col in range[0]..range[2]) for (layer in TileGrid.LAYER_INK..TileGrid.LAYER_HIGHLIGHT) {
+            val key = TileGrid.key(ps.slot, layer, renderLevel, col, row)
+            if (c.tiles.get(key)?.run { ready && !stale } != true) out += key
+        }
+    }
+
     /** Asks for the tiles of [level] on [area] (page pt) that lack the [revision] of the page, after those one can see. */
     fun requestTiles(ps: PageSlot, layer: Int, level: Int, area: RectF, revision: Long) {
         val tiles = c.tiles

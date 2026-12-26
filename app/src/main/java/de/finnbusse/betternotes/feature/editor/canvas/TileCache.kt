@@ -55,6 +55,55 @@ class Tile(val key: Long) {
 /** A rendered [bitmap] and what it was rendered from: the state [view] of the page (`NativeEngine.updateTile`), drawn with [flags] over [backdrop]. */
 class TileBase(val bitmap: Bitmap, val view: Long, val flags: Int, val backdrop: ByteBuffer?)
 
+/**
+ * Tiles that change in one frame, of one canvas or of both halves: ink has gone from one page to
+ * another, and every frame shows it on one of them, however long it takes to draw it there. What has
+ * not come after [PATIENCE_MS] is not waited for. Main thread.
+ */
+internal class TilesAtOnce(private val main: Handler) {
+    private val waits = HashSet<Pair<TileCache, Long>>()
+    private var caches: Collection<TileCache> = emptyList()
+    private val come = ArrayList<() -> Unit>()
+    private val giveUp = Runnable { finish() }
+
+    /** All of them are known; they can come. */
+    fun begin(tiles: Map<TileCache, Collection<Long>>) {
+        caches = tiles.keys
+        for ((cache, keys) in tiles) {
+            cache.atOnce?.finish()
+            cache.atOnce = this
+            for (key in keys) waits += cache to key
+        }
+        if (waits.isEmpty()) finish() else main.postDelayed(giveUp, PATIENCE_MS)
+    }
+
+    /** The tile [key] is there: [install] is called when all the others are. False when nobody waits for it. */
+    fun take(cache: TileCache, key: Long, install: () -> Unit): Boolean {
+        if (!waits.remove(cache to key)) return false
+        come += install
+        if (waits.isEmpty()) finish()
+        return true
+    }
+
+    /** The tiles of [cache] that are [gone] do not come any more. */
+    fun forget(cache: TileCache, gone: (Long) -> Boolean) {
+        if (waits.removeAll { it.first === cache && gone(it.second) } && waits.isEmpty()) finish()
+    }
+
+    fun finish() {
+        main.removeCallbacks(giveUp)
+        for (cache in caches) if (cache.atOnce === this) cache.atOnce = null
+        waits.clear()
+        val all = come.toList()
+        come.clear()
+        all.forEach { it() }
+    }
+
+    private companion object {
+        const val PATIENCE_MS = 250L
+    }
+}
+
 /** What the tile workers need to know about a page. Called on worker threads; must be thread-safe. */
 interface TileSource {
     /** Engine handle of the page in [slot], or 0 when it is not loaded / closing. */
@@ -132,6 +181,9 @@ class TileCache(
     private var inUseFrame = -1L
 
     @Volatile private var shutdown = false
+
+    /** Tiles of this cache that wait for each other. */
+    internal var atOnce: TilesAtOnce? = null
 
     /** Invoked on the main thread after a tile was installed. */
     var onTileReady: (() -> Unit)? = null
@@ -326,6 +378,7 @@ class TileCache(
      */
     fun dropPage(slot: Int, onIdle: () -> Unit) {
         removeWhere { TileGrid.slotOf(it) == slot }
+        atOnce?.forget(this) { TileGrid.slotOf(it) == slot }
         synchronized(lock) {
             for (i in queue.size() - 1 downTo 0) if (TileGrid.slotOf(queue.keyAt(i)) == slot) queue.removeAt(i)
             if ((inFlightPerSlot[slot] ?: 0) > 0) {
@@ -392,6 +445,7 @@ class TileCache(
 
     fun shutdown() {
         shutdown = true
+        atOnce?.forget(this) { true }
         synchronized(lock) {
             queue.clear()
             lock.notifyAll()
@@ -468,7 +522,7 @@ class TileCache(
             val dropped = synchronized(lock) { leave(job) }
             dropped?.forEach { main.post(it) }
             result.bitmap?.let { uploads.upload(it) }
-            main.post { install(result) }
+            main.post { if (!waits(result)) install(result) }
         }
     }
 
@@ -539,6 +593,12 @@ class TileCache(
     }
 
     private fun recycleToPool(b: Bitmap) = synchronized(lock) { if (bitmapPool.size < POOL_MAX) bitmapPool.addLast(b) else b.recycle() }
+
+    /** It has what others are waiting for as well: [atOnce] installs it. What was drawn before that is no news. */
+    private fun waits(result: Rendered): Boolean {
+        val tile = result.job.tile
+        return tile.invalidation == result.job.invalidation && atOnce?.take(this, tile.key) { install(result) } == true
+    }
 
     private fun install(result: Rendered) {
         val tile = result.job.tile

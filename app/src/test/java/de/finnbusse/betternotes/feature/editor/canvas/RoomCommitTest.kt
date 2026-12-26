@@ -72,6 +72,10 @@ class RoomCommitTest {
             said += if (page.pageId == sourceId) "source" else "target"
             assertTrue(dirty[1] < dirty[3])
         }
+        override fun passed(from: EnginePage, left: FloatArray, to: EnginePage, came: FloatArray) {
+            changed(to, came)
+            changed(from, left)
+        }
         override suspend fun taken(pageId: String) {
             open(pageId)
         }

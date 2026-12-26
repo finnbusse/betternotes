@@ -50,6 +50,9 @@ internal interface RoomPages {
     /** One step of the engine changed [page] in the area [dirty]; it is safe already or will be. */
     fun changed(page: EnginePage, dirty: FloatArray)
 
+    /** The same of two pages at once: what has left [from] is on [to]. Whoever shows them sees it on one of them all the time. */
+    fun passed(from: EnginePage, left: FloatArray, to: EnginePage, came: FloatArray)
+
     /**
      * All of it is done. Returns when the canvas holds the new page [pageId] open itself: the steps
      * of the engine that undo needs are lost when nobody does.
@@ -411,10 +414,7 @@ internal class RoomCommit(
                 if (back) step.takenBack = attempt { clear(step, target, step.copies, left) } ?: false
                 listOf(source, target)
             }
-            if (back) {
-                show(source, dirty)
-                show(target, left)
-            }
+            if (back) show(target, left, source, dirty)
             val untouched = untouched(target)
             // what was taken back there cannot be redone any more when the lines went with a step of their own
             val waits = written && step.takenBack
@@ -492,8 +492,7 @@ internal class RoomCommit(
         if (done) {
             step.takenBack = false
             history.order(step)
-            show(target, there)
-            show(source, dirty)
+            show(source, dirty, target, there)
         }
         inOnePlace(source.pageId, target.pageId)
         return done
@@ -512,6 +511,17 @@ internal class RoomCommit(
         if (!page.discarded) return page
         store.release(page)
         return null
+    }
+
+    /** What has [left] the page [from] [came] to [to]. */
+    private fun show(from: EnginePage, left: FloatArray, to: EnginePage, came: FloatArray) {
+        if (left[0].isNaN() || came[0].isNaN()) {
+            show(to, came)
+            return show(from, left)
+        }
+        store.markChanged(from)
+        store.markChanged(to)
+        pages.passed(from, left, to, came)
     }
 
     private fun show(page: EnginePage, dirty: FloatArray) {

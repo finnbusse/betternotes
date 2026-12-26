@@ -390,6 +390,9 @@ engine but drawn by Kotlin; payload formats are in `core/model/ElementPayloads.k
   flies home. Meanwhile it is a `SelectionPicture` in a `SelectionArrival`: the same picture that was in the
   hand, handed over like all lifted ink, so no frame lacks the ink (`SelectionToPageE2ETest.itIsSeenAllTheWay`).
   Beside the pages there is paper under it (`PaperBelow`).
+  At the end of the pages the finger can rest at the edge without a frame. Undo and redo have no picture:
+  there the tiles of both pages change in one frame, in both halves (`TilesAtOnce`, `RoomPages.passed`),
+  because a page full of ink is drawn slower than one it has gone from.
 - **Above both halves** lies one layer for it (`SplitAcross.kt`), because a half cuts off what reaches beyond
   it. It draws what `SelectionTravel.isAbove` says of either canvas and is drawn again with the overlay of
   that canvas (`CanvasHostView.invalidateOverlay`); it takes no touches. What asks for a frame there is seen

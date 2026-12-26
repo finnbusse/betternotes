@@ -155,6 +155,32 @@ internal class SelectionToPageE2ETest : SelectionPages() {
         }
     }
 
+    /** A page full of ink is drawn slower than one it has gone from: undo and redo change both of them in one frame. */
+    @Test
+    fun howeverMuchComesBackItIsSeenAllTheWay() {
+        open()
+        lookBetween()
+        page(0) { page -> for (i in 0 until 1_200) RealInk.line(page, NativeEngine.BRUSH_BALLPOINT, 0xFF000000.toInt(), 1.6f, 60f + i % 40 * 12f, 600f + i / 40 * 7f, 68f + i % 40 * 12f, 602f + i / 40 * 7f) }
+        lasso()
+        h.advance(20_000)
+        select()
+        take()
+        pullTo(1, 300f, 200f)
+        drop()
+        assertEquals(listOf(0, 1_200), counts())
+        c.clearSelection()
+        screen()
+        val ink = dark()
+        repeat(4) {
+            c.undo()
+            watch(ink, "a lot back")
+            assertEquals(listOf(1_200, 0), counts())
+            c.redo()
+            watch(ink, "a lot again")
+            assertEquals(listOf(0, 1_200), counts())
+        }
+    }
+
     @Test
     fun itLiesInsideThePageWhereverItIsLetGo() {
         openWithInk()
@@ -314,6 +340,14 @@ internal class SelectionToPageE2ETest : SelectionPages() {
         assertTrue("${held - last} px", held - last > 200f)
         do { last = vp.ty; h.advance(16) } while (vp.ty != last)
         assertSame("at the end of the notebook", h.slot(3), travel.target)
+        h.advance(500)
+        assertFalse("a finger that rests there asks for nothing", waitsForAFrame())
+        pull(x, vp.padTop + 4f)
+        h.advance(500)
+        assertTrue("the other way they go again", vp.ty > last && waitsForAFrame())
+        pull(x, vp.height - vp.padBottom - 4f)
+        repeat(100) { h.advance(16) }
+        assertEquals(last, vp.ty, 1f)
         drop()
         assertSame(h.slot(3), sel.slot)
         assertEquals(listOf(0, 0, 0, 1), counts())
@@ -391,6 +425,8 @@ internal class SelectionToPageE2ETest : SelectionPages() {
         undo()
         assertEquals(listOf(0, 1, 0), counts())
     }
+
+    private fun waitsForAFrame() = CanvasEditorController::class.java.getDeclaredField("frameScheduled").run { isAccessible = true; getBoolean(c) }
 
     /** Writes on the page [index]; the element that was made. */
     private fun page(index: Int, write: (Long) -> Unit): Long {

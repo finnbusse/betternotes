@@ -2,6 +2,9 @@ package de.finnbusse.betternotes.feature.editor.canvas
 
 import android.animation.ValueAnimator
 import android.graphics.Canvas
+import android.graphics.RectF
+import android.os.Handler
+import android.os.Looper
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -1170,6 +1173,22 @@ internal class MakeRoom(
         override fun changed(page: EnginePage, dirty: FloatArray) {
             c.slot(page.pageId)?.let { c.applied(it, dirty, steps = 0, record = false) }
         }
+
+        override fun passed(from: EnginePage, left: FloatArray, to: EnginePage, came: FloatArray) {
+            changed(to, came)
+            changed(from, left)
+            // whichever half they are in
+            TilesAtOnce(Handler(Looper.getMainLooper())).begin(
+                SharedPages.inWindow(c).filter { it.docId == c.docId }.associate { canvas ->
+                    canvas.tiles to HashSet<Long>().also {
+                        canvas.slot(from.pageId)?.let { slot -> canvas.renderer.outOfDate(slot, area(left), it) }
+                        canvas.slot(to.pageId)?.let { slot -> canvas.renderer.outOfDate(slot, area(came), it) }
+                    }
+                },
+            )
+        }
+
+        private fun area(dirty: FloatArray) = RectF(dirty[0] - 1f, dirty[1] - 1f, dirty[2] + 1f, dirty[3] + 1f)
 
         override suspend fun taken(pageId: String) {
             val waits = c.scope.launch(Dispatchers.Main) { c.pages.first { all -> all.any { it.id == pageId } } }
