@@ -2,6 +2,7 @@ package de.finnbusse.betternotes.feature.audio
 
 import de.finnbusse.betternotes.feature.editor.chrome.EditorSheet
 import de.finnbusse.betternotes.feature.editor.chrome.SheetHeader
+import de.finnbusse.betternotes.feature.editor.chrome.stateTime
 import de.finnbusse.betternotes.feature.library.components.LibraryMenuItem
 import de.finnbusse.betternotes.feature.library.components.LibraryMenu
 import de.finnbusse.betternotes.core.ui.components.BnConfirmDialog
@@ -293,7 +294,7 @@ private fun RecordingRow(
     var menu by remember { mutableStateOf(false) }
     BnListRow(
         headline = rec.title,
-        supporting = "${formatRecordedAt(rec.startedAt)} · ${formatClock(rec.durationMs)}",
+        supporting = "${stateTime(rec.startedAt)} · ${formatClock(rec.durationMs)}",
         icon = R.drawable.ms_graphic_eq,
         selectedIcon = if (playing) R.drawable.ms_pause_fill else R.drawable.ms_play_arrow_fill,
         selected = current,
