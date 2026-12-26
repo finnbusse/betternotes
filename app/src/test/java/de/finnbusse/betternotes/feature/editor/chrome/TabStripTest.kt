@@ -12,6 +12,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
@@ -47,6 +48,10 @@ class TabStripTest {
 
     private var onlyActive by mutableStateOf(false)
 
+    private var isKnown by mutableStateOf(true)
+    private val lift = TabLiftState()
+    private var menuOf: String? = null
+
     private val app by lazy { testContainer() }
 
     private fun show() {
@@ -56,9 +61,10 @@ class TabStripTest {
                     TabStrip(
                         title = active,
                         activeDocId = active,
-                        tabs = tabs.mapIndexed { at, name -> OpenTab(name, at, name, DocumentType.NOTEBOOK, 0) },
+                        tabs = tabs.takeIf { isKnown }.orEmpty().mapIndexed { at, name -> OpenTab(name, at, name, DocumentType.NOTEBOOK, 0) },
                         onlyActive = onlyActive,
-                        actions = TabActions(onRename = {}, onSwitch = { id, _ -> active = id }, onClose = { id, _ -> tabs = tabs - id }, onMenu = { _, _, _ -> }),
+                        actions = TabActions(onRename = {}, onSwitch = { id, _ -> active = id }, onClose = { id, _ -> tabs = tabs - id }, onMenu = { id, _, _ -> menuOf = id }),
+                        lift = lift,
                     )
                 }
             }
@@ -85,6 +91,27 @@ class TabStripTest {
     @Test
     fun theOpenNotebookIsInSightAtOnce() {
         show()
+        assertInSight("Physik LK")
+    }
+
+    @Test
+    fun itIsWhollyInSightWhenTheOthersComeFromTheLibrary() {
+        isKnown = false
+        width = 640.dp
+        show()
+        isKnown = true
+        compose.waitForIdle()
+        // its cross has come with them
+        assertInSight("Physik LK")
+    }
+
+    @Test
+    fun theLastOneIsWhollyInSightWhenItIsChosen() {
+        width = 640.dp
+        active = "Kunst"
+        show()
+        active = "Physik LK"
+        compose.waitForIdle()
         assertInSight("Physik LK")
     }
 
@@ -137,19 +164,36 @@ class TabStripTest {
     fun theFingerScrollsWhereItLikes() {
         width = 640.dp
         show()
-        repeat(4) {
-            compose.onNodeWithTag("strip").performTouchInput {
-                down(Offset(centerX, 30f))
-                repeat(10) { moveBy(Offset(60f, 0f)) }
-                up()
-            }
-            compose.waitForIdle()
-        }
+        scrollToTheStart()
         assertEquals("the first tab is seen", strip.left, place(names.first())!!.left, 0.5f)
         // and only what happens next brings the open one back
         width = 600.dp
         compose.waitForIdle()
         assertInSight("Physik LK")
+    }
+
+    @Test
+    fun aTabThatIsHeldForItsMenuStaysWhereItIs() {
+        width = 640.dp
+        show()
+        scrollToTheStart()
+        val before = place(names.first())
+        tab(names.first()).performTouchInput { longClick() }
+        compose.waitForIdle()
+        // its card is home again
+        compose.runOnIdle { lift.land() }
+        compose.waitForIdle()
+        assertEquals("its menu", names.first(), menuOf)
+        assertEquals("the strip stays under it", before, place(names.first()))
+    }
+
+    private fun scrollToTheStart() = repeat(4) {
+        compose.onNodeWithTag("strip").performTouchInput {
+            down(Offset(centerX, 30f))
+            repeat(10) { moveBy(Offset(60f, 0f)) }
+            up()
+        }
+        compose.waitForIdle()
     }
 
     @Test

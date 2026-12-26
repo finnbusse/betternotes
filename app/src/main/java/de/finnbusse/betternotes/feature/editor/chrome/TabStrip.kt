@@ -1,10 +1,11 @@
 package de.finnbusse.betternotes.feature.editor.chrome
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.padding
@@ -63,6 +64,7 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Two notebooks on screen, in the order in which they lie there: [first] is the left or the upper one. */
 internal data class TabPair(val first: String, val last: String, val active: SplitSide)
@@ -239,7 +241,7 @@ private data class WantedTab(val docId: String, val index: Int, val isKnown: Boo
 /**
  * Brings the [wanted] tab into sight by the shortest way: with one movement when another one was
  * chosen, along with the edge of the strip when only the room has changed. A tab that is in sight stays
- * where it is. The finger comes first: nothing moves while it scrolls or holds a tab.
+ * where it is. The finger comes first: nothing moves while it scrolls or holds a tab, or because it has.
  *
  * @param places where the tabs of the strip will lie
  */
@@ -250,17 +252,31 @@ private fun KeepInSight(list: LazyListState, lift: TabLiftState?, wanted: Wanted
     val edge = with(LocalDensity.current) { FadeEdge.roundToPx() }
     LaunchedEffect(list, lift, edge) {
         var shown: WantedTab? = null
-        snapshotFlow { Triple(latest, list.layoutInfo.viewportSize.width, lift?.lifted != null) }.collectLatest { (latest, room, isHeld) ->
+        snapshotFlow { latest to list.layoutInfo.viewportSize.width }.collectLatest { (latest, room) ->
             val (tab, lying) = latest
-            if (room == 0 || tab.index < 0 || isHeld) return@collectLatest
-            snapshotFlow { list.isScrollInProgress }.first { !it }
+            if (room == 0 || tab.index < 0) return@collectLatest
+            fun way() = lying.value.wayTo(tab.index, list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset, room, edge.coerceAtMost(room / 3)).toFloat()
+            snapshotFlow { list.isScrollInProgress || lift?.lifted != null }.first { !it }
             val isChosen = shown != null && shown != tab
             if (tab.isKnown) shown = tab
-            val way = lying.value.wayTo(tab.index, list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset, room, edge.coerceAtMost(room / 3)).toFloat()
-            if (way == 0f) return@collectLatest
-            if (isChosen) list.animateScrollBy(way, spring) else list.scrollBy(way)
+            if (way() == 0f) return@collectLatest
+            if (isChosen) list.glideBy(way(), spring) else list.scrollBy(way())
+            // The strip ends where the cross of its last tab has come to by now.
+            withTimeoutOrNull(GLIDE_MS) {
+                while (way() > 0f) {
+                    snapshotFlow { list.canScrollForward }.first { it }
+                    if (list.isScrollInProgress) break
+                    list.scrollBy(way())
+                }
+            }
         }
     }
+}
+
+/** Scrolls by [way] in one movement, which catches up where the strip has still to grow. */
+private suspend fun LazyListState.glideBy(way: Float, spring: AnimationSpec<Float>) = scroll {
+    var gone = 0f
+    animate(0f, way, animationSpec = spring) { value, _ -> gone += scrollBy(value - gone) }
 }
 
 /** Where the tabs of a strip lie that are so wide ([widths], px) once every name and cross has its room. */
