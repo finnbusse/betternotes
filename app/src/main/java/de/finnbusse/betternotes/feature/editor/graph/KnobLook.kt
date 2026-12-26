@@ -2,6 +2,7 @@ package de.finnbusse.betternotes.feature.editor.graph
 
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import de.finnbusse.betternotes.feature.editor.canvas.CanvasSprings
 import de.finnbusse.betternotes.feature.editor.canvas.HeldLook
@@ -104,6 +105,9 @@ internal class KnobLook(
     /** Where it stands, in ticks from the place its 0 mark had before the pull. */
     private var tick = 0f
 
+    /** Where it is ink as long as the pages show that; NaN when it is not, or not any more. */
+    private var inkTick = Float.NaN
+
     /** Where it is going to stand, on the page (pt). */
     val knobPt: Float get() = slider.tickX(tick)
 
@@ -119,7 +123,9 @@ internal class KnobLook(
     }
 
     private val inkPainter = InkPainter()
+    private val linePainter = InkPainter()
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val round = Path()
     private val paper = RectF()
     private val rect = RectF()
     private var knobX = 0f
@@ -168,9 +174,10 @@ internal class KnobLook(
         if (glides()) beside.value -= jump else beside.snapTo(0f)
     }
 
-    /** It is at [tick] without a way there. */
+    /** It is ink at [tick], and stands there without a way. */
     fun put(tick: Float) {
         this.tick = tick
+        if (hasKnob) inkTick = tick
         beside.snapTo(0f)
     }
 
@@ -231,7 +238,7 @@ internal class KnobLook(
      *
      * @param x and
      * @param y where on the page (pt) its pictures are counted from
-     * @param overInk the pages still show the ink of name and numbers below it: paper covers them there
+     * @param overInk the pages still show the ink of knob, name and numbers below it: paper covers them there
      */
     fun draw(canvas: Canvas, ground: InkGround, scale: Float, left: Float, top: Float, overInk: Boolean, x: Float = 0f, y: Float = 0f) {
         val n = name ?: return
@@ -250,27 +257,48 @@ internal class KnobLook(
             rect.inset(-density, -density)
             canvas.saveLayerAlpha(rect, (there * 255).roundToInt())
         }
+        if (!overInk) inkTick = Float.NaN
         if (overInk) {
+            coverKnob(canvas, scale, ground, x, y)
             for (i in numbers.indices) cover(canvas, numbers[i].picture.area, scale, ground, 1f - numbers[i].fade.value)
             inkName?.let { cover(canvas, it, scale, ground, 1f) }
         }
         inkPainter.tone(n.ink, ground, isExact, x, y)
+        // where it was rubbed out there is nothing it could grow from
+        val written = if (inkName == null) grown.value.coerceIn(0f, 1f) else 1f
+        paint.color = PageGuide.faded(ground.paper, written)
+        canvas.drawRect(paper, paint)
+        // above the paper of the value, which reaches down to it behind a comma
         if (hasKnob) {
             paint.color = ground.paper
             canvas.drawCircle(knobX, knobY, size.radius + size.rim, paint)
             paint.color = inkPainter.argb or OPAQUE
             canvas.drawCircle(knobX, knobY, size.radius, paint)
         }
-        // where it was rubbed out there is nothing it could grow from
-        val written = if (inkName == null) grown.value.coerceIn(0f, 1f) else 1f
-        paint.color = PageGuide.faded(ground.paper, written)
-        canvas.drawRect(paper, paint)
         val k = scale * size.writing
         canvas.translate(n.left * scale, knobY - size.rise)
         canvas.scale(k, k)
         canvas.translate(-n.left, -n.baseline)
         inkPainter.draw(canvas, n.ink, ground, isExact, written, x, y)
         if (there < 1f) canvas.restore()
+        canvas.restore()
+    }
+
+    /** Beside the knob that is held its ink is not to be seen: there is only the line. */
+    private fun coverKnob(canvas: Canvas, scale: Float, ground: InkGround, x: Float, y: Float) {
+        val line = sliders?.fixed ?: return
+        if (inkTick.isNaN()) return
+        val inkX = slider.tickX(inkTick) * scale
+        val wide = KnobSpot.RADIUS * slider.stretchX.toFloat() * scale + density
+        val high = KnobSpot.RADIUS * slider.stretchY.toFloat() * scale + density
+        if (abs(knobX - inkX) + max(wide, high) <= size.radius + size.rim) return
+        round.rewind()
+        round.addOval(inkX - wide, knobY - high, inkX + wide, knobY + high, Path.Direction.CW)
+        canvas.save()
+        canvas.clipPath(round)
+        canvas.drawColor(ground.paper)
+        canvas.scale(scale, scale)
+        linePainter.draw(canvas, line, ground, isExact, 1f, x, y)
         canvas.restore()
     }
 
