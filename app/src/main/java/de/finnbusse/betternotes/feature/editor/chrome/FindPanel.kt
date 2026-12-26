@@ -196,20 +196,24 @@ internal fun FindPanelContent(
             Row(Modifier.height(56.dp).padding(start = 18.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 BnIcon(R.drawable.ms_search, null, Modifier.size(22.dp), scheme.onSurfaceVariant)
                 Spacer(Modifier.width(12.dp))
-                Box(Modifier.weight(1f), Alignment.CenterStart) {
-                    if (query.isEmpty()) {
-                        Text(stringResource(R.string.editor_find_hint), style = MaterialTheme.typography.bodyLarge, color = scheme.onSurfaceVariant, maxLines = 1)
-                    }
-                    BasicTextField(
-                        value = query,
-                        onValueChange = onQueryChange,
-                        modifier = Modifier.fillMaxWidth().focusRequester(focus),
-                        singleLine = true,
-                        textStyle = MaterialTheme.typography.bodyLarge.copy(color = scheme.onSurface),
-                        cursorBrush = SolidColor(scheme.primary),
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    )
-                }
+                BasicTextField(
+                    value = query,
+                    onValueChange = onQueryChange,
+                    modifier = Modifier.weight(1f).focusRequester(focus),
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = scheme.onSurface),
+                    cursorBrush = SolidColor(scheme.primary),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    // The hint is part of the field: that is how it is read out while it is empty.
+                    decorationBox = { field ->
+                        Box(contentAlignment = Alignment.CenterStart) {
+                            if (query.isEmpty()) {
+                                Text(stringResource(R.string.editor_find_hint), style = MaterialTheme.typography.bodyLarge, color = scheme.onSurfaceVariant, maxLines = 1)
+                            }
+                            field()
+                        }
+                    },
+                )
                 BnIconButton(R.drawable.ms_close, stringResource(R.string.action_close), onClose)
             }
             when {
