@@ -64,6 +64,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.offset
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.core.data.db.DocumentEntity
@@ -83,6 +84,7 @@ import de.finnbusse.betternotes.core.ui.theme.BnPalette
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
 import de.finnbusse.betternotes.feature.editor.chrome.MenuTile
 import de.finnbusse.betternotes.feature.editor.chrome.TileRow
+import de.finnbusse.betternotes.feature.editor.chrome.FadeEdge
 import de.finnbusse.betternotes.feature.editor.chrome.fadingEdges
 import de.finnbusse.betternotes.feature.library.DocumentFilter
 import de.finnbusse.betternotes.feature.library.DragLogic
@@ -655,7 +657,7 @@ private fun FilterRow(
             // A tag opened from the menu must be in sight here, or the list below explains nothing.
             val sight = remember { BringIntoViewRequester() }
             LaunchedEffect(selected) { if (selected) sight.bringIntoView() }
-            TagChip(tag, selected, Modifier.bringIntoViewRequester(sight)) {
+            TagChip(tag, selected, Modifier.bringsIntoSight(sight)) {
                 haptics.tick()
                 onFilterChange(filter.copy(tagIds = if (selected) filter.tagIds - tag.id else filter.tagIds + tag.id))
             }
@@ -670,6 +672,16 @@ private fun FilterRow(
         )
     }
 }
+
+/** What [sight] brings into view in a row with [fadingEdges] is clear of the fade. */
+private fun Modifier.bringsIntoSight(sight: BringIntoViewRequester): Modifier = this
+    .layout { measurable, constraints ->
+        val fade = FadeEdge.roundToPx()
+        val chip = measurable.measure(constraints.offset(horizontal = 2 * fade))
+        layout(chip.width - 2 * fade, chip.height) { chip.place(-fade, 0) }
+    }
+    .bringIntoViewRequester(sight)
+    .padding(horizontal = FadeEdge)
 
 /** Chip in the kit's style whose mark is the tag's colour dot. */
 @Composable
