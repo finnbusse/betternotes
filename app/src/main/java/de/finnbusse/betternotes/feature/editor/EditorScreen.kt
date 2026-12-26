@@ -1138,6 +1138,8 @@ internal fun EditorScaffold(
             val stacked = split?.axis == Orientation.Vertical
             // The keyboard is for the half that asks: what stands above it would only lie over what one looks for there.
             val typing = textEditing && imeVisible || searching
+            // Above the keyboard the hits reach to where the number stands.
+            val numbers = !typing && !(chrome.findOpen && imeVisible)
             for (side in SplitSide.entries) key(side) {
                 // Where it is seen: while the halves pass each other the numbers are gone, and change meanwhile.
                 val here = derived { panes.firstOrNull { isSplit && it.sideNow == side } }
@@ -1159,7 +1161,7 @@ internal fun EditorScaffold(
                     }
                     val corner = BiasAlignment(if (atStart) -1f else 1f, if (onTop) -1f else 1f)
                     FloatingVisibility(
-                        here != null && chromeShown && hasRoom && !typing,
+                        here != null && chromeShown && hasRoom && numbers,
                         when {
                             onTop -> Modifier.align(corner).padding(top = topRow, start = margin, end = margin).below(pillRoom)
                             upper -> Modifier.align(corner).padding(margin).above(pane, split, insets)
@@ -1193,7 +1195,7 @@ internal fun EditorScaffold(
                 }
             }
             for (onTop in TopAndBottom) FloatingVisibility(
-                !isSplit && chromeShown && (if (onTop) numberOnTop && !chrome.findOpen else !indicatorOnTop && !graphLayout.coversDock) && pageCount > 0 && !typing,
+                !isSplit && chromeShown && (if (onTop) numberOnTop && !chrome.findOpen else !indicatorOnTop && !graphLayout.coversDock) && pageCount > 0 && numbers,
                 if (onTop) Modifier.align(Alignment.TopEnd).padding(top = topRow, end = margin).below(pillRoom) else Modifier.align(Alignment.BottomEnd).padding(margin),
                 origin = if (onTop) Alignment.TopEnd else Alignment.BottomEnd,
             ) {
