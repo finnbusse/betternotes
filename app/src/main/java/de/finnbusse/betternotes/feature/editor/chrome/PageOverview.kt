@@ -403,6 +403,8 @@ private fun NotebookOverview(
     val panel = layout as? OverviewLayout.Panel
     /** What takes the whole panel instead of the pages; its title is on the line of theirs. */
     val inPanel = if (panel != null) Modifier.atTargetWidth(panel.place).padding(top = 4.dp) else Modifier
+    // In the panel the room above the label of the first choice is enough.
+    val paperFoot = if (panel != null) 0.dp else SheetHeaderFoot
     var mode by remember { mutableStateOf<OverviewMode>(if (initialContents) OverviewMode.Contents else OverviewMode.Grid) }
     val toc by produceState(contents.orEmpty(), docId, pages, contents) {
         if (contents != null) {
@@ -663,6 +665,7 @@ private fun NotebookOverview(
                     currentIndex = currentIndex,
                     onBack = { mode = OverviewMode.Grid },
                     onJump = onJump,
+                    foot = if (panel != null) 8.dp else SheetHeaderFoot,
                     modifier = inPanel,
                 )
             }
@@ -682,6 +685,7 @@ private fun NotebookOverview(
                         }
                     },
                     modifier = inPanel,
+                    foot = paperFoot,
                 )
             }
             is OverviewMode.EarlierStates -> {
@@ -718,6 +722,7 @@ private fun NotebookOverview(
                         }
                     },
                     modifier = inPanel,
+                    foot = paperFoot,
                 )
             }
         }
@@ -877,7 +882,7 @@ private fun OverviewHead(selected: Int?, panel: OverviewLayout.Panel?, tools: In
             { if (panel != null) name() },
         ),
         // In the panel its buttons stand on the line of the pill with the actions beside it.
-        modifier = Modifier.fillMaxWidth().padding(top = if (panel != null) ChromeDefaults.PillPadding else 2.dp, bottom = 2.dp),
+        modifier = Modifier.fillMaxWidth().padding(top = if (panel != null) ChromeDefaults.PillPadding else 0.dp, bottom = 2.dp),
     ) { (titles, toolRows, switches, names), constraints ->
         val start = (if (panel != null) HeadStart else 24.dp).roundToPx()
         val loose = Constraints(maxWidth = constraints.maxWidth, maxHeight = constraints.maxHeight)
@@ -1001,7 +1006,7 @@ private fun SelectionActionButtons(actions: List<SelectionAction>, slots: Int, e
  * page marked; a tap jumps to the section's page.
  */
 @Composable
-private fun ContentsPanel(entries: List<TocEntry>, currentIndex: Int, onBack: () -> Unit, onJump: (Int) -> Unit, modifier: Modifier) {
+private fun ContentsPanel(entries: List<TocEntry>, currentIndex: Int, onBack: () -> Unit, onJump: (Int) -> Unit, foot: Dp, modifier: Modifier) {
     val current = currentTocEntry(entries, currentIndex)
     val listState = rememberLazyListState()
     LaunchedEffect(Unit) {
@@ -1011,8 +1016,7 @@ private fun ContentsPanel(entries: List<TocEntry>, currentIndex: Int, onBack: ()
         if (current > 0 && !shown) listState.scrollToItem((current - 2).coerceAtLeast(0))
     }
     Column(modifier) {
-        SheetHeader(stringResource(R.string.editor_contents), onBack = onBack)
-        Spacer(Modifier.height(8.dp))
+        SheetHeader(stringResource(R.string.editor_contents), onBack = onBack, foot = foot)
         LazyColumn(
             state = listState,
             modifier = Modifier
@@ -1069,11 +1073,12 @@ internal fun PaperPanel(
     onBack: (() -> Unit)?,
     onConfirm: (PageSpec) -> Unit,
     modifier: Modifier = Modifier,
+    foot: Dp = SheetHeaderFoot,
     header: @Composable () -> Unit = {},
 ) {
     var spec by remember { mutableStateOf(initial) }
     Column(modifier) {
-        SheetHeader(title, onBack = onBack)
+        SheetHeader(title, onBack = onBack, foot = foot)
         // The choices scroll; the button that ends them is always in sight.
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
             header()

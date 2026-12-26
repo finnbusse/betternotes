@@ -37,11 +37,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.offset
 import androidx.compose.ui.window.DialogWindowProvider
 import kotlinx.coroutines.flow.first
 
@@ -267,6 +269,20 @@ fun Modifier.heldSheet(): Modifier {
             while (true) leave.letGo = awaitPointerEvent(PointerEventPass.Initial).changes.none { it.pressed }
         }
     }
+}
+
+/** How far the content of a sheet reaches up into the foot of its handle, see [intoHandleFoot]. */
+val HandleFootReach = 12.dp
+
+/**
+ * Lets the content of a sheet begin [HandleFootReach] higher, in the free foot of the handle. The first line
+ * is lower than the round behind a button in it, and what changes its size is cut at its edges: so
+ * the round has its room and the line stands no lower for it.
+ */
+fun Modifier.intoHandleFoot(): Modifier = layout { measurable, constraints ->
+    val reach = HandleFootReach.roundToPx()
+    val content = measurable.measure(constraints.offset(vertical = reach))
+    layout(content.width, content.height - reach) { content.place(0, -reach) }
 }
 
 /** Put this into the sheet: while it leaves, its window takes no touches and nobody waits for it. */

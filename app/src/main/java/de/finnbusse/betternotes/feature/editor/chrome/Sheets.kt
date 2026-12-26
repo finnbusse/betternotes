@@ -28,10 +28,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.core.ui.components.serifCentred
 import de.finnbusse.betternotes.core.ui.heldSheet
+import de.finnbusse.betternotes.core.ui.intoHandleFoot
 import de.finnbusse.betternotes.core.ui.rememberLeavingSheetState
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
 
@@ -53,19 +55,29 @@ internal fun EditorSheet(onDismiss: () -> Unit, glides: Boolean = true, content:
         contentColor = MaterialTheme.colorScheme.onSurface,
     ) {
         LeavingSheetLetsTouchesThrough()
-        Column(if (glides) Modifier.animateContentSize(MaterialTheme.motionScheme.slowEffectsSpec()) else Modifier, content = content)
+        Column(Modifier.intoHandleFoot().then(if (glides) Modifier.animateContentSize(MaterialTheme.motionScheme.slowEffectsSpec()) else Modifier), content = content)
     }
 }
+
+/** Below a [SheetHeader] in an [EditorSheet]: title and content then stand where they do in a `LibrarySheet`. */
+internal val SheetHeaderFoot = 10.dp
 
 /**
  * Serif headline of a sheet (the one serif line of the view) with optional actions at the end and
  * the way [onBack] to the level above it. What follows starts under the title, at 24dp, and ends with
- * the last of the actions, 24dp before the other edge.
+ * the last of the actions, 24dp before the other edge. Outside a sheet, or over something that brings
+ * room of its own, the [foot] is another one.
  */
 @Composable
-internal fun SheetHeader(title: String, modifier: Modifier = Modifier, onBack: (() -> Unit)? = null, actions: @Composable RowScope.() -> Unit = {}) {
+internal fun SheetHeader(
+    title: String,
+    modifier: Modifier = Modifier,
+    onBack: (() -> Unit)? = null,
+    foot: Dp = SheetHeaderFoot,
+    actions: @Composable RowScope.() -> Unit = {},
+) {
     Row(
-        modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = if (onBack != null) 8.dp else 24.dp, end = 24.dp),
+        modifier.padding(bottom = foot).fillMaxWidth().heightIn(min = 48.dp).padding(start = if (onBack != null) 8.dp else 24.dp, end = 24.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {

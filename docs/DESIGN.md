@@ -112,7 +112,8 @@ Rules:
 - Menus are `LibraryPopover` / `PopoverMenu` with `BnListGroup`s. What is needed in a lesson stands
   on the first level; rare things sit behind one row. Deleting comes last and in `error`; what
   cannot be taken back asks first. What can never work on this device is left out, not greyed out.
-- Sheets start with `SheetHeader` or `LibrarySheet`; their content begins under the title, at 24dp.
+- Sheets start with `SheetHeader` or `LibrarySheet`; their content begins under the title, at 24dp. Title
+  and content stand at the same height in both.
   A level inside a sheet has its back arrow in the header (`onBack`) and a `BackHandler`, and no
   "Fertig": it is a page of the same sheet (`StepContent`), never a second sheet on top. Back from it
   the page before stands where it was scrolled to. The arrow is level with the capitals of the first

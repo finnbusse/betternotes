@@ -62,6 +62,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.app.LocalAppContainer
 import de.finnbusse.betternotes.core.data.db.RecordingEntity
+import de.finnbusse.betternotes.core.ui.HandleFootReach
 import de.finnbusse.betternotes.core.ui.components.BnIcon
 import de.finnbusse.betternotes.core.ui.components.EmptyState
 import kotlinx.coroutines.launch
@@ -208,7 +209,7 @@ internal fun RecordingsSheetContent(
 
     Column(modifier.fillMaxWidth()) {
         if (recordings.isEmpty()) {
-            Box(Modifier.fillMaxWidth().padding(bottom = 24.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxWidth().padding(top = HandleFootReach, bottom = 24.dp), contentAlignment = Alignment.Center) {
                 EmptyState(
                     icon = R.drawable.ms_graphic_eq,
                     title = stringResource(R.string.audio_empty_title),
@@ -217,7 +218,7 @@ internal fun RecordingsSheetContent(
                 )
             }
         } else {
-            SheetHeader(stringResource(R.string.audio_recordings), Modifier.padding(bottom = 12.dp)) { NewRecordingButton(recordingHere != null, actions) }
+            SheetHeader(stringResource(R.string.audio_recordings)) { NewRecordingButton(recordingHere != null, actions) }
             BnListGroup(
                 Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp),
             ) {

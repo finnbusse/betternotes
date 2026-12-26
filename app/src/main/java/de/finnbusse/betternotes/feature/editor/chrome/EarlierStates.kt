@@ -181,7 +181,7 @@ internal fun EarlierStatesContent(
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 SheetHeader(time, onBack = { opened = null })
                 // The paper takes the room the header and the button leave.
-                Box(Modifier.weight(1f, fill = false).fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp), Alignment.Center) {
+                Box(Modifier.weight(1f, fill = false).fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 8.dp), Alignment.Center) {
                     StatePicture(page, state, widthPx = 1080, corner = 16.dp)
                 }
                 failure?.let {

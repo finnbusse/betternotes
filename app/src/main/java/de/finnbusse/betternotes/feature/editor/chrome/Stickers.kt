@@ -257,7 +257,8 @@ private fun StickerSheetBody(
 ) {
     val ownIndex = StickerCatalog.categories.size
     Column {
-        SheetHeader(stringResource(R.string.editor_stickers_title)) {
+        // The chips below it have the room around them that they are touched in.
+        SheetHeader(stringResource(R.string.editor_stickers_title), foot = 0.dp) {
             if (category == ownIndex && !own.isNullOrEmpty()) {
                 BnChip(stringResource(R.string.editor_stickers_edit), selected = editing, onClick = { onEditing(!editing) })
             }

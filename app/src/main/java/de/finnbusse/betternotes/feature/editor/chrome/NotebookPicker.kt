@@ -218,6 +218,7 @@ internal fun NotebookPicker(
         Column(Modifier.padding(top = 20.dp)) {
             SheetHeader(
                 title ?: pluralStringResource(if (move) R.plurals.editor_pages_move_title else R.plurals.editor_pages_copy_title, count, count),
+                foot = 0.dp,
             )
             NotebookList(documents, folders, excludeDocId, onPick, Modifier.weight(1f, fill = false), openTabs = openTabs, whiteboards = whiteboards)
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.End) {

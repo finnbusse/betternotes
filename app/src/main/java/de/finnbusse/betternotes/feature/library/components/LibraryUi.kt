@@ -113,11 +113,11 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.offset
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.app.LocalAppContainer
 import de.finnbusse.betternotes.core.model.DocumentType
+import de.finnbusse.betternotes.core.ui.HandleFootReach
 import de.finnbusse.betternotes.core.ui.LeavingSheetLetsTouchesThrough
 import de.finnbusse.betternotes.core.ui.LocalSheetLeave
 import de.finnbusse.betternotes.core.ui.StepContent
@@ -130,6 +130,7 @@ import de.finnbusse.betternotes.core.ui.components.BnTextInputDialog
 import de.finnbusse.betternotes.core.ui.components.EmptyState
 import de.finnbusse.betternotes.core.ui.components.FieldPlaceholder
 import de.finnbusse.betternotes.core.ui.heldSheet
+import de.finnbusse.betternotes.core.ui.intoHandleFoot
 import de.finnbusse.betternotes.core.ui.layoutBy
 import de.finnbusse.betternotes.core.ui.rememberLeavingSheetState
 import de.finnbusse.betternotes.core.ui.theme.BnPalette
@@ -682,15 +683,10 @@ fun LibrarySheet(
             Modifier
                 .fillMaxWidth()
                 .windowInsetsPadding(if (toTheEdge) WindowInsets.ime else WindowInsets.navigationBars.union(WindowInsets.ime))
-                // What changes its size is cut at its edges: the round behind a pressed arrow has its room up in the foot of the handle.
-                .layout { measurable, constraints ->
-                    val room = ArrowRoom.roundToPx()
-                    val content = measurable.measure(constraints.offset(vertical = room))
-                    layout(content.width, content.height - room) { content.place(0, -room) }
-                }
+                .intoHandleFoot()
                 .animateContentSize(MaterialTheme.motionScheme.slowEffectsSpec())
                 .padding(horizontal = LibrarySheetPadding)
-                .padding(top = ArrowRoom, bottom = if (toTheEdge) 0.dp else 24.dp),
+                .padding(top = HandleFootReach, bottom = if (toTheEdge) 0.dp else 24.dp),
         ) {
             BackHandler(enabled = onBack != null && dismissible) { onBack?.invoke() }
             StepContent(SheetTitle(title, onBack != null), depth = { if (it.deeper) 1 else 0 }) { shown ->
@@ -715,9 +711,6 @@ fun LibrarySheet(
         }
     }
 }
-
-/** How far the arrow in front of a title reaches over the line it stands in. */
-private val ArrowRoom = 12.dp
 
 /** How high the capitals of the serif are, as a part of its size. */
 private const val CAPITALS = 0.7f
