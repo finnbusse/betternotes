@@ -3,11 +3,14 @@ package de.finnbusse.betternotes.feature.editor
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.Rect
+import android.graphics.Typeface
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import de.finnbusse.betternotes.core.data.PdfBackground
 import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.core.model.PageSpec
 import de.finnbusse.betternotes.core.model.PaperColors
@@ -22,6 +25,8 @@ import de.finnbusse.betternotes.feature.editor.canvas.WindowFrames
 import de.finnbusse.betternotes.feature.editor.canvas.configure
 import de.finnbusse.betternotes.feature.editor.canvas.glassMmPerPt
 import de.finnbusse.betternotes.feature.editor.canvas.trace
+import de.finnbusse.betternotes.testing.Backdrops
+import de.finnbusse.betternotes.testing.HandLettering
 import de.finnbusse.betternotes.testing.HandwrittenPage
 import de.finnbusse.betternotes.testing.RealInk
 import java.io.File
@@ -43,14 +48,19 @@ import org.robolectric.shadows.ShadowChoreographer
 internal class GestureWindowPicturesTest : WiredEditorBase() {
     private lateinit var rows: Map<Int, LongArray>
 
-    /** The page as wide as the owner has it, or [close] as one goes to write. */
-    private fun window(dark: Boolean = true, close: Boolean = false): CanvasEditorController {
+    /** The page as wide as the owner has it, or [close] as one goes to write; [printed] is what it is a sheet of. */
+    private fun window(dark: Boolean = true, close: Boolean = false, printed: ((Canvas) -> Unit)? = null): CanvasEditorController {
         setUp()
         configure(app, { it.copy(toolbarAnchor = ToolbarAnchor.TOP) })
         val before = listOf("Deutsch", "Englisch", "Geschichte", "Religion", "Mathe LK").map { notebook(it, PaperTemplate.RULED) }
         a = runBlocking { app.library.renameDocument(a.id, "Physik"); app.library.getDocument(a.id)!! }
         runBlocking { repeat(2) { app.pages.addPage(a.id, spec = PageSpec(595f, 842f, PaperTemplate.RULED, PaperColors.WHITE)) } }
-        RealInk.fill(app, a.id, runBlocking { app.pages.getFirstPage(a.id)!!.id }) { rows = HandwrittenPage.write(it) }
+        if (printed == null) {
+            RealInk.fill(app, a.id, runBlocking { app.pages.getFirstPage(a.id)!!.id }) { rows = HandwrittenPage.write(it) }
+        } else {
+            Backdrops.fakePdf(app, Backdrops.FakePdf { _, _, canvas -> printed(canvas) })
+            runBlocking { app.pages.addPage(a.id, position = 0, spec = PageSpec(595f, 842f, PaperTemplate.BLANK, PaperColors.WHITE), pdf = PdfBackground("print.pdf", 0)) }
+        }
         val after = listOf("Whiteboard", "Kunst", "Notizheft").map { notebook(it, PaperTemplate.RULED) }
         runBlocking {
             for (id in listOf(a.id, b.id)) app.library.closeTab(id)
@@ -204,6 +214,78 @@ internal class GestureWindowPicturesTest : WiredEditorBase() {
         if (!close) save("loop_selected", WindowFrames(compose.activity).next())
     }
 
+    /** The line was meant: undo has it back, and the word stays. */
+    @Test
+    fun aLineComesBack() {
+        val c = window()
+        val word = words(c, ROW)[WORD]
+        still()
+        go(c.onGlass(PenHand.ellipse(word[0] - 13, word[1] - 8, word[2] + 11, word[3] + 7)), lift = false)
+        until { c.selection.value != null }
+        until { !c.effects.isRunning }
+        hand.lift(0)
+        end()
+        val before = everything(c)
+        compose.onNodeWithContentDescription("Rückgängig").performClick()
+        end()
+        assertEquals(before + 1, everything(c))
+        save("loop_back", WindowFrames(compose.activity).next())
+    }
+
+    @Test
+    fun aFieldOfAWorksheetIsShaded() = shaded(dark = true)
+
+    @Test
+    fun aFieldOfAWorksheetIsShadedInTheLight() = shaded(dark = false)
+
+    /** A table of a worksheet with words in its cells: one cell is shaded, and in another one a word is scribbled out. */
+    private fun shaded(dark: Boolean) {
+        val c = window(dark, printed = ::table)
+        val page = page(c).handle
+        val glass = glassMmPerPt(c.viewport.scale, c.density)
+        fun word(text: String, column: Int, row: Int) = PenHand.write(page, text, X + column * CELL_W + 14f, Y + row * CELL_H + 27f, 9f, width = 1.4f).size
+        val words = listOf(word("eis", 1, 1), word("schwimmt", 2, 1), word("kork", 1, 2), word("sinkt", 2, 2), word("stahl", 1, 3), word("sinkt", 2, 3))
+        compose.runOnUiThread { c.applied(c.slots[0], floatArrayOf(0f, 0f, 595f, 500f), words.sum()) }
+        rest()
+        pause()
+        val pen = c.toolState.value.pen
+        compose.runOnUiThread { c.updateTools { it.withPen(PenConfig(0xFF1B4FD8.toInt(), 1.4f)) } }
+        rest()
+        // to and fro from one side of the cell to the other
+        val l = X + CELL_W + 3f
+        val t = Y + CELL_H + 4f
+        val runs = 11
+        val ways = FloatArray(2 * runs) { i -> if (i % 2 == 0) (if (i % 4 == 0) l else l + CELL_W - 6f) else t + (i / 2) * (CELL_H - 8f) / (runs - 1) }
+        draw(left(), c.onGlass(trace(*ways, step = 2.2f / glass)))
+        waitUntil(message = "it is decided") { c.gestures.isIdle }
+        rest()
+        assertEquals("what is written in the cell stays", words.sum() + 1, everything(c))
+        compose.runOnUiThread { c.updateTools { it.withPen(pen) } }
+        pause()
+        val at = X + 2 * CELL_W + 14f
+        val wrong = Y + 2 * CELL_H + 27f
+        draw(left(), c.onGlass(PenHand.scratch(at - 4f, at + HandLettering.width("sinkt", 9f) + 3f, wrong - 13f, wrong + 2f, glass)))
+        waitUntil(message = "it is decided") { c.gestures.isIdle }
+        rest()
+        assertEquals("a word that is scribbled out goes", words.sum() + 1 - words[3], everything(c))
+        capture(if (dark) "worksheet_dark" else "worksheet_light")
+    }
+
+    private fun table(canvas: Canvas) {
+        canvas.drawColor(Color.WHITE)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF101010.toInt(); textSize = 15f; typeface = Typeface.DEFAULT_BOLD }
+        canvas.drawText("Schwimmen und Sinken", X, Y - 50f, paint)
+        paint.typeface = Typeface.DEFAULT
+        paint.textSize = 11f
+        canvas.drawText("Trage deine Beobachtung ein. Male das Feld aus, das dich überrascht hat.", X, Y - 28f, paint)
+        for ((k, head) in listOf("Versuch", "Stoff", "Beobachtung").withIndex()) canvas.drawText(head, X + k * CELL_W + 10f, Y + 25f, paint)
+        for (k in 1..3) canvas.drawText("$k", X + 10f, Y + k * CELL_H + 25f, paint)
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 0.8f
+        for (k in 0..3) canvas.drawLine(X + k * CELL_W, Y, X + k * CELL_W, Y + 4 * CELL_H, paint)
+        for (k in 0..4) canvas.drawLine(X, Y + k * CELL_H, X + 3 * CELL_W, Y + k * CELL_H, paint)
+    }
+
     @Test
     fun aShapeGlidesIntoPlace() = shaped(close = false)
 
@@ -254,6 +336,12 @@ internal class GestureWindowPicturesTest : WiredEditorBase() {
     private companion object {
         const val ROW = 4
         const val WORD = 1
+
+        /** The table on the worksheet and its cells (pt). */
+        const val X = 70f
+        const val Y = 140f
+        const val CELL_W = 150f
+        const val CELL_H = 42f
 
         /** How much closer one is to the page to write. */
         const val CLOSE = 2.2f
