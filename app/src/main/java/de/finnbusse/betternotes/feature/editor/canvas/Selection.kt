@@ -338,7 +338,6 @@ internal class SelectionState(private val c: CanvasEditorController) {
 
     private fun redraw() {
         if (glide.isRunning) c.requestFrame()
-        c.travel.redraw()
         c.host?.invalidateOverlay()
     }
 
@@ -395,7 +394,6 @@ internal class SelectionState(private val c: CanvasEditorController) {
         val corner = stepCorner(dt)
         if (!glide.isRunning) return corner
         glide.step(dt)
-        c.travel.redraw()
         c.host?.invalidateOverlay()
         return glide.isRunning || corner
     }
@@ -1001,6 +999,10 @@ internal class SelectionState(private val c: CanvasEditorController) {
         val ps = slot ?: return
         placed(shown)
         val moves = !Affine.isIdentity(shown)
+        if (moves) {
+            placeFrame(ps, Affine.concat(shown, frameM, frameLive))
+            c.travel.paper.draw(canvas, tmp, ps.ground.overall)
+        }
         if (corners.isAway) corners.draw(ps)
         sprite?.let { drawLifted(canvas, it, shown.takeIf { moves || corners.isAway }) }
         drawBoxes(canvas, ps, shown, 1f)

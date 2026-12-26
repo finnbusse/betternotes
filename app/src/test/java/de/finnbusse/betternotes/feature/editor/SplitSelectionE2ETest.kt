@@ -6,6 +6,9 @@ import android.os.Looper
 import android.view.MotionEvent
 import android.view.View
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
@@ -132,7 +135,7 @@ internal class SplitSelectionE2ETest : SplitMotionBase() {
     private fun counts() = canvases().map { view -> view.controller.slots.map { NativeEngine.pageElementCount(view.controller.loadNow(it)!!.handle, NativeEngine.KIND_ALL) } }
 
     /** Where the picture is seen: left, top, right, bottom of its pixels in the window, and how many. */
-    private fun green(bmp: Bitmap = shot()): IntArray {
+    private fun green(bmp: Bitmap = photo()): IntArray {
         val row = IntArray(bmp.width)
         val out = intArrayOf(Int.MAX_VALUE, Int.MAX_VALUE, -1, -1, 0)
         for (y in 0 until bmp.height) {
@@ -228,8 +231,10 @@ internal class SplitSelectionE2ETest : SplitMotionBase() {
         assertSame(right.controller.slots[1], right.controller.sel.slot)
         assertTrue(split.secondActive)
         assertEquals("nothing to say: one sees it", 0, messages("Kopie in Mechanik"))
+        compose.onNodeWithContentDescription("Jetzt auf Seite 2").assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion))
         compose.onNodeWithContentDescription(text(R.string.action_undo)).performClick()
         arrived()
+        compose.onNodeWithContentDescription("Jetzt auf Seite 2").assertDoesNotExist()
         assertEquals("one step", listOf(listOf(2, 0), listOf(2, 0)), counts())
         assertFalse(right.controller.canUndo.value)
         assertTrue("and seen again", green()[4] > 0)

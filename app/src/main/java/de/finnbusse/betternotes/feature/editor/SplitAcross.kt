@@ -50,10 +50,22 @@ private class AcrossNode(override var canvases: List<CanvasEditorController>) : 
 
     private fun leave(canvases: List<CanvasEditorController>) = canvases.forEach { if (it.travel.above === this) it.travel.above = null }
 
-    override fun redraw() = invalidateDraw()
+    /** Something was drawn, and is to go again. */
+    private var shows = false
+
+    override fun redraw() {
+        if (shows || isNeeded()) invalidateDraw()
+    }
+
+    private fun isNeeded(): Boolean {
+        for (i in canvases.indices) if (canvases[i].travel.isAbove) return true
+        return false
+    }
 
     override fun ContentDrawScope.draw() {
         drawContent()
+        shows = isNeeded()
+        if (!shows) return
         val origin = requireLayoutCoordinates().positionInWindow()
         val canvas = drawContext.canvas.nativeCanvas
         for (i in canvases.indices) {

@@ -107,7 +107,12 @@ internal class CanvasHostView(context: Context, internal val controller: CanvasE
         pagesView.invalidate()
         ink.onPagesChanged()
     }
-    fun invalidateOverlay() = overlayView.invalidate()
+
+    /** The overlay is drawn again, and with it what of this canvas lies above both halves of the window. */
+    fun invalidateOverlay() {
+        overlayView.invalidate()
+        controller.travel.above?.redraw()
+    }
 
     fun applySettings(s: AppSettings) {
         keepScreenOn = s.keepScreenOn

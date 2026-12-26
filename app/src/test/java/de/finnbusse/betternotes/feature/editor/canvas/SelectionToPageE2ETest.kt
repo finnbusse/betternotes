@@ -1,6 +1,7 @@
 package de.finnbusse.betternotes.feature.editor.canvas
 
 import android.graphics.Bitmap
+import android.graphics.Color
 import android.view.HapticFeedbackConstants
 import android.widget.EditText
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -18,6 +19,7 @@ import de.finnbusse.betternotes.feature.editor.EditorEvent
 import de.finnbusse.betternotes.testing.Backdrops
 import de.finnbusse.betternotes.testing.Devices
 import java.io.File
+import kotlin.math.abs
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -61,8 +63,8 @@ internal class SelectionToPageE2ETest : SelectionPages() {
         pullTo(1, 330f, 140f)
         h.advance(200)
         assertSame(h.slot(1), travel.target)
-        assertTrue("the page it would come to has a line around it", frame(1) > 500)
-        c.colors = c.colors.copy(inkOnLight = 0xFF3030FF.toInt())
+        assertTrue("the page it would come to has a line around it: ${frame(1)}", frame(1) > 300)
+        c.colors = c.colors.copy(inkOnLight = 0xFF3030FF.toInt(), ink = 0xFF3030FF.toInt())
         val ink = dark()
         h.lift()
         rest()
@@ -89,13 +91,15 @@ internal class SelectionToPageE2ETest : SelectionPages() {
         assertFalse(c.canUndo.value)
     }
 
-    /** Pixels of the line around the page [index], a little inside its left edge. */
+    /** Pixels of the line around the page [index], a little beside its left edge. */
     private fun frame(index: Int): Int {
         val bmp = shot()
         val top = h.sy(4f, index).toInt().coerceIn(0, bmp.height - 1)
         val bottom = h.sy(838f, index).toInt().coerceIn(0, bmp.height - 1)
-        val left = h.sx(0f, index).toInt()
-        return (left..left + 1).sumOf { xx -> (top..bottom).count { yy -> bmp.getPixel(xx, yy) and 0xFF < 160 } }
+        val left = (h.sx(0f, index) - 2.75f * c.density).toInt()
+        val line = c.colors.ink
+        assertTrue("it is seen on this ground", abs(Color.luminance(line) - Color.luminance(c.colors.backdrop)) > 0.3f)
+        return (left - 1..left + 1).sumOf { xx -> (top..bottom).count { yy -> abs(Color.red(bmp.getPixel(xx, yy)) - Color.red(line)) < 40 } }
     }
 
     /** The ink on the screen once everything is drawn. */
@@ -104,12 +108,30 @@ internal class SelectionToPageE2ETest : SelectionPages() {
         return dark()
     }
 
+    /** Ink is made for paper: over a dark ground it would not be seen. */
+    @Test
+    fun besideThePagesItHasPaperUnderIt() {
+        val ground = 0xFF12110F.toInt()
+        openWithInk(pages = 3, mode = ScrollMode.HORIZONTAL, at = 480f to 300f)
+        c.colors = c.colors.copy(backdrop = ground, pageShadow = 0)
+        fun under(px: Float, py: Float, index: Int) = shot().getPixel(h.sx(px, index).toInt(), h.sy(py, index).toInt())
+        take()
+        // its middle is between the pages: a part of it is over each of them, and nothing of it is at -9
+        pullTo(1, -9f, 325f)
+        assertEquals(PaperColors.WHITE, under(-9f, 310f, 1))
+        assertEquals("and no further than it is large", ground, under(-9f, 260f, 1))
+        assertEquals("a page is left as it is", PaperColors.WHITE, under(12f, 310f, 1))
+        h.cancel()
+        rest()
+        assertEquals("nothing stays behind", ground, under(-9f, 310f, 1))
+    }
+
     /** In every frame, whatever the tiles, the disk and the picture in the hand are doing. */
     @Test
     fun itIsSeenAllTheWay() {
         openWithInk()
         // the frame is seen as well, so it is drawn in another colour
-        c.colors = c.colors.copy(inkOnLight = 0xFF3030FF.toInt())
+        c.colors = c.colors.copy(inkOnLight = 0xFF3030FF.toInt(), ink = 0xFF3030FF.toInt())
         val ink = seen()
         assertTrue("$ink px", ink > 300)
         for (index in listOf(1, 0, 1)) {
@@ -229,7 +251,7 @@ internal class SelectionToPageE2ETest : SelectionPages() {
         select()
         val before = place()
         h.configure({ it.copy(hapticFeedback = true) })
-        c.colors = c.colors.copy(inkOnLight = 0xFF3030FF.toInt())
+        c.colors = c.colors.copy(inkOnLight = 0xFF3030FF.toInt(), ink = 0xFF3030FF.toInt())
         val ink = seen()
         take()
         pullTo(1, 300f, 200f)
@@ -344,7 +366,7 @@ internal class SelectionToPageE2ETest : SelectionPages() {
     @Test
     fun whatCannotBeWrittenGoesBack() {
         openWithInk()
-        c.colors = c.colors.copy(inkOnLight = 0xFF3030FF.toInt())
+        c.colors = c.colors.copy(inkOnLight = 0xFF3030FF.toInt(), ink = 0xFF3030FF.toInt())
         val before = place()
         val ink = seen()
         runBlocking { app.pageStore.flushAll() }

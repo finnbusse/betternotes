@@ -18,6 +18,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
@@ -30,7 +32,7 @@ internal interface SelectionLayer {
     /** The canvases of the halves, those one can let something go over. */
     val canvases: List<CanvasEditorController>
 
-    /** What hangs on the finger looks different from the next frame on. */
+    /** The overlay of one of them is drawn again: so is what of it is seen here. */
     fun redraw()
 }
 
@@ -217,15 +219,16 @@ internal class LandingFrame(private val c: CanvasEditorController) {
         val ps = around.slot ?: return
         val seen = around.seen.value.coerceIn(0f, 1f)
         if (seen == 0f || ps.infinite) return
-        // on the paper, along its edge
+        // around the paper, on the ground it lies on: between white paper and a dark ground a line of either tone is not seen
         val width = LINE_DP * c.density
+        val out = GAP_DP * c.density + width / 2f
         val s = c.viewport.scale
         val l = c.toScreenX(ps, 0f)
         val t = c.toScreenY(ps, 0f)
-        line.color = c.colors.inkOn(ps.ground.overall)
+        line.color = c.colors.ink
         line.alpha = (line.alpha * seen).toInt()
         line.strokeWidth = width
-        canvas.drawRect(l + width / 2f, t + width / 2f, l + ps.entity.width * s - width / 2f, t + ps.entity.height * s - width / 2f, line)
+        canvas.drawRect(l - out, t - out, l + ps.entity.width * s + out, t + ps.entity.height * s + out, line)
     }
 
     /** [ps] is not in the document any more. */
@@ -236,6 +239,79 @@ internal class LandingFrame(private val c: CanvasEditorController) {
 
     private companion object {
         const val LINE_DP = 1.5f
+        const val GAP_DP = 2f
+    }
+}
+
+/**
+ * The paper under what is pulled, wherever no page lies under it: ink is made for paper, and on the
+ * ground beside the pages nobody would see it. One per canvas; main thread, nothing is made per frame.
+ */
+internal class PaperBelow(private val c: CanvasEditorController) {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL_AND_STROKE
+        strokeJoin = Paint.Join.ROUND
+    }
+    private val path = Path()
+    private val seen = FloatArray(4)
+    private val range = IntArray(2)
+    private val here = IntArray(2)
+    private val there = IntArray(2)
+
+    /** Draws paper of the tone [paper] under a frame whose [corners] are in px of this canvas. */
+    fun draw(canvas: Canvas, corners: FloatArray, paper: Int) {
+        val margin = MARGIN_DP * c.density
+        val l = min(min(corners[0], corners[2]), min(corners[4], corners[6])) - margin
+        val t = min(min(corners[1], corners[3]), min(corners[5], corners[7])) - margin
+        val r = max(max(corners[0], corners[2]), max(corners[4], corners[6])) + margin
+        val b = max(max(corners[1], corners[3]), max(corners[5], corners[7])) + margin
+        canvas.save()
+        if (!clipPages(canvas, c, 0f, 0f, l, t, r, b) && !clipOthers(canvas, l, t, r, b)) {
+            paint.color = paper
+            paint.strokeWidth = 2 * margin
+            path.rewind()
+            path.moveTo(corners[0], corners[1])
+            for (i in 1 until 4) path.lineTo(corners[2 * i], corners[2 * i + 1])
+            path.close()
+            canvas.drawPath(path, paint)
+        }
+        canvas.restore()
+    }
+
+    private fun clipOthers(canvas: Canvas, l: Float, t: Float, r: Float, b: Float): Boolean {
+        val all = c.travel.above?.canvases ?: return false
+        c.host?.getLocationInWindow(here) ?: return false
+        for (i in all.indices) {
+            val other = all[i]
+            if (other === c) continue
+            (other.host ?: continue).getLocationInWindow(there)
+            if (clipPages(canvas, other, (there[0] - here[0]).toFloat(), (there[1] - here[1]).toFloat(), l, t, r, b)) return true
+        }
+        return false
+    }
+
+    /** Leaves out the pages seen on [of], which lies ([dx], [dy]) px from this canvas. True when one of them is under all of [l] to [b]. */
+    private fun clipPages(canvas: Canvas, of: CanvasEditorController, dx: Float, dy: Float, l: Float, t: Float, r: Float, b: Float): Boolean {
+        val vp = of.viewport
+        vp.visibleDocRect(seen)
+        vp.layout.visibleRange(seen[0], seen[1], seen[2], seen[3], range)
+        for (i in range[0]..range[1]) {
+            val ps = of.slots.getOrNull(i) ?: continue
+            // a page ends at the edge of its view, and the paper reaches under it by a part of a pixel
+            val pl = dx + if (ps.infinite) 0f else ceil(max(0f, of.toScreenX(ps, 0f)))
+            val pt = dy + if (ps.infinite) 0f else ceil(max(0f, of.toScreenY(ps, 0f)))
+            val pr = dx + if (ps.infinite) vp.width.toFloat() else floor(min(vp.width.toFloat(), of.toScreenX(ps, ps.entity.width)))
+            val pb = dy + if (ps.infinite) vp.height.toFloat() else floor(min(vp.height.toFloat(), of.toScreenY(ps, ps.entity.height)))
+            if (pl >= pr || pt >= pb) continue
+            if (l >= pl && t >= pt && r <= pr && b <= pb) return true
+            canvas.clipOutRect(pl, pt, pr, pb)
+        }
+        return false
+    }
+
+    private companion object {
+        /** Room for the dots of a shape, and for the line of a frame. */
+        const val MARGIN_DP = 8f
     }
 }
 
@@ -272,6 +348,13 @@ internal class SelectionPicture(
         val s = to.viewport.scale
         val x = to.toScreenX(on, 0f)
         val y = to.toScreenY(on, 0f)
+        Affine.concat(m, frameM, placed)
+        Affine.mapCorners(placed, frame[0], frame[1], frame[2], frame[3], corners)
+        for (i in 0 until 4) {
+            corners[2 * i] = x + corners[2 * i] * s
+            corners[2 * i + 1] = y + corners[2 * i + 1] * s
+        }
+        to.travel.paper.draw(canvas, corners, ground.overall)
         canvas.save()
         canvas.translate(x, y)
         canvas.scale(s, s)
@@ -295,14 +378,7 @@ internal class SelectionPicture(
             val py = y + Affine.mapY(m, dots[2 * i], dots[2 * i + 1]) * s
             SelectionState.drawDot(canvas, px, py, fill, line, to.colors, paper, c.density)
         }
-        if (dots.isNotEmpty()) return
-        Affine.concat(m, frameM, placed)
-        Affine.mapCorners(placed, frame[0], frame[1], frame[2], frame[3], corners)
-        for (i in 0 until 4) {
-            corners[2 * i] = x + corners[2 * i] * s
-            corners[2 * i + 1] = y + corners[2 * i + 1] * s
-        }
-        SelectionState.drawFrame(canvas, corners, path, line, to.colors.inkOn(paper), c.density)
+        if (dots.isEmpty()) SelectionState.drawFrame(canvas, corners, path, line, to.colors.inkOn(paper), c.density)
     }
 
     private fun concat(canvas: Canvas, m: FloatArray) {
@@ -373,6 +449,7 @@ internal class SelectionTravel(private val c: CanvasEditorController) {
     val original: Float get() = home.value.coerceIn(0f, 1f)
 
     private val frame = LandingFrame(c)
+    val paper = PaperBelow(c)
 
     /** What is on its way from a page of this canvas, or to one. */
     private val arrivals = ArrayList<SelectionArrival>()
@@ -548,7 +625,7 @@ internal class SelectionTravel(private val c: CanvasEditorController) {
             val arrival = arrivals[i]
             if (arrival.to !== c || !arrival.glide.isRunning) continue
             arrival.glide.step(dt)
-            redraw()
+            c.host?.invalidateOverlay()
             again = true
         }
         return again
@@ -662,7 +739,7 @@ internal class SelectionTravel(private val c: CanvasEditorController) {
         arrivals += arrival
         if (arrival.to !== c) arrival.to.travel.arrivals += arrival
         arrival.to.requestFrame()
-        redraw()
+        arrival.to.host?.invalidateOverlay()
         write(arrival)
     }
 
@@ -696,7 +773,7 @@ internal class SelectionTravel(private val c: CanvasEditorController) {
 
     fun remove(arrival: SelectionArrival) {
         arrivals -= arrival
-        redraw()
+        c.host?.invalidateOverlay()
         c.host?.invalidatePages()
     }
 
@@ -729,10 +806,6 @@ internal class SelectionTravel(private val c: CanvasEditorController) {
 
     /** The overlay shows something of it. */
     val isSeen: Boolean get() = isOn || arrivals.isNotEmpty() || frame.isSeen
-
-    fun redraw() {
-        above?.redraw() ?: c.host?.invalidateOverlay()
-    }
 
     /** On the overlay of this canvas, below its selection. */
     fun draw(canvas: Canvas) {
