@@ -31,6 +31,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -105,6 +106,57 @@ class LibraryDetailsTest {
         settle(20)
         val page = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange)).fetchSemanticsNodes().maxBy { it.boundsInRoot.width }
         assertEquals("the settings", edge, page.boundsInRoot.top, 1f)
+    }
+
+    /** Search and the options have one place in Start and in the notes, and what is scrolled goes under the same edge. */
+    @Test
+    fun theButtonsOfStartStayWhileItsGreetingGoes() = with(stage) {
+        show(LibraryNavigator(LibrarySection.HOME)) {
+            repeat(8) { library.createFolder("Fach $it", null, it) }
+            repeat(12) { library.createDocument(DocumentType.NOTEBOOK, "Heft $it") }
+        }
+        val names = listOf("Suche", "Sortieren und mehr")
+        fun buttons() = names.map { button(it).fetchSemanticsNode().boundsInRoot }
+        fun list() = compose.onAllNodes(hasScrollToNodeAction()).fetchSemanticsNodes().maxBy { it.boundsInRoot.width }.boundsInRoot
+        fun greeting() = compose.onAllNodes(hasText("Guten", substring = true)).fetchSemanticsNodes(false).firstOrNull { it.layoutInfo.isPlaced }
+        val (buttons, edge) = buttons() to list().top
+        val words = greeting()!!
+        val top = words.positionInRoot.y
+        val under = at("Importieren")!!.bottom
+        assertEquals("the greeting stands in their line", buttons[0].center.y, words.boundsInRoot.center.y, 6 * density)
+        pull(-40f * density)
+        settle()
+        val way = under - at("Importieren")!!.bottom
+        assertTrue("a part of it is scrolled: $way", way > 10 * density)
+        assertEquals("the greeting goes with the list", top - way, greeting()!!.positionInRoot.y, 1f)
+        repeat(3) {
+            pull(-400f * density)
+            settle()
+        }
+        assertNull("and is gone with it", greeting())
+        assertEquals("the buttons stay", buttons, buttons())
+        assertEquals("8dp stay free under them", 8f, (list().top - buttons[0].bottom).dp, 0.7f)
+        assertEquals(edge, list().top)
+        button("Sortieren und mehr").performClick()
+        settle(6)
+        assertTrue("they still do what they do", has("Zuletzt geöffnet"))
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        nav.open(LibrarySection.NOTES)
+        settle(20)
+        assertEquals("as in the notes", buttons, buttons())
+        assertEquals(edge, list().top)
+    }
+
+    /** With large type the greeting may take more lines than the header has: the list makes room for them. */
+    @Test
+    @Config(qualifiers = "de-w800dp-h1280dp-port-mdpi")
+    fun aLongGreetingLiesOverNothing() = with(stage) {
+        RuntimeEnvironment.setFontScale(2f)
+        show(LibraryNavigator(LibrarySection.HOME)) { settings.update { it.copy(displayName = "Maximiliane von Hohenlohe") } }
+        val words = compose.onAllNodes(hasText("Guten", substring = true)).fetchSemanticsNodes().first().boundsInRoot
+        val create = at("Whiteboard")!!
+        assertTrue("$words over $create", words.height.dp > 100 && words.bottom < create.top)
+        compose.runOnUiThread { runBlocking { app.settings.update { it.copy(displayName = "") } } }
     }
 
     @Test

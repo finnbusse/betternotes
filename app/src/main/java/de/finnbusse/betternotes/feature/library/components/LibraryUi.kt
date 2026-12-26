@@ -179,12 +179,18 @@ data class ShellChrome(
     /** Free under the first line of the pane, also when the list below it is scrolled. */
     val headerGap: Dp get() = 8.dp
 
+    /** Height of a [PaneHeaderRow] with one line: where the list below it begins, and ends when it is scrolled. */
+    val headerHeight: Dp get() = topPadding + HeaderLine + headerGap
+
     /** Smallest width of a card; Start and the notes lay out the same grid. */
     val cardWidth: Dp get() = if (compact) 150.dp else 200.dp
 }
 
 /** Space between the cards of the library. */
 val CardGap: Dp = 12.dp
+
+/** Height of the first line of a pane, that of its buttons. */
+private val HeaderLine = 48.dp
 
 val LocalShellChrome = staticCompositionLocalOf { ShellChrome() }
 
@@ -363,7 +369,7 @@ fun PaneHeaderRow(
             .toPaneEnd(chrome)
             .padding(top = chrome.topPadding, bottom = chrome.headerGap)
             .padding(horizontal = chrome.contentPadding)
-            .heightIn(min = 48.dp),
+            .heightIn(min = HeaderLine),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (navigation != null) {

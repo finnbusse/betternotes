@@ -214,6 +214,8 @@ Pressed states morph their shape (comes with the `shapes` parameters of the Mate
 
 - The header has the title at the start and round `HeaderButton`s: navigation (medium and compact),
   search, options (⋮). Sorting, filters and the view live in the options menu, not in the header.
+  Search and options stay in their place while the list is scrolled, in Start as in the notes. The
+  greeting is the first line of the list of Start: it goes with it, and nothing takes its place.
 - Folders lie among the notebooks: the same cell, the same place for name and line below, a folder
   made of paper instead of a cover, with the first notebooks looking out. Folders come first.
 - A long press lifts a notebook or a folder; it can be dropped on a folder, on a step of the path or

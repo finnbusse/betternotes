@@ -231,8 +231,10 @@ internal abstract class WindowWalk {
         val texts = compose.onAllNodes(any and (SemanticsMatcher.keyIsDefined(SemanticsProperties.Text) or SemanticsMatcher.keyIsDefined(SemanticsProperties.ContentDescription) or SemanticsMatcher.keyIsDefined(SemanticsProperties.EditableText)), useUnmergedTree = true).fetchSemanticsNodes(atLeastOneRootRequired = false)
         val taps = compose.onAllNodes(hasClickAction()).fetchSemanticsNodes(atLeastOneRootRequired = false)
         val metrics = activity.resources.displayMetrics
+        // The greeting of Start leaves with the list below it, whatever the time of day.
+        val greetings = listOf(R.string.library_greeting_morning_name, R.string.library_greeting_day_name, R.string.library_greeting_evening_name, R.string.library_greeting_night_name).map { text(it, NAME) }
         lateinit var contents: WindowContents
-        compose.runOnUiThread { contents = WindowContents(texts, taps, metrics.density, metrics.widthPixels / metrics.density, metrics.heightPixels / metrics.density) }
+        compose.runOnUiThread { contents = WindowContents(texts, taps, metrics.density, metrics.widthPixels / metrics.density, metrics.heightPixels / metrics.density, greetings.toSet()) }
         return contents
     }
 

@@ -40,8 +40,11 @@ internal enum class WindowRule {
 /** [rule] does not hold for [what]; [measure] says by how much, in dp. */
 internal data class Finding(val rule: WindowRule, val what: String, val measure: String)
 
-/** Everything on the display at one moment, as the semantics of its windows tell it; places in dp of the display. */
-internal class WindowContents(texts: List<SemanticsNode>, taps: List<SemanticsNode>, private val density: Float, private val width: Float, private val height: Float) {
+/**
+ * Everything on the display at one moment, as the semantics of its windows tell it; places in dp of the display.
+ * What is said in [goesWithTheList] stands beside a list and is scrolled with it, as if it were in it.
+ */
+internal class WindowContents(texts: List<SemanticsNode>, taps: List<SemanticsNode>, private val density: Float, private val width: Float, private val height: Float, private val goesWithTheList: Set<String> = emptySet()) {
     /** One thing of a window: [seen] is what is left of its [place] once its parents have cut it off. */
     inner class Thing(val node: SemanticsNode) {
         val root: RootForTest? = node.root
@@ -56,7 +59,7 @@ internal class WindowContents(texts: List<SemanticsNode>, taps: List<SemanticsNo
         }
         val touched: Rect = node.touchBoundsInRoot.onDisplay()
         val ancestors: List<SemanticsNode> = generateSequence(node.parent) { it.parent }.toList()
-        val scrolls: Boolean = ancestors.any { SemanticsProperties.VerticalScrollAxisRange in it.config || SemanticsProperties.HorizontalScrollAxisRange in it.config || SemanticsActions.ScrollBy in it.config }
+        val scrolls: Boolean = node.said() in goesWithTheList || ancestors.any { SemanticsProperties.VerticalScrollAxisRange in it.config || SemanticsProperties.HorizontalScrollAxisRange in it.config || SemanticsActions.ScrollBy in it.config }
         val surface: Int? = ancestors.firstOrNull { it.isSurface() }?.id
         val label: String = node.said()
 

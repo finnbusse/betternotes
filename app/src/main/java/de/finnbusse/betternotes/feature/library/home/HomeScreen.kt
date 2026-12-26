@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -34,7 +35,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -60,6 +63,7 @@ import de.finnbusse.betternotes.core.ui.components.BnIcon
 import de.finnbusse.betternotes.core.ui.components.BnListGroup
 import de.finnbusse.betternotes.core.ui.components.BnSectionHeader
 import de.finnbusse.betternotes.core.ui.components.DelayedLoading
+import de.finnbusse.betternotes.core.ui.layoutBy
 import de.finnbusse.betternotes.core.ui.moving
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
 import de.finnbusse.betternotes.feature.library.DayPart
@@ -84,6 +88,7 @@ import de.finnbusse.betternotes.feature.library.components.PaneMiddle
 import de.finnbusse.betternotes.feature.library.components.PaneMiddleFoot
 import de.finnbusse.betternotes.feature.library.components.QuietLink
 import de.finnbusse.betternotes.feature.library.components.SearchAndOptions
+import de.finnbusse.betternotes.feature.library.components.ShellChrome
 import de.finnbusse.betternotes.feature.library.components.atPaneEnd
 import de.finnbusse.betternotes.feature.library.components.filterLabel
 import de.finnbusse.betternotes.feature.library.components.folderCards
@@ -138,10 +143,16 @@ private fun Start(data: LibraryData, actions: LibraryActions) {
                     LibraryLogic.startShelves(data, type, settings.startSort, columns, rows, nameOrder)
                 }
                 val grid = rememberLazyGridState()
+                val greetingEnd = remember { mutableIntStateOf(0) }
+                if (chrome.openDrawer == null) GreetingLine(greeting(name), greetingEnd, grid, options)
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(columns),
                     state = grid,
-                    modifier = Modifier.fillMaxSize().overhanging(chrome).dragScroll(actions.drag, grid),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(top = if (chrome.openDrawer == null) chrome.headerHeight else 0.dp)
+                        .overhanging(chrome)
+                        .dragScroll(actions.drag, grid),
                     contentPadding = PaddingValues(start = chrome.contentPadding, end = chrome.contentPadding + chrome.overhang, bottom = 32.dp),
                     horizontalArrangement = Arrangement.spacedBy(CardGap),
                 ) {
@@ -150,21 +161,11 @@ private fun Start(data: LibraryData, actions: LibraryActions) {
                             if (chrome.openDrawer != null) {
                                 Spacer(Modifier.height(8.dp))
                                 Text(greeting(name), style = BnTheme.type.heroSerif, color = MaterialTheme.colorScheme.onSurface)
+                                Spacer(Modifier.height(GreetingGap))
                             } else {
-                                Row(Modifier.padding(top = chrome.topPadding), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                                    val style = BnTheme.type.heroSerif
-                                    Text(
-                                        greeting(name),
-                                        style = style,
-                                        autoSize = OnOneLine(style.fontSize),
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        modifier = Modifier.weight(1f).withLinesThatStay(chrome).padding(top = 4.dp),
-                                    )
-                                    Box(Modifier.atPaneEnd(chrome)) { options() }
-                                }
+                                Spacer(Modifier.under(greetingEnd, chrome))
                             }
                             Column(Modifier.toPaneEnd(chrome)) {
-                                Spacer(Modifier.height(20.dp))
                                 QuickCreate(actions)
                                 Spacer(Modifier.height(12.dp))
                                 GoodNotesImportRow(onOpen = actions.showImport, modifier = Modifier.padding(top = 8.dp, bottom = 12.dp))
@@ -196,6 +197,54 @@ private fun Start(data: LibraryData, actions: LibraryActions) {
             }
         }
     }
+}
+
+/**
+ * The first line of Start on a wide window, over the [list] that begins below it. The words belong
+ * to the list and leave with it; the buttons stay, where they are in the notes, too. [end] is told
+ * where the line ends, with as many lines as the greeting needs.
+ */
+@Composable
+private fun GreetingLine(greeting: String, end: MutableIntState, list: LazyGridState, options: @Composable () -> Unit) {
+    val chrome = LocalShellChrome.current
+    val style = BnTheme.type.heroSerif
+    Row(
+        Modifier
+            .layoutBy("greeting line", end) { measurable, constraints ->
+                val placeable = measurable.measure(constraints)
+                end.intValue = placeable.height
+                layout(placeable.width, placeable.height) { placeable.placeRelative(0, 0) }
+            }
+            .padding(horizontal = chrome.contentPadding)
+            .padding(top = chrome.topPadding),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Text(
+            greeting,
+            style = style,
+            autoSize = OnOneLine(style.fontSize),
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f).leavingWith(list).withLinesThatStay(chrome).padding(top = 4.dp),
+        )
+        Box(Modifier.atPaneEnd(chrome)) { options() }
+    }
+}
+
+/** Scrolls with [list], and is gone when the first row of it is. */
+private fun Modifier.leavingWith(list: LazyGridState): Modifier = layoutBy("leavingWith", list) { measurable, constraints ->
+    val placeable = measurable.measure(constraints)
+    layout(placeable.width, placeable.height) {
+        if (list.firstVisibleItemIndex == 0) placeable.placeRelativeWithLayer(0, -list.firstVisibleItemScrollOffset)
+    }
+}
+
+/** Free under the greeting. */
+private val GreetingGap = 20.dp
+
+/** The room in the list for a greeting down to [end], and the [GreetingGap] below it. */
+private fun Modifier.under(end: MutableIntState, chrome: ShellChrome): Modifier = layoutBy("under", end, chrome) { measurable, constraints ->
+    val placeable = measurable.measure(constraints)
+    layout(placeable.width, (end.intValue + GreetingGap.roundToPx() - chrome.headerHeight.roundToPx()).coerceAtLeast(0)) {}
 }
 
 private fun LazyGridScope.documentCards(documents: List<DocumentEntity>, data: LibraryData, actions: LibraryActions) {
