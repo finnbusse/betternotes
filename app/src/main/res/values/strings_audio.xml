@@ -26,7 +26,6 @@
     <string name="audio_speed">Playback speed</string>
     <string name="audio_close_player">Close player</string>
     <string name="audio_position">Playback position</string>
-    <string name="audio_time_of_total">%1$s / %2$s</string>
     <string name="audio_level">Input level</string>
 
     <!-- Recordings sheet -->

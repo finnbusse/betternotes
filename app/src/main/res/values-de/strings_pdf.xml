@@ -1,9 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Import (map ImportFailure to these) -->
-    <string name="pdf_import_failed_password">Dieses PDF ist passwortgeschützt und kann nicht geöffnet werden.</string>
-    <string name="pdf_import_failed_unreadable">Diese Datei konnte nicht als PDF gelesen werden.</string>
-    <string name="pdf_import_failed_io">Die Datei konnte nicht kopiert werden. Prüfe den freien Speicher und versuche es erneut.</string>
     <!-- Export -->
     <string name="pdf_export_error_missing">Das Heft existiert nicht mehr.</string>
     <string name="pdf_export_error_no_pages">Es gibt keine Seiten zum Exportieren.</string>

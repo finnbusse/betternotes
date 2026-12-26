@@ -82,7 +82,7 @@
     <string name="editor_menu_bookmark">Lesezeichen</string>
     <string name="editor_menu_split">Zwei Hefte</string>
     <string name="editor_menu_more">Weitere Optionen</string>
-    <string name="editor_menu_more_hint">Ansicht, Finger, Fenster</string>
+    <string name="editor_menu_more_hint">Blättern, Ansicht, Finger</string>
     <string name="editor_menu_scroll">Blätterrichtung</string>
     <string name="editor_scroll_vertical">Vertikal</string>
     <string name="editor_scroll_horizontal">Horizontal</string>
@@ -100,7 +100,6 @@
     <string name="editor_zoom_percent">%1$d %%</string>
     <string name="editor_pages_bookmarks">Lesezeichen</string>
     <string name="editor_pages_select">Auswählen</string>
-    <string name="editor_pages_add_short">Seite</string>
     <string name="editor_pages_add">Seite hinzufügen</string>
     <string name="editor_pages_add_paper">Papier wählen …</string>
     <string name="editor_pages_add_pdf">PDF-Seiten importieren …</string>
@@ -109,7 +108,7 @@
     <string name="editor_pages_bookmarked">Mit Lesezeichen</string>
     <string name="editor_pages_current">Aktuelle Seite</string>
     <string name="editor_pages_no_bookmarks_title">Noch keine Lesezeichen</string>
-    <string name="editor_pages_no_bookmarks_message">Setze über das Menü Lesezeichen, um Seiten hier schnell zu finden.</string>
+    <string name="editor_pages_no_bookmarks_message">Markiere eine Seite über das Menü, dann findest du sie hier wieder.</string>
     <string name="editor_pages_delete_message">Was gelöscht ist, liegt noch 30 Tage im Papierkorb.</string>
     <string name="editor_pages_delete_all_message">Das Heft beginnt wieder mit einer leeren Seite. Was gelöscht ist, liegt noch 30 Tage im Papierkorb.</string>
     <string name="editor_paper_title">Papier</string>
@@ -203,7 +202,7 @@
     <string name="editor_selection_share">Als Bild teilen</string>
     <string name="editor_crop_apply">Zuschneiden</string>
     <string name="editor_hwr_title">Handschrifterkennung</string>
-    <string name="editor_hwr_message">Für die Umwandlung wird einmalig ein Sprachmodell (ca. 20 MB) geladen. Danach funktioniert alles offline.</string>
+    <string name="editor_hwr_message">Für die Umwandlung wird einmalig ein Erkennungsmodell (ca. 20 MB) geladen. Danach funktioniert alles offline.</string>
     <string name="editor_hwr_failed">Der Download ist fehlgeschlagen. Prüfe deine Internetverbindung und versuch es noch einmal.</string>
     <string name="editor_hwr_download">Laden</string>
     <string name="editor_hwr_downloading">Erkennungsmodell wird geladen …</string>
@@ -240,14 +239,14 @@
     <string name="editor_export_paper">Papier einbeziehen</string>
     <string name="editor_export_paper_hint">Mit Papierfarbe und Linien</string>
     <string name="editor_export_running">Deine Seiten werden vorbereitet … %1$d %%</string>
-    <string name="editor_export_saved">Export gespeichert</string>
+    <string name="editor_export_saved">Gespeichert</string>
     <string name="editor_recording_show">Anzeigen</string>
     <string name="editor_export_save">Speichern unter …</string>
     <string name="editor_export_failed">Das Teilen hat nicht geklappt</string>
     <string name="editor_export_failed_hint">Prüfe den freien Speicher auf deinem Gerät und versuch es noch einmal.</string>
     <string name="editor_export_retry">Erneut versuchen</string>
     <string name="editor_find_hint">Im Heft suchen</string>
-    <string name="editor_find_none">Keine Treffer. Neue Handschrift wird noch gelesen und ist gleich auffindbar.</string>
+    <string name="editor_find_none">Keine Treffer. Was du eben geschrieben hast, wird noch gelesen.</string>
     <string name="editor_find_kind_handwriting">Handschrift</string>
     <string name="editor_find_kind_text">Text</string>
     <string name="editor_find_kind_pdf">PDF-Text</string>
@@ -282,9 +281,9 @@
     <string name="editor_pages_copy_to">In anderes Heft kopieren …</string>
     <string name="editor_pages_picker_search">Hefte suchen</string>
     <string name="editor_pages_picker_recent">Zuletzt geöffnet</string>
-    <string name="editor_pages_picker_library">Bibliothek</string>
+    <string name="editor_pages_picker_library">Alle Hefte</string>
     <string name="editor_pages_picker_empty_title">Noch kein anderes Heft</string>
-    <string name="editor_pages_picker_empty_message">Leg eins in der Bibliothek an, dann kannst du Seiten dorthin verschieben.</string>
+    <string name="editor_pages_picker_empty_message">Leg unter Notizen eins an, dann kannst du Seiten dorthin verschieben.</string>
     <string name="editor_pages_picker_no_match">Kein Heft passt</string>
     <string name="editor_pages_transfer_failed">Die Seiten konnten nicht übertragen werden. Es wurde nichts verändert.</string>
     <plurals name="editor_pages_move_title">

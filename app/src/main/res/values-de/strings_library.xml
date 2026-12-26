@@ -113,7 +113,7 @@
     <string name="library_export_running">Dein Export wird vorbereitet …</string>
     <string name="library_export_save">Speichern unter …</string>
     <string name="library_export_failed">Der Export hat nicht geklappt. Bitte versuch es noch einmal.</string>
-    <string name="library_export_saved">Export gespeichert</string>
+    <string name="library_export_saved">Gespeichert</string>
     <string name="library_delete_forever">Endgültig löschen</string>
     <string name="library_delete_forever_text">Das lässt sich nicht rückgängig machen.</string>
     <string name="library_delete_folder_title">„%1$s“ löschen?</string>

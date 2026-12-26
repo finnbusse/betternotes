@@ -1,9 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Import (map ImportFailure to these) -->
-    <string name="pdf_import_failed_password">This PDF is password protected and cannot be opened.</string>
-    <string name="pdf_import_failed_unreadable">This file could not be read as a PDF.</string>
-    <string name="pdf_import_failed_io">The file could not be copied. Check the available storage and try again.</string>
     <!-- Export -->
     <string name="pdf_export_error_missing">The notebook no longer exists.</string>
     <string name="pdf_export_error_no_pages">There are no pages to export.</string>

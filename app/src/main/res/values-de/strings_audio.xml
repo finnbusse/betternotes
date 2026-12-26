@@ -21,7 +21,6 @@
     <string name="audio_speed">Wiedergabegeschwindigkeit</string>
     <string name="audio_close_player">Player schließen</string>
     <string name="audio_position">Wiedergabeposition</string>
-    <string name="audio_time_of_total">%1$s / %2$s</string>
     <string name="audio_level">Eingangspegel</string>
 
     <string name="audio_recordings">Aufnahmen</string>
