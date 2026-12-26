@@ -66,7 +66,6 @@ internal fun DefaultPaperSheet(settings: AppSettings, update: ((AppSettings) -> 
                 showSize = true,
                 contentPadding = 0.dp,
                 bleed = LibrarySheetPadding,
-                compactHeaders = true,
             )
             FieldLabel(stringResource(R.string.settings_scroll))
             ChoiceRow(

@@ -15,6 +15,7 @@ import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import com.materialkolor.PaletteStyle
@@ -201,6 +202,18 @@ object BnTheme {
     val cardSelected: Color
         @Composable @ReadOnlyComposable get() =
             if (LocalIsDark.current) MaterialTheme.colorScheme.surfaceBright else MaterialTheme.colorScheme.surfaceContainerHighest
+
+    /**
+     * The chosen one of several equal options (neutral, never tinted). In the dark the step from
+     * [card] has to be bigger than in the light to read as "chosen".
+     */
+    val chosen: Color
+        @Composable @ReadOnlyComposable get() =
+            if (LocalIsDark.current) {
+                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.2f).compositeOver(MaterialTheme.colorScheme.surfaceContainerHighest)
+            } else {
+                cardSelected
+            }
 
     /** Floating chrome: toolbars, pills, popovers (pair with `BnFloatingSurface`). */
     val floating: Color

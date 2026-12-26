@@ -51,7 +51,6 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -110,17 +109,9 @@ internal object ChromeDefaults {
         @Composable @ReadOnlyComposable get() =
             if (BnTheme.isDark) MaterialTheme.colorScheme.surfaceContainerHighest else BnTheme.card
 
-    /**
-     * Selected state of a well: a neutral darker (dark mode: clearly lighter) tone, never tinted.
-     * In the dark the step from [wellColor] has to be bigger than in the light to read as "chosen".
-     */
+    /** Selected state of a well. */
     val wellSelectedColor: Color
-        @Composable @ReadOnlyComposable get() =
-            if (BnTheme.isDark) {
-                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.2f).compositeOver(MaterialTheme.colorScheme.surfaceContainerHighest)
-            } else {
-                BnTheme.cardSelected
-            }
+        @Composable @ReadOnlyComposable get() = BnTheme.chosen
 }
 
 /** The one separator the design allows: a hairline between groups inside the tool pill. */

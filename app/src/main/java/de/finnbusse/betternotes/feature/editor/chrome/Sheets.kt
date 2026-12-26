@@ -84,7 +84,7 @@ internal fun SheetHeader(title: String, modifier: Modifier = Modifier, onBack: (
 /** The single main action of a sheet or dialog: an ink-filled button with the expressive press morph. */
 @Composable
 internal fun PrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
-    Button(onClick = onClick, shapes = ButtonDefaults.shapes(), modifier = modifier.heightIn(min = 48.dp), enabled = enabled) {
+    Button(onClick = onClick, shapes = ButtonDefaults.shapes(), modifier = modifier, enabled = enabled) {
         Text(text, maxLines = 1)
     }
 }

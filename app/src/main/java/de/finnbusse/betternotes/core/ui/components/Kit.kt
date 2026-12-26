@@ -129,7 +129,7 @@ fun BnIconButton(
 
 /**
  * Borderless filter/choice chip. Unselected chips are quiet card-toned pills; the selected chip
- * takes the ink colour.
+ * takes the ink colour, or where it is one of several equal options ([neutral]) their darker tone.
  */
 @Composable
 fun BnChip(
@@ -138,8 +138,10 @@ fun BnChip(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     @DrawableRes icon: Int? = null,
+    neutral: Boolean = false,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val onSelected = if (neutral) scheme.onSurface else scheme.onPrimary
     FilterChip(
         selected = selected,
         onClick = onClick,
@@ -156,9 +158,9 @@ fun BnChip(
             containerColor = BnTheme.card,
             labelColor = scheme.onSurface,
             iconColor = scheme.onSurfaceVariant,
-            selectedContainerColor = scheme.primary,
-            selectedLabelColor = scheme.onPrimary,
-            selectedLeadingIconColor = scheme.onPrimary,
+            selectedContainerColor = if (neutral) BnTheme.chosen else scheme.primary,
+            selectedLabelColor = onSelected,
+            selectedLeadingIconColor = onSelected,
         ),
     )
 }
