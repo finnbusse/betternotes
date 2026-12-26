@@ -13,6 +13,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -33,7 +34,8 @@ import kotlin.math.roundToInt
  */
 @Stable
 internal class Folding(folded: Boolean) {
-    private val part = Animatable(if (folded) 0f else 1f).apply { updateBounds(lowerBound = 0f) }
+    // Whether it is on its way is asked for its bounds: whoever makes one while composing would compose again with every way it goes.
+    private val part = Animatable(if (folded) 0f else 1f).apply { Snapshot.withoutReadObservation { updateBounds(lowerBound = 0f) } }
 
     val open: Float get() = part.value
 
