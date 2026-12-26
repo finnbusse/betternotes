@@ -67,6 +67,9 @@ fun BnFloatingSurface(
     )
 }
 
+/** How much is seen of a control that cannot be used at the moment but keeps its place; everywhere the same. */
+const val DisabledAlpha = 0.38f
+
 /** How far the shadow of a floating surface is seen around it. */
 private val SHADOW_REACH = 40.dp
 
@@ -105,7 +108,7 @@ fun BnIconButton(
             } else {
                 IconButtonDefaults.iconButtonColors(
                     contentColor = if (tint != Color.Unspecified) tint else scheme.onSurface,
-                    disabledContentColor = scheme.onSurface.copy(alpha = 0.3f),
+                    disabledContentColor = scheme.onSurface.copy(alpha = DisabledAlpha),
                 )
             },
         ) {

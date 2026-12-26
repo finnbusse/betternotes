@@ -73,6 +73,7 @@ import androidx.compose.ui.unit.offset
 import androidx.compose.ui.unit.sp
 import de.finnbusse.betternotes.app.LocalAppContainer
 import de.finnbusse.betternotes.core.ui.components.BnIcon
+import de.finnbusse.betternotes.core.ui.components.DisabledAlpha
 import de.finnbusse.betternotes.core.ui.components.coversCanvas
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
 import kotlinx.coroutines.coroutineScope
@@ -272,7 +273,7 @@ internal fun RowScope.MenuTile(
         MaterialTheme.motionScheme.fastEffectsSpec(),
         label = "menuTile",
     )
-    val content = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else 0.3f)
+    val content = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else DisabledAlpha)
     Column(
         Modifier
             .weight(1f)
@@ -321,9 +322,6 @@ internal fun SectionLabel(text: String, modifier: Modifier = Modifier, trailing:
         if (trailing != null) trailing()
     }
 }
-
-/** Content that cannot be used at the moment but keeps its place. */
-private const val DisabledAlpha = 0.38f
 
 /** A full-width row with a title, optional supporting line and a switch; the whole row toggles. */
 @Composable

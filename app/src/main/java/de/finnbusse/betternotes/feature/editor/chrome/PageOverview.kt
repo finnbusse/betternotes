@@ -43,8 +43,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MaterialTheme
@@ -74,7 +72,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
@@ -139,6 +136,8 @@ import de.finnbusse.betternotes.core.ui.components.EmptyState
 import de.finnbusse.betternotes.core.ui.moving
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
 import de.finnbusse.betternotes.feature.editor.canvas.SharedPages
+import de.finnbusse.betternotes.feature.library.components.LibraryMenu
+import de.finnbusse.betternotes.feature.library.components.LibraryMenuItem
 import de.finnbusse.betternotes.feature.library.components.chosen
 import de.finnbusse.betternotes.feature.library.components.rememberChosen
 import de.finnbusse.betternotes.feature.pdf.ImportFailure
@@ -927,9 +926,7 @@ private fun OverviewTools(
         add()
         // Neutral when they are on, like the buttons of the pill beside the panel: the ink belongs to the active tool.
         val switch = Modifier.semantics { role = Role.Checkbox }
-        // What cannot be used has one grey here: that of the plus. A quiet button alone is a little darker.
-        val grey = if (selecting) Modifier.alpha(0.3f / 0.38f) else Modifier
-        QuietToggleButton(R.drawable.ms_bookmark, stringResource(R.string.editor_pages_bookmarks), bookmarksOnly, onBookmarks, switch.then(grey), R.drawable.ms_bookmark_fill, enabled = !selecting)
+        QuietToggleButton(R.drawable.ms_bookmark, stringResource(R.string.editor_pages_bookmarks), bookmarksOnly, onBookmarks, switch, R.drawable.ms_bookmark_fill, enabled = !selecting)
         QuietToggleButton(R.drawable.ms_checklist, stringResource(R.string.editor_pages_select), selecting, onSelect, switch, R.drawable.ms_checklist_fill)
         if (!atEnd) contents()
     }
@@ -954,38 +951,16 @@ private fun AddPageMenuButton(onAddBlank: () -> Unit, onPickPaper: () -> Unit, o
     var menuOpen by remember { mutableStateOf(false) }
     Box {
         BnIconButton(R.drawable.ms_add, stringResource(R.string.editor_pages_add), { menuOpen = true }, enabled = enabled)
-        DropdownMenu(
-            expanded = menuOpen,
-            onDismissRequest = { menuOpen = false },
-            shape = RoundedCornerShape(20.dp),
-            containerColor = BnTheme.floating,
-        ) {
-            MenuItem(R.drawable.ms_add, stringResource(R.string.editor_pages_blank)) {
+        LibraryMenu(menuOpen, { menuOpen = false }) {
+            fun pick(action: () -> Unit) = {
                 menuOpen = false
-                onAddBlank()
+                action()
             }
-            MenuItem(R.drawable.ms_description, stringResource(R.string.editor_pages_add_paper)) {
-                menuOpen = false
-                onPickPaper()
-            }
-            MenuItem(R.drawable.ms_picture_as_pdf, stringResource(R.string.editor_pages_add_pdf)) {
-                menuOpen = false
-                onImportPdf()
-            }
+            LibraryMenuItem(stringResource(R.string.editor_pages_blank), R.drawable.ms_add, pick(onAddBlank))
+            LibraryMenuItem(stringResource(R.string.editor_pages_add_paper), R.drawable.ms_description, pick(onPickPaper))
+            LibraryMenuItem(stringResource(R.string.editor_pages_add_pdf), R.drawable.ms_picture_as_pdf, pick(onImportPdf))
         }
     }
-}
-
-@Composable
-private fun MenuItem(@DrawableRes icon: Int, label: String, destructive: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    val dim = if (enabled) 1f else 0.38f
-    DropdownMenuItem(
-        text = { Text(label, color = (if (destructive) scheme.error else scheme.onSurface).copy(alpha = dim)) },
-        onClick = onClick,
-        enabled = enabled,
-        leadingIcon = { BnIcon(icon, null, Modifier.size(22.dp), (if (destructive) scheme.error else scheme.onSurfaceVariant).copy(alpha = dim)) },
-    )
 }
 
 /** [actions] as icon buttons in [slots] places; the rest are offered in the menu of a "more" button. */
@@ -997,17 +972,18 @@ private fun SelectionActionButtons(actions: List<SelectionAction>, slots: Int, e
         var open by remember { mutableStateOf(false) }
         Box {
             BnIconButton(R.drawable.ms_more_vert, stringResource(R.string.action_more), { open = true }, enabled = enabled)
-            DropdownMenu(
-                expanded = open && enabled,
-                onDismissRequest = { open = false },
-                shape = RoundedCornerShape(20.dp),
-                containerColor = BnTheme.floating,
-            ) {
+            LibraryMenu(open && enabled, { open = false }) {
                 rest.forEach { action ->
-                    MenuItem(action.icon, action.label, action.destructive, action.enabled) {
-                        open = false
-                        action.onClick()
-                    }
+                    LibraryMenuItem(
+                        action.label,
+                        action.icon,
+                        onClick = {
+                            open = false
+                            action.onClick()
+                        },
+                        destructive = action.destructive,
+                        enabled = action.enabled,
+                    )
                 }
             }
         }
@@ -1389,7 +1365,6 @@ private fun PageCell(
  */
 @Composable
 internal fun PageMark(chosen: Boolean, paper: Int) {
-    val scheme = MaterialTheme.colorScheme
     val ground = Color(paper)
     val ink = BnTheme.paperInk(paper)
     val state = rememberChosen(chosen)
