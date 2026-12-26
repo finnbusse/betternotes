@@ -466,7 +466,7 @@ private fun CredentialField(label: Int, value: String, onValueChange: (String) -
         modifier = Modifier.fillMaxWidth().semantics { contentDescription = name },
         singleLine = true,
         textStyle = MaterialTheme.typography.bodyLarge,
-        placeholder = placeholder?.let { { FieldPlaceholder(it, MaterialTheme.typography.bodyLarge) } },
+        placeholder = placeholder?.let { { FieldPlaceholder(it, MaterialTheme.typography.bodyLarge, maxLines = 2) } },
         visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
         shape = RoundedCornerShape(16.dp),
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = type, imeAction = if (onDone != null) ImeAction.Done else ImeAction.Next),

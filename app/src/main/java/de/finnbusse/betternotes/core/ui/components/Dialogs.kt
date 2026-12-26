@@ -77,8 +77,8 @@ fun BnTextField(
 
 /** The words in a field that is still empty: they begin behind the cursor, which would cover their first letter. */
 @Composable
-fun FieldPlaceholder(text: String, style: TextStyle, color: Color = Color.Unspecified) =
-    Text(text, Modifier.padding(start = 2.dp), color, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
+fun FieldPlaceholder(text: String, style: TextStyle, color: Color = Color.Unspecified, maxLines: Int = 1) =
+    Text(text, Modifier.padding(start = 2.dp), color, style = style, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
 
 /** Short text input (names, titles): serif headline on the pane, the field focused with its text selected. */
 @Composable
