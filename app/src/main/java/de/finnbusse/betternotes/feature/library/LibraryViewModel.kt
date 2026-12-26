@@ -26,9 +26,6 @@ import de.finnbusse.betternotes.feature.library.importing.ImagePdf
 import de.finnbusse.betternotes.feature.library.importing.PickedFile
 import de.finnbusse.betternotes.feature.library.importing.PickedFiles
 import de.finnbusse.betternotes.feature.pdf.DefaultPdfImporter
-import de.finnbusse.betternotes.feature.pdf.ExportFormat
-import de.finnbusse.betternotes.feature.pdf.ExportRequest
-import de.finnbusse.betternotes.feature.pdf.ExportResult
 import de.finnbusse.betternotes.feature.pdf.ImportFailure
 import de.finnbusse.betternotes.feature.pdf.ImportResult
 import de.finnbusse.betternotes.feature.widget.WidgetSource
@@ -65,14 +62,6 @@ sealed interface PdfImportState {
     data class Unsupported(val goodNotes: Boolean) : PdfImportState
 }
 
-/** Progress of a document export shown in the export sheet. */
-sealed interface ExportState {
-    data object Idle : ExportState
-    data class Running(val progress: Float) : ExportState
-    data class Ready(val result: ExportResult.Success) : ExportState
-    data object Failed : ExportState
-}
-
 /**
  * State and actions of the library shell: one [LibraryData] snapshot for all sections plus every
  * mutation the screens offer. Results worth telling the user about are sent through [events].
@@ -102,11 +91,7 @@ class LibraryViewModel(
     private val _pdfImport = MutableStateFlow<PdfImportState>(PdfImportState.Idle)
     val pdfImport: StateFlow<PdfImportState> = _pdfImport.asStateFlow()
 
-    private val _export = MutableStateFlow<ExportState>(ExportState.Idle)
-    val export: StateFlow<ExportState> = _export.asStateFlow()
-
     private var importJob: Job? = null
-    private var exportJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -390,39 +375,8 @@ class LibraryViewModel(
         _pdfImport.value = PdfImportState.Idle
     }
 
-    // ------------------------------------------------------------------- export
-
-    fun export(docId: String, format: ExportFormat, includePaper: Boolean) {
-        exportJob?.cancel()
-        _export.value = ExportState.Running(0f)
-        exportJob = viewModelScope.launch {
-            val result = try {
-                app.pageStore.flushAll()
-                app.exporter.export(ExportRequest(docId, null, format, includePaper)) { progress ->
-                    _export.value = ExportState.Running(progress.coerceIn(0f, 1f))
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                ExportResult.Failed(e.message.orEmpty())
-            }
-            _export.value = when (result) {
-                is ExportResult.Success -> ExportState.Ready(result)
-                is ExportResult.Failed -> ExportState.Failed
-            }
-        }
-    }
-
-    /** Copies a finished export to a location the user picked. */
-    fun saveExport(result: ExportResult.Success, destination: Uri) = launch {
-        val ok = runCatching { app.exporter.saveTo(result, destination) }.getOrDefault(false)
-        eventChannel.send(if (ok) LibraryEvent.ExportSaved else LibraryEvent.ExportFailed)
-    }
-
-    fun resetExport() {
-        exportJob?.cancel()
-        _export.value = ExportState.Idle
-    }
+    /** A file was shared to a place of the device; the sheet that says so has gone. */
+    fun exportSaved() = launch { eventChannel.send(LibraryEvent.ExportSaved) }
 
     private fun launch(block: suspend () -> Unit): Job = viewModelScope.launch { block() }
 

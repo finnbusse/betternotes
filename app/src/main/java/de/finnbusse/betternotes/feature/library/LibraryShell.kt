@@ -424,8 +424,7 @@ private fun LibraryEvent.message(resources: android.content.res.Resources): Stri
     } else {
         resources.getString(R.string.library_msg_folder_deleted, name)
     }
-    LibraryEvent.ExportFailed -> resources.getString(R.string.library_export_failed)
-    LibraryEvent.ExportSaved -> resources.getString(R.string.library_export_saved)
+    LibraryEvent.ExportSaved -> resources.getString(R.string.editor_export_saved)
 }
 
 private val IntegrityEvent.showsInLibrary: Boolean

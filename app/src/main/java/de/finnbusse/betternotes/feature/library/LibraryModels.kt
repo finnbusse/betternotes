@@ -110,6 +110,5 @@ sealed interface LibraryEvent {
     data class FolderMoved(val id: String, val name: String, val targetName: String?, val from: String?) : LibraryEvent
     data class Duplicated(val count: Int) : LibraryEvent
     data class FolderDeleted(val name: String, val trashedDocuments: Int) : LibraryEvent
-    data object ExportFailed : LibraryEvent
     data object ExportSaved : LibraryEvent
 }

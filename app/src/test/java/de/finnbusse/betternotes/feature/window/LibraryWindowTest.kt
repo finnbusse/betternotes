@@ -303,7 +303,7 @@ internal class LibraryWindowTest : WindowWalk() {
         part("sharing", ::menu) {
             tap(R.string.action_share)
             keep(150, "share")
-            tap(R.string.library_export_images)
+            tap(R.string.editor_export_png)
             keep(151, "share_pictures")
         }
         part("a copy", ::menu) {
