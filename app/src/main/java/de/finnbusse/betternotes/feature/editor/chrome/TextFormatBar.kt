@@ -301,6 +301,8 @@ internal fun TextMenu(
                 onFormat(TextFormat.Highlight(null))
                 onDismiss()
             },
+            width = 244.dp,
+            perRow = 5,
         )
         TextMenuKind.NOTE -> SwatchMenu(
             colors = StickyColors,
@@ -314,6 +316,8 @@ internal fun TextMenu(
                 onFormat(TextFormat.Background(0))
                 onDismiss()
             },
+            width = 288.dp,
+            perRow = 6,
         )
         TextMenuKind.LIST -> PopoverMenu(width = 240.dp) {
             BnListGroup {
@@ -369,15 +373,16 @@ internal fun TextMenu(
     }
 }
 
+/** Colours [perRow] in a row, 44dp each, in a popover so [width] that they fit. */
 @Composable
 private fun SwatchMenu(
     colors: List<Int>,
     selected: Int?,
     onPick: (Int) -> Unit,
+    width: Dp,
+    perRow: Int,
     noneLabel: String? = null,
     onNone: () -> Unit = {},
-    width: Dp = 232.dp,
-    perRow: Int = 5,
     below: (@Composable () -> Unit)? = null,
 ) {
     PopoverMenu(width = width) {
