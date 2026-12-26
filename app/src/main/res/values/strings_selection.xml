@@ -5,6 +5,9 @@
     <string name="selection_copied">Copy in %1$s</string>
     <!-- Said by TalkBack after a selection was let go over another page. %1$d: the number of the page. -->
     <string name="selection_moved">Now on page %1$d</string>
+    <!-- Shown when undo or redo would move what was pulled to another page, but that page cannot be used any more. -->
+    <string name="selection_page_elsewhere">The page is in another notebook now</string>
+    <string name="selection_page_deleted">The page is deleted</string>
 
     <!-- Said by TalkBack when the end of a line was pulled. %1$s: how long it is ("6.3 cm"), %2$d: its angle to the lines of the page. -->
     <plurals name="shape_end_spoken">

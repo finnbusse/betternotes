@@ -110,8 +110,8 @@ class History {
         var steps = 0
         for (i in undo.indices.reversed()) {
             val e = undo[i]
-            if (!e.isOn(pageId)) continue
-            steps += e.steps
+            // whatever lines went from here to another page was one step here
+            steps += if (e.isOn(pageId)) e.steps else if (e.room != null && e.pageId == pageId) 1 else continue
             if (steps > PAGE_MAX && i < undo.lastIndex) undo.removeAt(i)
         }
     }
@@ -186,10 +186,18 @@ class History {
         changed()
     }
 
-    /** [entry] cannot be done any more. */
-    internal fun remove(entry: Entry) {
+    /**
+     * [entry], lines that went to another page, cannot be taken back ([undone]) or brought back any more. The
+     * engine stands in front of that step on their own page, so what lies beyond it there is out of reach as
+     * well; what lies on this side of it can still be done, in both directions.
+     */
+    internal fun blocked(entry: Entry, undone: Boolean) {
         undo.remove(entry)
         redo.remove(entry)
+        val beyond = if (undone) undo else redo
+        beyond.removeAll { it.group == null && it.pageId == entry.pageId }
+        for (e in beyond) e.room?.onStepsLost(entry.pageId)
+        for (e in beyond) e.group?.parts?.forEach { if (it.pageId == entry.pageId) it.detached = true }
         changed()
     }
 

@@ -958,8 +958,15 @@ internal class MakeRoom(
             val slot = c.slot(page)
             if (result == RoomResult.DONE && slot != null && !c.isPageVisible(slot)) c.scrollToPage(slot.index, animate = true)
             if (result == RoomResult.NOT_WRITTEN) host.tell(c.context.getString(R.string.room_not_saved), null)
-            if (undo && result == RoomResult.OVER && step.isElsewhere) host.tell(c.context.getString(R.string.room_page_elsewhere), null)
+            if (result == RoomResult.OVER) whyNot(step, undo)?.let { host.tell(c.context.getString(it), null) }
         }
+    }
+
+    /** Why [step] cannot be taken back ([undo]) or brought back any more, if that has to do with the page the lines went to. */
+    private fun whyNot(step: RoomStep, undo: Boolean): Int? = when {
+        !step.stays -> R.string.room_page_elsewhere.takeIf { undo && step.isElsewhere }
+        step.isElsewhere -> R.string.selection_page_elsewhere
+        else -> R.string.selection_page_deleted.takeIf { !undo && step.deleted != null }
     }
 
     /**

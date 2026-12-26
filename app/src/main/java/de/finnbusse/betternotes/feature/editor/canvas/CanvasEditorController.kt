@@ -1327,9 +1327,9 @@ class CanvasEditorController internal constructor(
             makeRoom.step(room, undo) { result ->
                 when {
                     result == RoomResult.DONE -> Unit
-                    undo -> history.dropPage(room.source)
-                    result == RoomResult.NOT_WRITTEN -> history.notRedone(entry)
-                    else -> history.remove(entry)
+                    !undo && result == RoomResult.NOT_WRITTEN -> history.notRedone(entry)
+                    SharedPages.loadedPage(docId, room.source) != null -> history.blocked(entry, undone = undo)
+                    else -> history.dropPage(room.source)
                 }
                 updateHistoryFlags()
                 SharedPages.lookAtGraphs(docId)
