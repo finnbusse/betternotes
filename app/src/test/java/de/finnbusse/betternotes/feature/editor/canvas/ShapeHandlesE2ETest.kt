@@ -6,7 +6,6 @@ import android.view.HapticFeedbackConstants
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.core.model.PaperTemplate
-import de.finnbusse.betternotes.core.model.Tool
 import de.finnbusse.betternotes.testing.Devices
 import java.io.File
 import kotlin.math.abs
@@ -307,6 +306,84 @@ internal class ShapeHandlesE2ETest : SelectionPages() {
         h.lift()
         rest()
         assertEquals(595f, points(id)[2], 0f)
+    }
+
+    /** One that lies beside the page already is not thrown onto it when it is touched. */
+    @Test
+    fun aCornerThatLiesBesideThePageDoesNotJump() {
+        openAt(0.6f)
+        val id = shape(NativeEngine.SHAPE_LINE, -40f, 300f, 200f, 420f)
+        select(id)
+        var last = -40f
+        pullFrom(-40f, 300f, 60f, 330f, steps = 20) {
+            assertTrue("from $last to ${sel.corners.x(0)}", sel.corners.x(0) in last - 0.5f..last + 12f)
+            last = sel.corners.x(0)
+        }
+        assertEquals("or where it catches", 60f, sel.corners.x(0), 6f)
+        pull(x - 300f * c.viewport.scale, y)
+        assertEquals("no farther out than it was", -40f, sel.corners.x(0), 0f)
+        h.lift()
+        rest()
+        assertEquals(-40f, points(id)[0], 0f)
+    }
+
+    /** A touch, and a finger that trembles, wherever the shape lies and however small it is. */
+    @Test
+    fun nothingChangesWhereNothingIsPulled() {
+        openAt()
+        for (at in listOf(floatArrayOf(150.37f, 300.11f, 351.93f, 377.77f), floatArrayOf(100f, 100f, 101.5f, 101f), floatArrayOf(5f, 5f, 590f, 836f), floatArrayOf(-40f, 300f, 200f, 420f))) {
+            val id = shape(NativeEngine.SHAPE_LINE, *at)
+            val before = points(id)
+            for (scale in listOf(1f, 3f)) {
+                val vp = c.viewport
+                vp.place(scale, vp.layout.left(0) + at[2], vp.layout.top(0) + at[3], vp.focusX, vp.focusY)
+                c.onViewportChanged()
+                h.advance(20_000)
+                select(id)
+                h.press(h.sx(at[2]), h.sy(at[3]), PointerKind.STYLUS)
+                h.advance(200)
+                h.lift()
+                rest()
+                select(id)
+                h.press(h.sx(at[2]), h.sy(at[3]))
+                h.advance(8)
+                h.slide(h.sx(at[2]) + 2f, h.sy(at[3]) + 1f)
+                h.advance(8)
+                h.lift()
+                rest()
+                assertArrayEquals("${at.toList()} at $scale", before, points(id), 0f)
+            }
+            sel.clear()
+            select(id)
+            c.deleteSelection()
+            rest()
+        }
+    }
+
+    /** A line without a length and a triangle without an inside can still be held, and pulled open again. */
+    @Test
+    fun aCornerOntoAnotherOneAndBack() {
+        openAt()
+        for ((kind, at) in listOf(
+            NativeEngine.SHAPE_LINE to floatArrayOf(150f, 300f, 350f, 300f),
+            NativeEngine.SHAPE_ARROW to floatArrayOf(150f, 300f, 350f, 300f),
+            NativeEngine.SHAPE_TRIANGLE to floatArrayOf(200f, 200f, 400f, 210f, 230f, 400f),
+        )) {
+            val id = shape(kind, *at)
+            select(id)
+            pullFrom(at[0], at[1], at[2], at[3]) { assertTrue("something is seen", dark() > 0) }
+            h.lift()
+            rest()
+            assertTrue("it is still held at its corners", sel.corners.isOn)
+            assertTrue("and seen", dark() > 0)
+            val there = points(id)
+            pullFrom(there[0], there[1], at[0], at[1])
+            h.lift()
+            rest()
+            assertArrayEquals("as it was", at, points(id), 3f)
+            c.deleteSelection()
+            rest()
+        }
     }
 
     @Test

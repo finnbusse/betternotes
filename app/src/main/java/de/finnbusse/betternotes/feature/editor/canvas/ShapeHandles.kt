@@ -303,8 +303,8 @@ internal class ShapeHandles(private val c: CanvasEditorController) {
     /** The hand is at ([x], [y]) (page pt); it tells the corner where to be. */
     fun pull(ps: PageSlot, x: Float, y: Float) {
         if (!look.held) return
-        pen[2 * held] = inside(x + gripX, ps.entity.width, ps)
-        pen[2 * held + 1] = inside(y + gripY, ps.entity.height, ps)
+        pen[2 * held] = inside(x + gripX, ps.entity.width, lying[2 * held], ps)
+        pen[2 * held + 1] = inside(y + gripY, ps.entity.height, lying[2 * held + 1], ps)
         val now = snap(ps)
         shown[2 * held] = at[0]
         shown[2 * held + 1] = at[1]
@@ -315,13 +315,14 @@ internal class ShapeHandles(private val c: CanvasEditorController) {
         measure(ps, begins = false)
     }
 
-    private fun inside(at: Float, size: Float, ps: PageSlot) = if (ps.infinite) at else at.coerceIn(0f, size)
+    /** [at] on a page that is [size] long; a corner that [lay] beside it already may lie there, and no farther. */
+    private fun inside(at: Float, size: Float, lay: Float, ps: PageSlot) = if (ps.infinite) at else at.coerceIn(min(0f, lay), max(size, lay))
 
-    /** Puts where the corner is into [at], and says what it has caught there: never beside the page. */
+    /** Puts where the corner is into [at], and says what it has caught there: nothing beside the page. */
     private fun snap(ps: PageSlot): Int {
         val ep = ps.engine
         val now = (if (ep == null) null else c.engineCall { NativeEngine.shapeSnap(ep.handle, id, pen, held, grid, at) }) ?: 0
-        if (now != 0 && at[0] == inside(at[0], ps.entity.width, ps) && at[1] == inside(at[1], ps.entity.height, ps)) return now
+        if (now != 0 && at[0] == inside(at[0], ps.entity.width, lying[2 * held], ps) && at[1] == inside(at[1], ps.entity.height, lying[2 * held + 1], ps)) return now
         at[0] = pen[2 * held]
         at[1] = pen[2 * held + 1]
         return 0
