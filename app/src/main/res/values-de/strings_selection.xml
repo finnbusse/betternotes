@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Ausgewähltes geht dorthin, wohin man es zieht; und die Ecken einer Form. -->
+<resources>
+    <!-- Nachdem eine Auswahl über einem anderen Heft losgelassen wurde. %1$s: dessen Titel. -->
+    <string name="selection_copied">Kopie in %1$s</string>
+    <!-- Sagt TalkBack, nachdem eine Auswahl über einer anderen Seite losgelassen wurde. %1$d: die Nummer der Seite. -->
+    <string name="selection_moved">Jetzt auf Seite %1$d</string>
+</resources>

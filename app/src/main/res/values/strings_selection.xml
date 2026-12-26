@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What was selected goes where it is pulled, and the corners of a shape. -->
+<resources>
+    <!-- After a selection was let go over another notebook. %1$s: its title. -->
+    <string name="selection_copied">Copy in %1$s</string>
+    <!-- Said by TalkBack after a selection was let go over another page. %1$d: the number of the page. -->
+    <string name="selection_moved">Now on page %1$d</string>
+</resources>

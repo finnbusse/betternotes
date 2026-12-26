@@ -175,7 +175,7 @@ internal class CanvasRenderer(private val c: CanvasEditorController) {
             val editing = c.textEditor.editingId
             for (item in ps.boxes) {
                 // boxes selected here are drawn by the selection overlay (a selection made in another window is not)
-                if ((item.element.sel && (c.selectionState.slot === ps || c.makeRoom.lifts(ps))) || item.id == editing) continue
+                if ((item.element.sel && (c.selectionState.slot === ps || c.makeRoom.lifts(ps) || c.travel.lifts(ps))) || item.id == editing) continue
                 val b = item.bounds
                 if (b[2] < visL || b[0] > visR || b[3] < visT || b[1] > visB) continue
                 // text waits for what lies under it like ink does, except on a fill of its own
@@ -443,6 +443,7 @@ internal class CanvasRenderer(private val c: CanvasEditorController) {
         c.makeRoom.drawInk(canvas)
         c.knobs.drawInk(canvas)
         c.input.drawOverlay(canvas, ink)
+        c.travel.draw(canvas)
         c.selectionState.draw(canvas)
         c.guests.draw(canvas)
         if (ink) c.guests.drawWithInk(canvas)

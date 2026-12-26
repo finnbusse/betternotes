@@ -34,6 +34,10 @@ internal class LiftedInk(
     /** False once the page was closed: nothing of it is to be seen. */
     val isOpen: Boolean get() = slot.engine === page
 
+    /** The same pictures above the [page] of [slot], which has the ink selected [since] that state, and [changed] last. */
+    fun on(slot: PageSlot, page: EnginePage, since: Long, changed: Long): LiftedInk =
+        LiftedInk(slot, page, highlight, ink, rect, scale, since, changed).also { place.copyInto(it.place) }
+
     /** Whether the [tile] shows the ink, as it is now. */
     fun isIn(tile: Tile): Boolean =
         tile.upTo >= changed && (tile.flags and NativeEngine.RENDER_SKIP_SELECTED == 0 || tile.view < since || tile.view >= until)

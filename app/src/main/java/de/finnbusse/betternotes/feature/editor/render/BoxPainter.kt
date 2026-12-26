@@ -153,6 +153,17 @@ class ImageCache(
         return bmp
     }
 
+    /** The image [asset] of the notebook [docId] is the one of [fromDoc] that [from] has shown just now: it is seen at once. */
+    internal fun borrow(from: ImageCache, fromDoc: String, docId: String, asset: String) {
+        var b = MIN_BUCKET
+        while (b <= MAX_BUCKET) {
+            val key = key(docId, asset, b)
+            synchronized(loading) { failed -= key }
+            from.lru.get(key(fromDoc, asset, b))?.let { lru.put(key, it) }
+            b *= 2
+        }
+    }
+
     /** Built-in sticker drawable `sticker_<id>`, or null when it does not exist. */
     @SuppressLint("DiscouragedApi")
     fun sticker(id: String): Drawable? = synchronized(stickers) {
