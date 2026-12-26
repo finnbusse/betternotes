@@ -445,23 +445,38 @@ engine but drawn by Kotlin; payload formats are in `core/model/ElementPayloads.k
   halves (`FormulasOf`), typing into the `GraphSession` of the canvas that builds a graph. The screen
   knows it by its `FormulaKeyboardState`. `covers` is the room it takes and changes in one step when it
   begins to come or to go; it is a lower inset (at the right on a phone that lies) like that of the keyboard of
-  the system, and the larger one of the two counts. So a page, a panel and a snackbar are laid out once.
+  the system, and the larger one of the two counts. So a page and a panel are laid out once.
   `edge` is how far it has come and is read while drawing only: what stands above it (`Modifier.above`, the page panel) moves
-  with it and nothing is laid out for that (`ShellCompositionTest`). Toolbar and page number fade and keep their
-  place.
+  with it and nothing is laid out for that (`ShellCompositionTest`). A message rests where it always does and rises
+  only when the edge comes near it. On a phone that lies the chrome that stays is laid out once beside the
+  keyboard (`BesideKeyboard`, `beside`) and drawn where its edge leaves it (`Modifier.along`). Toolbar and page number
+  fade as they are and keep their place: the tool that was in the hand is given back when they have gone.
+- **Both set off in one frame.** `isUp` changes in the first frame of the movement, in which nothing has moved yet. `GraphRoom.stage`
+  and `untilItGoes` wait for it, so the page begins to glide with the keyboard. New axes wait until the menu has
+  faded they were chosen in. *Tests:* `WiredComingE2ETest`, frame by frame.
+- **Keys and Back.** Whatever was opened above the keyboard goes before it: a menu, the question for a second notebook, pages that
+  are chosen in the panel, a selection, a text. A real keyboard types into the formula (`FormulaKeyboardState.onKey`) unless a field
+  of text has it: the search, a title, a text on the page. *Tests:* `WiredCoveredE2ETest`, `EditorKeysE2ETest`.
 - **The page beside it.** `GraphRoom` says what is free of the canvas (`PlotStage`), `PlotView` (pure) at which
   scale and place the graph, its sliders and a whole line above it are seen best, and `GraphDesk` takes
-  the page there with one glide and back again (`PageGlide`). Whoever moves the page in between has
+  the page there with one glide and back again (`PageGlide`). `InkRows` reads the lines and their words off the ink above
+  the graph. No line may be cut by the pills, and no word by a pill beside it (`GraphRoom.gaps`) or by the side of the window;
+  what is higher than a line of writing, a picture or a printed grid, may go on behind the pills. For that the page moves a
+  little to the side and gets smaller, down to 45 dp a centimetre; on a phone it does not.
+  When an axis or a slider needs room later (`makeWay`), the page moves as little as it has to, unless that would cut what was whole. Whoever moves the page in between has
   decided where it lies. It never goes while a finger or the pen is down. Everything that gives the
   canvas another room goes through `CanvasEditorController.changeRoom`, which tells the desk before and
   after (`placing`, `placed`): a page nobody has moved is not moved by that. The place that is kept for a
   notebook is the one from before the keyboard (`viewBefore`).
 - **The keyboard follows `GraphBuilder`**, whatever has opened the graph: it comes for a finished one on the same way as
   for a new one. `GraphBuilder.onShow` tells the desk of a graph that is shown instead of another one: the keyboard
-  stays, and the page is led anew.
-- **A graph that is not "Fertig"** is in no page. `GraphShelf` belongs to the way through the app
-  (`EditorLayoutState`) and has it as text (`KeptGraph`, `FinishedGraphs.saved`) when its notebook is left or the system
-  ends the app, see DATA-SAFETY.md.
+  stays, and the page is led anew. A new graph is no ink and does not move with it: no room is made above one (`MakeRoom.look`).
+- **A graph that is not "Fertig"** is in no page. The offer to bring it back carries it (`EditorEvent.GraphDiscarded`, `OpenGraph`):
+  nobody else has it, so nothing else can lose or change it, and two that were thrown away are two offers. One that comes back
+  while another one is open goes first: that one becomes ink or is offered itself. When the page of a graph is deleted, it comes back with that.
+  `GraphShelf` belongs to the way through the app (`EditorLayoutState`) and has graphs as text (`KeptGraph`,
+  `FinishedGraphs.saved`) when their notebooks are left or the system ends the app, one for each notebook; a text goes when
+  its graph is there again and not before. See DATA-SAFETY.md. *Tests:* `WiredGoneGraphE2ETest`.
 - **A touch can be meant for a guest perhaps.** Where only the way of a finger can tell, `PageGuest.isUndecided`
   says so right after `claim`. `GestureClassifier` then keeps the pointer and every event of it, and
   asks `decide` once it has gone 8 dp, 14 dp when it would draw. Not meant: the page scrolls from
