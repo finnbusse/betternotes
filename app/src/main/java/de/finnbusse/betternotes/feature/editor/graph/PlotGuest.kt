@@ -185,6 +185,9 @@ internal class PlotGuest(
 
     /** Cancels what happens when the finger has rested for a moment, and when a knob it has let go has been seen. */
     private var restComes: (() -> Unit)? = null
+
+    /** Nothing has changed since what is held has rested for a moment. */
+    private var isAtRest = false
     private var shrinkComes: (() -> Unit)? = null
 
     // A finger on a curve, and what it has left there.
@@ -302,20 +305,38 @@ internal class PlotGuest(
         for (c in next.curves) if (c.line is GraphLine.Tangent && points.none { it.line === c.line }) points += Point(c.line)
         // the curve below a point that nobody holds has changed
         if (reading != null && hold !is Hold.Curve) forgetReading()
+        isAtRest = false
         ask()
         restLater()
         canvas.requestFrame()
     }
 
-    /** Lets the engine draw what is to be seen now. [rests]: a finger that holds something has rested, and the numbers of the axes give way to the curves. */
-    private fun ask(rests: Boolean = false) {
+    /** Lets the engine draw what is to be seen now. The numbers of the axes stay while something moves under a finger, and give way to the curves when it rests. */
+    private fun ask() {
         val h = hold
-        val keeps = !rests && (h is Hold.Knob || h is Hold.Tangent)
+        val pulled = pulledLines()
+        val keeps = !isAtRest && pulled != null
         glide.frame(
-            if (h is Hold.End) numbersOf else null, keepsAxes = keeps, fades = h == null || rests, painter.movedX, painter.movedY,
-            sliders.frames(), if (keeps && h is Hold.Knob) curvesWith(h.letter) else emptyList(), steps(),
+            if (h is Hold.End) numbersOf else null, keepsAxes = keeps, fades = h == null || isAtRest, painter.movedX, painter.movedY,
+            sliders.frames(), if (keeps) pulled.orEmpty() else emptyList(), steps(),
         )?.let(drawer::draw)
     }
+
+    /** The lines whose names go along with what a finger pulls on the page or in a line; null when it pulls nothing that leaves the axes as they are. */
+    private fun pulledLines(): List<GraphLine>? {
+        val h = hold
+        val grip = session.pulled
+        val letter = if (h is Hold.Knob) h.letter else grip?.letter
+        return when {
+            letter != null -> curvesWith(letter)
+            h is Hold.Tangent -> emptyList()
+            h != null || grip == null || grip.line is GraphLine.Axis -> null
+            else -> sheet?.curves.orEmpty().filter { it.line.function === grip.line.function }.map { it.line }
+        }
+    }
+
+    /** Something is held under which curves or axes move: a digit in their way is read all the same. */
+    private fun isPulling() = hold.let { it is Hold.Knob || it is Hold.Tangent || it is Hold.End } || session.pulled != null
 
     override fun onPagesDrawn() {
         // without tiles that have its ink: what has changed meanwhile can be drawn
@@ -331,13 +352,16 @@ internal class PlotGuest(
         return (ceil((r.right - r.left) * session.tickX * canvas.scale / STEPS).toInt() * STEPS).coerceIn(STEPS, MOST_STEPS)
     }
 
-    /** When the finger that pulls a tangent or a knob rests for a moment, numbers and names go where they belong. */
+    /** When a finger that pulls something rests for a moment, numbers and names go where they belong. */
     private fun restLater() {
-        if (hold !is Hold.Knob && hold !is Hold.Tangent) return
         restComes?.invoke()
+        restComes = null
+        if (!isPulling()) return
         restComes = canvas.later(KnobPull.REST_MS) {
             restComes = null
-            if (hold is Hold.Knob || hold is Hold.Tangent) ask(rests = true)
+            isAtRest = true
+            if (hold is Hold.End) numbersOf = sheet?.area
+            ask()
         }
     }
 
@@ -490,7 +514,7 @@ internal class PlotGuest(
             canvas.translate(page.screenX(0f), page.screenY(0f))
             canvas.scale(page.scale, page.scale)
             if (page.pageWidth > 0f) canvas.clipRect(0f, 0f, page.pageWidth, page.pageHeight)
-            val rim = if (hold is Hold.Tangent || hold is Hold.Knob) RIM_DP * page.density / page.scale else 0f
+            val rim = if (isPulling()) RIM_DP * page.density / page.scale else 0f
             sliders.draw(canvas, page.ground, presence.value)
             painter.draw(canvas, page.ground, glide.curves, presence.value, exact, rim)
             canvas.restore()
