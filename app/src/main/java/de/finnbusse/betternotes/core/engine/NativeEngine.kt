@@ -1075,10 +1075,14 @@ object NativeEngine {
      * down it has to be clearly taller than the letters, with runs closer than a fifth of their
      * length, because "www" looks the same; the runs may lean. Out go the strokes that began
      * 600 ms or more before the scratch and lie in the scratched area with half of their length,
-     * and the dots above them. Hatching, shading a field between lines and filling a contour are
-     * meant to stay ink, as is everything in doubt: a word that fills its cell in a table stays
-     * when the scratch ends before the lines on both sides. Outlines that are only printed on a
-     * PDF are not seen.
+     * and the dots above them. Hatching, shading a field between lines, filling a contour, a
+     * zigzag on an axis and going over a line again are meant to stay ink, as is everything in
+     * doubt: a word that fills its cell in a table stays when the scratch ends before the lines on
+     * both sides. Outlines that are only printed on a PDF are not seen.
+     *
+     * Graphs, axes, crosses and sliders that the app has drawn never go, whole or in part, and a
+     * scribble that ends at one of them is shading: then everything stays.
+     *
      * Highlighters, images and text are never removed; erased strokes leave the selection.
      *
      * @param glassMmPerPt millimetres on the screen per pt of the page at the zoom the stroke was

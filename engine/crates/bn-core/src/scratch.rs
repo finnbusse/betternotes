@@ -15,6 +15,9 @@
 //!
 //! The dots of the letters that go lie outside of the scribble. They go too (`marks`).
 //!
+//! What the app has drawn, a graph with its axes, crosses and sliders, never goes, and is no
+//! writing either: only an eraser takes something away from it ([`Made`]).
+//!
 //! Lengths and speeds are meant on the glass, so the same movement of the hand counts at any
 //! zoom.
 
@@ -24,6 +27,10 @@ mod zigzag;
 
 #[cfg(test)]
 mod corpus;
+#[cfg(test)]
+mod everyday;
+#[cfg(test)]
+mod plot_tests;
 #[cfg(test)]
 mod tests;
 
@@ -76,8 +83,10 @@ const LONG_LINE: f32 = 10.0;
 /// Lines from this length on that run along with the scribble say nothing, mm: the word may
 /// have been struck through before, or scratched out without success.
 const ALONG: f32 = 4.0;
-/// Such an earlier try consists of these lines to this share.
+/// Such an earlier try consists of these lines to this share, and turns back at least so many times.
+/// A narrow parabola does so once.
 const ALONG_SHARE: f32 = 0.9;
+const TRY_TURNS: usize = 2;
 /// Lines are parallel when their directions differ by less than 20 degrees: as the cosine.
 const PARALLEL: f32 = 0.94;
 /// Ink is a hatching when it has at least so many lines that go through the scratched area
@@ -88,6 +97,14 @@ const HATCHING_SHARE: f32 = 0.7;
 /// Ink that the runs cross for this share of its length lies below the scribble. The pen did not
 /// turn at it, even where it reaches the ends of the runs, as a word in one stroke does.
 const CROSSED_LENGTH: f32 = 0.5;
+/// A scribble is strung on a line when it crosses it with this share of its runs, and gets on along
+/// it by this share of their length. A word that a line of a table goes through is not as high.
+const STRUNG_SHARE: f32 = 0.7;
+const STRUNG_HEIGHT: f32 = 0.5;
+/// A line that is gone over again to make it bolder: the scribble is no wider than this, in mm, and
+/// the line has at least this share of the length of the runs.
+const BOLDER_WIDTH: f32 = 2.5;
+const BOLDER_LENGTH: f32 = 0.6;
 /// Nobody scratches out more strokes than this at once.
 const MAX_NEAR: usize = 2_000;
 
@@ -163,8 +180,7 @@ fn analyse(samples: &[Sample], glass_mm_per_pt: f32) -> Option<ScratchArea> {
         return None;
     }
     let zigzag = Zigzag::find(samples.iter().map(Sample::pos), mm)?;
-    let steep = zigzag.axis.y.abs() > zigzag.axis.x.abs();
-    let must_be_tall = steep && zigzag.spacing > MAX_SPACING_STEEP;
+    let must_be_tall = is_steep(&zigzag) && zigzag.spacing > MAX_SPACING_STEEP;
     let is_scratch = samples.len() >= MIN_SAMPLES * zigzag.runs.len()
         && zigzag.length >= MIN_LENGTH * zigzag.width.max(zigzag.height)
         && zigzag.length >= (MIN_SPEED * mm).min(MIN_RATE * zigzag.mean_run) * duration / 1000.0
@@ -172,6 +188,11 @@ fn analyse(samples: &[Sample], glass_mm_per_pt: f32) -> Option<ScratchArea> {
         && zigzag.spacing <= MAX_SPACING
         && (!must_be_tall || zigzag.evenness >= MIN_EVENNESS);
     is_scratch.then_some(ScratchArea { zigzag, must_be_tall, mm })
+}
+
+/// The runs go up and down, in the direction of the strokes of "m" and "u".
+fn is_steep(zigzag: &Zigzag) -> bool {
+    zigzag.axis.y.abs() > zigzag.axis.x.abs()
 }
 
 /// The area a scribble covers: the strip between its runs.
@@ -204,17 +225,22 @@ impl ScratchArea {
             return Vec::new();
         }
         let newest = scratch.created_ms.saturating_sub(MIN_AGE);
+        let made = Made::among(&near, elements);
         let below: Vec<(&Stroke, Trace)> = near
             .iter()
-            .filter(|stroke| stroke.created_ms <= newest)
+            .filter(|stroke| stroke.created_ms <= newest && !made.has(stroke))
             .map(|stroke| (*stroke, Trace::new(stroke, PROBE_STEP * self.mm)))
             .filter(|(_, trace)| self.holds(trace, reach))
             .collect();
-        let is_drawing = self.follows_a_contour(&near) || (self.must_be_tall && self.meets_long_line(&near));
+        let is_drawing = self.follows_a_contour(&near)
+            || (self.must_be_tall && self.meets_long_line(&near))
+            || self.is_strung_on_a_line(&near)
+            || self.goes_over_a_stem(&near, reach)
+            || self.ends_at_a_graph(&near, &made);
         if is_drawing || !self.covers_writing(&below, reach) {
             return Vec::new();
         }
-        let mut ids = marks::dots_of(&below, elements, newest, self.mm);
+        let mut ids = marks::dots_of(&below, elements, newest, &made, self.mm);
         ids.extend(below.iter().map(|(stroke, _)| stroke.id));
         ids
     }
@@ -299,11 +325,45 @@ impl ScratchArea {
             .any(|line| self.zigzag.runs.iter().any(|run| run.meets(line.a, line.b, reach)))
     }
 
+    /// True when the scribble gets on along a long line that nearly all of its runs cross, like a
+    /// spring, a resistor or a wave on an axis.
+    fn is_strung_on_a_line(&self, near: &[&Stroke]) -> bool {
+        self.zigzag.height >= STRUNG_HEIGHT * self.zigzag.mean_run
+            && near
+                .iter()
+                .flat_map(|stroke| Trace::new(stroke, PROBE_STEP * self.mm).straight_pieces(self.mm))
+                .filter(|line| self.is_long(line))
+                .any(|line| {
+                    let crossed = self.zigzag.runs.iter().filter(|run| run.crosses(line.a, line.b, MIN_CROSSING_SIN)).count();
+                    crossed as f32 >= STRUNG_SHARE * self.zigzag.runs.len() as f32
+                })
+    }
+
+    /// True when the pen goes up and down along one stroke of a letter to make it bolder. Along the
+    /// line of writing it would be a word that was struck through first.
+    fn goes_over_a_stem(&self, near: &[&Stroke], reach: f32) -> bool {
+        is_steep(&self.zigzag)
+            && self.zigzag.height <= BOLDER_WIDTH * self.mm
+            && near.iter().flat_map(|stroke| Trace::new(stroke, PROBE_STEP * self.mm).straight_pieces(self.mm)).any(|line| {
+                self.runs_along(&line)
+                    && line.length() >= BOLDER_LENGTH * self.zigzag.mean_run
+                    && [0.25, 0.5, 0.75]
+                        .iter()
+                        .all(|t| self.zigzag.contains(line.a.lerp(line.b, *t), reach + contour::GUIDED_REACH * self.mm))
+            })
+    }
+
     /// True when the pen turned at ink that was there already, on both sides, as it does when a
     /// shape is shaded or filled.
     fn follows_a_contour(&self, near: &[&Stroke]) -> bool {
         let lines: Vec<&Stroke> = near.iter().copied().filter(|stroke| self.may_guide(stroke)).collect();
         contour::guides(&lines, &self.zigzag, self.mm)
+    }
+
+    /// True when the pen turned at a graph of the app, or at one of its axes, on one side.
+    fn ends_at_a_graph(&self, near: &[&Stroke], made: &Made) -> bool {
+        let lines: Vec<&Stroke> = near.iter().copied().filter(|stroke| made.has(stroke) && self.may_guide(stroke)).collect();
+        !lines.is_empty() && contour::guides_a_side(&lines, &self.zigzag, self.mm)
     }
 
     /// False for ink the pen cannot have turned at: what lies below the scribble, and an earlier
@@ -319,8 +379,10 @@ impl ScratchArea {
     /// True for the pieces of a stroke that goes back and forth in the direction of the scribble,
     /// and so turned at about the same places.
     fn is_earlier_try(&self, pieces: &[Line]) -> bool {
-        let along: Vec<f32> = pieces.iter().filter(|line| self.runs_along(line)).map(Line::length).collect();
-        along.len() > 1 && along.iter().sum::<f32>() >= ALONG_SHARE * pieces.iter().map(Line::length).sum::<f32>()
+        let along: Vec<Vec2> = pieces.iter().filter(|line| self.runs_along(line)).map(|line| line.b - line.a).collect();
+        let turns = along.windows(2).filter(|w| w[0].dot(self.zigzag.axis) * w[1].dot(self.zigzag.axis) < 0.0).count();
+        turns >= TRY_TURNS
+            && along.iter().map(|way| way.length()).sum::<f32>() >= ALONG_SHARE * pieces.iter().map(Line::length).sum::<f32>()
     }
 
     /// True for a line that no letter has.
@@ -331,6 +393,42 @@ impl ScratchArea {
     /// True for a line in the direction of the runs that is too long for a part of a letter.
     fn runs_along(&self, line: &Line) -> bool {
         line.length() >= ALONG * self.mm && (line.b - line.a).cross(self.zigzag.axis).abs() < MIN_CROSSING_SIN * line.length()
+    }
+}
+
+/// Tells the ink of graphs, axes, crosses and sliders from what a hand has drawn.
+///
+/// Numbers, graphs and everything of a slider are lines of even width that are no known shape. Of
+/// a hand only the eraser leaves such lines, from its shapes. Arrows and ticks of the axes are shapes
+/// like those a hand draws, but all of them have the same time to the millisecond, also after a
+/// graph was pasted.
+struct Made {
+    /// The times that more than one stroke in even width has, ascending.
+    times: Vec<i64>,
+}
+
+impl Made {
+    /// Knows about the strokes `near`, which are some of `elements`.
+    fn among(near: &[&Stroke], elements: &ElementList) -> Made {
+        let mut wanted: Vec<i64> = near.iter().filter(|s| s.brush == Brush::Shape && s.shape.is_some()).map(|s| s.created_ms).collect();
+        wanted.sort_unstable();
+        wanted.dedup();
+        if wanted.is_empty() {
+            return Made { times: wanted };
+        }
+        let mut counts = vec![0usize; wanted.len()];
+        for stroke in elements.iter().filter_map(|e| e.as_stroke()).filter(|s| s.brush == Brush::Shape) {
+            if let Ok(i) = wanted.binary_search(&stroke.created_ms) {
+                counts[i] += 1;
+            }
+        }
+        let mut counts = counts.into_iter();
+        wanted.retain(|_| counts.next().is_some_and(|count| count > 1));
+        Made { times: wanted }
+    }
+
+    fn has(&self, stroke: &Stroke) -> bool {
+        stroke.brush == Brush::Shape && (stroke.shape.is_none() || self.times.binary_search(&stroke.created_ms).is_ok())
     }
 }
 

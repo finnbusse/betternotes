@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 
 use super::corpus::*;
+use super::everyday;
 use super::*;
 use crate::geom::{vec2, Affine};
 use crate::model::{Element, ShapeKind, StrokeData, STROKE_POLYLINE};
@@ -16,27 +17,27 @@ use crate::stroke::Contours;
 use crate::testutil::{handwriting, stored, stroke_data, temp_dir, Rng};
 
 /// When the scratch begins, epoch ms.
-const NOW: i64 = 1_750_000_000_000;
+pub const NOW: i64 = 1_750_000_000_000;
 /// Millimetres on the glass per pt at which most tests are drawn: a page at about its size.
-const GLASS: f32 = 0.35;
+pub const GLASS: f32 = 0.35;
 /// A hand that scratches.
-const FAST: Hand = Hand { speed: 280.0, rate: 240.0, jitter: 0.02 };
+pub const FAST: Hand = Hand { speed: 280.0, rate: 240.0, jitter: 0.02 };
 
 /// A new page. None of them is ever saved, so all of them can have the same path: the corpus
 /// needs hundreds of thousands.
-fn empty_page() -> Arc<Page> {
+pub fn empty_page() -> Arc<Page> {
     static PATH: OnceLock<PathBuf> = OnceLock::new();
     Page::open(PATH.get_or_init(|| temp_dir("scratch").join("p.bnp"))).expect("open")
 }
 
 /// Adds a stroke drawn along `path` (mm on the glass) `age` ms before [`NOW`].
-fn add(page: &Page, brush: Brush, path: &[Vec2], hand: Hand, glass: f32, age: i64, rng: &mut Rng) -> u64 {
+pub fn add(page: &Page, brush: Brush, path: &[Vec2], hand: Hand, glass: f32, age: i64, rng: &mut Rng) -> u64 {
     let samples = hand.draw(path, glass, rng);
     page.add_stroke(|id| Stroke::new(StrokeData { created_ms: NOW - age, ..stroke_data(id, brush, 0.5 / glass, samples) })).0
 }
 
 /// Writes `strokes` a while before [`NOW`], one after the other, at the pace of writing.
-fn write_all(page: &Page, strokes: &[Vec<Vec2>], hand: Hand, glass: f32, rng: &mut Rng) -> Vec<u64> {
+pub fn write_all(page: &Page, strokes: &[Vec<Vec2>], hand: Hand, glass: f32, rng: &mut Rng) -> Vec<u64> {
     let hand = Hand { speed: 60.0, jitter: 0.02, ..hand };
     strokes
         .iter()
@@ -45,7 +46,7 @@ fn write_all(page: &Page, strokes: &[Vec<Vec2>], hand: Hand, glass: f32, rng: &m
         .collect()
 }
 
-fn ids(page: &Page) -> Vec<u64> {
+pub fn ids(page: &Page) -> Vec<u64> {
     page.view().elements.iter().map(|e| e.id()).collect()
 }
 
@@ -54,7 +55,7 @@ fn bytes(page: &Page) -> Vec<u8> {
 }
 
 /// A scratch over the area `over` (mm).
-fn scratch_over(over: Rect, rng: &mut Rng) -> Vec<Vec2> {
+pub fn scratch_over(over: Rect, rng: &mut Rng) -> Vec<Vec2> {
     let scribble = Scribble { w: over.width() + 3.0, h: over.height(), runs: 9, round: 0.3, ragged: 0.02, arc: 0.0, back: false };
     moved(&scribble.path(rng), over.center())
 }
@@ -118,7 +119,7 @@ const WRITING: &str = "writing";
 const MAX_TURNS: f32 = 16.0;
 
 /// Mean length of the runs of a scratch, mm: its way between two reversals.
-fn mean_run(scratch: &[Vec2]) -> f32 {
+pub fn mean_run(scratch: &[Vec2]) -> f32 {
     let steps: Vec<Vec2> = even(scratch, 0.2).windows(6).map(|w| w[5] - w[0]).collect();
     let mut heading = steps[0];
     let mut runs = 1;
@@ -144,7 +145,8 @@ fn play_corpus(rounds: usize, seed: u64) -> Table {
             let hand = Hand { speed, rate: pick(&[60.0, 120.0, 240.0], rng), jitter: rng.range(0.0, 0.1) };
             play(&mut table, SCRATCHES, &scene, hand, glass, rng);
         }
-        for scene in drawings(rng) {
+        let drawn = drawings(rng);
+        for scene in drawn.into_iter().chain(everyday::strokes(rng)) {
             // Fast enough for a scratch whenever a hand can be: the ink has to decide.
             let way: f32 = scene.stroke.windows(2).map(|w| w[0].distance(w[1])).sum();
             let speed = (way / rng.range(0.4, 1e-3 * MAX_DURATION - 0.1)).clamp(90.0, 800.0);
@@ -201,6 +203,23 @@ fn check(table: &Table) {
 #[test]
 fn only_scratches_erase() {
     check(&play_corpus(80, 77));
+}
+
+/// The drawings that a random corpus rarely comes across.
+#[test]
+fn what_looks_most_like_a_scratch_stays() {
+    let mut rng = Rng(3);
+    // Forty hands: each writes the words a little differently.
+    for scene in (70..110).flat_map(|seed| everyday::closest(&mut Rng(seed))) {
+        for (speed, rate, glass) in [(90.0, 120.0, 0.35), (120.0, 60.0, 0.2), (160.0, 240.0, 0.7)] {
+            for jitter in [0.0, 0.03, 0.08] {
+                let mut table = Table::new();
+                play(&mut table, DRAWINGS, &scene, Hand { speed, rate, jitter }, glass, &mut rng);
+                let tally = &table[&(DRAWINGS, scene.name)];
+                assert_eq!(tally.erased, 0, "{} at {speed} mm/s and {glass} mm/pt", scene.name);
+            }
+        }
+    }
 }
 
 #[test]
