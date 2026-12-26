@@ -27,6 +27,7 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
+import de.finnbusse.betternotes.core.ui.components.DisabledAlpha
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
 import de.finnbusse.betternotes.feature.editor.chrome.floatingLayer
 import kotlinx.coroutines.flow.collectLatest
@@ -62,7 +63,7 @@ internal fun LetterChoice(form: KeyboardForm, lines: Int, held: KeysHeld, modifi
                             val middle = (LetterRow.EDGE + cell * i + cell / 2).toPx()
                             val y = (top + high * j).toPx()
                             val isChosen = letter == shown.chosen
-                            val seen = if (letter in shown.offered) 1f else OFF
+                            val seen = if (letter in shown.offered) 1f else DisabledAlpha
                             if (isChosen) drawCircle(scheme.primary, minOf(Chosen * grown, high - 4.dp, cell).toPx() / 2, Offset(middle, y + high.toPx() / 2))
                             val base = y + (high / 2 + if (row == LetterRow.WIDE) form.faceBase(lines) else 6.5f.dp * grown).toPx()
                             val glyph = formulas.glyph(letter.toString(), FormulaType.Face.ITALIC, Letter.toPx() * grown)
@@ -132,5 +133,4 @@ private val Letter = 28.dp
 private val Dot = 4.dp
 private val BarWidth = 48.dp
 private val BarHeight = 44.dp
-private const val OFF = .3f
 private const val SMALL = .96f

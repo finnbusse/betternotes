@@ -39,7 +39,6 @@ import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.motionEventSpy
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.res.painterResource
@@ -74,6 +73,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.dp
 import de.finnbusse.betternotes.R
+import de.finnbusse.betternotes.core.ui.components.DisabledAlpha
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
 import de.finnbusse.betternotes.feature.editor.chrome.ChromeDefaults
 import de.finnbusse.betternotes.feature.editor.chrome.ChromeHaptics
@@ -513,7 +513,7 @@ private fun DrawScope.drawCap(
         drawRoundRect(ground, Offset(at.left.toFloat(), at.top.toFloat()), Size(at.width.toFloat(), at.height.toFloat()), CornerRadius(round))
     }
     val ink = if (cap == Cap.Done) mixed(colors.onAccent, colors.onDoneOff, off) else colors.ink
-    val seen = if (cap == Cap.Done) 1f else 1f - (1f - OFF) * off
+    val seen = if (cap == Cap.Done) 1f else 1f - (1f - DisabledAlpha) * off
     val middle = (at.left + at.right) / 2f
     draw(faces.of(cap, at.height.toFloat(), letter), middle, at.top.toFloat(), ink, seen)
     when (cap) {
@@ -536,7 +536,7 @@ private fun DrawScope.drawCap(
             val half = -faces.corner[0].x
             val bracket = -faces.of(cap, at.height.toFloat(), letter)[0].x
             val x = maxOf(at.right - 7.dp.toPx() - half, middle + bracket + .7f.dp.toPx() + half)
-            draw(faces.corner, x, at.top.toFloat(), colors.soft, if (session.can(GraphKey.BAR)) 1f else OFF)
+            draw(faces.corner, x, at.top.toFloat(), colors.soft, if (session.can(GraphKey.BAR)) 1f else DisabledAlpha)
         }
         else -> Unit
     }
@@ -622,9 +622,6 @@ private fun KeyNode(session: GraphSession, cap: Cap, presses: KeyPresses, index:
 
 private val DotSize = 3.dp
 private val DotGap = 2.5.dp
-
-/** A face on a cap that does nothing now. */
-private const val OFF = .3f
 
 /** A pressed cap is as round as its height divided by this. */
 private const val ROUNDER = 2.4f

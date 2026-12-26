@@ -88,6 +88,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.offset
 import de.finnbusse.betternotes.R
+import de.finnbusse.betternotes.core.ui.components.DisabledAlpha
 import de.finnbusse.betternotes.core.ui.untouched
 import de.finnbusse.betternotes.feature.editor.chrome.ChromeHaptics
 import de.finnbusse.betternotes.feature.editor.chrome.colorToHex
@@ -461,8 +462,8 @@ private fun Chip(
 ) = Press(modifier, face, spoken, isOn, least, inside, onClick, isSelected = isLit) { pressed ->
     val ground = if (isBare) colors.ground else colors.key
     val how = maxOf(pressed, if (isLit()) 1f else 0f)
-    if (!isBare || how > 0f) chipGround(colors.pressed(ground, how = how), high, if (isOn()) 1f else OFF)
-    face.draw(this, (size.width - face.width) / 2, size.height / 2 + (sizes.base - sizes.high / 2).toPx(), colors.ink.copy(alpha = if (isOn()) 1f else OFF))
+    if (!isBare || how > 0f) chipGround(colors.pressed(ground, how = how), high, if (isOn()) 1f else DisabledAlpha)
+    face.draw(this, (size.width - face.width) / 2, size.height / 2 + (sizes.base - sizes.high / 2).toPx(), colors.ink.copy(alpha = if (isOn()) 1f else DisabledAlpha))
 }
 
 /** "Fertig" where there are no keys. It waits as the key does, and leads to a mistake. */
@@ -687,9 +688,6 @@ private val Target = 48.dp
 
 private val EquationRoom = 320.dp
 private val EndFade = 16.dp
-
-/** A chip that would change nothing. */
-private const val OFF = .38f
 
 /** A sign in a sentence is so much larger than the words, with so much room at its sides, in its own ems. */
 private const val LARGER = 1.2f

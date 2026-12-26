@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import de.finnbusse.betternotes.core.ui.StepContent
 import de.finnbusse.betternotes.core.ui.components.BnFloatingSurface
+import de.finnbusse.betternotes.core.ui.components.FloatingShadowReach
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
 import de.finnbusse.betternotes.feature.editor.canvas.InkSurface
 import java.text.DecimalFormatSymbols
@@ -375,7 +376,7 @@ internal fun MeasurePillHost(
     if (!state.ready) return
     val motion = MaterialTheme.motionScheme
     val here = remember(state) { Animatable(0f) }
-    val size = remember(state) { Animatable(SMALL) }
+    val size = remember(state) { Animatable(FLOATS_FROM) }
     // nothing here is composed when the pill comes, moves or goes: that also happens while a stroke runs
     LaunchedEffect(state) {
         snapshotFlow { state.phase }.collectLatest { phase ->
@@ -387,7 +388,7 @@ internal fun MeasurePillHost(
                 MeasurePillState.Phase.GOING -> {
                     coroutineScope {
                         launch { here.animateTo(0f, motion.fastEffectsSpec()) }
-                        launch { size.animateTo(SMALL, motion.fastEffectsSpec()) }
+                        launch { size.animateTo(FLOATS_FROM, motion.fastEffectsSpec()) }
                     }
                     state.gone()
                 }
@@ -397,7 +398,7 @@ internal fun MeasurePillHost(
                 }
                 MeasurePillState.Phase.AWAY -> {
                     here.snapTo(0f)
-                    size.snapTo(SMALL)
+                    size.snapTo(FLOATS_FROM)
                 }
             }
         }
@@ -420,13 +421,13 @@ internal fun MeasurePillHost(
                     scaleX = if (phase == MeasurePillState.Phase.HERE || phase == MeasurePillState.Phase.AWAY) 1f else size.value
                     scaleY = scaleX
                     // room for the shadow: while it fades, everything outside of the layer is cut off
-                }.padding(ShadowRoom),
+                }.padding(FloatingShadowReach),
             ) { MeasurePill(state) }
         },
         modifier = modifier.fillMaxSize().onPlaced(state::lies).then(LetsTouchesThrough).clearAndSetSemantics { },
     ) { measurables, constraints ->
         val pill = measurables.single().measure(Constraints())
-        val room = ShadowRoom.roundToPx()
+        val room = FloatingShadowReach.roundToPx()
         layout(constraints.maxWidth, constraints.maxHeight) {
             val place = state.place
             if (place == null || state.phase == MeasurePillState.Phase.AWAY) {
@@ -728,12 +729,6 @@ private val ABOVE_GAP = 8.dp
 /** Nearer than this, middle to middle, it would lie on the point: then it stands [ABOVE_ASIDE] beside it. */
 private val ABOVE_NEAR = 58.dp
 private val ABOVE_ASIDE = 96.dp
-
-/** How far the shadow of a floating surface is seen around it. */
-private val ShadowRoom = 40.dp
-
-/** Its size when it begins to come and when it is gone. */
-private const val SMALL = 0.94f
 
 /** From the middle of a held handle to the nearest edge of the pill, in dp. */
 internal const val PILL_FROM_HANDLE_DP = 36f

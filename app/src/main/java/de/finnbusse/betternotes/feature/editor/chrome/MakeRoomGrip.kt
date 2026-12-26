@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.core.ui.components.BnFloatingSurface
 import de.finnbusse.betternotes.core.ui.components.BnIcon
+import de.finnbusse.betternotes.core.ui.components.FloatingShadowReach
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -98,7 +99,7 @@ internal fun MakeRoomGrip(state: RoomGripState, modifier: Modifier = Modifier) {
                         scaleY = scaleX
                     }
                     // room for the shadow: while it fades, everything outside of the layer is cut off
-                    .padding(ShadowRoom)
+                    .padding(FloatingShadowReach)
                     .systemGestureExclusion { bounds ->
                         Rect(-more, -more, bounds.size.width + more, bounds.size.height + more)
                     }
@@ -204,5 +205,3 @@ private const val HeldScale = 48f / 44f
 /** What a finger can touch, and where the system's own gestures do not begin. */
 internal val TargetSize = 48.dp
 
-/** More than the shadow of a floating surface reaches. */
-private val ShadowRoom = 40.dp

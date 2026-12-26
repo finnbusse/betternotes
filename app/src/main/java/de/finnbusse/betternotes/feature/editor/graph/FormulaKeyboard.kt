@@ -76,6 +76,7 @@ import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.core.ui.components.BnFloatingSurface
 import de.finnbusse.betternotes.core.ui.components.coversCanvas
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
+import de.finnbusse.betternotes.feature.editor.chrome.FLOATS_FROM
 import de.finnbusse.betternotes.feature.editor.chrome.floatingLayer
 import de.finnbusse.betternotes.feature.editor.chrome.rememberChromeHaptics
 import de.finnbusse.betternotes.feature.editor.chrome.rememberLastNonNull
@@ -563,7 +564,7 @@ private fun PullPill(session: GraphSession, form: KeyboardForm, pull: PullShown)
         }
     }
     val seen = remember { Animatable(0f) }
-    val size = remember { Animatable(PILL_SMALL) }
+    val size = remember { Animatable(FLOATS_FROM) }
     val widest = remember { mutableIntStateOf(0) }
     val spatial = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
     val comes = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
@@ -581,7 +582,7 @@ private fun PullPill(session: GraphSession, form: KeyboardForm, pull: PullShown)
                 }
             } else {
                 launch { seen.animateTo(0f, goes) }
-                size.animateTo(PILL_SMALL, goes)
+                size.animateTo(FLOATS_FROM, goes)
             }
         }
     }
@@ -634,7 +635,6 @@ private val PillInside = 16.dp
 private val PillGap = 8.dp
 private val PillType = 18.dp
 private val PillBase = 27.2f.dp
-private const val PILL_SMALL = .9f
 private const val ENDED_MS = 1000L
 
 /** So close to its place it is there. */
