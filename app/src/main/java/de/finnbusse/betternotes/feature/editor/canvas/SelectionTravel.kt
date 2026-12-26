@@ -26,7 +26,10 @@ import kotlin.math.min
  * What lies above both halves of a window. A selection that is pulled from one half into the other is
  * drawn there ([SelectionTravel.drawAbove]): a half cuts off whatever reaches beyond it.
  */
-internal fun interface SelectionLayer {
+internal interface SelectionLayer {
+    /** The canvases of the halves, those one can let something go over. */
+    val canvases: List<CanvasEditorController>
+
     /** What hangs on the finger looks different from the next frame on. */
     fun redraw()
 }
@@ -372,7 +375,7 @@ internal class SelectionTravel(private val c: CanvasEditorController) {
 
     /** The selection is taken hold of at the point ([grabX], [grabY]) of its page (pt), which lies under ([x], [y]). */
     fun begin(x: Float, y: Float, grabX: Float, grabY: Float) {
-        others = if (above == null) emptyList() else SharedPages.inWindow(c).filter { it !== c }
+        others = above?.canvases.orEmpty().filter { it !== c }
         isOn = true
         over = c
         target = sel.slot
@@ -722,7 +725,10 @@ internal class SelectionTravel(private val c: CanvasEditorController) {
         if (above == null) drawArrivals(canvas)
     }
 
-    /** What of this canvas lies above both halves, in its px. */
+    /** Something of this canvas lies above both halves. */
+    val isAbove: Boolean get() = arrivals.isNotEmpty() || sel.isCarried
+
+    /** That, in px of this canvas. */
     fun drawAbove(canvas: Canvas) {
         drawArrivals(canvas)
         if (sel.isCarried) sel.drawCarried(canvas)
