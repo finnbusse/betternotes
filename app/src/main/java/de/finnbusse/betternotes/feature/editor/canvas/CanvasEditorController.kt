@@ -24,6 +24,7 @@ import de.finnbusse.betternotes.core.model.AppSettings
 import de.finnbusse.betternotes.core.model.DocumentType
 import de.finnbusse.betternotes.core.model.ElementJson
 import de.finnbusse.betternotes.core.model.ImagePayload
+import de.finnbusse.betternotes.core.model.PaperColors
 import de.finnbusse.betternotes.core.model.ScrollMode
 import de.finnbusse.betternotes.core.model.StylusButtonAction
 import de.finnbusse.betternotes.core.model.TextPayload
@@ -79,10 +80,10 @@ internal data class ViewStateJson(val p: Int, val x: Float, val y: Float, val z:
 data class CanvasColors(
     val backdrop: Int,
     val pageShadow: Int,
-    /** Selection chrome, lasso, cursors (theme `primary`). */
+    /** What is not on a page: the pull for a new one, the eraser beside it (theme `primary`). */
     val ink: Int,
-    /** Fill of selection handles. */
-    val handleFill: Int,
+    /** Fill of selection handles on dark paper. */
+    val handleOnDark: Int,
     /** Search flash highlight. */
     val flash: Int,
     /** Placeholder for images that are still loading. */
@@ -95,7 +96,16 @@ data class CanvasColors(
     val onInk: Int = 0xFFFFFFFF.toInt(),
     /** Outline of black paper on a dark backdrop, where no shadow shows its edge; 0 = none. */
     val pageEdge: Int = 0,
-)
+    /** Ink of what lies on the page and belongs to it for a moment: frame and handles of a selection, lasso, cursors ([inkOn]). */
+    val inkOnLight: Int = ink,
+    val inkOnDark: Int = ink,
+    val handleOnLight: Int = PaperColors.WHITE,
+) {
+    /** The ink that is seen on [paper], whatever the theme. */
+    fun inkOn(paper: Int): Int = if (PaperColors.isDark(paper)) inkOnDark else inkOnLight
+
+    fun handleOn(paper: Int): Int = if (PaperColors.isDark(paper)) handleOnDark else handleOnLight
+}
 
 /**
  * The real [EditorController]: owns the engine pages of one document, the viewport, tile cache,

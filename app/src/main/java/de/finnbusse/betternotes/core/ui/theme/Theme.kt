@@ -25,6 +25,7 @@ import com.materialkolor.ktx.toColor
 import com.materialkolor.ktx.toHct
 import de.finnbusse.betternotes.core.model.AccentColor
 import de.finnbusse.betternotes.core.model.AppSettings
+import de.finnbusse.betternotes.core.model.PaperColors
 import de.finnbusse.betternotes.core.model.ThemeMode
 
 /** True when the app currently renders its dark scheme. */
@@ -177,6 +178,14 @@ object BnTheme {
     /** Window background, also behind pages in the editor. */
     val backdrop: Color
         @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.background
+
+    /**
+     * Ink of a mark that lies on [paper] (a chosen page, the frame of a selection): dark on light paper
+     * and light on dark paper, whatever the theme.
+     */
+    @Composable @ReadOnlyComposable
+    fun paperInk(paper: Int): Color =
+        if (PaperColors.isDark(paper) == LocalIsDark.current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.inversePrimary
 
     /** Large rounded content panes sitting on [backdrop]. */
     val pane: Color

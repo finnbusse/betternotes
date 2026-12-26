@@ -748,7 +748,8 @@ internal class SelectionState(private val c: CanvasEditorController) {
             tmp[2 * i] = c.toScreenX(ps, tmp[2 * i])
             tmp[2 * i + 1] = c.toScreenY(ps, tmp[2 * i + 1])
         }
-        line.color = c.colors.ink
+        val paper = ps.ground.overall
+        line.color = c.colors.inkOn(paper)
         line.strokeWidth = 1.25f * dp
         path.rewind()
         path.moveTo(tmp[0], tmp[1]); path.lineTo(tmp[2], tmp[3]); path.lineTo(tmp[4], tmp[5]); path.lineTo(tmp[6], tmp[7]); path.close()
@@ -756,13 +757,13 @@ internal class SelectionState(private val c: CanvasEditorController) {
         if (transforming && handle == SelectionGeometry.BODY) return
         val big = kotlin.math.hypot(tmp[2] - tmp[0], tmp[3] - tmp[1]) > handleRadius * 3 && kotlin.math.hypot(tmp[6] - tmp[0], tmp[7] - tmp[1]) > handleRadius * 3
         val textBox = singleTextId != 0L
-        for (i in 0 until 4) handleDot(canvas, tmp[2 * i], tmp[2 * i + 1])
+        for (i in 0 until 4) handleDot(canvas, tmp[2 * i], tmp[2 * i + 1], paper)
         if (big || textBox) {
             for (i in 0 until 4) {
                 val j = (i + 1) % 4
                 // text boxes only get side handles (wrap width)
                 if (textBox && (i == 0 || i == 2)) continue
-                handleDot(canvas, (tmp[2 * i] + tmp[2 * j]) / 2f, (tmp[2 * i + 1] + tmp[2 * j + 1]) / 2f)
+                handleDot(canvas, (tmp[2 * i] + tmp[2 * j]) / 2f, (tmp[2 * i + 1] + tmp[2 * j + 1]) / 2f, paper)
             }
         }
         // rotate handle above the top edge midpoint, along the edge normal
@@ -776,14 +777,14 @@ internal class SelectionState(private val c: CanvasEditorController) {
         val rx = mx + nx * rotateOffset
         val ry = my + ny * rotateOffset
         canvas.drawLine(mx, my, rx, ry, line)
-        handleDot(canvas, rx, ry)
+        handleDot(canvas, rx, ry, paper)
     }
 
-    private fun handleDot(canvas: Canvas, x: Float, y: Float) {
+    private fun handleDot(canvas: Canvas, x: Float, y: Float, paper: Int) {
         val dp = c.density
-        fill.color = c.colors.handleFill
+        fill.color = c.colors.handleOn(paper)
         canvas.drawCircle(x, y, 5.5f * dp, fill)
-        line.color = c.colors.ink
+        line.color = c.colors.inkOn(paper)
         line.strokeWidth = 1.5f * dp
         canvas.drawCircle(x, y, 5.5f * dp, line)
     }
@@ -806,15 +807,16 @@ internal class SelectionState(private val c: CanvasEditorController) {
         canvas.save()
         canvas.scale(1f / s, 1f / s)
         for (i in 0 until 4) { tmp[2 * i] *= s; tmp[2 * i + 1] *= s }
-        line.color = c.colors.ink
+        val paper = ps.ground.overall
+        line.color = c.colors.inkOn(paper)
         line.strokeWidth = 1.5f * c.density
         path.rewind()
         path.moveTo(tmp[0], tmp[1]); path.lineTo(tmp[2], tmp[3]); path.lineTo(tmp[4], tmp[5]); path.lineTo(tmp[6], tmp[7]); path.close()
         canvas.drawPath(path, line)
         for (i in 0 until 4) {
-            handleDot(canvas, tmp[2 * i], tmp[2 * i + 1])
+            handleDot(canvas, tmp[2 * i], tmp[2 * i + 1], paper)
             val j = (i + 1) % 4
-            handleDot(canvas, (tmp[2 * i] + tmp[2 * j]) / 2f, (tmp[2 * i + 1] + tmp[2 * j + 1]) / 2f)
+            handleDot(canvas, (tmp[2 * i] + tmp[2 * j]) / 2f, (tmp[2 * i + 1] + tmp[2 * j + 1]) / 2f, paper)
         }
         canvas.restore()
     }

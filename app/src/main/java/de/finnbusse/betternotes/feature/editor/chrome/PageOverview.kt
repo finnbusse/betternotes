@@ -125,7 +125,6 @@ import de.finnbusse.betternotes.core.data.db.DocumentEntity
 import de.finnbusse.betternotes.core.data.db.PageEntity
 import de.finnbusse.betternotes.core.model.DocumentType
 import de.finnbusse.betternotes.core.model.PageSpec
-import de.finnbusse.betternotes.core.model.PaperColors
 import de.finnbusse.betternotes.core.model.PaperSize
 import de.finnbusse.betternotes.core.ui.PageThumbnail
 import de.finnbusse.betternotes.core.ui.SheetHost
@@ -1392,7 +1391,7 @@ private fun PageCell(
 internal fun PageMark(chosen: Boolean, paper: Int) {
     val scheme = MaterialTheme.colorScheme
     val ground = Color(paper)
-    val ink = if (PaperColors.isDark(paper) == BnTheme.isDark) scheme.primary else scheme.inversePrimary
+    val ink = BnTheme.paperInk(paper)
     val state = rememberChosen(chosen)
     Box(
         Modifier.size(25.dp).drawBehind {

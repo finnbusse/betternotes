@@ -102,7 +102,7 @@ internal class SelectionGripE2ETest : BackdropCanvas() {
     fun aCopyAndItsFrameComeTogether() {
         open()
         val blue = 0xFF0000FF.toInt()
-        c.colors = c.colors.copy(ink = blue)
+        c.colors = c.colors.copy(inkOnLight = blue)
         fun frame(bmp: Bitmap) = h.countPixels(bmp, 0f, 0f, 595f, 380f) { it == blue }
         assertTrue("the frame is seen", frame(h.renderOverlay()) > 100)
         for (copy in listOf(c::duplicateSelection, { c.copySelection(); c.clearSelection(); c.paste(null) })) {

@@ -8,6 +8,7 @@ import android.graphics.Paint
 import android.graphics.Picture
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.text.Editable
@@ -36,6 +37,7 @@ import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.core.engine.EnginePage
 import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.core.model.ElementJson
+import de.finnbusse.betternotes.core.model.PaperColors
 import de.finnbusse.betternotes.core.model.TextPayload
 import de.finnbusse.betternotes.feature.editor.InkAdaption
 import de.finnbusse.betternotes.feature.editor.TextEditInfo
@@ -315,7 +317,6 @@ internal class TextEditor(private val c: CanvasEditorController) {
         et.imeOptions = EditorInfo.IME_FLAG_NO_EXTRACT_UI
         et.paintFlags = et.paintFlags or Paint.LINEAR_TEXT_FLAG or Paint.SUBPIXEL_TEXT_FLAG
         et.hint = c.context.getString(R.string.canvas_text_hint)
-        et.highlightColor = (c.colors.ink and 0x00FFFFFF) or 0x40000000
         applyBoxStyle(et)
         et.setText(RichText.toSpannable(payload))
         contrast.attach(et.text)
@@ -368,7 +369,7 @@ internal class TextEditor(private val c: CanvasEditorController) {
     }
 
     /** What lies under the text can be another thing now: the page changed, or the text grew. */
-    private fun checkGround(et: EditText) {
+    private fun checkGround(et: BoxEditText) {
         val paper = paperUnderText(et)
         if (paper != GroundPainter.MIXED && paper != contrast.paper) applyBoxStyle(et) else et.invalidate()
     }
@@ -376,7 +377,7 @@ internal class TextEditor(private val c: CanvasEditorController) {
     private fun padPx(): Int = base.padding.roundToInt()
     private fun widthPx(): Int = RichText.wrapWidth(base, boxW) + 2 * padPx()
 
-    private fun applyBoxStyle(et: EditText) {
+    private fun applyBoxStyle(et: BoxEditText) {
         et.setTextSize(TypedValue.COMPLEX_UNIT_PX, base.fontSize)
         et.setLineSpacing(0f, RichText.lineSpacing(base))
         // The stored colours stay in the text; [contrast] draws them readable on the paper.
@@ -387,6 +388,8 @@ internal class TextEditor(private val c: CanvasEditorController) {
             contrast.attach(et.text) // a span change: the text is drawn again
         }
         et.setHintTextColor((contrast.shown(base.color) and 0x00FFFFFF) or 0x66000000)
+        val seenOn = if (contrast.paper == InkContrast.AS_STORED) editingSlot?.ground?.overall ?: PaperColors.WHITE else contrast.paper
+        et.mark(c.colors.inkOn(seenOn))
         et.typeface = RichText.typeface(base.font)
         val p = padPx()
         et.setPadding(p, p, p, p)
@@ -448,6 +451,7 @@ internal class TextEditor(private val c: CanvasEditorController) {
         et.scaleX = s
         et.scaleY = s
         et.rotation = Math.toDegrees(Affine.rotation(m).toDouble()).toFloat()
+        et.cursorWidth((CURSOR_DP * c.density / s).roundToInt())
         et.translationX = c.toScreenX(ps, m[4])
         et.translationY = c.toScreenY(ps, m[5])
         checkGround(et)
@@ -732,6 +736,38 @@ internal class TextEditor(private val c: CanvasEditorController) {
 
     /** EditText reporting selection changes. */
     private class BoxEditText(context: Context) : EditText(context) {
+        private var ink = 0
+        private var cursorPx = 0
+
+        /** Cursor, handles and the ground of a selection are of [ink]. Before Android 10 they have the colours of the theme. */
+        fun mark(ink: Int) {
+            if (ink == this.ink) return
+            this.ink = ink
+            highlightColor = (ink and 0x00FFFFFF) or 0x4D000000
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+            textSelectHandle?.mutate()?.let { it.setTint(ink); setTextSelectHandle(it) }
+            textSelectHandleLeft?.mutate()?.let { it.setTint(ink); setTextSelectHandleLeft(it) }
+            textSelectHandleRight?.mutate()?.let { it.setTint(ink); setTextSelectHandleRight(it) }
+            drawCursor()
+        }
+
+        /** The box is as large as the zoom makes it, but the cursor in it is as wide as everywhere: [px] of the box. */
+        fun cursorWidth(px: Int) {
+            if (px.coerceAtLeast(1) == cursorPx) return
+            cursorPx = px.coerceAtLeast(1)
+            drawCursor()
+        }
+
+        private fun drawCursor() {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || ink == 0 || cursorPx == 0) return
+            setTextCursorDrawable(
+                GradientDrawable().apply {
+                    setColor(ink)
+                    setSize(cursorPx, 0)
+                },
+            )
+        }
+
         /** Assigned after construction (the super constructor already reports selections). */
         var listener: ((Int, Int) -> Unit)? = null
 
@@ -774,6 +810,9 @@ internal class TextEditor(private val c: CanvasEditorController) {
     private companion object {
         /** Typed text is in the log of the page after this time, and a moment later on the disk. */
         const val DRAFT_MS = 700L
+
+        /** Width of the cursor on the screen. */
+        const val CURSOR_DP = 2f
         const val DEFAULT_WIDTH = 260f
         const val MIN_WIDTH = 80f
         const val STICKY_RADIUS = 10f

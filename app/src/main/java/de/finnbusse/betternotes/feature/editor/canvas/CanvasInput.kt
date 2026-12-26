@@ -1380,11 +1380,12 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         val dp = c.density
         val r = cursorRadius()
         val t = c.tools
-        cursor.color = c.colors.ink
-        cursor.strokeWidth = 1f * dp
         when (hoverTool) {
             Tool.ERASER -> {
-                cursorFill.color = c.colors.ink
+                val page = c.slotAt(c.viewport.docX(hoverX), c.viewport.docY(hoverY))
+                cursor.color = if (page != null) c.colors.inkOn(page.ground.overall) else c.colors.ink
+                cursor.strokeWidth = 1f * dp
+                cursorFill.color = cursor.color
                 cursorFill.alpha = 24
                 canvas.drawCircle(hoverX, hoverY, r, cursorFill)
                 canvas.drawCircle(hoverX, hoverY, r, cursor)
