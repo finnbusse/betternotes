@@ -3,6 +3,8 @@
 #  - provides the Android SDK/NDK location when the environment has none
 #  - serialises builds through a 2-slot semaphore so parallel worktrees do not
 #    exhaust memory on small build machines (set BN_GRADLE_SLOTS to change)
+#  - lets only one build at a time into a worktree: two of them delete each
+#    other's test results
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 export ANDROID_HOME="${ANDROID_HOME:-/opt/android-sdk}"
@@ -16,6 +18,9 @@ mkdir -p "$LOCKDIR"
 run() { cd "$ROOT" && exec ./gradlew "$@"; }
 
 if ! command -v flock >/dev/null 2>&1; then run "$@"; fi
+
+exec {tree}>"$LOCKDIR/tree-$(printf %s "$ROOT" | cksum | cut -d' ' -f1).lock"
+flock "$tree"
 
 while true; do
   for i in $(seq 1 "$SLOTS"); do
