@@ -278,7 +278,10 @@ internal class PlotGuest(
     }
 
     /** Shows the session as it is now. Cheap when nothing is different. */
-    fun sync() {
+    fun sync() = sync(rests = false)
+
+    /** [rests]: what is different comes of a finger that lies still, and it goes on resting. */
+    private fun sync(rests: Boolean) {
         if (phase == Phase.ANSWERING || phase == Phase.LEAVING || phase == Phase.LANDING || phase == Phase.GONE) return
         // somebody else has dropped what is held: an undo, or the end of the graph
         if (hold.let { it != null && it !is Hold.Curve && (it !is Hold.Slide || it.moves) } && !session.isHeld) lost()
@@ -302,9 +305,9 @@ internal class PlotGuest(
         for (c in next.curves) if (c.line is GraphLine.Tangent && points.none { it.line === c.line }) points += Point(c.line)
         // the curve below a point that nobody holds has changed
         if (reading != null && hold !is Hold.Curve) forgetReading()
-        isAtRest = false
+        if (!rests) isAtRest = false
         ask()
-        restLater()
+        if (!rests) restLater()
         canvas.requestFrame()
     }
 
@@ -886,7 +889,8 @@ internal class PlotGuest(
             KnobEvent.STEP, KnobEvent.NOTHING -> Unit
         }
         sliders.follow(byHand)
-        sync()
+        // the knob goes to its tenth when the finger rests; when its numbers move on by themselves that is no rest
+        sync(rests = byHand == 0f && !session.isKnobMovingOn)
         if (byHand != 0f) {
             canvas.redraw()
             canvas.requestFrame()
@@ -1056,8 +1060,6 @@ internal class PlotGuest(
             Hold.Whole -> if (tap) moveTo(startOriginX, startOriginY) else sliders.makeWay(areaNow())
             is Hold.Knob -> {
                 session.letKnobGo(canvas.now)
-                sliders.letGo(dropped = false)
-                sync()
                 shrinkSoon(at = MeasurePillState.STAY_MS)
             }
             is Hold.Curve -> if (tap) tapped(x, y) else reading?.look?.held = false
