@@ -92,6 +92,12 @@ internal class TermGlide(val function: GraphLine.Function, private val isEverywh
     /** What is to be drawn now; null when nothing was typed yet. */
     val term: MixedTerm? get() = to?.let { MixedTerm(from, it, if (way.value == 1f) PlotTerms.PARTS else (way.value * PlotTerms.PARTS).roundToInt()) }
 
+    /** How far it has come on the way from its old term to the new one, from 0 to 1; 1 as well when there is no such way. */
+    val progress: Float get() = way.value.coerceIn(0f, 1f)
+
+    /** The two ends of the way it is on; null when it is on none. */
+    val bends: Pair<String, String>? get() = if (way.value == 1f || isLeaving) null else to?.let { from to it }
+
     /** It is on its way out and keeps its last picture until it is gone. */
     val isLeaving: Boolean get() = fade.target == 0f
 
@@ -301,6 +307,9 @@ internal class PlotGlide(private val isEverywhere: (String) -> Boolean) {
         clean()
     }
 
+    /** The way of [function]; null when nothing of it is drawn. */
+    fun wayOf(function: GraphLine.Function): TermGlide? = functions.firstOrNull { it.function === function }
+
     /** Goes on by [dt] seconds; true while something moves. */
     fun step(dt: Float): Boolean {
         if (isResting) return false
@@ -319,15 +328,21 @@ internal class PlotGlide(private val isEverywhere: (String) -> Boolean) {
      * @param keepsAxes see [PlotFrame.keepsAxes]
      * @param movedX and
      * @param movedY how far the graph has been moved by hand since the first picture, in pt
+     * @param letters the sliders as they are now
+     * @param riding see [PlotFrame.riding]
+     * @param steps how many dots of the screen the x axis is long
      */
-    fun frame(numbersOf: PlotArea? = null, keepsAxes: Boolean = false, fades: Boolean = true, movedX: Float = 0f, movedY: Float = 0f): PlotFrame? {
+    fun frame(
+        numbersOf: PlotArea? = null, keepsAxes: Boolean = false, fades: Boolean = true, movedX: Float = 0f, movedY: Float = 0f,
+        letters: List<LetterFrame> = emptyList(), riding: List<GraphLine> = emptyList(), steps: Int = LEAST_STEPS,
+    ): PlotFrame? {
         val sheet = sheet ?: return null
         val now = curves.map { m ->
             val f = m.function
             CurveFrame(m.curve, f.generation, if (f.isLeaving) null else f.term, m.place?.place, m.place?.x0 ?: Double.NaN)
         }
-        val names = sheet.names.map { n -> NameOf(n.function, functions.first { it.function === n.function }.nextGeneration) }
-        return PlotFrame(sheet, numbersOf, keepsAxes, now, names, fades, movedX, movedY)
+        val names = sheet.names.map { n -> NameOf(n.line, functions.first { it.function === n.line.function }.nextGeneration) }
+        return PlotFrame(sheet, numbersOf, keepsAxes, now, names, fades, movedX, movedY, letters, riding, steps, isSettled = isResting && riding.isEmpty())
     }
 
     private fun clean() {
@@ -350,6 +365,9 @@ internal class PlotGlide(private val isEverywhere: (String) -> Boolean) {
     }
 
     private companion object {
+        /** Nobody asks for the places of a curve with less of the screen. */
+        const val LEAST_STEPS = 256
+
         /** What the ends of axes can differ by when they were only worked out again, in pt. */
         const val SAME_PT = 0.01f
     }

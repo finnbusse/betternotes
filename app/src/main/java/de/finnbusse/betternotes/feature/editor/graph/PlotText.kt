@@ -35,6 +35,18 @@ internal data class SliderInk(
     }
 
     companion object {
+        /**
+         * The line `gap` or `without` for a slider whose 0 mark has gone [by] ticks: what is rubbed out stays
+         * where it was on the page, and the ticks are counted from another place.
+         */
+        fun partMoved(part: String, by: Int): String {
+            if (by == 0) return part
+            if (part.startsWith("gap ")) return part.split(' ').drop(1).joinToString(" ", "gap ") { (it.toDouble() - by).toString() }
+            val words = part.split(' ')
+            val tick = words.getOrNull(3)?.toIntOrNull() ?: return part
+            return "${words[0]} ${words[1]} ${words[2]} ${tick - by}"
+        }
+
         /** Null for a line the app has never written. */
         fun read(line: String): SliderInk? {
             val w = line.split(' ')
@@ -144,14 +156,7 @@ internal class PlotText private constructor(private val lines: List<Line>, val l
         line.of != letter -> line.text
         line.kind == Kind.LET -> "let $letter ${rest.value.term}"
         line.kind == Kind.SLIDER -> slider.at(rest).words()
-        rest.zero == 0 -> line.text
-        // what is rubbed out stays where it was on the page, and the ticks are counted from another place
-        line.text.startsWith("gap ") -> line.text.split(' ').drop(1).joinToString(" ", "gap ") { (it.toDouble() - rest.zero).toString() }
-        else -> {
-            val words = line.text.split(' ')
-            val tick = words.getOrNull(3)?.toIntOrNull()
-            if (tick == null) line.text else "${words[0]} ${words[1]} ${words[2]} ${tick - rest.zero}"
-        }
+        else -> SliderInk.partMoved(line.text, rest.zero)
     }
 
     companion object {

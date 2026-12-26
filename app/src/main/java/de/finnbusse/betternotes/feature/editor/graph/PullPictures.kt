@@ -11,9 +11,7 @@ import kotlin.math.abs
 internal class NamePicture(val ink: InkPicture, val left: Float, val baseline: Float, val knob: InkPicture)
 
 /** A number below a slider, and where it stands (pt). [place] tells it from the others of the graph, whatever it says. */
-internal class NumberPicture(val place: Int, val ink: InkPicture) {
-    val area: RectF get() = ink.bounds
-}
+internal class NumberPicture(val place: Int, val ink: InkPicture, val area: RectF = ink.bounds)
 
 /** The sliders of a graph: what never fades, and their numbers. */
 internal class SliderPicture(val fixed: InkPicture, val numbers: List<NumberPicture>)
@@ -50,22 +48,32 @@ internal class PullDrawer(private val text: PlotText, private val engine: PlotOu
     private fun still(rest: KnobRest): AxesPicture =
         AxesPicture(strokes(engine.preview(text.still(rest))), text.area.left, text.area.top, text.area, 0f, 0f)
 
-    fun name(rest: KnobRest): NamePicture {
-        val slider = text.slider.at(rest)
+    fun name(rest: KnobRest): NamePicture = SliderStrokes.name(strokes(engine.preview(text.named(rest))), text.slider.at(rest))
+
+    fun sliders(rest: KnobRest): SliderPicture = SliderStrokes.sliders(strokes(engine.preview(text.sliders(rest))), listOf(text.slider.at(rest)) + text.others)
+
+    private companion object {
+        val NOTHING = InkPicture(emptyList())
+    }
+}
+
+/** Tells the strokes of sliders from each other by where they lie: line, ticks, numbers, knob and name. */
+internal object SliderStrokes {
+    /** Name and knob in [ink], which is [slider] alone. */
+    fun name(ink: List<AxisStroke>, slider: SliderInk): NamePicture {
         val y = slider.y.toFloat()
         val high = slider.stretchY.toFloat()
-        val ink = strokes(engine.preview(text.named(rest)))
         val name = ink.filter { it.area.centerY() < y - WRITING_PT * high }
         // the only thing on the line that is higher than a tick
         val knob = ink.filter { abs(it.area.centerY() - y) < high && it.area.height() > KNOB_PT * high }
         return NamePicture(InkPicture.of(name), slider.tickX(slider.line.from.toFloat()), y - NAME_PT * high, InkPicture.of(knob))
     }
 
-    fun sliders(rest: KnobRest): SliderPicture {
-        val all = listOf(text.slider.at(rest)) + text.others
+    /** Lines and numbers in [ink], which is all of [all] without knob and name of the first. */
+    fun sliders(ink: List<AxisStroke>, all: List<SliderInk>): SliderPicture {
         val fixed = ArrayList<AxisStroke>()
         val numbers = HashMap<Int, ArrayList<AxisStroke>>()
-        for (stroke in strokes(engine.preview(text.sliders(rest)))) {
+        for (stroke in ink) {
             val place = placeOf(stroke.area, all)
             if (place < 0) fixed += stroke else numbers.getOrPut(place) { ArrayList() } += stroke
         }
@@ -84,18 +92,15 @@ internal class PullDrawer(private val text: PlotText, private val engine: PlotOu
         return -1
     }
 
-    companion object {
-        /** The baseline of name and value lies so far above the line, in pt. */
-        const val NAME_PT = 10f
+    /** The baseline of name and value lies so far above the line, in pt. */
+    const val NAME_PT = 10f
 
-        /** A knob is higher than this, a tick is not. */
-        private const val KNOB_PT = 7f
+    /** A knob is higher than this, a tick is not. */
+    private const val KNOB_PT = 7f
 
-        /** Nothing but writing is so far from the line, … */
-        private const val WRITING_PT = 5f
+    /** Nothing but writing is so far from the line, … */
+    private const val WRITING_PT = 5f
 
-        /** … and all numbers end nearer to it than this. */
-        private const val NUMBERS_PT = 18f
-        private val NOTHING = InkPicture(emptyList())
-    }
+    /** … and all numbers end nearer to it than this. */
+    private const val NUMBERS_PT = 18f
 }

@@ -10,6 +10,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.colorspace.ColorSpaces
 import androidx.compose.ui.graphics.luminance
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.core.engine.NativeEngine
@@ -19,8 +20,10 @@ import java.math.BigDecimal
 import java.math.RoundingMode
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.atan2
 import kotlin.math.ceil
 import kotlin.math.floor
+import kotlin.math.hypot
 import kotlin.math.log10
 import kotlin.math.max
 import kotlin.math.min
@@ -54,6 +57,9 @@ internal sealed interface Held {
     data class End(val end: AxisEnd) : Held
     data class Point(val tangent: GraphLine.Tangent) : Held
 
+    /** A slider with all that belongs to it, not its knob. */
+    data class Slider(val letter: Char) : Held
+
     /** The whole graph. */
     data object Graph : Held
 }
@@ -78,7 +84,7 @@ internal data class Grip(val line: GraphLine, val signs: IntRange, val letter: C
  *
  *     Function     graph      argb width solid   term
  *     Derivative   derivative argb width dashed  function.term
- *     Tangent      tangent    argb width dashed  term; function.term
+ *     Tangent      tangent    argb thin  solid   term; function.term
  *
  * The terms change only when there is something new to draw, so a `snapshotFlow` over them (and
  * over units, range and origin) is enough to know when. A line whose state is [LineState.Mistake]
@@ -142,6 +148,10 @@ internal class GraphSession(
     var range by mutableStateOf(range)
         private set
 
+    /** The crosses on the curves, in the order in which they were set. */
+    var crosses: List<GraphCross> by mutableStateOf(emptyList())
+        private set
+
     /** What a tick stands for; null when the numbers of drawn axes cannot be read. */
     var unitX: TickUnit? by mutableStateOf(unitX)
         private set
@@ -188,8 +198,17 @@ internal class GraphSession(
     /** The colour stored ink [argb] is seen in on this paper. */
     fun shown(argb: Int): Int = InkContrast.preview(argb, paper, adaptInk)
 
-    /** True when f, g and h are to be written at the curves: with more than one function, as long as there are letters. */
-    val named: Boolean get() = functionCount() + (drawn ?: 0) in 2..LETTERS.length
+    /** True when f, g, h and their derivatives are to be written at the curves: with more than one curve, as long as there are letters. */
+    val named: Boolean
+        get() {
+            val derivatives = lines.count { it is GraphLine.Derivative }
+            val functions = functionCount() + (drawn ?: 0)
+            return functions + derivatives >= 2 && functions <= LETTERS.length && (left?.namesCurves(functions + derivatives) ?: true)
+        }
+
+    /** What of the ink of this graph has been rubbed out, and how it was drawn; null for a graph that is not ink. */
+    var left: InkLeft? = null
+        private set
 
     /** "Einfügen" is possible. */
     val canInsert: Boolean by derivedStateOf {
@@ -344,6 +363,7 @@ internal class GraphSession(
                 judge(line)
             }
             is GraphLine.Tangent -> {
+                if (formula.signs != line.formula.signs) line.exact = null
                 line.formula = formula
                 judge(line, termOf(line.function))
             }
@@ -503,6 +523,7 @@ internal class GraphSession(
 
     private fun remove(line: GraphLine) {
         closeValue()
+        crosses = crosses.filter { it.line !== line && it.line.function !== line && it.other !== line }
         val at = mutableLines.indexOf(line)
         if (line is GraphLine.Function) {
             mutableLines.removeAll { it.function === line && it !== line }
@@ -529,8 +550,10 @@ internal class GraphSession(
 
     private fun nextColor(): Int {
         val used = lines.filterIsInstance<GraphLine.Function>().map { shown(it.argb) }
-        return colors.drop((drawn ?: 0).coerceAtMost(colors.size)).firstOrNull { shown(it) !in used }
-            ?: colors.firstOrNull { shown(it) !in used } ?: pen
+        // on dark paper a warm red stands in front of everything, and it is the colour in which one corrects
+        val inTurn = if (onDark) colors.sortedBy { isWarmRed(it) } else colors
+        return inTurn.drop((drawn ?: 0).coerceAtMost(inTurn.size)).firstOrNull { shown(it) !in used }
+            ?: inTurn.firstOrNull { shown(it) !in used } ?: pen
     }
 
     /** The line whose colours can be chosen at the moment, in the place of the chips. Any key ends that. */
@@ -938,7 +961,10 @@ internal class GraphSession(
         open()
         pulled = grip
         when {
-            grip.letter != null -> pulledFrom = letters.getValue(grip.letter).value
+            grip.letter != null -> {
+                pulledFrom = letters.getValue(grip.letter).value
+                makeWhole(grip.letter)
+            }
             grip.line is GraphLine.Axis -> pulledUnit = TickUnit.of(grip.line.formula)!!
             else -> pulledNumber = FormulaNumber.at(grip.line.typed!!, grip.signs.last)
         }
@@ -1061,6 +1087,9 @@ internal class GraphSession(
     /** The finger is [dp] to the right of where the pull began, at [ms]. */
     fun moveKnob(dp: Float, ms: Long): KnobEvent = follow { move(dp, ms) }
 
+    /** The numbers of the line that is pulled move on although the finger lies still. */
+    val isKnobMovingOn: Boolean get() = knob?.pull?.isMovingOn == true
+
     /** A frame goes by and the finger lies still: the knob goes to its tenth, or the numbers of its line move on. */
     fun waitKnob(ms: Long): KnobEvent = follow { wait(ms) }
 
@@ -1073,7 +1102,7 @@ internal class GraphSession(
 
     private fun show(rest: KnobRest, shown: Exact, isPulled: Boolean) {
         val held = knob ?: return
-        held.slider.place = held.place?.let { it.copy(x = it.x + rest.zero * CENTIMETRE) }
+        held.slider.place = held.place?.let { it.copy(x = it.x + rest.zero * CENTIMETRE * held.slider.stretch) }
         choose(held.slider, rest.value, rest.line, shown, isPulled)
         follow(held.slider)
     }
@@ -1101,13 +1130,14 @@ internal class GraphSession(
         lines.map { line ->
             when (line) {
                 is GraphLine.Function -> GraphMemo.Line(line, line.formula, line.drawn, line.argb)
-                is GraphLine.Tangent -> GraphMemo.Line(line, line.formula, line.drawn, 0)
+                is GraphLine.Tangent -> GraphMemo.Line(line, line.formula, line.drawn, 0, line.exact)
                 else -> GraphMemo.Line(line, null, null, 0)
             }
         },
         current.takeIf { it in mutableLines } ?: lineBefore?.takeIf { it in mutableLines } ?: current.function,
         unitX, unitY, range, originX, originY,
         letters.values.map { GraphMemo.Letter(it.letter, it.value, it.line, it.place, it.isChosen) },
+        crosses,
     )
 
     /** Does something that is one step, unless it is a part of a larger one or changes nothing. */
@@ -1136,6 +1166,7 @@ internal class GraphSession(
             is GraphLine.Tangent -> {
                 line.formula = one.formula!!.settled()
                 line.drawn = one.drawn
+                line.exact = one.exact
             }
             else -> Unit
         }
@@ -1150,6 +1181,7 @@ internal class GraphSession(
             put(slider, one.value, one.line)
             if (one.place != null) slider.place = one.place
         }
+        crosses = memo.crosses
         writing = memo.current
         judgeAll()
         if (typesUnits) lineBefore = memo.current
@@ -1246,8 +1278,12 @@ internal class GraphSession(
      * Makes it the graph [memo], which was ink: what it is now is what it was before, and there are no
      * steps yet. The terms in the ink are read with [Formula.reopened].
      */
-    fun startWith(memo: GraphMemo) {
+    fun startWith(memo: GraphMemo, left: InkLeft? = null) {
         show(memo)
+        goTo(mutableLines.last())
+        current.typed?.let { edit(current, it.at(it.signs.size)) }
+        this.left = left
+        for (slider in letters.values) slider.stretch = left?.stretchOf(slider.letter) ?: 1f
         start = memo()
     }
 
@@ -1280,8 +1316,60 @@ internal class GraphSession(
         val place = if (ofPi) halves * PI / 2 else (x0 * TENS[decimals]).roundToLong() / TENS[decimals]
         if (abs(place - line.x0) < SAME && line.state !is LineState.Unfinished && line.state !is LineState.Mistake) return false
         select(line)
+        line.exact = null
         edit(line, Formula.of(if (ofPi) halvesOfPi(halves) else decimals(place, decimals)))
         return true
+    }
+
+    /**
+     * Lets a tangent touch where its point has caught something: exactly there, whatever the line has room
+     * for. False when it is there.
+     *
+     * @param place [x0] as a term
+     */
+    fun setTangent(line: GraphLine.Tangent, x0: Double, place: String): Boolean {
+        if (line !in mutableLines || line.x0 == x0 && line.state == LineState.Valid) return false
+        select(line)
+        val isShort = place.substringAfter('.', "").length <= MOST_DECIMALS
+        line.exact = null
+        edit(line, Formula.of(if (isShort) place else decimals(x0, MOST_DECIMALS)))
+        if (!isShort) {
+            line.exact = ExactPlace(x0, place)
+            judge(line, termOf(line.function))
+        }
+        return true
+    }
+
+    // ------------------------------------------------------------------------------ crosses
+
+    /** Sets a cross; null when there are too many. */
+    fun addCross(cross: GraphCross): GraphCross? {
+        if (crosses.size >= GraphCross.MOST || cross.line !in mutableLines) return null
+        step { crosses = crosses + cross }
+        return cross
+    }
+
+    fun removeCross(id: Any) {
+        val cross = crosses.firstOrNull { it.id === id } ?: return
+        step { crosses = crosses - cross }
+    }
+
+    /** The page has looked where the places of [moved] are now. That follows from the curves and is no step. */
+    fun crossesAre(moved: List<GraphCross>) {
+        val next = crosses.map { old -> moved.firstOrNull { it.id === old.id } ?: old }
+        if (next.indices.any { next[it] !== crosses[it] }) crosses = next
+    }
+
+    /** The last step was the first half of something else, a double tap: it was none. */
+    fun takeBackStep() {
+        val before = history.last ?: return
+        history.forget()
+        show(before)
+    }
+
+    /** Whoever takes the letter of a slider in a line gets back what he has rubbed out of it. */
+    private fun makeWhole(letter: Char) {
+        left = left?.withWhole(letter)
     }
 
     private fun halvesOfPi(n: Int): String {
@@ -1364,7 +1452,7 @@ internal class GraphSession(
         if (fault == null) {
             tangent.drawn = formula.takeIf { !it.isEmpty }
             // a term without x has the same value everywhere
-            tangent.x0 = if (tangent.drawn != null && engine.reach(formula.term, 0.0, 1.0, four)) four[0] else Double.NaN
+            tangent.x0 = tangent.exact?.x0 ?: if (tangent.drawn != null && engine.reach(formula.term, 0.0, 1.0, four)) four[0] else Double.NaN
         }
         val there = term != null && !tangent.x0.isNaN() && engine.tangent(term, tangent.x0, pair)
         tangent.slope = if (there) pair[0] else Double.NaN
@@ -1441,6 +1529,9 @@ internal class GraphSession(
 
         private val TENS = doubleArrayOf(1.0, 10.0, 100.0)
 
+        /** The hues of a warm red, in degrees of OKLCH. */
+        private val WARM_RED = 10.0..50.0
+
         /** Two places that are not told apart. */
         private const val SAME = 1e-9
         private const val ROUNDING = 1e-9
@@ -1455,6 +1546,15 @@ internal class GraphSession(
             repeat(step / 3) { unit *= 10 }
             return unit
         }
+
+        private fun isWarmRed(argb: Int): Boolean {
+            val lab = Color(argb).convert(ColorSpaces.Oklab)
+            val isGrey = hypot(lab.green, lab.blue) < GREY
+            return !isGrey && Math.toDegrees(atan2(lab.blue, lab.green).toDouble()) in WARM_RED
+        }
+
+        /** Less colour than this has no hue. */
+        private const val GREY = 0.03f
 
         private val X = Sign.Plain('x')
         private val NOT_IN_A_PLACE = setOf(

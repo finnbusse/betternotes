@@ -3,7 +3,9 @@ package de.finnbusse.betternotes.feature.editor.graph
 import android.graphics.Canvas
 import android.graphics.Rect
 import de.finnbusse.betternotes.core.model.PaperColors
+import de.finnbusse.betternotes.core.model.PaperTemplate
 import de.finnbusse.betternotes.feature.editor.canvas.PageGuests
+import de.finnbusse.betternotes.feature.editor.canvas.PrintedGrid
 import de.finnbusse.betternotes.feature.editor.canvas.Tick
 import de.finnbusse.betternotes.feature.editor.render.InkGround
 import java.util.concurrent.Executor
@@ -41,6 +43,22 @@ internal class TestPlotCanvas(
     var refuses = false
     var shows = false
 
+    override var now = 10_000L
+    private val coming = ArrayList<Pair<Long, () -> Unit>>()
+
+    override fun later(ms: Long, act: () -> Unit): () -> Unit {
+        val it = now + ms to act
+        coming += it
+        return { coming -= it }
+    }
+
+    override var sliderPage = SliderPage(595f, 842f, PrintedGrid.of(PaperTemplate.GRID, 28.3465f / 2, 595f, 842f)) { 0f }
+    var looked = 0
+
+    override fun lookAround(x: Float, y: Float) {
+        looked++
+    }
+
     override fun requestFrame() {
         frameAsked = true
     }
@@ -70,15 +88,29 @@ internal class TestPlotCanvas(
     override fun isShown(ink: InsertedInk) = shows
     override fun clipOutShown(canvas: Canvas, ink: InsertedInk) = Unit
 
-    /** The frames of the canvas as long as one is asked for, up to [ms]; how many there were. [each] runs after each of them. */
+    /**
+     * [ms] go by, with a frame whenever one is asked for; how many there were. [each] runs after each of them.
+     * When nothing is to come any more the rest of the time is left out.
+     */
     fun frames(guests: PageGuests, ms: Int = 2_000, stepMs: Int = 16, each: (Int) -> Unit = {}): Int {
         var n = 0
-        while (frameAsked && n < ceil(ms.toFloat() / stepMs)) {
+        val end = now + ceil(ms.toFloat() / stepMs).toInt() * stepMs
+        while (now < end && (frameAsked || coming.isNotEmpty())) {
+            now += stepMs
+            coming.filter { it.first <= now }.forEach { if (coming.remove(it)) it.second() }
+            if (!frameAsked) continue
             frameAsked = false
             if (guests.step(stepMs / 1000f)) frameAsked = true
             each(++n)
         }
         return n
+    }
+
+    /** [ms] go by, whether something happens or not. */
+    fun wait(guests: PageGuests, ms: Int) {
+        val end = now + ms
+        frames(guests, ms)
+        now = maxOf(now, end)
     }
 }
 

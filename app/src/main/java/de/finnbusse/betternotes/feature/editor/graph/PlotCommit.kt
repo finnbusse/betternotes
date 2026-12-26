@@ -5,18 +5,23 @@ import android.graphics.Canvas
 import android.graphics.Rect
 import android.graphics.RectF
 import android.os.Build
+import android.os.SystemClock
 import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.geometry.Offset
 import de.finnbusse.betternotes.core.engine.NativeEngine
+import de.finnbusse.betternotes.core.model.PaperTemplate
 import de.finnbusse.betternotes.feature.editor.canvas.CanvasEditorController
 import de.finnbusse.betternotes.feature.editor.canvas.PageGuests
 import de.finnbusse.betternotes.feature.editor.canvas.PageSlot
 import de.finnbusse.betternotes.feature.editor.canvas.PageView
 import de.finnbusse.betternotes.feature.editor.canvas.PrintedGrid
 import de.finnbusse.betternotes.feature.editor.canvas.Tick
+import de.finnbusse.betternotes.feature.editor.canvas.inkInView
+import de.finnbusse.betternotes.feature.editor.canvas.printedLines
 import de.finnbusse.betternotes.feature.editor.canvas.takeTo
 import de.finnbusse.betternotes.feature.editor.chrome.MeasurePillState
 import de.finnbusse.betternotes.feature.editor.render.InkGround
@@ -25,6 +30,7 @@ import kotlin.math.floor
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -248,6 +254,7 @@ internal class ControllerPlotCanvas(
     private val range = IntArray(4)
     private val rect = RectF()
     private val dirty = FloatArray(4)
+    private var looking: Job? = null
 
     override val density get() = c.density
     override val scale get() = c.viewport.scale
@@ -261,6 +268,37 @@ internal class ControllerPlotCanvas(
     override fun screenY(pageY: Float): Float = slot?.let { c.toScreenY(it, pageY) } ?: pageY
     override fun pageX(screenX: Float): Float = slot?.let { c.toPageX(it, screenX) } ?: screenX
     override fun pageY(screenY: Float): Float = slot?.let { c.toPageY(it, screenY) } ?: screenY
+
+    override val now: Long get() = SystemClock.uptimeMillis()
+
+    override fun later(ms: Long, act: () -> Unit): () -> Unit {
+        val job = c.scope.launch {
+            delay(ms)
+            act()
+        }
+        return { job.cancel() }
+    }
+
+    override var sliderPage = SliderPage(pageWidth, pageHeight, slot?.printedLines ?: PrintedGrid.of(PaperTemplate.BLANK, 0f, 0f, 0f)) { 0f }
+        private set
+
+    override fun lookAround(x: Float, y: Float) {
+        val ps = slot ?: return
+        // the same fineness however far the page is zoomed
+        val scale = LOOK_DP_PER_PT * c.density
+        val area = if (ps.clipW > 0f) {
+            androidx.compose.ui.geometry.Rect(0f, 0f, ps.clipW * scale, ps.clipH * scale)
+        } else {
+            androidx.compose.ui.geometry.Rect(Offset(x, y) * scale, LOOK_AROUND_PT * scale)
+        }
+        looking?.cancel()
+        looking = c.scope.launch {
+            val map = c.inkInView(ps, view = PageView(scale, 0f, 0f), area = area, flags = NativeEngine.RENDER_SKIP_LIFTED)
+            sliderPage = SliderPage(ps.clipW, ps.clipH, ps.printedLines) { r ->
+                map.under(androidx.compose.ui.geometry.Rect(r.left * scale, r.top * scale, r.right * scale, r.bottom * scale))
+            }
+        }
+    }
 
     override fun requestFrame() = c.requestFrame()
 
@@ -321,5 +359,13 @@ internal class ControllerPlotCanvas(
     private fun inView(ps: PageSlot, ink: InsertedInk): Boolean {
         rect.set(ink.left, ink.top, ink.right, ink.bottom)
         return c.renderer.cutToView(ps, rect)
+    }
+
+    private companion object {
+        /** The page is looked at as large as this: ink is told apart to 2 pt then. */
+        const val LOOK_DP_PER_PT = 2f
+
+        /** On a board so far around the graph. */
+        const val LOOK_AROUND_PT = 800f
     }
 }

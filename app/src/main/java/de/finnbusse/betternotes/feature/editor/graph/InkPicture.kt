@@ -49,26 +49,31 @@ internal class InkPainter {
     private var exact = false
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val area = RectF()
+    private var shiftX = 0f
+    private var shiftY = 0f
 
     /** The colour of the lowest part of the picture that was drawn last. */
     val argb: Int get() = tones.firstOrNull()?.argb ?: 0
 
-    fun tone(picture: InkPicture, ground: InkGround, exact: Boolean) {
-        if (picture === toned && ground === this.ground && exact == this.exact) return
+    /** [dx] and [dy]: how far the picture lies beside the place on the page its measures say (pt). */
+    fun tone(picture: InkPicture, ground: InkGround, exact: Boolean, dx: Float = 0f, dy: Float = 0f) {
+        if (picture === toned && ground === this.ground && exact == this.exact && dx == shiftX && dy == shiftY) return
+        shiftX = dx
+        shiftY = dy
         toned = picture
         this.ground = ground
         this.exact = exact
         while (tones.size < picture.parts.size) tones += InkTone()
         for (i in picture.parts.indices) {
             val p = picture.parts[i]
-            tones[i].set(ground, p.argb, exact, p.bounds.left, p.bounds.top, p.bounds.right, p.bounds.bottom)
+            tones[i].set(ground, p.argb, exact, p.bounds.left + dx, p.bounds.top + dy, p.bounds.right + dx, p.bounds.bottom + dy)
         }
     }
 
-    /** Draws [alpha] of [picture] on [canvas], which is in pt of the page. */
-    fun draw(canvas: Canvas, picture: InkPicture, ground: InkGround, exact: Boolean, alpha: Float = 1f) {
+    /** Draws [alpha] of [picture] on [canvas], which is in pt of the page, from ([dx], [dy]) on; see [tone]. */
+    fun draw(canvas: Canvas, picture: InkPicture, ground: InkGround, exact: Boolean, alpha: Float = 1f, dx: Float = 0f, dy: Float = 0f) {
         if (picture.isEmpty || alpha <= 0f) return
-        tone(picture, ground, exact)
+        tone(picture, ground, exact, dx, dy)
         for (i in picture.parts.indices) {
             val part = picture.parts[i]
             val tone = tones[i]
@@ -81,6 +86,7 @@ internal class InkPainter {
             paint.color = PageGuide.faded(tone.argb or OPAQUE, if (split) 1f else alpha)
             canvas.drawPath(part.path, paint)
             if (split) {
+                canvas.translate(-dx, -dy)
                 tone.recolor(canvas)
                 canvas.restore()
             }

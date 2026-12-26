@@ -11,6 +11,7 @@ import de.finnbusse.betternotes.feature.editor.canvas.PrintedGrid
 import de.finnbusse.betternotes.feature.editor.canvas.Tick
 import de.finnbusse.betternotes.feature.editor.canvas.warmUpNativeGraphics
 import de.finnbusse.betternotes.feature.editor.chrome.MeasurePillState
+import de.finnbusse.betternotes.feature.editor.chrome.PlaceAbove
 import java.util.concurrent.Executor
 import kotlin.math.abs
 import org.junit.Assert.assertEquals
@@ -252,19 +253,22 @@ class PlotGuestTest {
         assertTrue(g.take(at(1.0, -2.0), PointerKind.STYLUS))
         assertEquals(Held.Point(t), session.held)
         page.ticks.clear()
-        g.move(at(1.3, 0.0).first, 0f)
-        assertEquals(1.3, t.x0, 0.011)
+        fun PlotGuest.move(x: Double, y: Double) = at(x, y).let { move(it.first, it.second) }
+        // to the side of the curve, which is as good as on it
+        g.move(1.3 + 0.52, -1.31 - 0.2)
+        assertEquals("the nearest place of the curve, not the one below the finger", 1.3, t.x0, 0.011)
         assertTrue(pill.text, pill.text.startsWith("m ≈ 2,6") || pill.text == "m = 2,6")
         assertEquals("nothing caught", emptyList<Tick>(), page.ticks)
-        g.move(at(1.55, 0.0).first, 0f)
+        g.move(1.52, -0.7)
         assertEquals("falls onto the half", 1.5, t.x0, 1e-9)
         assertEquals("m = 3" to listOf(Tick.SNAP), pill.text to page.ticks)
-        val place = pill.place as de.finnbusse.betternotes.feature.editor.chrome.PlaceBeside
-        assertEquals("beside the point, which is on the curve", at(1.5, -0.75).second, place.y, 0.6f)
-        g.move(9_000f, 0f)
-        assertEquals("not beyond the axis", 5.0, t.x0, 1e-9)
+        val place = pill.place as PlaceAbove
+        assertEquals("above the point, which is on the curve", at(1.5, -0.75), place.x to place.y)
+        assertTrue("and above the graph", place.top < page.screenY(300f - session.range.top * TICK))
+        g.move(9.0, 40.0)
+        assertTrue("not beyond the axes: ${t.x0}", t.x0 in 2.0..3.0)
         engine.asked.clear()
-        g.move(at(2.0, 0.0).first, 0f)
+        g.move(2.0, 1.0)
         assertEquals("only the line is drawn anew", 1, engine.asked.size)
         g.letGo(cancelled = true)
         assertEquals("taken back", 1.0, t.x0, 1e-9)
@@ -279,9 +283,9 @@ class PlotGuestTest {
         session.setTangent(t, 1.0)
         val g = guest(session)
         g.take(page.screenX(200f + TICK) to page.screenY(300f - TICK))
-        g.move(page.screenX(200f + 0.7f * TICK), 0f)
+        g.move(page.screenX(200f + 0.7f * TICK), page.screenY(300f - 0.7f * TICK))
         assertEquals("m = 1", pill.text)
-        g.move(page.screenX(200f + 0.05f * TICK), 0f)
+        g.move(page.screenX(200f + 0.05f * TICK), page.screenY(300f))
         assertEquals(0.0, t.x0, 1e-9)
         assertFalse("the corner of |x|", t.isDrawn)
         assertFalse(pill.isShown)

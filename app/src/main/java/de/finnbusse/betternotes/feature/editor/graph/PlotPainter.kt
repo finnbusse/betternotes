@@ -1,5 +1,6 @@
 package de.finnbusse.betternotes.feature.editor.graph
 
+import android.animation.ValueAnimator
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
@@ -7,6 +8,8 @@ import android.graphics.RectF
 import de.finnbusse.betternotes.feature.editor.canvas.PageGuide
 import de.finnbusse.betternotes.feature.editor.render.InkGround
 import de.finnbusse.betternotes.feature.editor.render.InkTone
+import kotlin.math.abs
+import kotlin.math.hypot
 import kotlin.math.roundToInt
 
 /**
@@ -36,8 +39,15 @@ internal class PlotPainter {
         val ink = Ink()
     }
 
+    /** A cross that is there, comes or goes. */
+    private class Cross(var picture: MarkPicture, start: Float) {
+        val fade = Fade(start)
+        val ink = Ink()
+    }
+
     private val marks = ArrayList<Mark>()
     private val curves = ArrayList<Curve>()
+    private val crosses = ArrayList<Cross>()
 
     /** The colours of [marks]: that of the axes, and those of the names of graphs. */
     private val inks = ArrayList<Ink>(3)
@@ -80,9 +90,26 @@ internal class PlotPainter {
         }
         curves.removeAll { c -> picture.curves.none { it.line === c.picture.line } }
         for (p in picture.curves) curves.firstOrNull { it.picture.line === p.line }?.let { it.picture = p } ?: curves.add(Curve(p))
+        show(picture.marks)
         measure()
         isToned = false
     }
+
+    /** Crosses come and go softly, also while a finger holds something. */
+    private fun show(now: List<MarkPicture>) {
+        val glide = ValueAnimator.areAnimatorsEnabled()
+        for (p in now) {
+            val cross = crosses.firstOrNull { it.picture.id === p.id } ?: Cross(p, if (glide && isStarted) 0f else 1f).also { crosses += it }
+            cross.picture = p
+            cross.fade.to(1f, glide && isStarted, fast = true)
+        }
+        for (c in crosses) if (now.none { it.id === c.picture.id }) c.fade.to(0f, glide)
+        crosses.removeAll { it.fade.isResting && it.fade.value == 0f }
+        isStarted = true
+    }
+
+    /** Something has been drawn: from now on what is new comes softly. */
+    private var isStarted = false
 
     private fun replaceMarks(axes: AxesPicture, glide: Boolean) {
         val before = marks.size
@@ -120,6 +147,25 @@ internal class PlotPainter {
             area.offset(movedX - c.picture.movedX, movedY - c.picture.movedY)
             bounds.union(area)
         }
+        for (c in crosses) {
+            area.set(c.picture.bounds)
+            area.offset(movedX - c.picture.movedX, movedY - c.picture.movedY)
+            bounds.union(area)
+        }
+    }
+
+    /** The cross nearest to a place on the page (pt), at most [reach] away; null when there is none. */
+    fun crossAt(x: Float, y: Float, reach: Float): Any? {
+        var best = reach
+        var found: Any? = null
+        for (c in crosses) if (c.fade.target > 0f) {
+            val way = hypot(c.picture.x + movedX - c.picture.movedX - x, c.picture.y + movedY - c.picture.movedY - y)
+            if (way <= best) {
+                best = way
+                found = c.picture.id
+            }
+        }
+        return found
     }
 
     /** The point where the tangent [line] touches, on the page now, into [out]; false when there is none. */
@@ -141,8 +187,8 @@ internal class PlotPainter {
         return stored
     }
 
-    /** No number is on its way in or out. */
-    val isResting: Boolean get() = marks.all { it.fade.isResting }
+    /** No number and no cross is on its way in or out. */
+    val isResting: Boolean get() = marks.all { it.fade.isResting } && crosses.all { it.fade.isResting }
 
     /** Numbers go on fading by [dt] seconds; true while they do. */
     fun step(dt: Float): Boolean {
@@ -153,6 +199,12 @@ internal class PlotPainter {
             if (f.step(dt)) moves = true else if (f.target == 0f) gone = true
         }
         if (gone) marks.removeAll { it.fade.isResting && it.fade.value == 0f }
+        var isLess = false
+        for (i in crosses.indices) {
+            val f = crosses[i].fade
+            if (f.step(dt)) moves = true else if (f.target == 0f) isLess = true
+        }
+        if (isLess) crosses.removeAll { it.fade.isResting && it.fade.value == 0f }
         return moves
     }
 
@@ -162,8 +214,9 @@ internal class PlotPainter {
      * @param moving the curves that are there, with how much of each is
      * @param alpha how much of the whole graph is there
      * @param exact the ink keeps its stored colours
+     * @param rim while something is held: numbers a tangent runs through stand in front of it, with so much paper around them (pt)
      */
-    fun draw(canvas: Canvas, ground: InkGround, moving: List<MovingCurve>, alpha: Float, exact: Boolean) {
+    fun draw(canvas: Canvas, ground: InkGround, moving: List<MovingCurve>, alpha: Float, exact: Boolean, rim: Float = 0f) {
         if (alpha <= 0f || bounds.isEmpty) return
         tone(ground, moving, exact)
         // As a whole: where two strokes lie on each other nothing may be darker while it comes.
@@ -178,7 +231,49 @@ internal class PlotPainter {
                 if (p.line === m.curve.line && p.generation == m.function.generation) drawCurve(canvas, curves[k], a)
             }
         }
+        for (i in crosses.indices) {
+            val c = crosses[i]
+            val a = c.fade.value * seenOf(c.picture.line, moving)
+            if (a > 0f) drawInk(canvas, c.ink, c.picture.path, movedX - c.picture.movedX, movedY - c.picture.movedY, a)
+        }
+        if (rim > 0f) drawNumbers(canvas, ground, moving, rim)
         if (alpha < 1f) canvas.restore()
+    }
+
+    /** The numbers and names of the axes once more where a tangent crosses them. */
+    private fun drawNumbers(canvas: Canvas, ground: InkGround, moving: List<MovingCurve>, rim: Float) {
+        val axes = axes ?: return
+        val dx = movedX - axes.movedX
+        val dy = movedY - axes.movedY
+        for (k in curves.indices) {
+            val curve = curves[k].picture
+            if (curve.line !is GraphLine.Tangent || seenOf(curve.line, moving) <= 0f) continue
+            for (i in marks.indices) {
+                val m = marks[i]
+                if (m.stroke.name != null || m.fade.value < 1f || !m.stroke.isWriting(axes.originX, axes.originY) || !isCrossed(m.stroke.area, curve, rim)) continue
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = 2 * rim
+                paint.strokeJoin = Paint.Join.ROUND
+                paint.color = ground.paper
+                drawAt(canvas, m.stroke.path, dx, dy)
+                paint.style = Paint.Style.FILL
+                paint.color = inks.first { it.argb == m.stroke.argb }.tone.argb or OPAQUE
+                drawAt(canvas, m.stroke.path, dx, dy)
+            }
+        }
+    }
+
+    /** Whether the straight line in the box of [tangent] runs through [r]. Its box is as wide as the line is long, and it goes from corner to corner. */
+    private fun isCrossed(r: RectF, tangent: CurvePicture, rim: Float): Boolean {
+        val b = tangent.bounds
+        val point = tangent.point ?: return false
+        if (r.right + rim < b.left || r.left - rim > b.right || r.bottom + rim < b.top || r.top - rim > b.bottom) return false
+        // the side of the box the point is nearer to a falling or a rising line tells which way it goes
+        val falls = abs((point.y - b.top) * b.width() - (point.x - b.left) * b.height())
+        val rises = abs((b.bottom - point.y) * b.width() - (point.x - b.left) * b.height())
+        val slope = (if (falls <= rises) b.height() else -b.height()) / b.width().coerceAtLeast(rim)
+        val far = abs(r.centerY() - point.y - slope * (r.centerX() - point.x))
+        return far <= r.height() / 2 + rim + abs(slope) * (r.width() / 2 + rim)
     }
 
     private fun drawMarks(canvas: Canvas, ink: Ink, moving: List<MovingCurve>) {
@@ -203,18 +298,32 @@ internal class PlotPainter {
     private fun seenOf(name: NameOf, moving: List<MovingCurve>): Float {
         for (i in moving.indices) {
             val m = moving[i]
-            if (m.curve.line === name.function) return if (m.function.generation == name.generation) m.alpha else 0f
+            if (m.curve.line === name.line) return if (m.function.generation == name.generation) m.alpha else 0f
         }
         return 0f
     }
 
+    /** The same for what lies on the curve of [line]. */
+    private fun seenOf(line: GraphLine, moving: List<MovingCurve>): Float {
+        for (i in moving.indices) if (moving[i].curve.line === line) return moving[i].alpha
+        return 0f
+    }
+
     private fun drawCurve(canvas: Canvas, c: Curve, alpha: Float) {
-        val split = c.ink.tone.isSplit
-        if (split) canvas.saveLayerAlpha(around(c.ink.bounds), alphaOf(alpha))
-        paint.color = PageGuide.faded(c.ink.tone.argb or OPAQUE, if (split) 1f else alpha)
-        drawAt(canvas, c.picture.path, movedX - c.picture.movedX, movedY - c.picture.movedY)
+        val dx = movedX - c.picture.movedX
+        val dy = movedY - c.picture.movedY
+        // the function is whole, only its ink is not
+        c.picture.whole?.let { drawInk(canvas, c.ink, it, dx, dy, alpha * MovingCurve.PALE) }
+        drawInk(canvas, c.ink, c.picture.path, dx, dy, alpha)
+    }
+
+    private fun drawInk(canvas: Canvas, ink: Ink, path: Path, dx: Float, dy: Float, alpha: Float) {
+        val split = ink.tone.isSplit
+        if (split) canvas.saveLayerAlpha(around(ink.bounds), alphaOf(alpha))
+        paint.color = PageGuide.faded(ink.tone.argb or OPAQUE, if (split) 1f else alpha)
+        drawAt(canvas, path, dx, dy)
         if (split) {
-            c.ink.tone.recolor(canvas)
+            ink.tone.recolor(canvas)
             canvas.restore()
         }
     }
@@ -262,6 +371,13 @@ internal class PlotPainter {
         for (i in inks.indices) tone(inks[i], ground, exact)
         for (i in curves.indices) {
             val c = curves[i]
+            c.ink.bounds.set(c.picture.bounds)
+            c.ink.bounds.offset(movedX - c.picture.movedX, movedY - c.picture.movedY)
+            tone(c.ink, ground, exact)
+        }
+        for (i in crosses.indices) {
+            val c = crosses[i]
+            c.ink.argb = c.picture.argb
             c.ink.bounds.set(c.picture.bounds)
             c.ink.bounds.offset(movedX - c.picture.movedX, movedY - c.picture.movedY)
             tone(c.ink, ground, exact)

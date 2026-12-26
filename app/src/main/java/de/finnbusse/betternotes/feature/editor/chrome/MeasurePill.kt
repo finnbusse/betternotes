@@ -46,6 +46,7 @@ import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.PointerInputModifierNode
 import androidx.compose.ui.platform.InspectorInfo
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextMeasurer
@@ -96,10 +97,9 @@ internal fun MeasurePill(state: MeasurePillState, modifier: Modifier = Modifier)
                 Sign(it)
                 Spacer(Modifier.width(SignGap))
             }
-            val style = pillStyle()
-            Said(state, style)
+            Said(state)
             StepContent(state.more, contentKey = { it != null }, sized = true) {
-                if (it != null) Text(" · $it", style = style, maxLines = 1, softWrap = false)
+                if (it != null) Text(" · $it", style = pillStyle(), maxLines = 1, softWrap = false)
             }
         }
     }
@@ -110,32 +110,44 @@ internal fun MeasurePill(state: MeasurePillState, modifier: Modifier = Modifier)
  * pill is measured and drawn: a number that changes composes nothing.
  */
 @Composable
-private fun Said(state: MeasurePillState, style: TextStyle) {
+private fun Said(state: MeasurePillState) {
     val measurer = rememberTextMeasurer()
     val color = LocalContentColor.current
-    val type = remember(measurer, style, color) { PillType(measurer, style.copy(color = color)) }
+    val density = LocalDensity.current
+    val style = pillStyle()
+    val type = remember(measurer, style, color, density) {
+        PillType(PillWords(measurer, style.copy(color = color)), PillMaths(measurer, density, color))
+    }
     DisposableEffect(state, type) {
         state.type = type
         onDispose { if (state.type === type) state.type = null }
     }
     Layout(
-        Modifier.drawBehind { if (!state.isApart) type.write(drawContext.canvas, state.text, size.width) }
+        Modifier.drawBehind { if (!state.isApart) type.of(state.form).write(drawContext.canvas, state.text, size.width) }
             .onGloballyPositioned { state.numberAt(it) },
         remember(state, type) {
             MeasurePolicy { _, _ ->
-                val size = type.line(state.widest ?: state.text).size
+                val size = type.of(state.form).size(state.widest ?: state.text)
                 layout(size.width, size.height) {}
             }
         },
     )
 }
 
-/** Writes the numbers of a pill, inside of Compose and beside it: the same to the pixel. */
-internal class PillType(private val measurer: TextMeasurer, private val style: TextStyle) {
-    fun line(text: String): TextLayoutResult = measurer.measure(text, style, softWrap = false, maxLines = 1)
+/** Writes what a pill says, inside of Compose and beside it: the same to the pixel. */
+internal class PillType(private val words: PillWriter, private val maths: PillWriter) {
+    fun of(form: PillForm): PillWriter = when (form) {
+        PillForm.WORDS -> words
+        PillForm.MATHS -> maths
+    }
+}
 
-    /** Writes [text] into the middle of a place [width] px wide that begins at the origin of [canvas]. */
-    fun write(canvas: Canvas, text: String, width: Float) {
+private class PillWords(private val measurer: TextMeasurer, private val style: TextStyle) : PillWriter {
+    private fun line(text: String): TextLayoutResult = measurer.measure(text, style, softWrap = false, maxLines = 1)
+
+    override fun size(text: String): IntSize = line(text).size
+
+    override fun write(canvas: Canvas, text: String, width: Float) {
         val line = line(text)
         canvas.save()
         canvas.translate(((width - line.size.width) / 2f).roundToInt().toFloat(), 0f)
@@ -189,6 +201,8 @@ internal class MeasurePillState {
     internal var phase by mutableStateOf(Phase.AWAY)
         private set
     internal var text by mutableStateOf("")
+        private set
+    internal var form by mutableStateOf(PillForm.WORDS)
         private set
     internal var sign by mutableStateOf<MeasureSign?>(null)
         private set
@@ -245,12 +259,13 @@ internal class MeasurePillState {
      * the pill until now, that one is told it is gone. With [widest] the pill has room for that from
      * the beginning: a number that grows with a stroke moves nothing.
      */
-    fun show(text: String, place: PillPlace, sign: MeasureSign? = null, more: String? = null, widest: String? = null) {
+    fun show(text: String, place: PillPlace, sign: MeasureSign? = null, more: String? = null, widest: String? = null, form: PillForm = PillForm.WORDS) {
         val before = onGoes
         val other = this.place !== place
         val comes = phase != Phase.HERE
         onGoes = null
         this.text = text
+        this.form = form
         this.sign = sign
         this.more = more
         this.place = place
@@ -290,7 +305,7 @@ internal class MeasurePillState {
         val type = type ?: return
         canvas.save()
         canvas.translate(number.left.toFloat(), number.top.toFloat())
-        type.write(Canvas(canvas), text, number.width().toFloat())
+        type.of(form).write(Canvas(canvas), text, number.width().toFloat())
         canvas.restore()
     }
 
@@ -541,6 +556,73 @@ internal class PlaceAlong : PillPlace {
 }
 
 /**
+ * Above something that lies on the page and is not to be covered, over the point that is held: the hand
+ * lies on it or below it. The pill moves only sideways, along with the point. Where the chrome is in the
+ * way up there it stands right below that; is the point too near then, it steps aside.
+ *
+ * Which of these it is is decided for the first [at] after [begin] and stays until the next one.
+ */
+@Stable
+internal class PlaceAbove : PillPlace {
+    /** The point that is held. */
+    var x by mutableFloatStateOf(0f)
+    var y by mutableFloatStateOf(0f)
+
+    /** The upper edge of what it stands above, and its sides. */
+    var top by mutableFloatStateOf(0f)
+    var left by mutableFloatStateOf(0f)
+    var right by mutableFloatStateOf(0f)
+
+    private enum class Stand { ABOVE, BELOW_CHROME, ASIDE }
+
+    private var stand: Stand? = null
+
+    /** Whether it steps aside to the right. */
+    private var toRight = true
+
+    /** A finger comes down: the place is looked for anew. */
+    fun begin() {
+        stand = null
+    }
+
+    override fun at(size: IntSize, room: PillRoom): Offset {
+        val w = room.window
+        val hw = size.width / 2f
+        val hh = size.height / 2f
+        val gap = with(room.density) { ABOVE_GAP.toPx() }
+        val near = with(room.density) { ABOVE_NEAR.toPx() }
+        val aside = with(room.density) { ABOVE_ASIDE.toPx() }
+        // what lies at the upper edge of the window pushes the pill down, everything else to the side
+        val (above, beside) = room.obstacles.partition { it.bottom < w.center.y }
+        val chrome = above.filter { it.left < right + hw && it.right > left - hw }.maxOfOrNull { it.bottom } ?: w.top
+        val lowest = max(chrome, w.top) + gap + hh
+        val free = PillRoom(Rect(w.left, -FAR, w.right, FAR), beside, room.density)
+        fun slide(x: Float, y: Float): Float = free.slide(x, y, 1f, 0f, size).let { if (it.isNaN()) insideWindow(x, y, size, room).x + hw else x + it }
+        val chosen = stand ?: when {
+            top - gap - hh >= lowest -> Stand.ABOVE
+            abs(lowest - y) >= near -> Stand.BELOW_CHROME
+            else -> Stand.ASIDE
+        }.also {
+            stand = it
+            toRight = slide(x + aside, lowest) >= x + aside - 1f
+        }
+        val away = when (chosen) {
+            Stand.ABOVE -> 0f
+            Stand.ASIDE -> aside
+            // the point has come up to it meanwhile: it gives way bit by bit
+            Stand.BELOW_CHROME -> aside * ((near - abs(lowest - y)) / (near - hh)).coerceIn(0f, 1f)
+        }
+        val cy = if (chosen == Stand.ABOVE) top - gap - hh else lowest
+        return Offset(slide(if (toRight) x + away else x - away, cy) - hw, cy - hh)
+    }
+
+    private companion object {
+        /** px, farther than any window reaches: up and down it stands where it is put. */
+        const val FAR = 1e6f
+    }
+}
+
+/**
  * The top left corner of a pill of [size] beside the held point ([x], [y]): on [side], centred on
  * the point, its nearest edge [distance] px away. Where something is in the way it slides along
  * the point as long as the point is still beside it, otherwise it takes another side: right, left,
@@ -639,6 +721,13 @@ private val SignStroke = 1.6.dp
 
 /** What stays free between the pill and the edges of the window, the pills at the top, the toolbar and a card. */
 private val PillClearance = 12.dp
+
+/** From the lower edge of a [PlaceAbove] to what it stands above, and from the chrome to its upper one. */
+private val ABOVE_GAP = 8.dp
+
+/** Nearer than this, middle to middle, it would lie on the point: then it stands [ABOVE_ASIDE] beside it. */
+private val ABOVE_NEAR = 58.dp
+private val ABOVE_ASIDE = 96.dp
 
 /** How far the shadow of a floating surface is seen around it. */
 private val ShadowRoom = 40.dp

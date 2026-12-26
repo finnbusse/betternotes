@@ -64,7 +64,7 @@ private const val BOARD_PT = 600f
 /** The lines on the page [ps], or on the part of a board around ([x], [y]). Main thread; the work is done elsewhere. */
 internal suspend fun CanvasEditorController.inkRows(ps: PageSlot, x: Float, y: Float): List<InkRow> {
     val area = if (ps.infinite) Rect(x - BOARD_PT, y - BOARD_PT, x + BOARD_PT, y) else Rect(0f, 0f, ps.clipW, ps.clipH)
-    val map = inkInView(ps, view = PageView(1f, 0f, 0f), area = area, cell = CELL_PT, withGuests = false)
+    val map = inkInView(ps, view = PageView(1f, 0f, 0f), area = area, cell = CELL_PT)
     return withContext(Dispatchers.Default) { InkRows.of(map) }
 }
 

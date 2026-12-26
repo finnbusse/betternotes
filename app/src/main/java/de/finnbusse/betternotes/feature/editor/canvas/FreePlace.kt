@@ -577,20 +577,20 @@ internal class FreePlace(private val map: InkMap, private val area: FreeArea, ne
 /**
  * What new things should not cover on the part of [ps] in view, or in [area] (px of the canvas) when it
  * lies at [view]: its ink, what is printed on it, its images, its text boxes, and the guests that lie there,
- * but not one [of] the same kind; without them where [view] is not how the page lies on the canvas.
- * [flags]: ink that is left out (`NativeEngine.RENDER_…`). [cell]: the side of a square of the map in px,
- * when it is not to be chosen by the area. Main thread; workers draw it.
+ * but not one [of] the same kind. With another [view] than that of now the guests are left out: they are only
+ * where they are. [flags]: ink that is left out (`NativeEngine.RENDER_…`). [cell]: the side of a square of the
+ * map in px, when it is not to be chosen by the area. Main thread; workers draw it.
  */
 internal suspend fun CanvasEditorController.inkInView(
     ps: PageSlot, of: Class<out PageGuest>? = null, view: PageView = viewOf(ps), area: Rect? = null, flags: Int = 0,
-    cell: Float = 0f, withGuests: Boolean = true,
+    cell: Float = 0f,
 ): InkMap {
     val map = when {
         area == null -> InkMap.of(viewport.width, viewport.height, density)
         cell > 0f -> InkMap(ceil(area.width / cell).toInt(), ceil(area.height / cell).toInt(), cell, area.left, area.top)
         else -> InkMap.of(area, density)
     }
-    if (withGuests) map.addWhere { l, t, r, b -> guests.covers(l, t, r, b, but = of) }
+    if (view == viewOf(ps)) map.addWhere { l, t, r, b -> guests.covers(l, t, r, b, but = of) }
     val scale = view.scale
     val left = -view.left / scale
     val top = -view.top / scale

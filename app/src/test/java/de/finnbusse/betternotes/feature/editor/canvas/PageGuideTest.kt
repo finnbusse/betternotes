@@ -30,7 +30,6 @@ class PageGuideTest {
         for (paper in PaperColors.all) {
             val dark = paper == PaperColors.SLATE || paper == PaperColors.INK
             assertEquals(if (dark) 0xFFF1EFEA.toInt() else 0xFF1C1B19.toInt(), PageGuide.color(paper))
-            assertEquals(if (dark) 0xFFF1EFEA.toInt() else 0xFFFFFFFF.toInt(), PageGuide.handleFill(paper))
         }
         assertEquals(0x991C1B19.toInt(), PageGuide.faded(PageGuide.ON_LIGHT, 0.6f))
         assertEquals("a spring may swing beyond 1", PageGuide.ON_LIGHT, PageGuide.faded(PageGuide.ON_LIGHT, 1.08f))
@@ -62,21 +61,28 @@ class PageGuideTest {
         assertEquals(8f, PageHandle.radius(PageHandle.REST_DP, 1f), 0f)
         assertEquals(5f, PageHandle.radius(PageHandle.POINT_REST_DP, 0f), 0f)
         assertEquals(8f, PageHandle.radius(PageHandle.POINT_REST_DP, 1f), 0f)
-        // as wide as its ring reaches, on both papers
-        for (color in listOf(PaperColors.WHITE, PaperColors.INK)) for ((held, across) in listOf(0f to 12.5f, 1f to 17.5f)) {
-            val bmp = paper(160, 160, color) { PageHandle(4f).draw(it, 80f, 80f, color, held) }
-            val seen = (0 until 160).count { bmp.getPixel(it, 80).let { p -> abs(Color.red(p) - Color.red(color)) > 100 || (color == PaperColors.WHITE && it in 60..100) } }
-            assertEquals("$held", across * 4, maxOf(seen, if (color == PaperColors.WHITE) reach(bmp) else 0).toFloat(), 1.5f)
-        }
-        // the inside is the paper's own white, also on ivory
-        val ivory = paper(80, 80, PaperColors.IVORY) { PageHandle(2f).draw(it, 40f, 40f, PaperColors.IVORY, 0f) }
-        assertEquals(Color.WHITE, ivory.getPixel(40, 40))
     }
 
-    /** From the first to the last pixel of the middle row that is not the paper. */
-    private fun reach(bmp: Bitmap): Int {
-        val row = (0 until bmp.width).filter { Color.red(bmp.getPixel(it, bmp.height / 2)) < 128 }
-        return row.last() - row.first() + 1
+    @Test
+    fun aHandleIsARingOnEveryPaper() {
+        for (paper in PaperColors.all) for ((held, across) in listOf(0f to 12.5f, 1f to 17.5f)) {
+            val bmp = paper(160, 160, paper) { PageHandle(4f).draw(it, 80f, 80f, paper, held) }
+            assertEquals("the paper inside", paper, bmp.getPixel(80, 80))
+            // as wide as its ring reaches
+            val row = (0 until 160).filter { abs(Color.red(bmp.getPixel(it, 80)) - Color.red(paper)) > 100 }
+            assertEquals("$held", across * 4, (row.last() - row.first() + 1).toFloat(), 1.5f)
+            assertEquals("a line of 1.5 dp on both sides", 12f, row.size.toFloat(), 2.5f)
+        }
+    }
+
+    @Test
+    fun aPointIsFull() {
+        for (paper in PaperColors.all) {
+            val bmp = paper(160, 160, Color.GREEN) { PageHandle(4f).drawPoint(it, 80f, 80f, PageGuide.color(paper), paper, 1f) }
+            assertEquals(PageGuide.color(paper), bmp.getPixel(80, 80))
+            assertEquals("with paper around it", paper, bmp.getPixel(80 + 35, 80))
+            assertEquals(Color.GREEN, bmp.getPixel(80 + 40, 80))
+        }
     }
 
     @Test

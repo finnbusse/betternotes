@@ -91,6 +91,12 @@ internal interface PageGuest {
     /** Two fingers hold it, in the order in which they came. */
     fun pairMove(x0: Float, y0: Float, x1: Float, y1: Float) = Unit
 
+    /** Asked before [end]: a tap on what is held counts as the first of two for the page, which zooms with the second. The guest leaves that one alone ([claim]). */
+    val tapCounts: Boolean get() = false
+
+    /** Two taps have meant the page. What the first of them has done here is taken back. */
+    fun onDoubleTap() = Unit
+
     /** While one finger holds it like this, a second one zooms the page: the first is taken back, as everywhere. */
     val letsPinch: Boolean get() = false
 
@@ -140,6 +146,13 @@ internal class PageGuests(private val readOnly: () -> Boolean, private val redra
 
     /** A pointer holds one of them. */
     val isHeld: Boolean get() = held != null
+
+    /** See [PageGuest.tapCounts]. */
+    val tapCounts: Boolean get() = held?.tapCounts ?: false
+
+    fun onDoubleTap() {
+        for (g in guests) g.onDoubleTap()
+    }
 
     /** Two fingers zoom the page although one of them holds a guest. */
     val letsPinch: Boolean get() = held?.letsPinch ?: false
