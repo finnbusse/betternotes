@@ -48,7 +48,7 @@ user-chosen accent. Build every screen from **four surface levels** (`BnTheme`):
   unsaved marker. `error` only for destructive confirmation.
 - User-chosen colours (folders, tags, covers) come from `BnPalette.tone(index)`; show them as
   small marks (a 10dp dot, a 4dp spine, the folder icon tint) – not as big coloured cards.
-- Ink and paper colours inside documents are data, not UI. Colour swatches always carry a 1dp
+- Ink and paper colours inside notebooks are data, not UI. Colour swatches always carry a 1dp
   ring (`outlineVariant`) so dark inks read on dark chrome and light inks on light chrome.
 - Never hard-code a UI colour. Check light **and** dark.
 
@@ -60,9 +60,15 @@ user-chosen accent. Build every screen from **four surface levels** (`BnTheme`):
   in `onSurfaceVariant`; buttons/chips/nav `labelLarge`.
 - The serif (Newsreader, `BnTheme.type`) appears **at most once per view**: `heroSerif` for the
   greeting and big empty states, `headlineSerif` for sheet/dialog headlines, `titleSerif` for the
-  wordmark and document titles on covers.
+  wordmark and the titles of notebooks on covers.
 - Numbers that matter (page counter, timers, zoom): `BnTheme.type.numeral`.
 - At most three text styles per card. Sentence case. German addresses the user with "du".
+- **One word for one thing.** A notebook is "Heft" in German and "notebook" in English wherever the app
+  speaks of one: on buttons, in questions and messages, and for what a folder holds ("3 Hefte"). There is
+  no "Dokument" and no "Notizheft" beside it. "Whiteboard" stands where only a whiteboard is meant, "PDF"
+  for a file that comes in or goes out. What other apps and Android call their things stays as they say
+  it, and so do names that are stored or read elsewhere (`documents`, `notebook.json`,
+  `Documents/BetterNotes`).
 
 ## Icons
 

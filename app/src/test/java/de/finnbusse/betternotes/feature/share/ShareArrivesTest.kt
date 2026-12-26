@@ -168,7 +168,7 @@ class ShareArrivesTest : ShareTestBase() {
         val maths = library.add("Analysis II", 5, pages = 2)
         val physics = library.add("Physik", 6, pages = 2, last = 1)
         ActivityScenario.launch(MainActivity::class.java).use { activity ->
-            compose.waitFor("the library") { isShown("Neues Notizheft") }
+            compose.waitFor("the library") { isShown("Neues Heft") }
             activity.hand(shareWith("Analysis II"))
             activity.waitForEditor(maths, page = 1)
             waitForText("4 Seiten eingefügt")
@@ -190,7 +190,7 @@ class ShareArrivesTest : ShareTestBase() {
     fun itAlsoArrivesWhileTheSettingsAreOpen() {
         val maths = library.add("Analysis II", 5, pages = 2)
         ActivityScenario.launch(MainActivity::class.java).use { activity ->
-            compose.waitFor("the library") { isShown("Neues Notizheft") }
+            compose.waitFor("the library") { isShown("Neues Heft") }
             val settings = (hasText("Einstellungen") or hasContentDescription("Einstellungen")) and hasClickAction()
             compose.onAllNodes(settings).onFirst().performClick()
             waitForText("Darstellung")
@@ -326,7 +326,7 @@ class ShareArrivesTest : ShareTestBase() {
 
     @Test
     fun aNewNotebookSaysWhatIsMissing() {
-        val intent = shareAll(pdf("Blatt.pdf"), pdf("Lösungen.pdf", fixture = "locked.pdf"), place = "Neues Notizheft")
+        val intent = shareAll(pdf("Blatt.pdf"), pdf("Lösungen.pdf", fixture = "locked.pdf"), place = "Neues Heft")
         ActivityScenario.launch<MainActivity>(intent).use {
             waitForText("Lösungen.pdf ist geschützt")
             assertFalse(isShown("Rückgängig"))
@@ -344,7 +344,7 @@ class ShareArrivesTest : ShareTestBase() {
     @Test
     fun aNewNotebookIsJustOpen() {
         val intent = share(pdf("Blatt 7.pdf")).use {
-            tap("Neues Notizheft")
+            tap("Neues Heft")
             opened()
         }
         val made = documents().single()

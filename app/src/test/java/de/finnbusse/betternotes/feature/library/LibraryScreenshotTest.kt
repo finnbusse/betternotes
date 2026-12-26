@@ -202,7 +202,7 @@ class LibraryScreenshotTest {
     @Test
     fun newNotebookSheet() {
         show(seeded())
-        compose.onNodeWithText("Neues Notizheft").performClick()
+        compose.onNodeWithText("Neues Heft").performClick()
         capture("library_new_notebook")
     }
 

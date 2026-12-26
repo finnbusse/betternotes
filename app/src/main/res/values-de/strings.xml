@@ -18,7 +18,7 @@
     <string name="action_add">Hinzufügen</string>
     <string name="action_create">Erstellen</string>
 
-    <string name="type_notebook">Notizheft</string>
+    <string name="type_notebook">Heft</string>
     <string name="type_whiteboard">Whiteboard</string>
     <string name="type_pdf">PDF</string>
 

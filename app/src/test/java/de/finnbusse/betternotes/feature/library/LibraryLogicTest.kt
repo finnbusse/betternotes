@@ -172,9 +172,9 @@ class LibraryLogicTest {
 
     @Test
     fun nextTitleCountsUp() {
-        assertEquals("Notizheft", LibraryLogic.nextTitle("Notizheft", emptyList()))
-        assertEquals("Notizheft 2", LibraryLogic.nextTitle("Notizheft", listOf("notizheft")))
-        assertEquals("Notizheft 3", LibraryLogic.nextTitle("Notizheft", listOf("Notizheft", "Notizheft 2 ", "Notizheft 4")))
+        assertEquals("Heft", LibraryLogic.nextTitle("Heft", emptyList()))
+        assertEquals("Heft 2", LibraryLogic.nextTitle("Heft", listOf("heft")))
+        assertEquals("Heft 3", LibraryLogic.nextTitle("Heft", listOf("Heft", "Heft 2 ", "Heft 4")))
     }
 
     @Test

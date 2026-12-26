@@ -328,10 +328,10 @@ class LibraryDetailsTest {
         settle()
         button("Neu erstellen").performClick()
         settle()
-        last("Notizheft").performClick()
+        last("Heft").performClick()
         settle(30)
         // The handle takes 48dp above the title.
-        assertEquals(56f, at("Neues Notizheft")!!.top.dp, 1f)
+        assertEquals(56f, at("Neues Heft")!!.top.dp, 1f)
         assertTrue(has("Erstellen"))
     }
 

@@ -52,7 +52,7 @@ class SheetMotionTest {
     fun aSecondTapDoesNotCreateASecondNotebook() = with(stage) {
         show(LibraryNavigator())
         val before = runBlocking { app.library.observeDocuments().first() }.size
-        first("Neues Notizheft").performClick()
+        first("Neues Heft").performClick()
         settle()
         val create = first("Erstellen")
         create.performClick()
@@ -103,14 +103,14 @@ class SheetMotionTest {
             "back" to { compose.runOnUiThread { (ShadowDialog.getLatestDialog() as ComponentDialog).onBackPressedDispatcher.onBackPressed() } },
             "pulled down" to {
                 sheet {
-                    down(Offset(640f, at("Neues Notizheft")!!.top - 12f))
+                    down(Offset(640f, at("Neues Heft")!!.top - 12f))
                     repeat(10) { moveBy(Offset(0f, 40f)) }
                     up()
                 }
             },
         )
         for ((way, send) in ways) {
-            first("Neues Notizheft").performClick()
+            first("Neues Heft").performClick()
             settle()
             assertEquals(way, 1, sheets())
             assertTrue(way, touchable())

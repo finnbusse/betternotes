@@ -101,10 +101,10 @@
     <string name="library_tags_delete">Delete tag</string>
     <string name="library_tags_delete_title">Delete “%1$s”?</string>
     <plurals name="library_tags_delete_message">
-        <item quantity="one">The tag is removed from %d document. The document itself stays.</item>
-        <item quantity="other">The tag is removed from %d documents. The documents themselves stay.</item>
+        <item quantity="one">The tag is removed from %d notebook. The notebook itself stays.</item>
+        <item quantity="other">The tag is removed from %d notebooks. The notebooks themselves stay.</item>
     </plurals>
-    <string name="library_tags_empty">Tags group documents across folders. Create your first one below.</string>
+    <string name="library_tags_empty">Tags group notebooks across folders. Create your first one below.</string>
     <string name="library_export_title">Share</string>
     <string name="library_export_format">Format</string>
     <string name="library_export_images">Images (PNG)</string>
@@ -132,14 +132,14 @@
     <string name="library_time_hours">%1$d h ago</string>
     <string name="library_time_yesterday">Yesterday</string>
     <plurals name="library_document_count">
-        <item quantity="one">%1$d document</item>
-        <item quantity="other">%1$d documents</item>
+        <item quantity="one">%1$d notebook</item>
+        <item quantity="other">%1$d notebooks</item>
     </plurals>
     <!-- Second line of a folder's card -->
     <string name="library_folder_empty">Empty</string>
     <plurals name="library_folder_count">
-        <item quantity="one">%1$d document</item>
-        <item quantity="other">%1$d documents</item>
+        <item quantity="one">%1$d notebook</item>
+        <item quantity="other">%1$d notebooks</item>
     </plurals>
     <plurals name="library_selected">
         <item quantity="one">%1$d selected</item>
@@ -154,41 +154,41 @@
         <item quantity="other">%1$d days left</item>
     </plurals>
     <plurals name="library_trash_empty_text">
-        <item quantity="one">One document is deleted permanently. This cannot be undone.</item>
-        <item quantity="other">%1$d documents are deleted permanently. This cannot be undone.</item>
+        <item quantity="one">One notebook is deleted permanently. This cannot be undone.</item>
+        <item quantity="other">%1$d notebooks are deleted permanently. This cannot be undone.</item>
     </plurals>
     <string name="library_delete_page_title">Delete page %1$d permanently?</string>
     <plurals name="library_delete_forever_title">
         <item quantity="one">Delete “%2$s” permanently?</item>
-        <item quantity="other">Delete %1$d documents permanently?</item>
+        <item quantity="other">Delete %1$d notebooks permanently?</item>
     </plurals>
     <plurals name="library_msg_trashed">
         <item quantity="one">Moved to trash</item>
-        <item quantity="other">%1$d documents moved to trash</item>
+        <item quantity="other">%1$d notebooks moved to trash</item>
     </plurals>
     <plurals name="library_msg_restored">
         <item quantity="one">“%2$s” restored</item>
-        <item quantity="other">%1$d documents restored</item>
+        <item quantity="other">%1$d notebooks restored</item>
     </plurals>
     <plurals name="library_msg_deleted">
-        <item quantity="one">Document deleted permanently</item>
-        <item quantity="other">%1$d documents deleted permanently</item>
+        <item quantity="one">Notebook deleted permanently</item>
+        <item quantity="other">%1$d notebooks deleted permanently</item>
     </plurals>
     <plurals name="library_msg_moved_to">
         <item quantity="one">Moved to “%2$s”</item>
-        <item quantity="other">%1$d documents moved to “%2$s”</item>
+        <item quantity="other">%1$d notebooks moved to “%2$s”</item>
     </plurals>
     <plurals name="library_msg_moved_root">
         <item quantity="one">Moved to Notes</item>
-        <item quantity="other">%1$d documents moved to Notes</item>
+        <item quantity="other">%1$d notebooks moved to Notes</item>
     </plurals>
     <plurals name="library_msg_duplicated">
         <item quantity="one">Copy created</item>
         <item quantity="other">%1$d copies created</item>
     </plurals>
     <plurals name="library_msg_folder_deleted_docs">
-        <item quantity="one">“%1$s” deleted, one document moved to trash</item>
-        <item quantity="other">“%1$s” deleted, %2$d documents moved to trash</item>
+        <item quantity="one">“%1$s” deleted, one notebook moved to trash</item>
+        <item quantity="other">“%1$s” deleted, %2$d notebooks moved to trash</item>
     </plurals>
     <!-- GoodNotes import -->
     <string name="library_goodnotes_entry">Import from GoodNotes</string>
@@ -220,8 +220,8 @@
     <string name="library_goodnotes_row_running">Importing</string>
     <string name="library_goodnotes_row_done">Import finished</string>
     <plurals name="library_goodnotes_imported">
-        <item quantity="one">%d document imported</item>
-        <item quantity="other">%d documents imported</item>
+        <item quantity="one">%d notebook imported</item>
+        <item quantity="other">%d notebooks imported</item>
     </plurals>
     <plurals name="library_goodnotes_skipped">
         <item quantity="one">%d already there</item>
@@ -234,7 +234,7 @@
 
     <!-- Drag into folders -->
     <plurals name="library_drag_documents">
-        <item quantity="one">%d document</item>
-        <item quantity="other">%d documents</item>
+        <item quantity="one">%d notebook</item>
+        <item quantity="other">%d notebooks</item>
     </plurals>
 </resources>

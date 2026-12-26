@@ -119,7 +119,7 @@ internal fun EditorController.show(hit: SearchHit, query: String) {
 }
 
 /**
- * "Find in document": a search field pill with the hits below it. Tapping a hit jumps to its
+ * "Find in notebook": a search field pill with the hits below it. Tapping a hit jumps to its
  * page; the caller flashes the matching words.
  */
 @Composable

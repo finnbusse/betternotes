@@ -32,7 +32,7 @@
     <string name="settings_haptics">Haptic feedback</string>
     <string name="settings_haptics_text">Light ticks when switching and snapping</string>
     <string name="settings_keep_on">Keep screen on</string>
-    <string name="settings_keep_on_text">The display stays awake while a document is open</string>
+    <string name="settings_keep_on_text">The display stays awake while a notebook is open</string>
     <string name="settings_paper">Default paper</string>
     <string name="settings_paper_default">Paper for new notebooks</string>
     <string name="settings_paper_portrait">Portrait</string>
@@ -67,7 +67,7 @@
     <string name="settings_backup_import">Restore backup</string>
     <string name="settings_backup_import_text">Replaces the current library with a backup</string>
     <string name="settings_backup_exporting">Creating backup</string>
-    <string name="settings_backup_exporting_text">All documents, recordings and settings are being packed. Please keep the app open.</string>
+    <string name="settings_backup_exporting_text">All notebooks, recordings and settings are being packed. Please keep the app open.</string>
     <string name="settings_backup_restoring">Restoring backup</string>
     <string name="settings_backup_restoring_text">The backup is checked first; your library is only replaced once everything is complete.</string>
     <string name="settings_backup_done_title">Backup saved</string>

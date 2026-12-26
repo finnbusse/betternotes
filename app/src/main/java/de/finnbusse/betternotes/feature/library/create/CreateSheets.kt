@@ -190,7 +190,7 @@ private fun rememberOnce(action: () -> Unit): () -> Unit {
     }
 }
 
-/** "Neues Notizheft": title, cover colour, folder and paper; creates the notebook and opens it. */
+/** "Neues Heft": title, cover colour, folder and paper; creates the notebook and opens it. */
 @Composable
 fun NewNotebookSheet(
     data: LibraryData,

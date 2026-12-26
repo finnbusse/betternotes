@@ -108,7 +108,7 @@ class WidgetOpensAppTest {
     }
 
     private fun ActivityScenario<MainActivity>.waitForLibrary() = compose.waitFor("the library") {
-        canvas() == null && compose.onAllNodesWithText("Neues Notizheft").fetchSemanticsNodes().isNotEmpty()
+        canvas() == null && compose.onAllNodesWithText("Neues Heft").fetchSemanticsNodes().isNotEmpty()
     }
 
     @Test
