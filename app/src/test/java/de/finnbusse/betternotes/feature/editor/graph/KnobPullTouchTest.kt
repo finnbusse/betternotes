@@ -1,6 +1,8 @@
 package de.finnbusse.betternotes.feature.editor.graph
 
 import android.graphics.Bitmap
+import android.os.Looper
+import android.os.SystemClock
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.core.model.ScrollMode
@@ -15,6 +17,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -367,6 +370,41 @@ internal class KnobPullTouchTest : KnobPage() {
             assertEquals("$message: the page lies still", top, h.controller.viewport.ty, 0f)
         }
         assertEquals(1.5f, value(), 0f)
+    }
+
+    /** What is done at a set time in [ms] in which nobody does anything. */
+    private fun wakes(ms: Long): Int {
+        val looper = shadowOf(Looper.getMainLooper())
+        val end = SystemClock.uptimeMillis() + ms
+        var n = 0
+        while (true) {
+            val next = looper.nextScheduledTaskTime.toMillis()
+            if (next == 0L || next > end) return n
+            h.advance(maxOf(next - SystemClock.uptimeMillis(), 1))
+            n++
+        }
+    }
+
+    @Test
+    fun aFingerThatRestsOnAKnobCostsNoMoreThanAnyOtherAndTheSlidersAreKnownAfterwards() {
+        open()
+        h.advance(3000)
+        rest()
+        assertEquals("a page", 0, wakes(5_000))
+        val before = knob().x
+        take(ticks = -1f)
+        // the page is looked at as after every change of its ink
+        knobs.look(h.slot())
+        frame(1000)
+        assertTrue(knobs.isPulled)
+        // every finger has a clock that tells a rest from a way: ten times in a second
+        val n = wakes(5_000)
+        assertTrue("held: $n times in 5 s", n <= 51)
+        h.lift()
+        rest()
+        h.advance(3000)
+        assertEquals(0, wakes(5_000))
+        assertEquals("known where it is now", before - GraphSession.CENTIMETRE, knob().x, .1f * GraphSession.CENTIMETRE)
     }
 
     @Test
