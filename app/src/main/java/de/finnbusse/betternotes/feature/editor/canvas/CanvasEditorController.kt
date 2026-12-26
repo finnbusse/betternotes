@@ -185,6 +185,9 @@ class CanvasEditorController internal constructor(
 
     internal var colors = CanvasColors(0xFFF4F1EA.toInt(), 0x33000000, 0xFF1C1B19.toInt(), 0xFFFFFFFF.toInt(), 0x66FFC94D, 0x14000000)
     internal var host: CanvasHostView? = null
+
+    /** Another notebook is where this one was, which is still seen as it fades or goes out at the side, and nobody asks it for anything any more. */
+    internal var isLeaving = false
     internal var replay: ReplayRange? = null
     internal val flashes = ArrayList<Flash>()
     internal val laser = LaserTrail()

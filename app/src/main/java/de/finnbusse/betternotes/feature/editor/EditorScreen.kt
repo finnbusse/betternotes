@@ -298,7 +298,10 @@ fun EditorScreen(
         SideEffect {
             for (place in scene.places) {
                 val engaged = if (host.isSplit && !place.leaves) ({ host.activate(place.side) }) else null
-                for (paper in place.papers) paper.controller?.onEngaged = engaged.takeIf { paper === place.paper }
+                for (paper in place.papers) {
+                    paper.controller?.onEngaged = engaged.takeIf { paper === place.paper }
+                    (paper.controller as? CanvasEditorController)?.isLeaving = place.leaves || paper !== place.paper
+                }
             }
         }
 

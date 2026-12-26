@@ -109,10 +109,10 @@ internal object SharedPages {
     /** The graph that is open in the window of [c], in whichever half of it: there is one at a time, as there is one keyboard. */
     fun graphIn(c: CanvasEditorController): GraphBuilder? = inWindow(c).firstOrNull { it.graphs.session != null }?.graphs
 
-    /** The canvases in the window of [c], itself first. */
+    /** The canvases in the window of [c], itself first. One that is on its way out is none of them: the graph on it goes with its notebook. */
     fun inWindow(c: CanvasEditorController): List<CanvasEditorController> {
         val root = c.host?.rootView
-        return listOf(c) + controllers.filter { it !== c && root != null && it.host?.rootView === root }
+        return listOf(c) + controllers.filter { it !== c && !it.isLeaving && root != null && it.host?.rootView === root }
     }
 
     /** Whoever has the ink of a graph on the page [pageId] open, in whichever window. */

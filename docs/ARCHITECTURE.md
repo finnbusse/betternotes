@@ -474,6 +474,7 @@ engine but drawn by Kotlin; payload formats are in `core/model/ElementPayloads.k
 - **A graph that is not "Fertig"** is in no page. The offer to bring it back carries it (`EditorEvent.GraphDiscarded`, `OpenGraph`):
   nobody else has it, so nothing else can lose or change it, and two that were thrown away are two offers. One that comes back
   while another one is open goes first: that one becomes ink or is offered itself. When the page of a graph is deleted, it comes back with that.
+  A notebook that is still seen as it goes takes its graph along to the shelf: for the one that comes it is no canvas of the window any more (`CanvasEditorController.isLeaving`).
   `GraphShelf` belongs to the way through the app (`EditorLayoutState`) and has graphs as text (`KeptGraph`,
   `FinishedGraphs.saved`) when their notebooks are left or the system ends the app, one for each notebook; a text goes when
   its graph is there again and not before. See DATA-SAFETY.md. *Tests:* `WiredGoneGraphE2ETest`.
