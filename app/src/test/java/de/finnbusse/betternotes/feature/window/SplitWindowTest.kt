@@ -12,6 +12,7 @@ import de.finnbusse.betternotes.feature.editor.SPLIT_DIVIDER_TAG
 import de.finnbusse.betternotes.feature.widget.WidgetTestLibrary
 import de.finnbusse.betternotes.testing.pretendAudio
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertFalse
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -151,6 +152,31 @@ internal class SplitWindowTest : WindowWalk() {
             tap(divider)
             tap(if (stacked) R.string.editor_split_only_top_hint else R.string.editor_split_only_left_hint)
             keep(716, "one_again")
+        }
+        if (stacked) besideThePages()
+    }
+
+    /** An upright tablet has room for few names, and beside the panel of the pages for one: the others are behind "+" there. */
+    private fun besideThePages() {
+        part("a name that was out of sight", ::open) {
+            hold(tab(WidgetTestLibrary.BIOLOGY))
+            await(R.string.editor_split_open_bottom)
+            keep(717, "tab_menu_of_one_out_of_sight")
+        }
+        part("the only name beside the pages", {
+            open()
+            tap(R.string.editor_pages)
+        }) {
+            assertFalse(isThere(tab(WidgetTestLibrary.BIOLOGY)))
+            hold(tab(PupilsLibrary.PHYSICS), first = true)
+            await(R.string.action_rename)
+            keep(718, "tab_menu_beside_the_pages")
+            back()
+            tap(R.string.editor_tab_open)
+            await(said(WidgetTestLibrary.BIOLOGY))
+            keep(719, "the_others_behind_the_plus")
+            tap(said(WidgetTestLibrary.BIOLOGY))
+            awaitEditor(library.id(WidgetTestLibrary.BIOLOGY))
         }
     }
 }
