@@ -168,6 +168,9 @@ internal class GraphBuilder(
     /** The ink of the open graph is about to be changed by something else, an eraser for instance: it closes first, with what it has become. */
     fun makeWay() {
         callOff()
+    /** A graph is open on the page [pageId] that is not ink yet, or not all of it, and it goes on below the height [y] (pt). */
+    fun isNewOn(pageId: String, y: Float): Boolean = build?.let { it.ink == null && it.canvas.pageId == pageId && it.session.run { PlotArea.of(originX, originY, tickX, tickY, range) }.bottom > y } ?: false
+
         if (build?.ink != null && !insert()) cancel()
     }
 

@@ -225,6 +225,8 @@ internal class MakeRoom(
                 }
             }
             if (ask != asked || found == null || found.ids.isEmpty()) return@launch
+            // a graph that is not ink yet would stay where it is while the writing around it goes
+            if (SharedPages.hasNewGraph(c.docId, slot.id, below = found.out[0])) return@launch
             gap = found
             canOpen = true
             then()

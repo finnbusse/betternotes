@@ -191,11 +191,13 @@ internal class WiredPlacesE2ETest : WiredEditorBase() {
     @Test
     @Config(qualifiers = "de-w915dp-h412dp-land-xhdpi")
     fun theGripKeepsClearOfTheKeyboard() {
-        val (c, _) = openWritten(which = HandwrittenPage.rows.filter { it <= 23 })
+        val (c, _) = openWritten(which = HandwrittenPage.rows.filter { it in 16..27 })
         c.view(scale = 1.3f)
         openGraph(c)
+        // what is written below the graph
+        c.view(0, c.axes().bottom - 40f, scale = 1.3f)
         val y = c.toPageY(c.slots[0], c.keyboard().center.y)
-        val gap = (0..22).map { line(it) + 7.8f }.minBy { abs(it - y) }
+        val gap = (16..26).map { line(it) + 7.8f }.minBy { abs(it - y) }
         openRoom(c, gap)
         capture("room_beside_card")
         val grip = c.makeRoom.grip
@@ -206,6 +208,23 @@ internal class WiredPlacesE2ETest : WiredEditorBase() {
         tapKey("Abbrechen")
         rest()
         assertTrue("${grip.x} goes out again", grip.x > was + 100 * c.density)
+    }
+
+    /** What is not ink yet does not go with the writing: above it no room is made, or that would run into it. Below it there is some. */
+    @Test
+    fun noRoomIsMadeAboveAGraphThatIsNotInkYet() {
+        val (c, _) = openWritten(which = listOf(1, 3, 26))
+        openGraph(c, "0,5x")
+        fun look(y: Float) = c.makeRoom.look(c.toScreenX(c.slots[0], 330f), c.toScreenY(c.slots[0], y))
+        look(c.axes().bottom + 20f)
+        waitUntil { c.makeRoom.canOpen }
+        look(line(3) + 7.8f)
+        rest()
+        assertFalse(c.makeRoom.canOpen)
+        tapKey("Fertig")
+        rest()
+        look(line(3) + 7.8f)
+        waitUntil(message = "room above the ink") { c.makeRoom.canOpen }
     }
 
     // ---------------------------------------------------------------- on another page

@@ -118,6 +118,9 @@ internal object SharedPages {
     /** Whoever has the ink of a graph on the page [pageId] open, in whichever window. */
     fun graphOn(docId: String, pageId: String): GraphBuilder? = controllers.firstOrNull { it.docId == docId && it.graphs.hasInkOn(pageId) }?.graphs
 
+    /** Whether a graph that is not ink yet is being built on the page [pageId], in whichever window, and some of it lies below the height [below] (pt). */
+    fun hasNewGraph(docId: String, pageId: String, below: Float): Boolean = controllers.any { it.docId == docId && it.graphs.isNewOn(pageId, below) }
+
     /** Pages of [docId] have changed: see [GraphBuilder.look]. */
     fun lookAtGraphs(docId: String) = controllers.toList().forEach { if (it.docId == docId) it.graphs.look() }
 

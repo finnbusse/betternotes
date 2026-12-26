@@ -52,7 +52,7 @@ internal class WiredReadingE2ETest : WiredEditorBase() {
     @Test
     fun readingHidesTheGlassAndEndsTheGraphAndTheLine() {
         // the lines at the top are written, below them there is room for the glass and the axes
-        val (c, _) = openWritten(which = HandwrittenPage.rows.take(4))
+        val (c, _) = openWritten(which = HandwrittenPage.rows.take(4) + HandwrittenPage.rows.last())
         c.view()
         val page = page(c)
         val before = picture(page.handle)
@@ -69,7 +69,7 @@ internal class WiredReadingE2ETest : WiredEditorBase() {
         val pose = lies.pose.copyOf()
         assertArrayEquals(glass.pose, pose, 0f)
         openGraph(c, "0,5x")
-        openRoom(c, line(1) + 7.8f)
+        openRoom(c, line(HandwrittenPage.rows.last() - 2))
         assertTrue("all three are there", c.setSquare.isOn && c.graphs.session != null && c.makeRoom.grip.isShown)
         capture("before_reading")
 
