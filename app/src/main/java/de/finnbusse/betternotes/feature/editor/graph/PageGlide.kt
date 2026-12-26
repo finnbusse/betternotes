@@ -104,11 +104,10 @@ internal class PageGlide(private val c: CanvasEditorController, val pageId: Stri
 
     /** The page glides back to where it was in the beginning. One that somebody has moved stays, and only comes back from beyond its place. */
     fun back(animate: Boolean) {
-        val to = before.takeIf { !isMoved }
-        before = null
-        there = null
+        if (isMoved) before = null
         c.viewport.holdBack()
-        if (to != null) c.slot(pageId)?.let { c.takeTo(it, to, animate) } else if (c.viewport.isOutOfBounds()) c.onViewportSettled()
+        val to = before
+        if (to != null) there = c.slot(pageId)?.let { c.takeTo(it, to, animate) } else if (c.viewport.isOutOfBounds()) c.onViewportSettled()
     }
 
     private fun PageView.isNear(o: PageView) =

@@ -4,6 +4,8 @@ import android.os.Looper
 import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.ViewGroup
+import androidx.activity.BackEventCompat
+import androidx.activity.OnBackPressedDispatcher
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -175,6 +177,36 @@ internal class WiredChromeE2ETest : WiredEditorBase() {
             top >= bars - 1
         }
         assertTrue("one at least is seen", whole >= 1)
+    }
+
+    /** One thing with every Back, the uppermost first; a gesture that is taken back closes nothing. */
+    @Test
+    fun backClosesTheUnitsThenTheKeyboardAndOnlyThenThePanel() {
+        val (c, _) = openWritten(which = listOf(1))
+        tapKey("Seiten")
+        rest()
+        openGraph(c, "x")
+        tapKey("Einheiten")
+        rest()
+        assertTrue(c.graphs.session!!.typesUnits)
+        fun back(way: OnBackPressedDispatcher.() -> Unit) {
+            compose.runOnUiThread { compose.activity.onBackPressedDispatcher.way() }
+            rest()
+        }
+        back { onBackPressed() }
+        assertFalse("first the units", c.graphs.session!!.typesUnits)
+        val at = keyboard()
+        back { dispatchOnBackStarted(BackEventCompat(0f, 400f, 0f, BackEventCompat.EDGE_LEFT)) }
+        back { dispatchOnBackProgressed(BackEventCompat(200f, 400f, .9f, BackEventCompat.EDGE_LEFT)) }
+        back { dispatchOnBackCancelled() }
+        assertEquals("he has thought better of it", "x" to at, formula(c) to keyboard())
+        back { onBackPressed() }
+        assertNull("then the keyboard", c.graphs.session)
+        assertNull(keyboard())
+        assertEquals("the panel is there", 1, places(hasScrollAction()).count { it.left > compose.activity.window.decorView.width / 2 })
+        back { onBackPressed() }
+        assertEquals("and then that", 0, places(hasScrollAction()).count { it.left > compose.activity.window.decorView.width / 2 })
+        assertTrue("the notebook is open", !compose.activity.isFinishing && left().controller === c)
     }
 
     /** Nothing that is not seen lies over the page beside it. */

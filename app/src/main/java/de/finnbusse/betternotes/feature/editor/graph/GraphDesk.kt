@@ -32,6 +32,9 @@ import kotlinx.coroutines.withTimeoutOrNull
  */
 internal class GraphDesk(private val c: CanvasEditorController, val graphs: GraphBuilder) {
     private var glide: PageGlide? = null
+
+    /** The one that has taken the page back to where it was when the keyboard went, or does so now. */
+    private var last: PageGlide? = null
     private var settling: Job? = null
     private var waiting: Job? = null
 
@@ -82,8 +85,16 @@ internal class GraphDesk(private val c: CanvasEditorController, val graphs: Grap
     val keyboardBeside: Float?
         get() = stage?.let { it.right * c.density }?.takeIf { it < c.viewport.width - c.viewport.padRight - 1f }
 
-    /** Where the page lay before the keyboard came: that is the place to remember for it, not the one it has beside the keyboard. */
-    fun viewBefore(ps: PageSlot): PageView? = glide?.takeIf { graphs.pageId == ps.id && !it.isMoved }?.before
+    /** The keyboard stands at the side, or stood there last. */
+    var isBeside = false
+        private set
+
+    /**
+     * Where the page lay before the keyboard came: that is the place to remember for it, not the one it has
+     * beside the keyboard, nor one on the way back. Who leaves a notebook with its graph sees no more of that way.
+     */
+    fun viewBefore(ps: PageSlot): PageView? =
+        (glide ?: last?.takeIf { c.animator.isRunning || waiting?.isActive == true })?.takeIf { it.pageId == ps.id && !it.isMoved }?.before
 
     /**
      * New axes on the page in the middle of the view, where they cover the least. [barBottom] is where
@@ -181,6 +192,7 @@ internal class GraphDesk(private val c: CanvasEditorController, val graphs: Grap
         val isResized = last != null && canvas != this.canvas
         if (stage == last && !hasTurned && !isResized) return
         this.stage = stage
+        isBeside = keyboardBeside != null
         this.window = window
         this.canvas = canvas
         c.makeRoom.reposition()
@@ -301,6 +313,7 @@ internal class GraphDesk(private val c: CanvasEditorController, val graphs: Grap
     fun closed(animate: Boolean) {
         val glide = glide
         this.glide = null
+        last = glide
         forget()
         if (glide != null) if (animate) whenStill { glide.back(animate = true) } else glide.back(animate = false)
         c.makeRoom.reposition()

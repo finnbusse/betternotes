@@ -18,6 +18,7 @@ import de.finnbusse.betternotes.feature.editor.canvas.CanvasEditorController
 import de.finnbusse.betternotes.testing.HandwrittenPage
 import de.finnbusse.betternotes.testing.HandwrittenPage.STEP
 import de.finnbusse.betternotes.testing.HandwrittenPage.line
+import kotlin.math.abs
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -78,7 +79,10 @@ internal class WiredTabsE2ETest : WiredEditorBase() {
         writtenNotebook(2)
         val c = host()
         val before = written()
+        fun CanvasEditorController.where() = viewport.run { listOf(scale, tx, ty) }
+        val where = c.where()
         openGraph(c, "0,5x")
+        assertTrue("the page has made room", abs(where[2] - c.where()[2]) > 20f)
         val kept = c.graphDesk.kept()!!.toList()
         val other = tab("Vokabeln", b.id)
         awaitNode(hasText("Graph verworfen"))
@@ -96,6 +100,11 @@ internal class WiredTabsE2ETest : WiredEditorBase() {
         compose.onNodeWithText("Graph verworfen").assertDoesNotExist()
         assertFalse("nothing of it is ink yet", again.history.canUndo)
         assertEquals(before, written())
+
+        tapKey("Abbrechen")
+        rest()
+        val back = again.where()
+        for (i in where.indices) assertEquals("the page lies where it was before all of this, $where and $back", where[i], back[i], if (i == 0) 0.001f else 3f)
     }
 
     /** Nobody wants it back: after the snackbar it is gone for good. */

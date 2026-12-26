@@ -1067,7 +1067,7 @@ class CanvasEditorController internal constructor(
         // beside the formula keyboard a page is only for as long as that is open
         for (ps in slots) graphDesk.viewBefore(ps)?.let { at ->
             // and so is what it covers: without it the middle of what is seen lies there
-            val x = if (graphDesk.keyboardBeside == null) vp.focusX else vp.width / 2f
+            val x = if (graphDesk.isBeside) vp.width / 2f else vp.focusX
             val y = vp.focusY + vp.padKeyboard / 2
             val state = ViewStateJson(ps.index, (x - at.left) / at.scale, (y - at.top) / at.scale, at.scale / vp.baseScale)
             return ps.index to ElementJson.encodeToString(ViewStateJson.serializer(), state)
