@@ -94,6 +94,11 @@ impl Knob {
         self.strokes.iter().map(|(i, _)| *i)
     }
 
+    /// The places of the arrows of its plot.
+    pub(crate) fn plot_places(&self) -> [usize; 2] {
+        [self.axes.0, self.axes.1]
+    }
+
     /// The numbers for `NativeEngine.plotKnobs`: letter, value, middle and radius of the ring, pt per unit of
     /// the value, the corners of name and value, and whether the ring can be pulled.
     pub(super) fn to_array(&self) -> [f32; 11] {

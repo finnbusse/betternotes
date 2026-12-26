@@ -279,7 +279,7 @@ internal class MakeRoom(
         val e = g.slot.entity
         // what is printed on a page of a PDF has lines of its own, or none
         val paper = RoomPaper.of(if (e.pdfAsset != null) PaperTemplate.BLANK else e.template, e.spacing, if (g.slot.infinite) 0f else e.width, if (g.slot.infinite) 0f else e.height)
-        offer(RoomPull(paper, RoomPlan(split, g.out[1], g.out[2], left, right, lifted.blocks)))
+        offer(RoomPull(paper, RoomPlan(split, g.out[1], g.out[2], left, right, lifted.blocks, kept = g.out[6])))
         if (held) moved() else show()
     }
 

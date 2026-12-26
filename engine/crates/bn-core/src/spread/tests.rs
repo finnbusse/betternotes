@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use self::sheet::{Content, Sheet, H};
-use super::plan;
+use super::{plan, SpreadPlan};
 use crate::geom::{vec2, Rect, Vec2};
 use crate::model::{kind, Brush, Sample, ShapeKind, Stroke};
 use crate::page::Page;
@@ -402,6 +402,42 @@ fn plots_are_not_cut() {
         assert_eq!(sheet.below(80.0, 100.0), ["plot", "below 1", "below 2"], "{ticks:?} {term}");
         assert_eq!(sheet.below(80.0, end + 12.0), ["below 1", "below 2"], "{ticks:?} {term}");
     }
+}
+
+/// A slider away from its graph is ordinary ink. So both go to another page together, and what ends between
+/// them goes along; where the gap lies between them, what is below may not leave the page.
+#[test]
+fn a_graph_and_its_slider_go_to_another_page_together() {
+    let mut sheet = Sheet::new("spread-plot-slider");
+    sheet.write("above", vec2(60.0, 60.0), H, "Gegeben ist die Funktion f mit");
+    sheet.plot_with_slider("graph", vec2(160.0, 200.0), "slider", vec2(160.0, 370.0));
+    sheet.write("between", vec2(60.0, 322.0), H, "Der Graph ist eine Gerade");
+    sheet.write("below 1", vec2(60.0, 420.0), H, "Sie geht durch den Ursprung");
+    sheet.write("below 2", vec2(60.0, 444.0), H, "und steigt mit a");
+    sheet.sweep(f32::NAN);
+    sheet.sweep(80.0);
+    let end = |plan: &SpreadPlan, sheet: &Sheet, item: &str| {
+        let ends: Vec<f32> = plan.below.iter().zip(&plan.line_ends).filter(|(id, _)| sheet.is_of(item, **id)).map(|(_, end)| *end).collect();
+        assert!(!ends.is_empty() && ends.iter().all(|end| *end == ends[0]), "{item} has one end: {ends:?}");
+        ends[0]
+    };
+
+    assert_eq!(sheet.below(f32::NAN, 85.0), ["graph", "slider", "between", "below 1", "below 2"]);
+    let plan = sheet.plan(f32::NAN, 85.0);
+    let together = end(&plan, &sheet, "slider");
+    assert_eq!((end(&plan, &sheet, "graph"), end(&plan, &sheet, "between")), (together, together));
+    assert!(together < end(&plan, &sheet, "below 1") && end(&plan, &sheet, "below 1") < end(&plan, &sheet, "below 2"));
+    assert_eq!(plan.lines, 2, "the line between them does not go by itself");
+    assert!(plan.kept_bottom.is_nan(), "all of the graph can go");
+
+    assert_eq!(sheet.below(f32::NAN, 303.0), ["slider", "between", "below 1", "below 2"], "room can be made between them");
+    let plan = sheet.plan(f32::NAN, 303.0);
+    assert_eq!(plan.kept_bottom, end(&plan, &sheet, "slider"), "the graph is not among what would go");
+    assert!(end(&plan, &sheet, "between") < plan.kept_bottom && plan.kept_bottom < end(&plan, &sheet, "below 1"));
+    assert_eq!(plan.lines, 3);
+
+    assert_eq!(sheet.below(f32::NAN, 400.0), ["below 1", "below 2"]);
+    assert!(sheet.plan(f32::NAN, 400.0).kept_bottom.is_nan());
 }
 
 /// A plot next to a paragraph stays as a whole when the paragraph is pulled apart.

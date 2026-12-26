@@ -55,8 +55,20 @@ internal class RoomPaper private constructor(
         return line + (by / step).roundToInt() <= last || (foot && line > last && end + by <= bottom - EDGE)
     }
 
-    /** How far down a gap at [split] can be pulled: until the last printed line, without such lines until [EDGE] above the edge. */
-    fun down(split: Float): Float {
+    /**
+     * How far down a gap at [split] can be pulled: until the last printed line, without such lines until [EDGE] above
+     * the edge. What ends at [kept] stays on the page whatever happens (NaN = there is nothing like that).
+     */
+    fun down(split: Float, kept: Float = Float.NaN): Float {
+        val most = reach(split)
+        if (kept.isNaN() || endless) return most
+        if (step == 0f) return min(most, max(0f, bottom - EDGE - kept))
+        var lines = (most / step).roundToInt()
+        while (lines > 0 && !holds(kept, lines * step)) lines--
+        return lines * step
+    }
+
+    private fun reach(split: Float): Float {
         if (endless) return Float.POSITIVE_INFINITY
         val room = bottom - EDGE - split
         if (step == 0f) return max(0f, room)
@@ -141,7 +153,7 @@ internal class RoomPaper private constructor(
     }
 }
 
-/** A line of handwriting or an object below the gap: goes to another page as a whole. */
+/** A line of handwriting or an object below the gap, a graph with its sliders: goes to another page as a whole. */
 internal class RoomBlock(
     val ids: LongArray,
     /** Its lower end as the engine sees it: without what only hangs below the line. */
@@ -168,6 +180,8 @@ internal class RoomPlan(
     val left: Float,
     val right: Float,
     val blocks: List<RoomBlock>,
+    /** The lower end of what moves and cannot go to another page, because a part of it stays above the gap: a slider without its graph is none. NaN = all of it can. */
+    val kept: Float = Float.NaN,
 ) {
     val ids: LongArray get() = idsFrom(0)
 
@@ -175,7 +189,7 @@ internal class RoomPlan(
     fun idsFrom(from: Int): LongArray = blocks.subList(from, blocks.size).flatMap { it.ids.asList() }.toLongArray()
 
     /** The same after all of it was moved. */
-    fun movedBy(dy: Float) = RoomPlan(split + dy, above, below + dy, left, right, blocks.map { it.movedBy(dy) })
+    fun movedBy(dy: Float) = RoomPlan(split + dy, above, below + dy, left, right, blocks.map { it.movedBy(dy) }, kept + dy)
 
     companion object {
         /** The ids of one block, by the lower ends that the engine has written behind the header of [out]; from top to bottom. */
@@ -189,7 +203,7 @@ internal class RoomPlan(
 internal class RoomPull(val paper: RoomPaper, val plan: RoomPlan) {
     /** The way there is: [up] is 0 or less, [down] 0 or more, both whole lines on paper with lines. */
     val up: Float = paper.up(plan.above, plan.below)
-    val down: Float = paper.down(plan.split)
+    val down: Float = paper.down(plan.split, plan.kept)
 
     /**
      * Where the lines are shown when the finger has pulled them by [pull]. Without lines on the

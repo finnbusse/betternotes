@@ -337,7 +337,7 @@ object NativeEngine {
 
     // Making room (spreadPlan)
     /** Number of values before the ends of the lines in the result of [spreadPlan]. */
-    const val SPREAD_HEADER = 6
+    const val SPREAD_HEADER = 7
 
     init {
         // Unit tests on the build host load the host build of the engine by absolute path.
@@ -1113,17 +1113,21 @@ object NativeEngine {
      *   it has columns
      * @param y infinite values stand for the ends of the page; NaN finds nothing
      * @param out receives [SPREAD_HEADER] values, `[split, aboveBottom, belowTop, lineCount, left,
-     *   right]`:
+     *   right, keptBottom]`:
      *   - `split`: the height of the gap, where a mark can be drawn; NaN on an empty page
      *   - `aboveBottom`, `belowTop`: the content below can move up by `belowTop - aboveBottom`
      *     until it touches what stays (zero or less when it touches already). `belowTop` is its
      *     upper end, NaN when nothing lies below; `aboveBottom` is NaN when nothing is in its way
-     *   - `lineCount`: the number of lines of handwriting below; a formula counts as one
+     *   - `lineCount`: the number of lines of handwriting below; a formula counts as one, and a line
+     *     beside a graph that only goes to another page together with it as none
      *   - `left`, `right`: the edges of the pressed column, NaN where nothing stands beside it
+     *   - `keptBottom`: the lower end of what lies below and has to stay on this page, because the
+     *     graph of a slider or a slider of a graph stays above the gap; NaN when all can go
      *
      *   If the array is longer, `out[SPREAD_HEADER + i]` is the lower end of the line or object
      *   the i-th returned id belongs to, as far as there is room; elements that belong together
-     *   have the same value. `SPREAD_HEADER + pageElementCount(page, KIND_ALL)` is always enough.
+     *   have the same value, a graph and its sliders with all that ends between them too: on two
+     *   pages a slider would be ordinary ink. `SPREAD_HEADER + pageElementCount(page, KIND_ALL)` is always enough.
      * @return the ids below the gap in z-order; empty when nothing lies there
      */
     @JvmStatic external fun spreadPlan(page: Long, x: Float, y: Float, out: FloatArray): LongArray

@@ -15,6 +15,9 @@
 //! Boxes and separators are never in the way: an image moves when most of it lies below the
 //! gap, a line down the page or a frame around it when it begins there.
 //!
+//! Room can be made between a graph and one of its sliders. On two pages the slider would be ordinary
+//! ink, so there they are never: see [`stay_together`].
+//!
 //! The analysis reads a snapshot and changes nothing. It takes time in proportion to the ink on
 //! the page and is meant to be asked once per gesture, not per frame.
 
@@ -29,6 +32,7 @@ mod signs;
 #[cfg(test)]
 mod tests;
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use self::blocks::Block;
@@ -55,7 +59,7 @@ pub struct SpreadPlan {
     pub above_bottom: f32,
     /// Upper end of the content below.
     pub below_top: f32,
-    /// Number of lines of handwriting below.
+    /// Number of lines of handwriting below that can go to another page by themselves.
     pub lines: usize,
     /// Left and right end of the column that is pulled apart, NaN where it reaches to the edge
     /// of the page.
@@ -64,13 +68,24 @@ pub struct SpreadPlan {
     pub below: Vec<u64>,
     /// For each of them the lower end of the line or object it belongs to.
     pub line_ends: Vec<f32>,
+    /// Lower end of what is below and cannot go to another page, because a part of it stays here.
+    pub kept_bottom: f32,
 }
 
 impl SpreadPlan {
     /// The plan for a page where there is nothing to pull apart.
     fn nothing() -> SpreadPlan {
         let sides = [f32::NAN; 2];
-        SpreadPlan { split: f32::NAN, above_bottom: f32::NAN, below_top: f32::NAN, lines: 0, sides, below: Vec::new(), line_ends: Vec::new() }
+        SpreadPlan {
+            split: f32::NAN,
+            above_bottom: f32::NAN,
+            below_top: f32::NAN,
+            lines: 0,
+            sides,
+            below: Vec::new(),
+            line_ends: Vec::new(),
+            kept_bottom: f32::NAN,
+        }
     }
 }
 
@@ -124,8 +139,10 @@ pub fn plan(view: &PageView, x: f32, y: f32) -> SpreadPlan {
     if let Some(room) = room_above(&staying, &below) {
         plan.above_bottom = plan.below_top - room;
     }
-    let (lines, ends) = line_ends(&below);
-    plan.lines = lines;
+    let (lines, mut ends) = line_ends(&below);
+    let taken_in;
+    (taken_in, plan.kept_bottom) = stay_together(view, &below, &mut ends);
+    plan.lines = lines - taken_in;
     let mut found: Vec<(usize, f32)> = below.iter().zip(&ends).flat_map(|(block, end)| block.parts.iter().map(|i| (*i, *end))).collect();
     found.sort_unstable_by_key(|(part, _)| *part);
     plan.below = found.iter().map(|(part, _)| parts[*part].element.id()).collect();
@@ -196,6 +213,52 @@ fn line_ends(blocks: &[&Block]) -> (usize, Vec<f32>) {
         lines += 1;
     }
     (lines, ends)
+}
+
+/// A graph and its sliders go to another page together, and what ends between them goes along: all of it
+/// gets one end in `ends`. Returns how many lines of handwriting that takes in, and the lower end of what
+/// cannot go at all, because the graph or a slider of it is not among the blocks `below`; NaN for nothing.
+fn stay_together(view: &PageView, below: &[&Block], ends: &mut [f32]) -> (usize, f32) {
+    let knobs = view.knobs();
+    if knobs.is_empty() {
+        return (0, f32::NAN);
+    }
+    let block_of: HashMap<usize, usize> = below.iter().enumerate().flat_map(|(at, block)| block.parts.iter().map(move |i| (*i, at))).collect();
+    // Of each slider with its graph the blocks below, and whether that is all of it.
+    let whole: Vec<(Vec<usize>, bool)> = knobs
+        .iter()
+        .map(|knob| {
+            let parts: Vec<usize> = knob.places().chain(knob.plot_places()).collect();
+            let found: Vec<usize> = parts.iter().filter_map(|i| block_of.get(i).copied()).collect();
+            let is_all = found.len() == parts.len();
+            (found, is_all)
+        })
+        .collect();
+    let mut ranges: Vec<(f32, f32)> = whole
+        .iter()
+        .filter(|(found, _)| !found.is_empty())
+        .map(|(found, _)| found.iter().fold((f32::INFINITY, f32::NEG_INFINITY), |(from, to), at| (from.min(ends[*at]), to.max(ends[*at]))))
+        .filter(|(from, to)| from < to)
+        .collect();
+    ranges.sort_by(|a, b| a.0.total_cmp(&b.0));
+    ranges.dedup_by(|next, range| {
+        let is_same = next.0 <= range.1;
+        if is_same {
+            range.1 = range.1.max(next.1);
+        }
+        is_same
+    });
+    let mut lines: Vec<f32> = Vec::new();
+    for (end, block) in ends.iter_mut().zip(below) {
+        if let Some((_, to)) = ranges.iter().find(|(from, to)| (*from..=*to).contains(end)) {
+            if block.is_line && !lines.contains(end) {
+                lines.push(*end);
+            }
+            *end = *to;
+        }
+    }
+    let kept = whole.iter().filter(|(_, is_all)| !is_all).flat_map(|(found, _)| found).map(|at| ends[*at]);
+    (lines.len(), kept.fold(f32::NAN, f32::max))
 }
 
 impl Page {

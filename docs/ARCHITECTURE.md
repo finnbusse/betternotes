@@ -245,7 +245,9 @@ Rules of single features:
   doubt things stay together: a gap a line too far away can be corrected by hand, a torn formula
   cannot. Beside a wide gap only the pressed column moves, unless the writing order shows a list
   that grew row by row (vocabulary). `spreadApply` moves strokes by whole steps of the storage
-  grid, so nothing is lost.
+  grid, so nothing is lost. A graph and its sliders are one block, also with what stands between them:
+  on two pages a slider would be ordinary ink. When only a part of them lies below the gap, that part
+  stays on the page (`keptBottom`), and the pull ends there.
 - **Plots are ink**: `plotCommit` draws a coordinate system with its graphs as ordinary strokes
   (axes and ticks as shapes, numbers in a single-stroke alphabet, graphs as lines of even width)
   from a text whose format is documented at `bn-core/src/plot/mod.rs`. The page format knows

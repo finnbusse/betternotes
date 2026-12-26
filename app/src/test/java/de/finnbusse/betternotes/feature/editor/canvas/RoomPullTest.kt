@@ -70,6 +70,20 @@ class RoomPullTest {
         assertEquals(RoomPull.BETWEEN, pull.restsOn(1.3f * RULED))
     }
 
+    /** A slider whose graph stays above the gap goes as far down as the page does, whatever lies below it. */
+    @Test
+    fun whatHasToStayOnThePageEndsThePull() {
+        fun pull(paper: RoomPaper, kept: Float) = RoomPull(paper, RoomPlan(300f, Float.NaN, 320f, Float.NaN, Float.NaN, listOf(block(1, 334f), block(2, kept, isLine = false), block(3, 780f)), kept))
+        val low = pull(ruled, ln(20) + 2f)
+        assertEquals("until it ends on the last line", 9f, low.down / RULED, 1e-3f)
+        assertEquals("only what is below it goes", 2, low.firstGoing(1000f))
+        assertEquals("the same after a pull", 6f, low.movedBy(3 * RULED).down / RULED, 1e-3f)
+        assertEquals("the line itself is farther down than it", pull(ruled, Float.NaN).down, pull(ruled, 320f).down, 1e-3f)
+        assertEquals(842f - RoomPaper.EDGE - 700f, pull(blank, 700f).down, 1e-3f)
+        assertEquals("it is as low as it can be", 0f, pull(blank, 830f).down, 0f)
+        assertTrue(RoomPaper.of(PaperTemplate.RULED, RULED, 0f, 0f).down(300f, 700f).isInfinite())
+    }
+
     @Test
     fun onBlankPaperTheLinesFollowTheFinger() {
         val pull = RoomPull(blank, RoomPlan(300f, 280f, 320f, Float.NaN, Float.NaN, listOf(block(1, 334f))))
@@ -248,7 +262,7 @@ class RoomPullTest {
 
     @Test
     fun blocksComeOutOfThePlanFromTopToBottom() {
-        val out = floatArrayOf(300f, 280f, 310f, 2f, Float.NaN, Float.NaN, 350f, 324f, 350f, 324f)
+        val out = floatArrayOf(300f, 280f, 310f, 2f, Float.NaN, Float.NaN, Float.NaN, 350f, 324f, 350f, 324f)
         val blocks = RoomPlan.blocksOf(longArrayOf(7, 8, 9, 12), out)
         assertEquals(listOf(324f, 350f), blocks.map { it.first })
         assertEquals(listOf(listOf(8L, 12L), listOf(7L, 9L)), blocks.map { it.second.toList() })

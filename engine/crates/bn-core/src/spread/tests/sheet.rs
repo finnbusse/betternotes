@@ -311,11 +311,35 @@ impl Sheet {
         });
     }
 
+    /// A coordinate system around `origin`, three cm to each side, with the graph of a·x and the slider of a, whose
+    /// 0 lies at `slider`. The slider is an item of its own.
+    pub fn plot_with_slider(&mut self, item: &str, origin: Vec2, slider_item: &str, slider: Vec2) {
+        const CM: f32 = 28.35;
+        self.clock += 300;
+        let (x, y, r) = (origin.x, origin.y, 3.0 * CM);
+        let axes = format!("origin {x} {y}\nticks {CM} {CM}\nunits 1 1\narea {} {} {} {}\nlet a 1", x - r, y - r, x + r, y + r);
+        let lines = format!("axes ff1f1f1f 0.9\ngraph ff2563eb 1.4 solid a*x\nslider ff1f1f1f 1.4 a -3 3 1 {} {}\n", slider.x, slider.y);
+        let before = self.page.view().elements.len();
+        self.page.add_plot(&format!("{axes}\n{lines}"), self.clock).expect("a plot");
+        let view = self.page.view();
+        let of_slider: Vec<usize> = view.knobs().iter().flat_map(|knob| knob.places().collect::<Vec<_>>()).filter(|i| *i >= before).collect();
+        assert!(!of_slider.is_empty(), "it has a slider");
+        let new: Vec<(usize, u64)> = view.elements.iter().map(|e| e.id()).enumerate().skip(before).collect();
+        for (i, id) in new {
+            self.remember(if of_slider.contains(&i) { slider_item } else { item }, id);
+        }
+    }
+
     /// Lines of text, one item each, named "`item` 1", "`item` 2" and so on.
     pub fn paragraph(&mut self, item: &str, at: Vec2, spacing: f32, lines: &[&str]) {
         for (i, line) in lines.iter().enumerate() {
             self.write(&format!("{item} {}", i + 1), vec2(at.x, at.y + i as f32 * spacing), H, line);
         }
+    }
+
+    /// True when the element `id` belongs to `item`.
+    pub fn is_of(&self, item: &str, id: u64) -> bool {
+        self.ids(item).contains(&id)
     }
 
     pub fn plan(&self, x: f32, y: f32) -> SpreadPlan {
