@@ -361,9 +361,13 @@ Pressed states morph their shape (comes with the `shapes` parameters of the Mate
 - A graph is finished when it is ink, and can be taken up again at any time by a tap on its curve. Nothing on the page says so.
 - A finger that scrolls comes first. A knob takes it only when it goes clearly sideways, and rests before
   where the page itself moves sideways. The pen always writes, on a knob too.
-- The page moves only for something that would not be seen otherwise, and goes back when the keyboard it
-  made way for is gone. It moves once and never under a hand, and whoever moves it himself has decided:
+- The page moves only for something that would not be seen otherwise, and goes back together with the keyboard it
+  made way for. It moves once and never under a hand, and whoever moves it himself has decided:
   then it stays.
+- What is written above a graph is read whole or not at all: no line half behind the pills, no word cut by one of them. Only a phone
+  has no room for that.
+- What comes and goes together is one movement: page and formula keyboard set off in the same frame, a message
+  above it goes with its edge, and what only gives way fades where it is and as it is.
 - A button that cannot do its work yet is grey and says why when it is tapped, at the place where
   something is missing ("Fertig" on the formula keyboard).
 - A highlighter along printed text lies on the line. Nothing else says so: no frame around the line,

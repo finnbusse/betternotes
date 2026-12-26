@@ -985,13 +985,18 @@ is a letter with all its points, also when the hand comes down on the glass mean
 
 Until "Fertig" nothing of a graph is on its page: a save, an export, a backup and the log do not know of it. What
 was typed is not lost for that. The state of the app that the system keeps has the graph as text
-(`GraphShelf`, `KeptGraph`): lines, cursor, values and places of the sliders, axes, colours, page. When the system has ended the
+(`GraphShelf`, `KeptGraph`): lines, cursor, values and places of the sliders, axes, colours, page, and how much work was
+in it. When the system has ended the
 app, the notebook opens with the keyboard as it was, without a word. When somebody goes to
 another tab, closes its half, reads, or cancels, the graph goes, and if there was more on it than one types again without
-thinking, a snackbar offers it where one is then ("Graph verworfen", for a finished one that was open again "Änderung
-verworfen", and "Rückgängig"); that opens its notebook again if need be. An app that is ended by force or crashes loses it, like an open
+thinking (many signs, or many steps), a snackbar offers it where one is then ("Graph verworfen", for a finished one that was open again "Änderung
+verworfen", and "Rückgängig"); that opens its notebook again if need be, and ends reading. Each graph has an offer of its own: a second one
+that is thrown away takes nothing from the first, and each notebook that was left keeps its graph. "Rückgängig" while another graph is
+open puts that one away as "Fertig" or a new tab would, so it is ink or offered in its turn. A graph whose page is
+deleted comes back with the page; when another one is open then, or one reads, it is offered. An offer nobody takes is gone
+with its snackbar. An app that is ended by force or crashes loses it, like an open
 selection. "Fertig" is one change and one step of undo, in the log like any other. When the page does not take it, the
-keyboard stays with all that is in it. *Tests:* `WiredProcessDeathE2ETest`, `WiredTabsE2ETest`, `GraphStepsTest`.
+keyboard stays with all that is in it. *Tests:* `WiredProcessDeathE2ETest`, `WiredTabsE2ETest`, `WiredGoneGraphE2ETest`, `GraphStepsTest`.
 
 ### A graph that is open again
 
