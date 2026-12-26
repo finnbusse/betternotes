@@ -160,7 +160,11 @@ class CanvasEditorController internal constructor(
     internal val pill = MeasurePillState()
     internal val setSquare = SetSquares(SetSquareOnController(this), guests, pill)
     internal val print = PrintRows(this)
-    internal val assists = StrokeAssists(setSquare.assist, print.assist)
+    internal val gestures = PenGestures(this)
+    internal val assists = StrokeAssists(setSquare.assist, print.assist, gestures)
+
+    /** What fades or closes above the pages. */
+    internal val effects = OverlayEffects(::requestFrame) { pages -> if (pages) invalidate() else host?.invalidateOverlay() }
     internal val graphs = GraphBuilder(
         scope, guests, pill,
         onDiscarded = { graph -> emit(EditorEvent.GraphDiscarded(graph)) },
@@ -255,6 +259,7 @@ class CanvasEditorController internal constructor(
             selectionState.onTileReady()
             makeRoom.onTileReady()
             knobs.onTileReady()
+            if (effects.isRunning) host?.invalidateOverlay()
             host?.invalidatePages()
         }
         mutableCanPaste.value = engineCall { NativeEngine.clipboardCount() > 0 } ?: false
@@ -310,7 +315,7 @@ class CanvasEditorController internal constructor(
     internal fun slot(pageId: String): PageSlot? = slotsById[pageId]
 
     /** True when nothing is being rendered or prepared: the next frame shows the pages complete. */
-    internal val isRenderIdle: Boolean get() = tiles.isIdle && grounds.isIdle && selectionState.isIdle && knobs.isIdle
+    internal val isRenderIdle: Boolean get() = tiles.isIdle && grounds.isIdle && selectionState.isIdle && knobs.isIdle && gestures.isIdle
 
     internal fun isDirty(d: FloatArray): Boolean = !d[0].isNaN()
 
@@ -342,8 +347,12 @@ class CanvasEditorController internal constructor(
 
     /** The ink in the area [d] of [ps] is out of date, in one [layer] of the tiles or (null) in both. */
     private fun invalidateInk(ps: PageSlot, d: FloatArray, layer: Int?) {
-        if (layer == null) tiles.invalidate(ps.slot, d[0] - 1f, d[1] - 1f, d[2] + 1f, d[3] + 1f)
-        else tiles.invalidateLayer(ps.slot, layer, d[0] - 1f, d[1] - 1f, d[2] + 1f, d[3] + 1f)
+        if (layer == null) {
+            effects.end(ps)
+            tiles.invalidate(ps.slot, d[0] - 1f, d[1] - 1f, d[2] + 1f, d[3] + 1f)
+        } else {
+            tiles.invalidateLayer(ps.slot, layer, d[0] - 1f, d[1] - 1f, d[2] + 1f, d[3] + 1f)
+        }
     }
 
     /** Another controller changed a page this controller may show (same document in another window). */
@@ -983,12 +992,16 @@ class CanvasEditorController internal constructor(
             input.animate(nanos / 1_000_000)
             if (input.overlayAnimating() && host?.isOnScreen == true) again = true
         }
+        if (effects.isRunning) {
+            effects.animate(nanos / 1_000_000)
+            if (effects.isRunning && host?.isOnScreen == true) again = true
+        }
         if (again) requestFrame() else lastFrameNanos = 0L
     }
 
     /** The canvas can be seen (again): what changes with time goes on. */
     internal fun onShown() {
-        if (input.overlayAnimating()) requestFrame()
+        if (input.overlayAnimating() || effects.isRunning) requestFrame()
     }
 
     /** Gesture or animation ended: render at the final resolution. */
@@ -1044,6 +1057,7 @@ class CanvasEditorController internal constructor(
             flashes.clear()
             host?.invalidateOverlay()
         }
+        effects.end()
         if (!animator.isRunning) return
         animator.stop()
         stopped = true
@@ -1354,7 +1368,7 @@ class CanvasEditorController internal constructor(
             val ok = engineCall { if (undo) NativeEngine.undo(ep.handle, dirty) else NativeEngine.redo(ep.handle, dirty) } ?: false
             if (ok && isDirty(dirty)) unionInto(union, dirty)
         }
-        if (isDirty(union)) tiles.invalidate(ps.slot, union[0] - 1f, union[1] - 1f, union[2] + 1f, union[3] + 1f)
+        if (isDirty(union)) invalidateInk(ps, union, layer = null)
         refreshBoxes(ps, force = true)
         app.pageStore.markChanged(ep)
         SharedPages.publish(SharedPages.Change(ps.id, if (isDirty(union)) union else EVERYWHERE.copyOf(), this))
@@ -1380,7 +1394,7 @@ class CanvasEditorController internal constructor(
             val ok = engineCall { if (undo) NativeEngine.undo(ep.handle, dirty) else NativeEngine.redo(ep.handle, dirty) } ?: false
             if (ok && isDirty(dirty)) unionInto(union, dirty)
         }
-        if (isDirty(union)) tiles.invalidate(ps.slot, union[0] - 1f, union[1] - 1f, union[2] + 1f, union[3] + 1f)
+        if (isDirty(union)) invalidateInk(ps, union, layer = null)
         refreshBoxes(ps, force = true)
         app.pageStore.markChanged(ep)
         SharedPages.publish(SharedPages.Change(ps.id, if (isDirty(union)) union else EVERYWHERE.copyOf(), this))

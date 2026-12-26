@@ -46,7 +46,8 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
     /** The velocity of a pointer (by id), provided by the host. */
     var velocityProvider: ((pointerId: Int) -> FloatArray)? = null
 
-    private enum class Op { NONE, STROKE, ERASE, LASSO, LASER, TEXT, TAP, PENDING }
+    /** [Op.CATCH]: the pen has selected what it had encircled and holds it, without having been lifted. */
+    private enum class Op { NONE, STROKE, ERASE, LASSO, LASER, TEXT, TAP, PENDING, CATCH }
 
     /** The live gesture while [op] is [Op.PENDING]. */
     private var pending: PendingGesture? = null
@@ -72,6 +73,16 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
 
     /** [wet] ends in a tip the pen has not drawn. */
     private var wetAhead = false
+
+    /** [wet] is on its way from the line as it was drawn to the shape it has become, for frames at [glideNow] since [glideStart] (uptime ms). */
+    private var glides = false
+    private var glideStart = 0L
+    private var glideNow = 0L
+
+    /** The moment [wet] shows of it, and where the pen rests (px). */
+    private var glideShown = 0L
+    private var glideX = 0f
+    private var glideY = 0f
 
     private val committed = ArrayList<WetStroke>()
     private var shapeFixed = 0
@@ -253,6 +264,11 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
             c.guests.move(x, y)
             return
         }
+        dragSelection(x, y)
+    }
+
+    /** The pointer that holds the selection is at ([x], [y]): it takes it along once it has gone a little. */
+    private fun dragSelection(x: Float, y: Float) {
         if (!claimMoved) {
             val way = hypot(x - claimX, y - claimY)
             if (way <= claimSlop) return
@@ -446,6 +462,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         if (op == Op.PENDING && p != null && p.slot === ps && waiting.none { it.slot === ps }) {
             pending = null
             resume(p)
+            if (op == Op.STROKE && holdEnabled) followHold(p)
         }
         c.host?.invalidateOverlay()
     }
@@ -524,6 +541,13 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
             c.assists.moved(pts, k)
             i += k
         }
+    }
+
+    /** The pen may rest already since before the page of [p] was ready. */
+    private fun followHold(p: PendingGesture) {
+        val s = p.samples
+        for (i in 0 until p.n) hold.add(c.toScreenX(p.slot, s[i * 5]), c.toScreenY(p.slot, s[i * 5 + 1]), downTime + s[i * 5 + 4].toLong())
+        watchHold()
     }
 
     /** Replays a whole buffered gesture that ended before its page was ready. */
@@ -611,6 +635,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         wet = w
         aheadPointer = -1
         wetAhead = false
+        glides = false
         shapeFixed = if (tool == Tool.SHAPE) shapeConst(t.shapeKind) else 0
         autoShape = tool == Tool.SHAPE && t.shapeKind == ShapeKind.AUTO
         shapeSet = false
@@ -665,8 +690,9 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
                 if (holdEnabled) {
                     for (h in 0 until e.historySize) hold.add(e.getHistoricalX(idx, h), e.getHistoricalY(idx, h), e.getHistoricalEventTime(h))
                     hold.add(x, y, e.eventTime)
-                    if (hold.check(e.eventTime)) snapHold()
-                    watchHold()
+                    // a pen never lies quite still: only one that goes on is followed at once
+                    if (glides && hypot(x - glideX, y - glideY) > GLIDE_REST_DP * c.density) glides = false
+                    look(e.eventTime)
                 }
                 if (shapeFixed != 0 && !shapeSet && hypot(x - startX, y - startY) > classifier.touchSlop / 2) {
                     shapeSet = true
@@ -698,6 +724,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
                 val vp = c.viewport
                 pointLaser(vp.docX(x), vp.docY(y))
             }
+            Op.CATCH -> dragSelection(x, y)
             Op.PENDING -> {
                 val p = pending ?: return
                 val ps = p.slot
@@ -781,6 +808,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
      */
     fun updateWetInk() {
         val w = wet ?: return
+        if (glides) return glide(w)
         if (!wetBehind) return
         val ahead = predict(w.slot)
         fetchWetInk(w, ahead)
@@ -796,6 +824,30 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         if (w.pencil) c.engineCall { NativeEngine.strokeColor(stroke) }?.let { w.argb = it }
     }
 
+    /**
+     * The stroke has just become a shape. Its line glides there as long as the pen rests; a pen that goes
+     * on is followed at once, and one that is lifted leaves the shape itself, whatever is seen of it by then.
+     */
+    fun showShape() {
+        repeatLast()
+        if (!c.motionAllowed()) return
+        glides = true
+        glideStart = SystemClock.uptimeMillis()
+        glideNow = glideStart
+        glideShown = 0L
+        glideX = c.toScreenX(c.assists.stroke.ps, lastPx)
+        glideY = c.toScreenY(c.assists.stroke.ps, lastPy)
+        c.requestFrame()
+    }
+
+    /** Brings [w] to where it is at [glideNow] on its way to its shape. */
+    private fun glide(w: WetStroke) {
+        if (glideShown == glideNow) return
+        glideShown = glideNow
+        val left = 1f - ((glideNow - glideStart) / GLIDE_MS).coerceIn(0f, 1f)
+        c.engineCall { NativeEngine.strokeMorph(stroke, 1f - left * left * left) }?.let(w::apply)
+    }
+
     /** Feeds the last sample again: a shape the stroke has just become follows the pen from there. */
     private fun repeatLast() {
         pts[0] = lastPx; pts[1] = lastPy; pts[2] = lastPressure; pts[3] = lastTilt; pts[4] = lastDt
@@ -807,35 +859,28 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
      * One timer is under way at most; it finds out itself that the pen has moved on since it was set.
      */
     private fun watchHold() {
-        val wait = hold.holdMs + 10
+        if (hold.isOver) return
+        val wait = if (hold.hasFired) hold.longMs - hold.holdMs else hold.holdMs + 10
         holdDue = SystemClock.uptimeMillis() + wait
-        if (holdWatched || hold.hasFired) return
-        holdWatched = c.host?.postDelayed(holdCheck, wait) ?: false
+        if (!holdWatched) holdWatched = c.host?.postDelayed(holdCheck, wait) ?: false
     }
 
     private fun checkHold() {
         holdWatched = false
-        if (op != Op.STROKE || !holdEnabled || hold.hasFired) return
+        if (op != Op.STROKE || !holdEnabled || hold.isOver) return
         val now = SystemClock.uptimeMillis()
-        if (now < holdDue) {
-            holdWatched = c.host?.postDelayed(holdCheck, holdDue - now) ?: false
-        } else if (hold.check(now)) {
-            snapHold()
-        }
+        if (now < holdDue) holdWatched = c.host?.postDelayed(holdCheck, holdDue - now) ?: false else look(now)
+    }
+
+    /** Whether the pen has rested long enough at [now] to mean something by it. */
+    private fun look(now: Long) {
+        if (hold.check(now)) c.assists.hold(1) else if (hold.checkLonger(now)) c.assists.hold(2)
+        if (op == Op.STROKE) watchHold()
     }
 
     private fun stopHold() {
         c.host?.removeCallbacks(holdCheck)
         holdWatched = false
-    }
-
-    private fun snapHold() {
-        if (c.assists.hold(1)) return
-        val shape = c.engineCall { NativeEngine.strokeSnapShape(stroke, NativeEngine.SHAPE_MASK_ALL) } ?: NativeEngine.SHAPE_NONE
-        if (shape != NativeEngine.SHAPE_NONE) {
-            c.feel(Tick.SNAP)
-            repeatLast()
-        }
     }
 
     private fun eraseMove(ps: PageSlot, n: Int) {
@@ -879,6 +924,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
             }
             Op.TEXT -> if (ps != null && !handleTap(x, y)) textTap(ps, x, y)
             Op.TAP -> if (tap) handleTap(x, y)
+            Op.CATCH -> c.selectionState.endDrag(cancelled = !claimMoved)
             Op.PENDING -> {
                 hoverVisible = false
                 val p = pending
@@ -900,6 +946,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         val w = wet ?: return
         val ps = w.slot
         val ep = ps.engine
+        glides = false
         if (c.assists.lifted()) wetBehind = true
         if (autoShape && !c.assists.isGuided) {
             c.engineCall { NativeEngine.strokeSnapShape(stroke, NativeEngine.SHAPE_MASK_ALL) }
@@ -932,6 +979,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         }
         stroke = 0L
         wet = null
+        glides = false
         c.host?.ink?.onInkChanged()
     }
 
@@ -966,6 +1014,35 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         if (c.selectionState.slot == null && (tap || small)) handleTap(x, y)
     }
 
+    /**
+     * The pen has drawn a line around something and rests: selects what lies within [line] (page pt,
+     * [count] points), and the stroke leaves neither ink nor a step. From then on the pen holds the
+     * selection without having been lifted. Returns the ink as it was seen last, or null when nothing
+     * lies within the line and the stroke goes on. That is also so when it marks something on a graph
+     * that is being worked on.
+     */
+    fun encircle(line: FloatArray, count: Int): WetStroke? {
+        val w = wet ?: return null
+        val ps = w.slot
+        val ep = ps.engine ?: return null
+        val graph = SharedPages.graphOn(c.docId, ps.id)?.guest
+        if (graph?.touches(line, count, 6f * c.density / c.viewport.scale, isArea = true) == true) return null
+        SharedPages.dropPulls(c.docId)
+        val n = c.engineCall { NativeEngine.selectLasso(ep.handle, line, count, NativeEngine.KIND_ALL, d) } ?: 0
+        if (n > 0) c.selectionState.refresh(ps, changed = false)
+        if (c.selectionState.slot !== ps) return null
+        glides = false
+        fetchWetInk(w, 0)
+        cancelStroke()
+        op = Op.CATCH
+        claimMoved = false
+        claimSlop = hold.radius
+        claimX = c.toScreenX(ps, lastPx)
+        claimY = c.toScreenY(ps, lastPy)
+        c.selectionState.beginDrag(SelectionGeometry.BODY, claimX, claimY)
+        return w
+    }
+
     private fun boundsDiagonal(poly: FloatArray, count: Int): Float {
         var l = Float.MAX_VALUE; var t = Float.MAX_VALUE; var r = -Float.MAX_VALUE; var b = -Float.MAX_VALUE
         for (i in 0 until count) {
@@ -995,6 +1072,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
             Op.ERASE -> endErase(opSlot)
             Op.LASSO -> lasso.clear()
             Op.LASER -> c.laser.down = false
+            Op.CATCH -> c.selectionState.endDrag(cancelled = true)
             Op.PENDING -> {
                 pending?.let { if (written) waiting += it }
                 pending = null
@@ -1333,11 +1411,16 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
     // ------------------------------------------------------------------ overlay drawing
 
     /** True while something above the page changes with time and not only with input. */
-    fun overlayAnimating(): Boolean = c.laser.size > 0 || c.flashes.isNotEmpty()
+    fun overlayAnimating(): Boolean = c.laser.size > 0 || c.flashes.isNotEmpty() || glides
 
     /** The next frame shows what changes with time as it is at [now] (uptime ms), and no more of what has faded out by then. */
     fun animate(now: Long) {
         c.laser.expire(now, LASER_FADE_MS)
+        if (glides) {
+            glideNow = max(glideStart, now)
+            // the shape itself comes with the samples it was fed
+            if (now - glideStart >= GLIDE_MS) glides = false
+        }
         if (c.flashes.isEmpty()) {
             c.host?.ink?.onInkChanged()
             return
@@ -1462,7 +1545,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         wet?.let { if (!it.highlighter) wetInk.draw(canvas, it) }
     }
 
-    private val cursorShown: Boolean get() = hoverVisible && op != Op.STROKE
+    private val cursorShown: Boolean get() = hoverVisible && op != Op.STROKE && op != Op.CATCH
 
     private fun cursorRadius(): Float {
         val t = c.tools
@@ -1604,6 +1687,12 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
 
     companion object {
         const val LASER_FADE_MS = 700L
+
+        /** How long a line takes to its shape. */
+        const val GLIDE_MS = 170f
+
+        /** A pen that goes no farther than this while it does so still rests. */
+        private const val GLIDE_REST_DP = 3f
 
         /** How long a search hit is lit, and how long what an undo changed out of sight. */
         const val FLASH_MS = 1200L

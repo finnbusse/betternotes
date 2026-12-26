@@ -369,9 +369,9 @@ internal class CanvasRenderer(private val c: CanvasEditorController) {
         }
     }
 
-    /** True while what lies under the ink of the tile is being looked at: it is drawn again after that, once. */
+    /** True while what lies under the ink of the tile is being looked at, or an effect needs what it shows: it is drawn again after that, once. */
     private fun isHeld(ps: PageSlot, layer: Int, l: Float, t: Float, size: Float): Boolean =
-        layer == TileGrid.LAYER_INK && ps.groundHeld.isNotEmpty() && ps.ground.adapts &&
+        c.effects.holds(ps, layer, l, t, l + size, t + size) || layer == TileGrid.LAYER_INK && ps.groundHeld.isNotEmpty() && ps.ground.adapts &&
             ps.groundHeld.any { it.left < l + size && it.right > l && it.top < t + size && it.bottom > t }
 
     /** Draws a tile (page area [l], [t] with edge [size]) to [dst]. */
@@ -435,15 +435,17 @@ internal class CanvasRenderer(private val c: CanvasEditorController) {
         }
     }
 
-    /** Overlay: flashes and the selection; wet ink, the lasso, the laser and the cursor ([ink]) unless they have a surface of their own. */
+    /** Overlay: flashes, what fades and the selection; wet ink, the lasso, the laser and the cursor ([ink]) unless they have a surface of their own. */
     fun drawOverlay(canvas: Canvas, ink: Boolean = true) {
         // may draw a part of the page once more: before everything that lies above the page
         if (ink) c.input.drawWetHighlighters(canvas)
         c.selectionState.drawLeaving(canvas)
         c.makeRoom.drawInk(canvas)
         c.knobs.drawInk(canvas)
+        c.effects.draw(canvas, belowInk = true)
         c.input.drawOverlay(canvas, ink)
         c.selectionState.draw(canvas)
+        c.effects.draw(canvas, belowInk = false)
         c.guests.draw(canvas)
         if (ink) c.guests.drawWithInk(canvas)
         c.input.pull.draw(canvas)

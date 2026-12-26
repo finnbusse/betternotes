@@ -109,6 +109,10 @@ internal class CanvasHostView(context: Context, internal val controller: CanvasE
     }
     fun invalidateOverlay() = overlayView.invalidate()
 
+    /** A screen reader says [what] has happened: nothing on the page can be read for it. */
+    @Suppress("DEPRECATION")
+    fun say(what: String) = announceForAccessibility(what)
+
     fun applySettings(s: AppSettings) {
         keepScreenOn = s.keepScreenOn
         controller.input.onToolsChanged()

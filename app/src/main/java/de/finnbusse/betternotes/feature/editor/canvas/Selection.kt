@@ -734,8 +734,8 @@ internal class SelectionState(private val c: CanvasEditorController) {
             c.boxPainter.draw(canvas, c.docId, item, s, if (item.element.dim) DIM_ALPHA else 1f, blocking = false, placeholderColor = c.colors.placeholder, ground = ps.ground)
         }
         canvas.restore()
-        // a copy and its frame come together
-        if (!lifted || sprite != null) drawChrome(canvas, ps)
+        // a copy and its frame come together, and a line that still closes round it is the frame
+        if ((!lifted || sprite != null) && !c.gestures.isClosing) drawChrome(canvas, ps)
     }
 
     private fun drawChrome(canvas: Canvas, ps: PageSlot) {
@@ -750,7 +750,7 @@ internal class SelectionState(private val c: CanvasEditorController) {
         }
         val paper = ps.ground.overall
         line.color = c.colors.inkOn(paper)
-        line.strokeWidth = 1.25f * dp
+        line.strokeWidth = FRAME_DP * dp
         path.rewind()
         path.moveTo(tmp[0], tmp[1]); path.lineTo(tmp[2], tmp[3]); path.lineTo(tmp[4], tmp[5]); path.lineTo(tmp[6], tmp[7]); path.close()
         canvas.drawPath(path, line)
@@ -825,6 +825,9 @@ internal class SelectionState(private val c: CanvasEditorController) {
 
     companion object {
         const val MAX_SPRITE_PX = 2048f
+
+        /** The line of the frame. */
+        const val FRAME_DP = 1.25f
         const val SNAP_DEG = 4f
         const val MIN_SIZE = 4f
         const val MIN_TEXT_WIDTH = 24f

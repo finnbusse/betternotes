@@ -123,6 +123,9 @@ sealed interface EditorEvent {
     /** During audio replay an element was tapped; seek the recording to [timeMs] (epoch ms). */
     data class ReplaySeek(val timeMs: Long) : EditorEvent
 
+    /** For the first time ink was scribbled through and is gone, with the step [step] of the document. */
+    data class ScratchedOut(val step: Int) : EditorEvent
+
     /** A stylus was used for the first time in this session. */
     data object StylusDetected : EditorEvent
 }

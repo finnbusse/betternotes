@@ -511,6 +511,7 @@ internal fun EditorScaffold(
 
     val showLabel = stringResource(R.string.library_show)
     val undoLabel = stringResource(R.string.action_undo)
+    val scratched = stringResource(R.string.gestures_scratched)
     val graphWords = GraphWords(stringResource(R.string.graph_discarded), stringResource(R.string.graph_change_discarded), undoLabel)
 
     fun message(text: String, show: (() -> Unit)? = null) {
@@ -619,6 +620,7 @@ internal fun EditorScaffold(
                     is EditorEvent.OpenUri -> if (!openLink(context, event.uri)) message(linkFailed)
                     is EditorEvent.Message -> message(event.text, event.show)
                     is EditorEvent.GraphDiscarded -> launch { offerDiscardedGraph(pane.controller, chrome, snackbar, graphWords, event.graph) }
+                    is EditorEvent.ScratchedOut -> launch { offerScratchedBack(pane.controller, snackbar, scratched, undoLabel, event.step) }
                     is EditorEvent.ContextMenu -> {
                         val room = pane.controller.roomBelow(event)
                         // The long press may have made this pane the active one just now: the menu

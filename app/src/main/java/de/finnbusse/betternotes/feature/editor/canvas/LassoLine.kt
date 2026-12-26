@@ -109,8 +109,8 @@ internal class LassoLine(private val c: CanvasEditorController) {
         drawn = n
     }
 
-    private companion object {
-        const val MIN_STEP_PX = 2f
+    companion object {
+        private const val MIN_STEP_PX = 2f
         const val WIDTH_DP = 1.5f
     }
 }

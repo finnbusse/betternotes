@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.SnackbarVisuals
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -13,8 +14,10 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalDensity
@@ -279,6 +282,31 @@ internal suspend fun offerDiscardedGraph(controller: EditorController, chrome: E
     if (snackbar.showSnackbar(words.of(isChange = graph.ink != null), words.undo, duration = SnackbarDuration.Short) != SnackbarResult.ActionPerformed) return
     canvas.stopReading(chrome)
     canvas.graphDesk.finished.bringBack(graph)
+}
+
+/**
+ * What is said the first time a scribble has erased something. It can be taken back from here as long as it
+ * is the latest step there is; whoever writes on may still read the rest.
+ */
+private class ScratchedMessage(override val message: String, private val undo: String) : SnackbarVisuals {
+    var isLatest by mutableStateOf(true)
+    override val actionLabel: String? get() = undo.takeIf { isLatest }
+    override val withDismissAction get() = false
+    override val duration get() = SnackbarDuration.Long
+}
+
+/** Says that ink on [controller] was scribbled through and erased, and takes that back when asked to. It was the step [step]. */
+internal suspend fun offerScratchedBack(controller: EditorController, snackbar: SnackbarHostState, words: String, undo: String, step: Int) {
+    val history = (controller as? CanvasEditorController)?.history ?: return
+    val message = ScratchedMessage(words, undo)
+    val look = { message.isLatest = history.next(undo = true)?.number == step }
+    look()
+    history.listeners += look
+    try {
+        if (snackbar.showSnackbar(message) == SnackbarResult.ActionPerformed && message.isLatest) controller.undo()
+    } finally {
+        history.listeners -= look
+    }
 }
 
 /** A graph is wanted back, perhaps one that was thrown away for reading: that is over then. */
