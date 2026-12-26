@@ -236,10 +236,16 @@ internal class LandingFrame(private val c: CanvasEditorController) {
         canvas.drawRect(l - out, t - out, l + ps.entity.width * s + out, t + ps.entity.height * s + out, line)
     }
 
-    /** [ps] is not in the document any more. */
+    /** [ps] is not in the document any more, and its line with it. */
     fun forget(ps: PageSlot) {
-        if (now.slot === ps) now.slot = null
-        if (before.slot === ps) before.slot = null
+        forget(now, ps)
+        forget(before, ps)
+    }
+
+    private fun forget(around: Around, ps: PageSlot) {
+        if (around.slot !== ps) return
+        around.slot = null
+        around.seen.snapTo(0f)
     }
 
     private companion object {
@@ -876,9 +882,11 @@ internal class SelectionArrival(
     private val drawn = FloatArray(6)
     private val isCopy get() = to.docId != c.docId
 
-    /** Its elements on the other page, and the first state of that with them selected; none before they are there. */
+    /** Its elements on the other page; none before they are there. */
     private var copies = LongArray(0)
-    private var since = 0L
+
+    /** The first state of that page with them selected; null when they are not. */
+    private var since: Long? = null
 
     fun lifts(canvas: CanvasEditorController, ps: PageSlot): Boolean = !isCopy && canvas === c && ps === from || copies.isNotEmpty() && canvas === to && ps === target
 
@@ -886,20 +894,25 @@ internal class SelectionArrival(
 
     private val isOpen get() = !to.isDisposed && to.slot(target.id) === target && target.engine === page
 
-    /** The copies are on the other page; the tiles do without them as long as the picture lies there. */
+    /**
+     * The copies are on the other page; the tiles do without them as long as the picture lies there. What
+     * the hand has selected on that page meanwhile stays selected, and the tiles show them at once.
+     */
     override fun copied(target: EnginePage, copies: LongArray) {
-        to.engineCall { NativeEngine.selectIds(target.handle, copies, FloatArray(4)) }
-        since = to.engineCall { NativeEngine.pageBoxesRevision(target.handle) } ?: 0L
         this.copies = copies
+        since = null
+        if (to.selectionState.slot === this.target) return
+        to.engineCall { NativeEngine.selectIds(target.handle, copies, FloatArray(4)) }
+        since = to.engineCall { NativeEngine.pageBoxesRevision(target.handle) }
         if (isOpen && picture.sprite != null) to.skipSelected(this.target, true)
     }
 
     override fun arrived() {
-        // what its tiles did without is not there any more
-        if (!isCopy) c.skipSelected(from, false)
+        // what its tiles did without is not there any more; what is selected there by now is
+        if (!isCopy && c.selectionState.slot !== from) c.skipSelected(from, false)
         gone()
         if (!isOpen) return
-        if (to.selectionState.slot != null) return showsAgain()
+        if (to.selectionState.slot != null) return showsAgain(to, target, page)
         isTaken(copies, since.takeIf { picture.sprite != null })
         if (to.input.isBusy || to.textEditor.isEditing || to.readOnly || to.isLeaving) to.selectionState.clear()
         if (!isCopy) to.travel.say(to.context.getString(R.string.selection_moved, target.index + 1))
@@ -911,16 +924,15 @@ internal class SelectionArrival(
         to.selectionState.take(target, ids, picture, matrix, glide, since)
     }
 
-    /** Something else was selected meanwhile: the page shows them like everything else. */
-    private fun showsAgain() {
-        if (copies.isEmpty() || !isOpen) return
-        if (to.selectionState.slot !== target) {
-            to.engineCall { NativeEngine.selectionClear(page.handle, FloatArray(4)) }
-            to.skipSelected(target, false)
+    /** Something else is selected in [canvas] by now: its page [ps] shows what lies there like everything else, selected only what the hand has selected. */
+    private fun showsAgain(canvas: CanvasEditorController, ps: PageSlot, page: EnginePage) {
+        if (canvas.selectionState.slot !== ps) {
+            canvas.engineCall { NativeEngine.selectionClear(page.handle, FloatArray(4)) }
+            canvas.skipSelected(ps, false)
         }
-        to.tiles.invalidate(target.slot, -Float.MAX_VALUE, -Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE)
-        to.refreshBoxes(target, force = true)
-        to.invalidate()
+        canvas.tiles.invalidate(ps.slot, -Float.MAX_VALUE, -Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE)
+        canvas.refreshBoxes(ps, force = true)
+        canvas.invalidate()
     }
 
     /** Lays the copy into the other notebook, where the files of its images are by now. */
@@ -937,13 +949,14 @@ internal class SelectionArrival(
         to.emit(EditorEvent.Message(to.context.getString(R.string.selection_copied, to.document.value?.title?.ifBlank { null } ?: to.context.getString(R.string.editor_untitled))))
     }
 
-    /** It could not be written: it is where it was, selected as before. */
+    /** It could not be written: it is where it was, selected as before unless something else is by now. */
     override fun failed() {
         val shown = Affine.concat(glide.at(FloatArray(6)), matrix)
         gone()
-        showsAgain()
+        if (copies.isNotEmpty() && isOpen) showsAgain(to, target, page)
         c.feel(Tick.REJECT)
-        if (c.isDisposed || from.engine !== source || c.selectionState.slot != null || c.slot(from.id) !== from) return
+        if (c.isDisposed || from.engine !== source || c.slot(from.id) !== from) return
+        if (c.selectionState.slot != null) return showsAgain(c, from, source)
         // where it is shown now, in pt of its own page
         val s = c.viewport.scale
         val k = to.viewport.scale / s
