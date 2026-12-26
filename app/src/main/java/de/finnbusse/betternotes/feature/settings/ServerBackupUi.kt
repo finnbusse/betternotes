@@ -51,6 +51,7 @@ import de.finnbusse.betternotes.app.LocalAppContainer
 import de.finnbusse.betternotes.core.ui.StepContent
 import de.finnbusse.betternotes.core.ui.components.BnListGroup
 import de.finnbusse.betternotes.core.ui.components.BnListRow
+import de.finnbusse.betternotes.core.ui.components.FieldPlaceholder
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
 import de.finnbusse.betternotes.feature.library.components.ActionBelow
 import de.finnbusse.betternotes.feature.library.components.ConfirmDialog
@@ -465,7 +466,7 @@ private fun CredentialField(label: Int, value: String, onValueChange: (String) -
         modifier = Modifier.fillMaxWidth().semantics { contentDescription = name },
         singleLine = true,
         textStyle = MaterialTheme.typography.bodyLarge,
-        placeholder = placeholder?.let { { Text(it, style = MaterialTheme.typography.bodyLarge) } },
+        placeholder = placeholder?.let { { FieldPlaceholder(it, MaterialTheme.typography.bodyLarge) } },
         visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
         shape = RoundedCornerShape(16.dp),
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = type, imeAction = if (onDone != null) ImeAction.Done else ImeAction.Next),

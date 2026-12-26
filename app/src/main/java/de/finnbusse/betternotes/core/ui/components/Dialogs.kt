@@ -32,10 +32,12 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.LineBreak
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
@@ -56,7 +58,7 @@ fun BnTextField(
         singleLine = true,
         textStyle = MaterialTheme.typography.bodyLarge,
         placeholder = if (placeholder != null) {
-            { Text(placeholder, style = MaterialTheme.typography.bodyLarge) }
+            { FieldPlaceholder(placeholder, MaterialTheme.typography.bodyLarge) }
         } else {
             null
         },
@@ -72,6 +74,11 @@ fun BnTextField(
         ),
     )
 }
+
+/** The words in a field that is still empty: they begin behind the cursor, which would cover their first letter. */
+@Composable
+fun FieldPlaceholder(text: String, style: TextStyle, color: Color = Color.Unspecified) =
+    Text(text, Modifier.padding(start = 2.dp), color, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
 
 /** Short text input (names, titles): serif headline on the pane, the field focused with its text selected. */
 @Composable

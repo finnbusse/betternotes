@@ -60,6 +60,7 @@ import de.finnbusse.betternotes.core.data.db.SearchKind
 import de.finnbusse.betternotes.core.ui.components.BnFloatingSurface
 import de.finnbusse.betternotes.core.ui.components.BnIcon
 import de.finnbusse.betternotes.core.ui.components.BnIconButton
+import de.finnbusse.betternotes.core.ui.components.FieldPlaceholder
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
 import de.finnbusse.betternotes.feature.editor.EditorController
 import de.finnbusse.betternotes.feature.handwriting.paced
@@ -208,7 +209,7 @@ internal fun FindPanelContent(
                     decorationBox = { field ->
                         Box(contentAlignment = Alignment.CenterStart) {
                             if (query.isEmpty()) {
-                                Text(stringResource(R.string.editor_find_hint), style = MaterialTheme.typography.bodyLarge, color = scheme.onSurfaceVariant, maxLines = 1)
+                                FieldPlaceholder(stringResource(R.string.editor_find_hint), MaterialTheme.typography.bodyLarge, scheme.onSurfaceVariant)
                             }
                             field()
                         }

@@ -128,6 +128,7 @@ import de.finnbusse.betternotes.core.ui.components.BnListGroup
 import de.finnbusse.betternotes.core.ui.components.BnTextField
 import de.finnbusse.betternotes.core.ui.components.BnTextInputDialog
 import de.finnbusse.betternotes.core.ui.components.EmptyState
+import de.finnbusse.betternotes.core.ui.components.FieldPlaceholder
 import de.finnbusse.betternotes.core.ui.heldSheet
 import de.finnbusse.betternotes.core.ui.layoutBy
 import de.finnbusse.betternotes.core.ui.rememberLeavingSheetState
@@ -801,7 +802,7 @@ fun LibrarySearchField(query: String, onQuery: (String) -> Unit, placeholder: St
             singleLine = true,
             visualTransformation = VisualTransformation.None,
             interactionSource = interaction,
-            placeholder = { Text(placeholder, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            placeholder = { FieldPlaceholder(placeholder, style) },
             leadingIcon = { BnIcon(R.drawable.ms_search, null, Modifier.padding(start = 4.dp).size(22.dp)) },
             trailingIcon = if (query.isNotEmpty()) {
                 { BnIconButton(R.drawable.ms_close, stringResource(R.string.search_clear), { onQuery("") }) }
