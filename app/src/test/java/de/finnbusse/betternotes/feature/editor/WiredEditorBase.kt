@@ -2,13 +2,21 @@ package de.finnbusse.betternotes.feature.editor
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.os.Looper
 import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.ViewRootForTest
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.getAllSemanticsNodes
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -35,12 +43,15 @@ import de.finnbusse.betternotes.testing.HandwrittenPage
 import de.finnbusse.betternotes.testing.RealInk
 import de.finnbusse.betternotes.testing.WindowHand
 import de.finnbusse.betternotes.testing.testContainer
-import kotlinx.coroutines.runBlocking
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
+import java.time.Duration
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.sqrt
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowChoreographer
 
 /** The set square, the graph and making room in the whole editor, as a pupil uses them: touches go to the window, menus are opened. */
 internal abstract class WiredEditorBase : SplitViewTestBase() {
@@ -101,6 +112,64 @@ internal abstract class WiredEditorBase : SplitViewTestBase() {
             Thread.sleep(20)
             compose.mainClock.advanceTimeBy(200)
         }
+    }
+
+    // ------------------------------------------------------------------ frame by frame
+
+    /**
+     * One frame, for the views and the page that glides, and for Compose. On a device all of them have the same
+     * clock: when Compose asks the page to glide, that begins with the next frame.
+     */
+    protected fun frame(count: Int = 1) = repeat(count) {
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(FRAME))
+        compose.mainClock.advanceTimeByFrame()
+    }
+
+    /** What [what] fits in the window as it is now: also while time stands still, when nothing may be waited for. */
+    protected fun seenNow(what: SemanticsMatcher): List<SemanticsNode> {
+        val roots = ArrayList<ViewRootForTest>()
+        fun look(view: View) {
+            if (view is ViewRootForTest) roots += view
+            if (view is ViewGroup) for (i in 0 until view.childCount) look(view.getChildAt(i))
+        }
+        look(compose.activity.window.decorView)
+        return roots.flatMap { it.semanticsOwner.getAllSemanticsNodes(mergingEnabled = true) }.filter(what::matches)
+    }
+
+    /** What is tapped at [what] happens frame by frame from here on: time stands still in between, and nothing may wait for rest until [end]. */
+    protected fun hold(what: SemanticsMatcher) {
+        val tap = awaitNode(what).fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+        compose.mainClock.autoAdvance = false
+        // otherwise a frame that is asked for comes at once, and the page is there before the first one
+        ShadowChoreographer.setPaused(true)
+        ShadowChoreographer.setFrameDelay(Duration.ofMillis(FRAME))
+        tap()
+    }
+
+    /** "Koordinatensystem" is tapped, and the clock stands at the frame in which the keyboard begins to come: see [hold]. */
+    protected fun begin(c: CanvasEditorController) {
+        shapes(c)
+        beginFromMenu(c)
+    }
+
+    /** [begin], where the options of the shapes tool are open already. */
+    protected fun beginFromMenu(c: CanvasEditorController) {
+        hold(hasText("Koordinatensystem"))
+        val end = System.nanoTime() + 10_000_000_000
+        while (c.graphs.session == null && System.nanoTime() < end) {
+            Thread.sleep(2)
+            frame()
+        }
+        frame()
+    }
+
+    /** From here on time goes by itself again. */
+    protected fun end() {
+        frame(60)
+        ShadowChoreographer.setPaused(false)
+        compose.mainClock.autoAdvance = true
+        frame()
+        rest()
     }
 
     protected fun draw(c: CanvasEditorController): Bitmap {
@@ -317,6 +386,7 @@ internal abstract class WiredEditorBase : SplitViewTestBase() {
     protected companion object {
         const val STYLUS = MotionEvent.TOOL_TYPE_STYLUS
         const val FINGER = MotionEvent.TOOL_TYPE_FINGER
+        const val FRAME = 16L
         val DIAGONAL = 1 / sqrt(2f)
     }
 }

@@ -86,7 +86,7 @@ internal class PageTools(
     fun axes(room: GraphRoom): (() -> Unit)? {
         val c = canvas ?: return null
         return {
-            chrome.onPageTool(c::selectTool)
+            chrome.popover = null
             chrome.findOpen = false
             for (pane in panes) {
                 val other = pane.controller as? CanvasEditorController ?: continue
@@ -95,7 +95,11 @@ internal class PageTools(
                 other.knobs.drop()
                 other.endEditing()
             }
-            scope.launch { c.graphDesk.start(room.barBottom, room.isNarrow) }
+            scope.launch {
+                c.graphDesk.start(room.barBottom, room.isNarrow)
+                // the toolbar goes for the keyboard: before that it does not change as well
+                chrome.giveBackTool(c::selectTool)
+            }
         }
     }
 
@@ -181,13 +185,13 @@ internal class PageTools(
                         val top = insets.calculateTopPadding() + margin
                         top.toPx()..(top + ChromeDefaults.PillHeight + low).toPx()
                     },
+                    tabs = { listOf(chrome.tabsBounds, chrome.actionsBounds) },
                     keyboard = { IntSize(keyboard.covers.getRight(density, direction), keyboard.covers.getBottom(density)) },
+                    isUp = { keyboard.isUp },
                     pageWidth = { on?.graphs?.pageId?.let(on::slot)?.takeIf { !it.infinite }?.clipW ?: 0f },
                 )
             }
-                    tabs = { listOf(chrome.tabsBounds, chrome.actionsBounds) },
         }
-                    isUp = { keyboard.isUp },
     }
 
     private companion object {

@@ -418,13 +418,14 @@ internal class NameTag(val isShown: Boolean, val atStart: Boolean, val room: Den
 /**
  * Bottom-corner pill: "3 / 24" for paged documents (tap opens the page overview), the zoom in
  * percent for whiteboards (tap fits the content). In the split view it opens for a moment to say
- * whose page that is ([tag]); the number keeps its place meanwhile.
+ * whose page that is ([tag]); the number keeps its place meanwhile. [zoom] is only asked for where it is
+ * said: beside a keyboard that comes a page gets smaller in every frame.
  */
 @Composable
 internal fun PageIndicator(
     pageIndex: Int,
     pageCount: Int,
-    zoom: Float,
+    zoom: () -> Float,
     infinite: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -434,7 +435,7 @@ internal fun PageIndicator(
     tag: NameTag? = null,
 ) {
     val label = if (infinite) {
-        stringResource(R.string.editor_zoom_percent, (zoom * 100).toInt())
+        stringResource(R.string.editor_zoom_percent, (zoom() * 100).toInt())
     } else {
         stringResource(R.string.editor_page_of, pageIndex + 1, pageCount.coerceAtLeast(1))
     }
