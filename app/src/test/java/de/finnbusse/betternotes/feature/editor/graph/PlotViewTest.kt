@@ -208,6 +208,18 @@ class PlotViewTest {
     }
 
     @Test
+    fun atTheFootOfAPageTwoStandBesideEachOtherWithRoomBetween() {
+        // no room to the right of the graph, and below it for one line only
+        val wide = graph(300f, 640f)
+        val a = SliderSpots.find(SliderLine(-3, 3), 300f, 640f, wide, emptyList(), page(grid = squares), isNarrow = false)
+        val b = SliderSpots.find(SliderLine(-3, 3), 300f, 640f, wide, listOf(a.box()), page(grid = squares), isNarrow = false)
+        assertEquals("the first begins where the x axis does", wide.left + PlotArea.TAIL_PT, a.x - 3 * CENTIMETRE, squares.dx / 2 + 0.1f)
+        assertEquals(a.y, b.y, 0.01f)
+        assertTrue("${a.box()} ${b.box()}", b.box().left - a.box().right in 6f..6f + squares.dx)
+        for (at in listOf(a, b)) assertTrue(!at.box().overlaps(Rect(wide.left, wide.top, wide.right, wide.bottom)))
+    }
+
+    @Test
     fun anAxisThatGrowsPushesItAway() {
         val line = SliderLine(-3, 3)
         val at = SliderSpots.find(line, 200f, 300f, graph(200f, 300f), emptyList(), page(), isNarrow = false)
