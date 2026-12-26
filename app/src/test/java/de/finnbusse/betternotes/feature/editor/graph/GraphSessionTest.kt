@@ -235,10 +235,24 @@ class GraphSessionTest {
         assertTrue(session.canInsert)
         session.press("⌫")
         assertEquals(1, session.lines.size)
-        // a second one does not lie on the first
+        // a second one does not lie on the first, and (3 | 6) is above the axes
         session.addTangent(session.f)
         session.addTangent(session.f)
-        assertEquals(listOf("2", "3"), session.lines.filterIsInstance<GraphLine.Tangent>().map { it.formula.term })
+        assertEquals(listOf("2", "1"), session.lines.filterIsInstance<GraphLine.Tangent>().map { it.formula.term })
+    }
+
+    /** The point is where one can see it and take hold of it; where the function has no such place, it begins as before. */
+    @Test
+    fun aNewTangentTouchesInsideTheAxes() {
+        fun begins(formula: String, range: GraphRange = GraphRange()): List<String> {
+            val session = testSession(range = range).press(formula)
+            repeat(2) { session.addTangent(session.f) }
+            return session.lines.filterIsInstance<GraphLine.Tangent>().map { it.formula.term }
+        }
+        assertEquals("(2 | 7) is above them", listOf("1", "0"), begins("x x + 1 + x"))
+        assertEquals("on the left when that is the only side", listOf("-2", "-3"), begins("x + 5 , 5"))
+        assertEquals("nowhere", listOf("2", "3"), begins("x² + 9"))
+        assertEquals("(2 | -8) is below them", listOf("1", "0"), begins("− 2 x²", GraphRange(-5, 5, -3, 3)))
     }
 
     @Test

@@ -483,7 +483,7 @@ internal class GraphSession(
 
     /**
      * Adds a tangent at the whole number nearest to the middle of the right half of the x axis at
-     * which there is one, and at which none was laid yet.
+     * which there is one, and at which none was laid yet: where it touches between the ends of the y axis, if there is such a place.
      */
     fun addTangent(function: GraphLine.Function) {
         val term = termOf(function) ?: return
@@ -495,18 +495,19 @@ internal class GraphSession(
         val to = (range.right * unit).toInt()
         val middle = range.right * unit / 2
         val start = ceil(middle - 0.5).toInt()
-        var best = start
-        for (step in 0..min(to - from, MOST_TRIES)) {
-            val found = (if (start > middle) intArrayOf(start - step, start + step) else intArrayOf(start + step, start - step)).firstOrNull { x ->
-                x in from..to && engine.tangent(term, x.toDouble(), pair) &&
-                    lines.none { it is GraphLine.Tangent && it !== tangent && it.function === function && it.x0 == x.toDouble() }
-            }
-            if (found != null) {
-                best = found
-                break
+        val heights = (unitY?.value ?: 1.0).let { range.bottom * it..range.top * it }
+        fun isFree(x: Int) = x in from..to && engine.tangent(term, x.toDouble(), pair) &&
+            lines.none { it is GraphLine.Tangent && it !== tangent && it.function === function && it.x0 == x.toDouble() }
+        var any: Int? = null
+        val seen = (0..min(to - from, MOST_TRIES)).firstNotNullOfOrNull { step ->
+            (if (start > middle) intArrayOf(start - step, start + step) else intArrayOf(start + step, start - step)).firstOrNull { x ->
+                isFree(x) && run {
+                    if (any == null) any = x
+                    pair[0] * x + pair[1] in heights
+                }
             }
         }
-        tangent.formula = Formula.of(best.toString())
+        tangent.formula = Formula.of((seen ?: any ?: start).toString())
         step(before) {
             judge(function)
             select(tangent)
