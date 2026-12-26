@@ -98,9 +98,9 @@ class MeasurePillTest {
         assertEquals(Offset(440f, 40f), pillBeside(500f, 120f, PillSide.ABOVE, 36f, size, pills))
         assertEquals(Offset(440f, 40f), pillBeside(460f, 120f, PillSide.ABOVE, 36f, size, pills))
         assertEquals(Offset(436f, 98f), pillBeside(400f, 120f, PillSide.ABOVE, 36f, size, pills))
-        // a card at the right
+        // something large at the right
         assertEquals(Offset(748f, 378f), pillBeside(904f, 400f, PillSide.RIGHT, 36f, size, room(Rect(960f, 300f, 1264f, 700f))))
-        // the right end of an axis beside a card: on the axis are its numbers, the pill stays above them
+        // the right end of an axis beside it: on the axis are its numbers, the pill stays above them
         assertEquals(Offset(828f, 320f), pillBeside(950f, 400f, PillSide.ABOVE, 36f, size, room(Rect(960f, 300f, 1264f, 700f))))
         // between two obstacles that leave no room at all: in the window, above
         val all = Rect(0f, 0f, 1280f, 800f)
@@ -164,7 +164,7 @@ class MeasurePillTest {
         place.x = 620f
         place.y = 700f
         assertEquals("along with the point, however low that is", Offset(560f, 198f), place.at(size, room()))
-        // 12 dp from the edge of the window, from the page panel, from a card
+        // 12 dp from the edge of the window, from the page panel, from whatever else is there
         assertEquals(12f, above(30f, 400f).at(size, room()).x, 0f)
         assertEquals(Offset(748f, 198f), above(900f, 400f).at(size, room(Rect(880f, 24f, 1264f, 780f))))
     }

@@ -5,7 +5,7 @@ import de.finnbusse.betternotes.core.model.PaperTemplate
 import de.finnbusse.betternotes.core.model.ToolState
 import de.finnbusse.betternotes.feature.editor.canvas.PrintedGrid
 
-/** The keys of the card by what they show; `|` is a held "(". */
+/** The keys of the keyboard by what they show; `|` is a held "(". */
 internal val KEYS = mapOf(
     "x" to GraphKey.X, "x²" to GraphKey.SQUARE, "xⁿ" to GraphKey.POWER, "√" to GraphKey.ROOT,
     "(" to GraphKey.OPEN, ")" to GraphKey.CLOSE, "|" to GraphKey.BAR,
@@ -18,7 +18,7 @@ internal val KEYS = mapOf(
 
 internal fun keys(text: String): List<GraphKey> = text.split(' ').filter { it.isNotEmpty() }.map { KEYS.getValue(it) }
 
-/** Rows of keys and the formula they write, with exponents in `{ }` and the brackets the card adds. */
+/** Rows of keys and the formula they write, with exponents in `{ }` and the brackets that are added. */
 internal val KEY_TABLE = listOf(
     "2 x²" to "2x{2}",
     "x x²" to "x{2}",

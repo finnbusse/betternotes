@@ -203,7 +203,7 @@ internal class InkMap(val width: Int, val height: Int, val cell: Float, val left
 
 /**
  * Where something may lie: the part of a page that is in view, [page], without the [taken] places
- * (the pills at the top, the toolbar, a card) and [gap] around each of them. All of it in px of
+ * (the pills at the top, the toolbar, a keyboard) and [gap] around each of them. All of it in px of
  * the canvas.
  */
 internal class FreeArea(val page: Rect, taken: List<Rect>, gap: Float) {

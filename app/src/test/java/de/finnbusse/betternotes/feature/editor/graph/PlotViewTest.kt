@@ -71,6 +71,17 @@ class PlotViewTest {
         assertEquals(1.98f, PlotView.near(stage(1366, 1024), dense).scale, 0.01f)
     }
 
+    /** Hardly a gap is between two lines, and there is no room for a whole one more: the pills hide all but the tails of one. */
+    @Test
+    fun ofLinesThatTouchTheLeastIsCut() {
+        val stage = stage(1707, 971)
+        val rows = listOf(InkRow(80f, 110f), InkRow(134f, 158f), InkRow(160f, 184f))
+        val view = PlotView.near(stage, PlotScene(graph(200f, 331.5f), rows = rows))
+        val (_, hidden, whole) = rows.map { view.top + it.top * view.scale to view.top + it.bottom * view.scale }
+        assertEquals(stage.barBottom, hidden.second, 2.5f)
+        assertTrue("the last one is read whole", whole.first > stage.barBottom)
+    }
+
     @Test
     fun theLowerHandleAndThePillOfAPointHaveRoom() {
         for (stage in listOf(stage(1707, 971), stage(1280, 800), stage(853, 971), stage(412, 915, 24), stage(360, 780, 24), stage(915, 412))) {
@@ -153,6 +164,21 @@ class PlotViewTest {
         val handle = Rect(195f, 410f, 205f, 420f)
         val shown = PlotView.makeRoom(stage, scene, huge, handle)!!
         assertTrue(shown.top + handle.bottom * 6 <= stage.bottom)
+    }
+
+    /** A page that was moved by hand stays as long as all is seen, and is brought back when a new graph has to be. */
+    @Test
+    fun itIsKnownWhetherAllIsSeen() {
+        val stage = stage(1707, 971)
+        val scene = PlotScene(graph(200f, 300f))
+        val view = PlotView.near(stage, scene)
+        assertTrue(PlotView.isSeen(stage, scene, view))
+        assertTrue("a little further down there is still room", PlotView.isSeen(stage, scene, view.copy(top = view.top - 5)))
+        assertFalse("under the keyboard", PlotView.isSeen(stage, scene, view.copy(top = view.top + 200)))
+        assertFalse("over the left edge", PlotView.isSeen(stage, scene, view.copy(left = -300f)))
+        assertTrue("wherever it lies it has room as large as this", PlotView.hasRoom(stage, scene, view.scale))
+        assertFalse(PlotView.hasRoom(stage, scene, view.scale * 2))
+        assertFalse("and then not all is seen, wherever it lies", PlotView.isSeen(stage, scene, view.copy(scale = view.scale * 2)))
     }
 
     @Test

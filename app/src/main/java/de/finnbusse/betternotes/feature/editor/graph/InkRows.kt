@@ -1,6 +1,7 @@
 package de.finnbusse.betternotes.feature.editor.graph
 
 import androidx.compose.ui.geometry.Rect
+import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.feature.editor.canvas.CanvasEditorController
 import de.finnbusse.betternotes.feature.editor.canvas.InkMap
 import de.finnbusse.betternotes.feature.editor.canvas.PageSlot
@@ -61,10 +62,10 @@ internal object InkRows {
 /** So far to each side and upwards of its origin a board is looked at. */
 private const val BOARD_PT = 600f
 
-/** The lines on the page [ps], or on the part of a board around ([x], [y]). Main thread; the work is done elsewhere. */
+/** The lines on the page [ps], or on the part of a board around ([x], [y]), without a graph that is open again. Main thread; the work is done elsewhere. */
 internal suspend fun CanvasEditorController.inkRows(ps: PageSlot, x: Float, y: Float): List<InkRow> {
     val area = if (ps.infinite) Rect(x - BOARD_PT, y - BOARD_PT, x + BOARD_PT, y) else Rect(0f, 0f, ps.clipW, ps.clipH)
-    val map = inkInView(ps, view = PageView(1f, 0f, 0f), area = area, cell = CELL_PT)
+    val map = inkInView(ps, view = PageView(1f, 0f, 0f), area = area, flags = NativeEngine.RENDER_SKIP_LIFTED, cell = CELL_PT)
     return withContext(Dispatchers.Default) { InkRows.of(map) }
 }
 

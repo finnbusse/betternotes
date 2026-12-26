@@ -65,6 +65,7 @@ internal class GraphMemo(
      *     e 1.5232                        where it is exactly, when that has more digits
      *     x -1 y h1                       a cross at −1, drawn (y) or not (n), on the first high point
      *     x 2.2656 y s1.3                 one where the line above crosses line 3
+     *     x 0 n n1/2                      one whose place is away: the first of two zeros
      *     l a 1.5 -3 3 1 280 -40 yh       value, line, tick and place of a letter; chosen, by hand
      */
     fun text(): String = buildString {
@@ -85,7 +86,7 @@ internal class GraphMemo(
             if (line.line === current) append("c ").append(line.formula?.cursor ?: 0).append('\n')
             for (cross in crosses) if (cross.line === line.line) {
                 append("x ").append(cross.place).append(if (cross.isThere) " y" else " n")
-                if (cross.kind != null) append(' ').append(cross.kind.word).append(cross.number + 1)
+                if (cross.kind != null) append(' ').append(cross.kind.word).append(cross.number + 1).append(if (cross.isThere || cross.count <= cross.number + 1) "" else "/${cross.count}")
                 if (cross.other != null) append('.').append(lines.indexOfFirst { it.line === cross.other })
                 append('\n')
             }
@@ -151,8 +152,9 @@ internal class GraphMemo(
                 Any(), line, PlaceText.read(words[1])!!, words[1],
                 on?.let { word -> PlaceKind.entries.first { it.word == word[0] } },
                 on?.substringAfter('.', "")?.toIntOrNull()?.let { lines[it].line.function },
-                on?.drop(1)?.substringBefore('.')?.toInt()?.minus(1) ?: 0,
+                on?.drop(1)?.substringBefore('.')?.substringBefore('/')?.toInt()?.minus(1) ?: 0,
                 isThere = words[2] == "y",
+                count = on?.substringBefore('.')?.substringAfter('/', "")?.toIntOrNull() ?: 0,
             )
         }
 

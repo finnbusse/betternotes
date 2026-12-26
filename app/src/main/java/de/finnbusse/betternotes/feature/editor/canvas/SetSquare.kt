@@ -725,7 +725,7 @@ internal class SetSquares(private val canvas: SetSquareCanvas, private val guest
 
     /**
      * The switch. [taken] is what of the canvas is covered by the pills at the top, the toolbar and
-     * a card (px of the canvas). One that lies out of sight is brought here as it was turned. The
+     * a keyboard (px of the canvas). One that lies out of sight is brought here as it was turned. The
      * haptic belongs to the switch itself.
      */
     fun set(on: Boolean, taken: List<Rect> = emptyList()) {

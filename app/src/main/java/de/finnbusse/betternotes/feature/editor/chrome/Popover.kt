@@ -26,7 +26,9 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.round
 import androidx.compose.ui.unit.roundToIntRect
+import androidx.compose.ui.unit.toOffset
 import de.finnbusse.betternotes.core.ui.components.BnFloatingSurface
 
 /** Side of the anchor on which a popover opens. */
@@ -126,6 +128,10 @@ private class PopoverHold {
     var anchor = Rect.Zero
     var avoid = Rect.Zero
     var origin = TransformOrigin.Center
+
+    /** Its upper left corner in root coordinates, and the room it was measured in; null before it was seen. */
+    var at: Offset? = null
+    var room = Constraints()
 }
 
 /** The popover of the moment and the one of another kind that goes while it comes; there are never more. */
@@ -208,13 +214,18 @@ internal fun AnchoredPopover(
                 hold.avoid = avoid()
             }
             val clear = hold.avoid.translate(-layer.x, -layer.y).roundToIntRect()
+            val at = hold.at
+            if (!visible && at != null) {
+                // one that goes stays where it was, though what comes for it takes its room at once
+                measurables.first().measure(hold.room).place((at - layer).round())
+                return@layout
+            }
             // here, because its height depends on where the layer lies
-            val placeable = measurables.first().measure(
-                Constraints(
-                    maxWidth = (width - 2 * marginPx).coerceAtLeast(0),
-                    maxHeight = highestPopover(clear, height, side, marginPx, gapPx, topMarginPx).coerceAtLeast(0),
-                ),
+            hold.room = Constraints(
+                maxWidth = (width - 2 * marginPx).coerceAtLeast(0),
+                maxHeight = highestPopover(clear, height, side, marginPx, gapPx, topMarginPx).coerceAtLeast(0),
             )
+            val placeable = measurables.first().measure(hold.room)
             val placement = placePopover(
                 anchor = hold.anchor.translate(-layer.x, -layer.y).roundToIntRect(),
                 avoid = clear,
@@ -226,6 +237,7 @@ internal fun AnchoredPopover(
                 topMargin = topMarginPx,
             )
             hold.origin = TransformOrigin(placement.originX, placement.originY)
+            hold.at = layer + placement.offset.toOffset()
             placeable.place(placement.offset)
         }
     }

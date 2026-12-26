@@ -86,15 +86,7 @@ internal object PlaceText {
 @Immutable
 internal class CurvePlaces(val places: List<CurvePlace>, val holes: List<Double> = emptyList(), val dense: List<ClosedFloatingPointRange<Double>> = emptyList()) {
     /** Those a cross of [kind] can go with; [other] is the index of the curve that is crossed. */
-    private fun of(kind: PlaceKind, other: Int): List<CurvePlace> = places.filter { it.isA(kind) && (kind != PlaceKind.CROSSING || it.isOn(other)) }
-
-    fun nth(kind: PlaceKind, other: Int, number: Int): CurvePlace? = of(kind, other).getOrNull(number)
-
-    /** The one of [kind] nearest to [x]. */
-    fun nearest(kind: PlaceKind, other: Int, x: Double): CurvePlace? = of(kind, other).minByOrNull { abs(it.x - x) }
-
-    /** Which of its [kind] [place] is, counted from the left. */
-    fun numberOf(place: CurvePlace, kind: PlaceKind, other: Int): Int = of(kind, other).indexOf(place)
+    fun of(kind: PlaceKind, other: Int): List<CurvePlace> = places.filter { it.isA(kind) && (kind != PlaceKind.CROSSING || it.isOn(other)) }
 
     /** The place at [x], at most [off] beside it; null when that is an ordinary point. */
     fun at(x: Double, off: Double): CurvePlace? = places.filter { abs(it.x - x) <= off }.minByOrNull { abs(it.x - x) }

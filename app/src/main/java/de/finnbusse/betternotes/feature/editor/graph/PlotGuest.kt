@@ -1,6 +1,7 @@
 package de.finnbusse.betternotes.feature.editor.graph
 
 import android.animation.ValueAnimator
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Rect
 import android.graphics.RectF
@@ -121,6 +122,9 @@ internal class PlotGuest(
 
     /** The first picture is there: an ink that is open again can be taken off the page. */
     var onShown: () -> Unit = {}
+
+    /** Two taps have meant the page. */
+    var onTwoTaps: () -> Unit = {}
 
     /** "This value is to be typed": name or value of the slider of a letter was tapped. */
     var onType: (Char) -> Unit = session::openValue
@@ -245,6 +249,13 @@ internal class PlotGuest(
         canvas.requestFrame()
     }
 
+    /** The handles go, or come back: while another graph has its own, which was tapped and is about to open in its place. */
+    fun showHandles(shown: Boolean) {
+        if (phase != Phase.HERE) return
+        handles.to(if (shown) 1f else 0f, ValueAnimator.areAnimatorsEnabled())
+        canvas.requestFrame()
+    }
+
     /** It was the only tap: from now on the graph is shown. */
     fun open() {
         if (phase != Phase.ANSWERING) return
@@ -262,7 +273,6 @@ internal class PlotGuest(
         if (hold == Hold.Whole) return
         if (sheet != null && ink != null && (first == null || !ink.isOut)) {
             waits = true
-            canvas.requestFrame()
             return
         }
         waits = false
@@ -282,6 +292,11 @@ internal class PlotGuest(
         ask()
         restLater()
         canvas.requestFrame()
+    }
+
+    /** A tile shows something new: that it is without the ink of this graph, perhaps. Nobody has to ask for that with every frame. */
+    fun onTileReady() {
+        if (waits) canvas.requestFrame()
     }
 
     /** Lets the engine draw what is to be seen now. [rests]: a finger that holds something has rested, and the numbers of the axes give way to the curves. */
@@ -349,10 +364,7 @@ internal class PlotGuest(
     override fun step(dt: Float): Boolean {
         if (phase == Phase.GONE) return false
         var moves = false
-        if (waits) {
-            sync()
-            if (waits) moves = true
-        }
+        if (waits) sync()
         if (!glide.isResting) {
             if (glide.step(dt)) moves = true
             // also the last one, which stays
@@ -585,7 +597,8 @@ internal class PlotGuest(
         return CurveView(r.left * ux, r.right * ux, r.bottom * uy, r.top * uy, session.tickX * dp / ux, session.tickY * dp / uy, ux)
     }
 
-    private fun isOnGraph(x: Float, y: Float): Boolean {
+    /** ([x], [y]) px lies within the axes. */
+    fun isOnGraph(x: Float, y: Float): Boolean {
         val a = painter.axes ?: return false
         val px = canvas.pageX(x) - (painter.movedX - a.movedX)
         val py = canvas.pageY(y) - (painter.movedY - a.movedY)
@@ -602,6 +615,66 @@ internal class PlotGuest(
         room.setEmpty()
         sliders.addTo(room)
         return !room.isEmpty && isIn(left, top, right, bottom, 0f)
+    }
+
+    /**
+     * Whether something of the graph that is seen lies on the line through the first [n] points of [xy]
+     * (page, pt), at most [radius] beside it; with [isArea] also inside of that line. Something is about
+     * to happen to the ink there. A few tenths of a millisecond when it is near, nothing when it is not.
+     */
+    fun touches(xy: FloatArray, n: Int, radius: Float, isArea: Boolean = false): Boolean {
+        if (phase != Phase.HERE && phase != Phase.WAITING || n == 0) return false
+        val near = RectF(xy[0], xy[1], xy[0], xy[1])
+        for (i in 1 until n) near.union(xy[2 * i], xy[2 * i + 1])
+        near.inset(-radius, -radius)
+        val there = RectF()
+        if (painter.axes == null) sheet?.area?.let { there.set(it.left, it.top, it.right, it.bottom) } else there.set(painter.bounds)
+        sliders.addTo(there)
+        if (!there.intersect(near)) return false
+        if (painter.axes == null) return true
+        // as a small picture: whatever it is made of, and where it stands on its way, is where it is drawn
+        val scale = MASK / max(there.width(), there.height())
+        val picture = Bitmap.createBitmap(MASK, MASK, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(picture)
+        canvas.scale(scale, scale)
+        canvas.translate(-there.left, -there.top)
+        sliders.draw(canvas, this.canvas.ground, 1f)
+        painter.draw(canvas, this.canvas.ground, glide.curves, 1f, exact, 0f)
+        val pixels = IntArray(MASK * MASK)
+        picture.getPixels(pixels, 0, MASK, 0, 0, MASK, MASK)
+        picture.recycle()
+        for (i in pixels.indices) {
+            if (pixels[i] ushr 24 < SEEN) continue
+            val x = there.left + (i % MASK + 0.5f) / scale
+            val y = there.top + (i / MASK + 0.5f) / scale
+            if (isNear(x, y, xy, n, radius) || isArea && isInside(x, y, xy, n)) return true
+        }
+        return false
+    }
+
+    private fun isNear(x: Float, y: Float, xy: FloatArray, n: Int, radius: Float): Boolean {
+        for (i in 0 until max(1, n - 1)) {
+            val ax = xy[2 * i]
+            val ay = xy[2 * i + 1]
+            val dx = if (n > 1) xy[2 * i + 2] - ax else 0f
+            val dy = if (n > 1) xy[2 * i + 3] - ay else 0f
+            val way = dx * dx + dy * dy
+            val t = if (way > 0f) (((x - ax) * dx + (y - ay) * dy) / way).coerceIn(0f, 1f) else 0f
+            if (hypot(ax + t * dx - x, ay + t * dy - y) <= radius) return true
+        }
+        return false
+    }
+
+    private fun isInside(x: Float, y: Float, xy: FloatArray, n: Int): Boolean {
+        var inside = false
+        var j = n - 1
+        for (i in 0 until n) {
+            val yi = xy[2 * i + 1]
+            val yj = xy[2 * j + 1]
+            if (yi > y != yj > y && x < (xy[2 * j] - xy[2 * i]) * (y - yi) / (yj - yi) + xy[2 * i]) inside = !inside
+            j = i
+        }
+        return inside
     }
 
     /** Whether [room] on the page, with [around] px, reaches into this part of the screen. */
@@ -1025,11 +1098,10 @@ internal class PlotGuest(
             if (!asks.value(question.term, x).isFinite() || places[line]?.places?.holes.orEmpty().any { abs(it - x) <= question.same }) return false
             return session.addCross(GraphCross(Any(), line, x, PlaceText.of(x), on = question.on)) != null
         }
-        val kind = place.kind
         val others = sheet.crossedBy(line)
-        val crossed = if (kind == PlaceKind.CROSSING) others.indices.firstOrNull { place.isOn(it) } ?: return false else -1
-        val number = places[line]?.places?.numberOf(place, kind, crossed) ?: return false
-        return session.addCross(GraphCross(Any(), line, place.x, place.term, kind, others.getOrNull(crossed)?.line?.function, number, question.on)) != null
+        val crossed = if (place.kind == PlaceKind.CROSSING) others.indices.firstOrNull { place.isOn(it) } ?: return false else -1
+        val all = places[line]?.places ?: return false
+        return session.addCross(GraphCross.at(place, all, line, others.getOrNull(crossed)?.line?.function, crossed, question.on)) != null
     }
 
     /** The x that is said of a point nothing has caught. */
@@ -1041,6 +1113,7 @@ internal class PlotGuest(
 
     /** Two taps mean the page: what the first of them has done to the graph is taken back. */
     override fun onDoubleTap() {
+        onTwoTaps()
         if (!hasSet || canvas.now - tappedMs > TWO_TAPS_MS * 2) return
         hasSet = false
         session.takeBackStep()
@@ -1188,6 +1261,10 @@ internal class PlotGuest(
     private fun least(end: AxisEnd) = if (outwards(end) > 0) 1 else 0
 
     companion object {
+        /** So many dots wide and high is the picture in which an eraser looks for the graph, and so opaque is what it finds. */
+        private const val MASK = 96
+        private const val SEEN = 16
+
         /** Above the set square and other things that lie on the page. */
         const val Z = 30
 

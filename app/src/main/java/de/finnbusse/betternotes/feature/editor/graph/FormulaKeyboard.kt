@@ -567,6 +567,7 @@ private fun PullPill(session: GraphSession, form: KeyboardForm, pull: PullShown)
             }
         }
     }
+    val isThere by remember(session) { derivedStateOf { session.pulled != null || seen.value > 0f } }
     Box(
         Modifier
             .clearAndSetSemantics { }
@@ -575,7 +576,10 @@ private fun PullPill(session: GraphSession, form: KeyboardForm, pull: PullShown)
                 val pill = measurable.measure(Constraints.fixed(wide, PillHeight.roundToPx()))
                 layout(0, 0) {
                     val edge = 12.dp.roundToPx()
-                    if (form.shape == KeyboardShape.SIDE) {
+                    if (!isThere) {
+                        // it is only ready then, out of the window: over the page it would take what finger and pen do there
+                        pill.place(0, form.height.roundToPx())
+                    } else if (form.shape == KeyboardShape.SIDE) {
                         // above it there is nothing: beside it, at the height of the lines
                         pill.place((form.width - form.surface).roundToPx() - PillGap.roundToPx() - wide, edge)
                     } else {

@@ -14,6 +14,7 @@ import de.finnbusse.betternotes.feature.editor.canvas.configure
 import de.finnbusse.betternotes.feature.editor.graph.AxisEnd
 import de.finnbusse.betternotes.testing.HandwrittenPage
 import de.finnbusse.betternotes.testing.HandwrittenPage.STEP
+import de.finnbusse.betternotes.feature.editor.graph.GraphSession.Companion.CENTIMETRE
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -136,9 +137,28 @@ internal class WiredFingersE2ETest : WiredEditorBase() {
         assertTrue(c.setSquare.isOn)
     }
 
+    /** As the arrow of the pill does: the last thing that was done, whether that was typed or written. */
+    @Test
+    fun twoFingersTakeBackWhatWasTypedToo() {
+        val c = open()
+        openGraph(c, "2")
+        type("x")
+        rest()
+        val typed = term(c)
+        // on the paper beside the axes
+        val paper = c.graphs.session!!.let { c.toScreenX(c.slots[0], it.originX + 8 * CENTIMETRE) to c.toScreenY(c.slots[0], it.originY) }
+        tapAt(List(2) { paper.first + 80f * it to paper.second + 12f * it })
+        assertEquals("2", term(c))
+        tapAt(List(3) { paper.first + 70f * it to paper.second + 12f * it })
+        assertEquals("and three do it again", typed, term(c))
+        assertEquals("nothing of it is ink", 0, strokes(c))
+    }
+
     /** [n] fingers touch the glass for a moment, none of them quite still. */
-    private fun tap(n: Int, c: CanvasEditorController) {
-        val at = List(n) { c.onGlass(-30f + 25f * it, 12f + 4f * it) }
+    private fun tap(n: Int, c: CanvasEditorController) = tapAt(List(n) { c.onGlass(-30f + 25f * it, 12f + 4f * it) })
+
+    private fun tapAt(at: List<Pair<Float, Float>>) {
+        val n = at.size
         for (i in at.indices) hand.touch(left(), i, FINGER, at[i].first, at[i].second)
         hand.slide(left(), *Array(n) { it to (at[it] by (3f to 2f)) })
         for (i in at.indices) hand.lift(i)

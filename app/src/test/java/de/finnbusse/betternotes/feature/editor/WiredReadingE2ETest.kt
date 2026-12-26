@@ -121,7 +121,7 @@ internal class WiredReadingE2ETest : WiredEditorBase() {
     }
 
     @Test
-    fun undoWhileReadingEndsTheReadingAndBringsTheCardBack() {
+    fun undoWhileReadingEndsTheReadingAndBringsTheKeyboardBack() {
         val c = open()
         openGraph(c, "0,5x")
         val typed = term(c)

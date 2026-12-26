@@ -45,6 +45,12 @@ internal class InkLeft(
 
     fun widthOf(line: GraphLine): Float? = curves[line]?.width
 
+    /** The function of [line] in the ink, without the values. */
+    fun termOf(line: GraphLine): String? = curves[line]?.term
+
+    /** All that is rubbed out of the curve of [line] in the ink. */
+    fun gapsIn(line: GraphLine): List<Gap> = curves[line]?.gaps.orEmpty()
+
     /** What is missing in the curve of [line], which has the function [term] now. */
     fun gapsOf(line: GraphLine, term: String, unitX: TickUnit, unitY: TickUnit, range: GraphRange): List<Gap> {
         val curve = curves[line] ?: return emptyList()
@@ -71,6 +77,21 @@ internal class InkLeft(
 
     fun slider(letter: Char): SliderLeft? = sliders[letter]
     fun stretchOf(letter: Char): Float = sliders[letter]?.stretchX?.toFloat() ?: 1f
+
+    /** The same for a graph with other [lines], which were read from a text: a function by its letter, a tangent by its place too. */
+    fun on(lines: List<GraphLine>): InkLeft {
+        val free = lines.toMutableList()
+        val found = LinkedHashMap<GraphLine, CurveLeft>()
+        for (isExact in listOf(true, false)) for ((line, curve) in curves) {
+            if (curve in found.values) continue
+            val one = free.firstOrNull { it::class == line::class && it.function.letter == line.function.letter && (!isExact || placeOf(it) == placeOf(line)) } ?: continue
+            free -= one
+            found[one] = curve
+        }
+        return InkLeft(stretchX, stretchY, stretch, axesWidth, found, hidden, sliders, unitX, unitY, range, hadNames)
+    }
+
+    private fun placeOf(line: GraphLine): Double? = (line as? GraphLine.Tangent)?.x0
 
     /** The slider of [letter] has nothing missing any more. */
     fun withWhole(letter: Char): InkLeft {
@@ -132,7 +153,8 @@ internal class GraphInk(
         fun places(question: PlacesQuestion): CurvePlaces
     }
 
-    private object NativeAsks : Asks {
+    /** The engine of the app. */
+    object NativeAsks : Asks {
         override fun number(term: String): Double = DoubleArray(NUMBERS).let { if (NativeEngine.plotReach(term.replace(',', '.'), 0.0, 1.0, it)) it[0] else error(term) }
         override fun letters(term: String): String = NativeEngine.plotLetters(term)
         override fun hasTangent(term: String, x0: Double): Boolean = NativeEngine.plotTangent(term, x0, DoubleArray(2))
@@ -250,9 +272,6 @@ internal class GraphInk(
 
         private fun penWidth() = curves.firstOrNull { it.line is GraphLine.Function }?.width ?: (2 * axesWidth)
 
-        /** [term] with the values of its letters. */
-        private fun valued(term: String): String = asks.letters(term).map { "$it=${values.getValue(it).term}|" }.joinToString("") + term
-
         /** Tangents and gaps that are only a word in the ink, because there is no curve for them at the moment. */
         private fun keptThings(range: GraphRange, unitX: TickUnit, unitY: TickUnit) {
             for (i in curves.indices) curves[i].gaps.replaceAll { gap ->
@@ -260,16 +279,17 @@ internal class GraphInk(
                 if (gap.to == Double.MAX_VALUE) Gap(range.left * unitX.value - BEYOND * unitX.value, range.right * unitX.value + BEYOND * unitX.value) else gap
             }
             val functions = curves.filter { it.line is GraphLine.Function }
+            val now = inkPlaces(range, unitX, unitY).At(values)
             for (word in kept) {
                 val curve = functions.getOrNull(word.function) ?: continue
                 when (word) {
                     is KeptWord.Tangent -> {
                         val isThere = curves.any { it.line is GraphLine.Tangent && it.line.function === curve.line && it.place == word.place }
-                        if (!isThere && !asks.hasTangent(valued(curve.term), asks.number(word.place))) {
+                        if (!isThere && !now.hasTangent(curve.term, word.place)) {
                             curves += Curve(GraphLine.Tangent(curve.line as GraphLine.Function), curve.argb, TANGENT_WIDTH, curve.term, word.place)
                         }
                     }
-                    is KeptWord.Gap -> if (curve.gaps.none { it.from <= word.from && it.to >= word.to } && !asks.hasValues(valued(curve.term), word.from, word.to)) {
+                    is KeptWord.Gap -> if (curve.gaps.none { it.from <= word.from && it.to >= word.to } && !now.hasValues(curve.term, word.from, word.to)) {
                         curve.gaps += Gap(word.from, word.to)
                     }
                     is KeptWord.Cross -> Unit
@@ -277,37 +297,28 @@ internal class GraphInk(
             }
         }
 
+        private fun inkPlaces(range: GraphRange, unitX: TickUnit, unitY: TickUnit) =
+            InkPlaces(curves.mapNotNull { c -> (c.line as? GraphLine.Function)?.let { it to c.term } }, range, unitX, unitY, asks)
+
         /** The crosses that are drawn, each on its place, and those whose place is not there at the moment. */
         private fun crosses(range: GraphRange, unitX: TickUnit, unitY: TickUnit): List<GraphCross> {
-            val functions = curves.filter { it.line is GraphLine.Function }
-            val asked = HashMap<GraphLine, Pair<PlacesQuestion, CurvePlaces>?>()
-            fun others(line: GraphLine) = functions.filter { it.line !== line && line is GraphLine.Function }
-            fun placesOf(line: GraphLine) = asked.getOrPut(line) {
-                val function = functions.first { it.line === line.function }
-                val term = if (line is GraphLine.Function) function.term else asks.derivative(valued(function.term)) ?: return@getOrPut null
-                val question = PlacesQuestion(
-                    valued(term), others(line).map { valued(it.term) }, range.left * unitX.value, range.right * unitX.value, STEPS,
-                    decimalsOf(unitX), decimalsOf(unitY), unitX.isPi,
-                )
-                question to asks.places(question)
-            }
+            val ink = inkPlaces(range, unitX, unitY)
+            val now = ink.At(values)
             val drawn = marks.map { cross ->
-                val (question, places) = placesOf(cross.line) ?: return@map cross
+                val (question, places) = now.placesOf(cross.line) ?: return@map cross
                 val place = places.at(cross.x, maxOf(question.same, SAME_TICKS * unitX.value))?.takeIf { it.kind.word != null } ?: return@map cross
-                val other = others(cross.line).indices.firstOrNull { place.kind == PlaceKind.CROSSING && place.isOn(it) } ?: -1
-                cross.copy(
-                    x = place.x, place = place.term, kind = place.kind, other = others(cross.line).getOrNull(other)?.line as GraphLine.Function?,
-                    number = places.numberOf(place, place.kind, other), on = question.on,
-                )
+                val other = ink.others(cross.line).indices.firstOrNull { place.kind == PlaceKind.CROSSING && place.isOn(it) } ?: -1
+                GraphCross.at(place, places, cross.line, ink.others(cross.line).getOrNull(other)?.first, other, question.on)
             }
             val away = kept.filterIsInstance<KeptWord.Cross>().mapNotNull { word ->
-                val function = functions.getOrNull(word.function)?.line ?: return@mapNotNull null
+                val function = ink.functions.getOrNull(word.function)?.first ?: return@mapNotNull null
                 val line = if (word.isOnDerivative) curves.firstOrNull { it.line is GraphLine.Derivative && it.line.function === function }?.line ?: return@mapNotNull null else function
-                val other = functions.getOrNull(word.other)?.line as GraphLine.Function?
-                val (question, places) = placesOf(line) ?: return@mapNotNull null
+                val other = ink.functions.getOrNull(word.other)?.first
+                val (question, places) = now.placesOf(line) ?: return@mapNotNull null
+                val all = places.of(word.kind, ink.others(line).indexOfFirst { it.first === other })
                 // its place is there and no cross on it: he has rubbed it out
-                if (places.nth(word.kind, others(line).indexOfFirst { it.line === other }, word.number) != null) return@mapNotNull null
-                GraphCross(Any(), line, 0.0, "0", word.kind, other, word.number, question.on, isThere = false)
+                if (all.size > word.number && all.size >= word.of) return@mapNotNull null
+                GraphCross(Any(), line, Double.NaN, "0", word.kind, other, word.number, question.on, isThere = false, count = word.of)
             }
             return drawn + away
         }
@@ -329,7 +340,6 @@ internal class GraphInk(
         private companion object {
             /** A cross can have been written with fewer digits, so that the text fits into the ink. */
             const val SAME_TICKS = 1e-3
-            const val STEPS = 1024
             const val TANGENT_WIDTH = 0.9f
 
             /** A place with more decimals than this was caught, not typed. */

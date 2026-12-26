@@ -54,7 +54,7 @@ class PullPictureTest {
     @Before
     fun warmUp() = warmUpNativeGraphics()
 
-    private fun read(letter: Char = 'a', of: String = text) = PlotText.read(of, letter, NativeEngine::plotLetters)!!
+    private fun read(letter: Char = 'a', of: String = text) = PlotText.read(of, letter, NativeEngine::plotLetters, PullPlaces.read(of, letter))!!
 
     private fun picture(draw: (Canvas) -> Unit): Bitmap {
         val b = Bitmap.createBitmap((450 * scale).toInt(), (230 * scale).toInt(), Bitmap.Config.ARGB_8888)

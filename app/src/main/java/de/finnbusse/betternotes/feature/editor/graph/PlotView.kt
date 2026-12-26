@@ -140,14 +140,17 @@ internal object PlotView {
 
         if (!stage.isNarrow && scene.rows.isNotEmpty()) {
             val low = min(most, FOR_ROWS)
-            var scale = most
-            while (scale > low - STEP / 100) {
-                places(stage, scene, need, scale).firstOrNull { cut(stage, scene, scale, it) == 0 && isAnySeen(stage, scene, scale, it) }
-                    ?.let { return PageView(scale, across(stage, scene, need, scale), it) }
-                scale -= STEP
+            // lines that are written close together leave no more than a hair between one and the next
+            for (clear in floatArrayOf(CLEAR, 0f)) {
+                var scale = most
+                while (scale > low - STEP / 100) {
+                    places(stage, scene, need, scale).firstOrNull { !isAnyCut(stage, scene, scale, it, clear) && isAnySeen(stage, scene, scale, it, clear) }
+                        ?.let { return PageView(scale, across(stage, scene, need, scale), it) }
+                    scale -= STEP
+                }
             }
         }
-        val top = places(stage, scene, need, most).minBy { cut(stage, scene, most, it) }
+        val top = places(stage, scene, need, most).minBy { hidden(stage, scene, most, it) }
         return PageView(most, across(stage, scene, need, most), top)
     }
 
@@ -159,14 +162,19 @@ internal object PlotView {
         return List(PLACES + 1) { low + (high - low) * it / PLACES }
     }
 
-    /** How many lines are cut when the upper edge of the page is at [top]. Behind the pills or above the window a line is only hidden. */
-    private fun cut(stage: PlotStage, scene: PlotScene, scale: Float, top: Float): Int = scene.rows.count { row ->
+    /** A line is cut when the upper edge of the page is at [top]. Behind the pills or above the window it is only hidden, and [clear] below them it is whole. */
+    private fun isAnyCut(stage: PlotStage, scene: PlotScene, scale: Float, top: Float, clear: Float): Boolean = scene.rows.any { row ->
         val a = top + row.top * scale
         val b = top + row.bottom * scale
-        b > 0f && a < stage.barBottom + CLEAR && !(a >= stage.barTop && b <= stage.barBottom)
+        b > 0f && a < stage.barBottom + clear && !(a >= stage.barTop && b <= stage.barBottom)
     }
 
-    private fun isAnySeen(stage: PlotStage, scene: PlotScene, scale: Float, top: Float) = scene.rows.any { top + it.top * scale >= stage.barBottom + CLEAR }
+    /** How much of the line that is cut most lies behind the pills or, if that is less, below them. */
+    private fun hidden(stage: PlotStage, scene: PlotScene, scale: Float, top: Float): Float = scene.rows.maxOfOrNull { row ->
+        min(stage.barBottom - (top + row.top * scale), top + row.bottom * scale - stage.barBottom).coerceAtLeast(0f)
+    } ?: 0f
+
+    private fun isAnySeen(stage: PlotStage, scene: PlotScene, scale: Float, top: Float, clear: Float) = scene.rows.any { top + it.top * scale >= stage.barBottom + clear }
 
     /** The left edge of the page: the page in the middle as always, but nothing of what is needed beyond an edge. */
     private fun across(stage: PlotStage, scene: PlotScene, need: Need, scale: Float): Float {

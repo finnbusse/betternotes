@@ -132,8 +132,10 @@ class PlotPlaceTest {
         assertEquals(GraphRange(), spot.range)
         assertTrue("$a", a.top > 118 && a.top < 118 + 3 * CM)
         assertTrue("$a", abs(a.left - 36) < SQUARE)
-        // a page that is full from there on has no such place
+        // where the page is full below, only beside the task there may be room, and then nowhere
         map.write(room.view, 20f, 300f, 570f, 820f)
+        assertTrue(PlotPlace.findBelow(room, map, grid, CM, CM)!!.onPage().run { bottom < 300 && left > 140 })
+        map.write(room.view, 150f, 20f, 570f, 300f)
         assertNull(PlotPlace.findBelow(room, map, grid, CM, CM))
     }
 

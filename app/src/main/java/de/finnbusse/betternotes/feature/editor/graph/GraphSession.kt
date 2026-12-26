@@ -124,7 +124,7 @@ internal class GraphSession(
     val paper: Int,
     val decimal: Char,
     val adaptInk: Boolean = true,
-    private val drawn: Int? = null,
+    val drawn: Int? = null,
     val isReopened: Boolean = false,
     originX: Float = 0f,
     originY: Float = 0f,
@@ -210,7 +210,7 @@ internal class GraphSession(
     var left: InkLeft? = null
         private set
 
-    /** "Einfügen" is possible. */
+    /** "Fertig" is possible. */
     val canInsert: Boolean by derivedStateOf {
         this.unitX != null && this.unitY != null && (lines + rows).none { it.state is LineState.Unfinished || it.state is LineState.Mistake } &&
             (!adding || lines.any { it.isDrawn })
@@ -1297,6 +1297,8 @@ internal class GraphSession(
         val before = if (parts.size > 1) GraphMemo.read(parts[1]) ?: return false else start
         letterKey = text.first()
         show(memo)
+        // what the ink has lost belongs to its lines, and these are others
+        left = left?.on(mutableLines)
         start = before
         return true
     }

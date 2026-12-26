@@ -21,6 +21,7 @@ import de.finnbusse.betternotes.feature.editor.canvas.differentPixels
 import de.finnbusse.betternotes.feature.editor.canvas.saveForInspection
 import de.finnbusse.betternotes.feature.editor.chrome.PillRoom
 import de.finnbusse.betternotes.feature.editor.graph.PlotArea
+import de.finnbusse.betternotes.feature.editor.graph.UPRIGHT
 import de.finnbusse.betternotes.testing.HandwrittenPage
 import de.finnbusse.betternotes.testing.HandwrittenPage.STEP
 import de.finnbusse.betternotes.testing.HandwrittenPage.line
@@ -193,6 +194,32 @@ internal class WiredSplitE2ETest : WiredEditorBase() {
 
     @Test
     fun theDividerIsDraggedWithAGraphInTheRightHalf() = theDividerIsDragged { right() }
+
+    /** One above the other the lower half has only what the keyboard leaves of it; the graph is seen beside the task in both. */
+    @Test
+    @Config(qualifiers = UPRIGHT)
+    fun inAWindowThatStandsTheGraphIsSeenInBothHalves() {
+        setUp()
+        host()
+        for ((name, view) in listOf<Pair<String, () -> CanvasHostView>>("upper" to ::left, "lower" to ::right)) {
+            activate(view())
+            val c = view().controller
+            val was = place(view())
+            val lay = c.viewport.run { listOf(scale, tx, ty) }
+            openGraph(c, "0,5x")
+            pause()
+            rest()
+            capture("stacked_$name")
+            assertClear(name, view())
+            tapKey("Abbrechen")
+            rest()
+            pause()
+            rest()
+            assertSame("$name: the half is as large as before", was, place(view()))
+            val lies = c.viewport.run { listOf(scale, tx, ty) }
+            assertTrue("$name: and the page lies where it lay: $lay, $lies", lay.indices.all { abs(lay[it] - lies[it]) < 0.01f })
+        }
+    }
 
     @Test
     fun theKeyboardLiesAboveTheOtherHalfWhereOneWritesOn() {

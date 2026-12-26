@@ -983,13 +983,15 @@ before and after it. A process that ends meanwhile loses the pull and nothing el
 
 Until "Fertig" nothing of a graph is on its page: a save, an export, a backup and the log do not know of it. What
 was typed is not lost for that. The state of the app that the system keeps has the graph as text
-(`GraphShelf`, `KeptGraph`): lines, cursor, values and places of the sliders, axes, colours, page. When the system has ended the
+(`GraphShelf`, `KeptGraph`): lines, cursor, values and places of the sliders, axes, colours, page. A finished graph that is
+open again is kept the same way: its ink stays on the page as it was, is only left out of the picture, and the text says
+what has become of it since ("Änderung verworfen" when that goes). When the system has ended the
 app, the notebook opens with the keyboard as it was, without a word. When somebody goes to
 another tab, closes its half, reads, or cancels, the graph goes, and if there was more on it than one types again without
 thinking, a snackbar offers it where one is then ("Graph verworfen", "Rückgängig"); that opens its
 notebook again if need be. An app that is ended by force or crashes loses it, like an open
 selection. "Fertig" is one change and one step of undo, in the log like any other. When the page does not take it, the
-keyboard stays with all that is in it. *Tests:* `WiredProcessDeathE2ETest`, `WiredTabsE2ETest`, `GraphStepsTest`.
+keyboard stays with all that is in it. *Tests:* `WiredProcessDeathE2ETest`, `WiredTabsE2ETest`, `WiredAgainE2ETest`, `GraphAgainTest`, `GraphStepsTest`.
 
 ### Text that is being typed
 

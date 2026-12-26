@@ -99,16 +99,31 @@ internal class PageTools(
         }
     }
 
-    /** Further functions for the axes in the selection, as long as the [menu] that offers them [isOpen]. */
+    /** The keyboard has come, also with a graph that was tapped or brought back: a search beside it is over. */
+    fun opened() {
+        chrome.findOpen = false
+    }
+
+    /** What the row for a graph in the selection does: all of it can be changed when the app still knows it, others only get further functions. */
+    class GraphRow(val isKnown: Boolean, val onClick: () -> Unit)
+
+    /** The row for the axes in the selection, as long as the [menu] that offers it [isOpen]; null when there are none. */
     @Composable
-    fun rememberAddFunction(menu: Any, isOpen: Boolean, room: GraphRoom): (() -> Unit)? {
+    fun rememberGraphRow(menu: Any, isOpen: Boolean, room: GraphRoom): GraphRow? {
         // some milliseconds, once for each menu that opens
-        val axes = remember(menu) { canvas?.takeIf { isOpen }?.graphDesk?.drawnAxes() } ?: return null
-        return {
-            chrome.popover = null
-            chrome.findOpen = false
-            for (pane in panes) (pane.controller as? CanvasEditorController)?.takeIf { it !== canvas }?.graphs?.cancel()
-            canvas?.graphDesk?.add(axes, room.isNarrow)
+        return remember(menu) {
+            val desk = canvas?.takeIf { isOpen }?.graphDesk ?: return@remember null
+            val graph = desk.finished.selected()
+            val axes = if (graph == null) desk.drawnAxes() ?: return@remember null else null
+            GraphRow(isKnown = graph != null) {
+                chrome.popover = null
+                if (graph != null) {
+                    desk.finished.change(graph)
+                } else {
+                    for (pane in panes) (pane.controller as? CanvasEditorController)?.takeIf { it !== canvas }?.graphs?.cancel()
+                    desk.add(axes!!, room.isNarrow)
+                }
+            }
         }
     }
 
@@ -213,7 +228,10 @@ internal fun FormulasOf(
             canvas.graphs.isBlocked = { keyboard.isPressed }
         }
     }
-    if (open != null) key(open) { GraphOnCanvas(open.graphDesk, open.graphs.session, room) }
+    if (open != null) key(open) {
+        GraphOnCanvas(open.graphDesk, open.graphs.session, room)
+        LaunchedEffect(Unit) { tools.opened() }
+    }
     val last = rememberLastNonNull(open) ?: return
     FormulaKeyboard(
         session = open?.graphs?.session,
@@ -239,13 +257,15 @@ private fun penAt(stylus: StylusPresence): PenNear {
 }
 
 /** What is said about a graph that is not on its page any more; looked up while composing. */
-internal class GraphWords(val discarded: String, val changeDiscarded: String, val undo: String)
+internal class GraphWords(private val discarded: String, private val changeDiscarded: String, val undo: String) {
+    /** [isChange]: only what was done to a finished graph is gone. */
+    fun of(isChange: Boolean): String = if (isChange) changeDiscarded else discarded
+}
 
 /** Says that the graph on [controller] was thrown away and brings it back when asked to. */
-internal suspend fun offerDiscardedGraph(controller: EditorController, chrome: EditorChromeState, snackbar: SnackbarHostState, words: GraphWords) {
+internal suspend fun offerDiscardedGraph(controller: EditorController, chrome: EditorChromeState, snackbar: SnackbarHostState, words: GraphWords, isChange: Boolean) {
     val graphs = (controller as? CanvasEditorController)?.graphs ?: return
-    val text = if (graphs.isChangeDiscarded == true) words.changeDiscarded else words.discarded
-    if (snackbar.showSnackbar(text, words.undo, duration = SnackbarDuration.Short) != SnackbarResult.ActionPerformed) return graphs.forget()
+    if (snackbar.showSnackbar(words.of(isChange), words.undo, duration = SnackbarDuration.Short) != SnackbarResult.ActionPerformed) return graphs.forget()
     // thrown away by reading, perhaps: that is over then
     chrome.toolBeforeReading?.let { previous ->
         chrome.toolBeforeReading = null
@@ -262,9 +282,8 @@ internal suspend fun offerDiscardedGraph(controller: EditorController, chrome: E
  * @param show opens the notebook of it
  */
 @Composable
-internal fun BringBackGraphs(tools: PageTools, panes: List<SplitPane>, shelf: GraphShelf, room: GraphRoom, snackbar: SnackbarHostState, words: GraphWords, show: (docId: String) -> Unit) {
+internal fun BringBackGraphs(tools: PageTools, panes: List<SplitPane>, shelf: GraphShelf, snackbar: SnackbarHostState, words: GraphWords, show: (docId: String) -> Unit) {
     val graphing by rememberUpdatedState(tools.graphing)
-    val isNarrow by rememberUpdatedState(room.isNarrow)
     val showNow by rememberUpdatedState(show)
     DisposableEffect(shelf) {
         shelf.open = { graphing?.graphDesk?.kept() }
@@ -274,13 +293,13 @@ internal fun BringBackGraphs(tools: PageTools, panes: List<SplitPane>, shelf: Gr
     LaunchedEffect(wanted, panes) {
         if (wanted == null) return@LaunchedEffect
         val canvas = panes.firstNotNullOfOrNull { pane -> (pane.controller as? CanvasEditorController)?.takeIf { pane.docId == wanted.docId } } ?: return@LaunchedEffect
-        if (!canvas.graphDesk.comeBack(wanted, isNarrow)) canvas.message(R.string.editor_action_failed)
+        if (!canvas.graphDesk.finished.resume(wanted.text)) canvas.message(R.string.editor_action_failed)
         shelf.wanted = null
     }
     val left = shelf.left?.takeIf { kept -> !shelf.isAway || panes.any { it.docId == kept.docId } }
     LaunchedEffect(left) {
         if (left == null) return@LaunchedEffect
-        val answer = snackbar.showSnackbar(words.discarded, words.undo, duration = SnackbarDuration.Short)
+        val answer = snackbar.showSnackbar(words.of(left.isChange), words.undo, duration = SnackbarDuration.Short)
         if (answer == SnackbarResult.ActionPerformed) {
             shelf.wanted = left
             showNow(left.docId)

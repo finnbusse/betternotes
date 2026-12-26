@@ -200,6 +200,8 @@ internal class KnobGuest(
         if (kind != PointerKind.FINGER && kind != PointerKind.MOUSE || hold != null || isElsewhere(kind)) return false
         val vp = c.viewport
         val ps = c.slotAt(vp.docX(x), vp.docY(y)) ?: return false
+        // a page has one open graph at most, in whichever window
+        if (SharedPages.graphOn(c.docId, ps.id) != null) return false
         val page = ps.engine?.takeIf { !it.readOnly } ?: return false
         val sideways = movesSideways(ps)
         val draws = if (kind == PointerKind.MOUSE) c.tools.active != Tool.PAN else c.input.classifier.fingerDraws
@@ -224,7 +226,7 @@ internal class KnobGuest(
 
     /** Something else has the finger, or it is no finger. */
     private fun isElsewhere(kind: PointerKind): Boolean {
-        if (c.textEditor.isEditing || c.replay != null || c.graphs.session != null || c.makeRoom.isBusy || isBlocked()) return true
+        if (c.textEditor.isEditing || c.replay != null || SharedPages.graphIn(c) != null || c.makeRoom.isBusy || isBlocked()) return true
         // its handles come first, and a tap beside it lets it go
         if (c.selectionState.slot != null) return true
         if (kind == PointerKind.FINGER && c.input.classifier.fingerDraws && c.tools.active == Tool.ERASER) return true
@@ -264,7 +266,7 @@ internal class KnobGuest(
     fun readPlot(page: EnginePage, spot: KnobSpot): Read? {
         val axes = FloatArray(AXES)
         val text = NativeEngine.plotAt(page.handle, spot.askX, spot.askY, 0f, axes) ?: return null
-        val plot = PlotText.read(text, spot.letter, NativeEngine::plotLetters) ?: return null
+        val plot = PlotText.read(text, spot.letter, NativeEngine::plotLetters, PullPlaces.read(text, spot.letter)) ?: return null
         val drawer = PullDrawer(plot, engine)
         return Read(plot, drawer, drawer.draw(plot.start, withStill = false))
     }
@@ -433,9 +435,8 @@ internal class KnobGuest(
     /** The graph becomes ink with its new value: one step of undo, or none when its ink is gone. */
     private fun become(p: Pull, rest: KnobRest) {
         val page = p.hold.page
-        val text = p.read.text.whole(rest)
         look?.takeIf { p.isShown }?.becomesInk()
-        errands.run({ replace(page, text) }) { r ->
+        errands.run({ replace(page, p.read.text.whole(rest)) }) { r ->
             closed(p, r?.until, r?.revision ?: 0L, r?.area)
             if (r != null && r.count > 0) c.applied(p.hold.ps, r.dirty, 1, layer = NativeEngine.LAYER_INK)
         }
@@ -611,7 +612,7 @@ internal class KnobGuest(
      */
     fun count(ps: PageSlot, spot: KnobSpot, steps: Int): Boolean {
         val page = ps.engine?.takeIf { !it.readOnly } ?: return false
-        if (c.graphs.session != null || c.replay != null) return false
+        if (SharedPages.graphIn(c) != null || SharedPages.graphOn(c.docId, ps.id) != null || c.replay != null) return false
         SharedPages.dropPulls(c.docId)
         // it may have gone on since somebody looked
         val now = spotsOf(ps).filter { it.letter == spot.letter && it.isPullable && abs(it.y - spot.y) < 1f }.minByOrNull { abs(it.x - spot.x) } ?: return false

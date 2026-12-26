@@ -446,7 +446,7 @@ class ViewportMathTest {
     }
 
     @Test
-    fun aPageCanBePushedOutFromUnderACard() {
+    fun aPageCanBePushedOutFromUnderWhatLiesOverIt() {
         val vp = viewport()
         val scale = vp.scale
         val x = FloatArray(2)
@@ -462,18 +462,42 @@ class ViewportMathTest {
         assertEquals("nothing gets smaller for it", scale, vp.baseScale, 0f)
         vp.txRange(scale, x)
         vp.tyRange(scale, y)
-        assertEquals("its right edge ends beside the card", 1000f - 400f - 12f, 300f * scale + x[0], 0.01f)
+        assertEquals("its right edge ends beside it", 1000f - 400f - 12f, 300f * scale + x[0], 0.01f)
         assertEquals("and the last one ends above it", 800f - 300f - 12f, vp.layout.boundsBottom * scale + y[0], 0.01f)
         assertEquals("to the other sides there is no more room than before", listOf(centred, top), listOf(x[1], y[1]))
         vp.tx = x[0]
         vp.ty = y[0]
         assertFalse(vp.isOutOfBounds())
-        // the card is gone
+        // it is gone
         vp.coverRight = 0f
         vp.coverBottom = 0f
         assertTrue(vp.isOutOfBounds())
         vp.clampNow()
         assertEquals(listOf(centred, end), listOf(vp.tx, vp.ty))
+    }
+
+    /** As the page beside the formula keyboard does: smaller, and lower than its place at the upper edge. */
+    @Test
+    fun aPageMayStayWhereItWasLedUntilItIsHeldBack() {
+        val vp = viewport()
+        val middle = vp.tx
+        val scale = vp.scale * 0.8f
+        vp.letReach(scale, 40f, 90f)
+        vp.scale = scale
+        vp.tx = 40f
+        vp.ty = 90f
+        assertFalse("to the left and further down", vp.isOutOfBounds())
+        vp.letReach(scale, 420f, -900f)
+        vp.tx = 420f
+        vp.ty = -900f
+        assertFalse("to the right and further up", vp.isOutOfBounds())
+        vp.ty = 200f
+        assertTrue("no further than it was led", vp.isOutOfBounds())
+        vp.holdBack()
+        vp.scale = scale / 0.8f
+        vp.clampNow()
+        val reach = FloatArray(2).also { vp.tyRange(vp.scale, it) }
+        assertEquals("and back to where a page lies", listOf(middle, reach[1]), listOf(vp.tx, vp.ty))
     }
 
     @Test

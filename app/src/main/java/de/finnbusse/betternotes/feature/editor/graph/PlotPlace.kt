@@ -116,7 +116,8 @@ internal object PlotPlace {
 
     /**
      * For a page of which only a strip is in view: right below what is written there, as far down as that
-     * goes, and flush with it. [map] is of all of the page. Null when that is not free. Any thread but the main one.
+     * goes, and flush with it. [map] is of all of the page. Beside it only where that is full, and null
+     * where they would cover something everywhere. Any thread but the main one.
      */
     fun findBelow(room: PlotRoom, map: InkMap, grid: PrintedGrid, tickX: Float, tickY: Float): PlotSpot? {
         val v = room.view

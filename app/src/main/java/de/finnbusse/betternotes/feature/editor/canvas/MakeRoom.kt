@@ -240,6 +240,7 @@ internal class MakeRoom(
         c.selectionState.clear()
         close(atOnce = true)
         giveBack()
+        SharedPages.graphOn(c.docId, g.slot.id)?.makeWay()
         if (c.engineCall { NativeEngine.pageRevision(g.page.handle) } != g.revision) {
             // it has changed since
             look(g.slot, g.x, g.y) { open() }

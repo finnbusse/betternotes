@@ -113,8 +113,8 @@ sealed interface EditorEvent {
     /** Show a transient message (snackbar), with a way to [show] what it is about if there is one. */
     data class Message(val text: String, val show: (() -> Unit)? = null) : EditorEvent
 
-    /** A graph was thrown away in which something had been typed: it can still be brought back. */
-    data object GraphDiscarded : EditorEvent
+    /** A graph was thrown away in which something had been done, or ([isChange]) what was changed in a finished one: it can still be brought back. */
+    data class GraphDiscarded(val isChange: Boolean) : EditorEvent
 
     /** Long press with a finger on the canvas: offer paste / insert at [position] (px, canvas relative). */
     data class ContextMenu(val position: Offset, val onSelection: Boolean) : EditorEvent

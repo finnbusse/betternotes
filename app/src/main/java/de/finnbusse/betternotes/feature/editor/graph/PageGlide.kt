@@ -12,7 +12,7 @@ import kotlin.math.abs
  * decided where it lies: from then on it stays there. One is made each time the keyboard comes. Main
  * thread, and never while a pen or a finger holds the page ([GraphDesk] waits for that).
  */
-internal class PageGlide(private val c: CanvasEditorController, private val pageId: String) {
+internal class PageGlide(private val c: CanvasEditorController, val pageId: String) {
     /** Where the page lay when the keyboard came. */
     var before: PageView? = null
         private set

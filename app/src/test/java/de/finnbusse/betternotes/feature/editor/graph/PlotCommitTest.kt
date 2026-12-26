@@ -20,7 +20,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.GraphicsMode
 
-/** From the card to the ink, or away and back again. */
+/** From the keyboard to the ink, or away and back again. */
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class PlotCommitTest {
@@ -31,8 +31,8 @@ class PlotCommitTest {
     private var discarded = 0
     private var refused = 0
     private val engine = CountingOutlines()
-    private val builder = GraphBuilder(scope, guests, pill, { discarded++ }, { refused++ }) { session, canvas, grid, drawn, exact ->
-        PlotGuest(session, canvas, pill, grid, drawn, exact, AtOnce, AtOnce, engine)
+    private val builder = GraphBuilder(scope, guests, pill, { discarded++ }, { refused++ }) { g ->
+        PlotGuest(g.session, g.canvas, pill, g.grid, g.drawn, g.exact, AtOnce, AtOnce, engine)
     }
 
     @Before
@@ -66,7 +66,7 @@ class PlotCommitTest {
         val session = start("x² − 3 x")
         assertTrue(builder.insert())
         assertEquals(PlotSheet.of(session)!!.inkText(), page.inserted)
-        assertNull("the card goes", builder.session)
+        assertNull("the keyboard goes", builder.session)
         assertNotNull("the page comes back when somebody has leafed on", page.wentTo)
         page.shows = true
         page.frames(guests)
@@ -82,7 +82,7 @@ class PlotCommitTest {
         assertFalse("unfinished", builder.insert())
         session.press("3")
         page.refuses = true
-        assertEquals("that has its place in the card", 0, refused)
+        assertEquals("that has its place in the keyboard", 0, refused)
         assertFalse("the page refuses", builder.insert())
         assertEquals("and that is said", 1, refused)
         assertSame(session, builder.session)

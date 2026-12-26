@@ -458,10 +458,16 @@ engine but drawn by Kotlin; payload formats are in `core/model/ElementPayloads.k
   notebook is the one from before the keyboard (`viewBefore`).
 - **Undo beside an open graph** is one row (`GraphHistory`): its own steps and the ink that was written since it
   is open, the last one first, then what was on the page before. `CanvasEditorController.step` asks the
-  session first; `History.onAdded` tells it of new ink.
+  session first; that new ink has come it sees at `History.latest`.
+- **A finished graph is opened by what it is as ink** (`FinishedGraphs`): the engine reads its functions out of
+  the page where a finger has tapped (`NativeEngine.plotAt`, `GraphInk`), and `OpenInk` lifts that ink as long as the
+  graph is open: the tiles, the free places and the lines of writing do not have it, the page does. The
+  keyboard comes for it on the same way as for a new one, since everything around it follows the
+  session of `GraphBuilder`. `GraphBuilder.onShow` tells the desk of a graph that is shown instead of
+  another one: the keyboard stays, and the page is led anew.
 - **A graph that is not "Fertig"** is in no page. `GraphShelf` belongs to the way through the app
-  (`EditorLayoutState`) and has it as text (`KeptGraph`) when its notebook is left or the system ends the app, see
-  DATA-SAFETY.md.
+  (`EditorLayoutState`) and has it as text (`KeptGraph`, `FinishedGraphs.saved`) when its notebook is left or the system
+  ends the app, see DATA-SAFETY.md.
 - **A touch can be meant for a guest perhaps.** Where only the way of a finger can tell, `PageGuest.isUndecided`
   says so right after `claim`. `GestureClassifier` then keeps the pointer and every event of it, and
   asks `decide` once it has gone 8 dp, 14 dp when it would draw. Not meant: the page scrolls from

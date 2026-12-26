@@ -40,7 +40,7 @@ class FreePlaceTest {
         Rect(16f, 16f, 228f, 72f), Rect(1032f, 16f, 1264f, 72f),
         Rect(268f, 729f, 1010f, 784f), Rect(1196f, 740f, 1264f, 784f),
     )
-    private val card = Rect(904f, 358f, 1264f, 716f)
+    private val covered = Rect(904f, 358f, 1264f, 716f)
     private val grid = PrintedGrid.of(PaperTemplate.GRID, 14.17f, 595f, 842f)
 
     /** Notes as one writes them, seen on that tablet; the picture has one px per square of the map. */
@@ -73,13 +73,13 @@ class FreePlaceTest {
     }
 
     @Test
-    fun axesComeBesideTheCardAndBelowTheHeading() {
+    fun axesComeBesideWhatLiesOverThePageAndBelowTheHeading() {
         val view = View((1280 - 595 * 1.69f) / 2, 92f, 1.69f)
         // -5..5 by -4..4 with names and handles
-        val spot = FreePlace(notes("curve"), FreeArea(view.page, chrome + card, FreeArea.GAP_DP)).forRect(view.crossings(grid), 269f, 256f, 300f, 222f)
+        val spot = FreePlace(notes("curve"), FreeArea(view.page, chrome + covered, FreeArea.GAP_DP)).forRect(view.crossings(grid), 269f, 256f, 300f, 222f)
         assertTrue(spot.fits)
         assertEquals(18 to 16, view.number(spot, grid))
-        assertTrue("clear of the card", spot.x + 300 <= card.left - 12)
+        assertTrue("clear of it", spot.x + 300 <= covered.left - 12)
     }
 
     /** What the fast search finds is what trying everything slowly finds. */

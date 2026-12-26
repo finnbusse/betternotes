@@ -54,6 +54,16 @@ internal class GraphDesk(private val c: CanvasEditorController, val graphs: Grap
     /** The letter whose slider has come or was moved last: it goes before the others where not all have room. */
     private var latest: Char? = null
 
+    /** The graphs that are ink already. */
+    val finished = FinishedGraphs(c, graphs, ::isPhoneWindow)
+
+    init {
+        graphs.onShow = ::showOther
+    }
+
+    /** Everything can be hit from a little farther away there. */
+    private fun isPhoneWindow(): Boolean = c.context.resources.configuration.smallestScreenWidthDp < TABLET_FROM_DP
+
     /** What covers the canvas in px as long as the keyboard is there, the keyboard too; null without one. A pill keeps clear of it. */
     val taken: List<Rect>?
         get() {
@@ -119,29 +129,8 @@ internal class GraphDesk(private val c: CanvasEditorController, val graphs: Grap
         return true
     }
 
-    /** The graph that was being built when the system ended the app, if its page is there. False when it cannot come back. */
-    suspend fun comeBack(kept: KeptGraph, isNarrow: Boolean): Boolean {
-        // the notebook has just been opened, and the page may lie far from what is seen of it
-        val ps = withTimeoutOrNull(NOTEBOOK_MS) {
-            while (c.slot(kept.pageId) == null) delay(FRAME_MS)
-            c.slot(kept.pageId)
-        } ?: return false
-        withTimeoutOrNull(PAGE_MS) { while (ps.engine == null && c.slot(ps.id) === ps) delay(FRAME_MS) } ?: c.loadNow(ps)
-        if (graphs.session != null || !canDraw(ps)) return false
-        val session = make(ps, kept.axes, 0f, 0f, GraphRange())
-        if (!session.restore(kept.text)) return false
-        begin(session, ps, isNarrow, kept.axes)
-        return true
-    }
-
-    /**
-     * What has to be kept of the graph that is being built, so that it can [comeBack]. Null without one,
-     * and for one that was ink before: that is still there.
-     */
-    fun kept(): KeptGraph? {
-        val session = graphs.session?.takeIf { !it.isReopened } ?: return null
-        return KeptGraph(c.docId, graphs.pageId ?: return null, session.saved(), graphs.axes)
-    }
+    /** What has to be kept of the graph that is open so that [FinishedGraphs.resume] can bring it back; null without one. */
+    fun kept(): KeptGraph? = finished.saved()?.let { KeptGraph(c.docId, it, isChange = graphs.session?.isReopened == true) }
 
     private fun canDraw(ps: PageSlot): Boolean {
         val page = ps.engine
@@ -149,22 +138,17 @@ internal class GraphDesk(private val c: CanvasEditorController, val graphs: Grap
         return page != null && !page.readOnly && !c.readOnly
     }
 
-    private fun show(ps: PageSlot, isNarrow: Boolean, axes: DrawnAxes?, originX: Float, originY: Float, range: GraphRange): GraphSession =
-        make(ps, axes, originX, originY, range).also { begin(it, ps, isNarrow, axes) }
-
-    private fun make(ps: PageSlot, axes: DrawnAxes?, originX: Float, originY: Float, range: GraphRange): GraphSession {
+    private fun show(ps: PageSlot, isNarrow: Boolean, axes: DrawnAxes?, originX: Float, originY: Float, range: GraphRange): GraphSession {
         val tools = c.tools
-        return GraphSession(
-            NativePlotEngine, tools.pen.color, tools.pen.width, tools.penPalette, InkContrast.paperOf(ps.entity),
-            decimal = if (DecimalFormatSymbols.getInstance().decimalSeparator == '.') '.' else ',',
+        val session = GraphSession(
+            NativePlotEngine, tools.pen.color, tools.pen.width, tools.penPalette, InkContrast.paperOf(ps.entity), decimalSign(),
             adaptInk = tools.adaptInk, drawn = axes?.functions, originX = originX, originY = originY,
             tickX = axes?.tickX ?: CENTIMETRE, tickY = axes?.tickY ?: CENTIMETRE, range = range,
             unitX = if (axes == null) TickUnit.ONE else axes.unitX, unitY = if (axes == null) TickUnit.ONE else axes.unitY,
         )
+        graphs.start(session, ControllerPlotCanvas(c, ps.id, isNarrow), ps.printedLines, axes, exact = !tools.adaptInk)
+        return session
     }
-
-    private fun begin(session: GraphSession, ps: PageSlot, isNarrow: Boolean, axes: DrawnAxes?) =
-        graphs.start(session, ControllerPlotCanvas(c, ps.id, isNarrow), ps.printedLines, axes, exact = !c.tools.adaptInk)
 
     // ------------------------------------------------------------------------------ the page
 
@@ -204,7 +188,7 @@ internal class GraphDesk(private val c: CanvasEditorController, val graphs: Grap
         if (hasTurned) turnsUntil = now + TURN_MS
         when {
             last == null || glide == null -> {
-                glide = PageGlide(c, pageId)
+                if (glide == null) glide = PageGlide(c, pageId)
                 if (readFor === session) goNear(animate = true) else read(session, pageId)
             }
             now < turnsUntil -> goNear(animate = false)
@@ -306,49 +290,64 @@ internal class GraphDesk(private val c: CanvasEditorController, val graphs: Grap
         glide?.placed(fromX, fromY, x, y)
     }
 
+    /** A graph on the page [pageId] is about to be shown, perhaps while the keyboard is there for another one: it is looked after as if that had just come. */
+    private fun showOther(pageId: String) {
+        val glide = glide
+        if (glide?.pageId != pageId) this.glide = null else if (glide.isMoved) glide.beginHere()
+        forget()
+    }
+
     /** The keyboard is gone. The page glides back to where it was, unless somebody has moved it. */
     fun closed(animate: Boolean) {
+        val glide = glide
+        this.glide = null
+        forget()
+        if (glide != null) if (animate) whenStill { glide.back(animate = true) } else glide.back(animate = false)
+        c.makeRoom.reposition()
+    }
+
+    /** What was found out for the graph that was shown last. */
+    private fun forget() {
         settling?.cancel()
         settling = null
         waiting?.cancel()
-        val glide = glide
-        this.glide = null
         stage = null
         seen = null
         boxes = emptyMap()
         latest = null
         rows = emptyList()
         readFor = null
-        if (glide != null) if (animate) whenStill { glide.back(animate = true) } else glide.back(animate = false)
-        c.makeRoom.reposition()
     }
 
-    private companion object {
+    companion object {
+        /** What the numbers of a new graph are written with. */
+        fun decimalSign(): Char = if (DecimalFormatSymbols.getInstance().decimalSeparator == '.') '.' else ','
+
+        /** A window that is narrower, however it is held, is that of a phone. */
+        private const val TABLET_FROM_DP = 600
+
         /** A divider that is dragged has come to rest once it was at the same place for so long. */
-        const val SETTLE_MS = 96L
+        private const val SETTLE_MS = 96L
 
         /** In so long a window that is turned or unfolded has its new shape, with all that is in it. */
-        const val TURN_MS = 250L
+        private const val TURN_MS = 250L
 
         /** So long a graph waits for its page. */
-        const val PAGE_MS = 1_000L
-
-        /** So long it waits for the pages of its notebook after the app has started anew. */
-        const val NOTEBOOK_MS = 10_000L
-        const val FRAME_MS = 16L
+        private const val PAGE_MS = 1_000L
+        private const val FRAME_MS = 16L
     }
 }
 
 /**
- * What the system keeps of a graph when it ends the app.
+ * What is kept of an open graph of the notebook [docId] when that is left or the system ends the app.
  *
- * @property text what [GraphSession.saved] says
- * @property axes the axes the functions were added to, when they are ink
+ * @property text what [FinishedGraphs.saved] says
+ * @property isChange it is ink on its page, and that is as it was before
  */
-internal class KeptGraph(val docId: String, val pageId: String, val text: String, val axes: DrawnAxes?) {
-    fun toList(): List<String> = listOfNotNull(docId, pageId, text, axes?.text())
+internal class KeptGraph(val docId: String, val text: String, val isChange: Boolean) {
+    fun toList(): List<String> = listOf(docId, text, isChange.toString())
 
     companion object {
-        fun of(kept: List<String>): KeptGraph? = if (kept.size < 3) null else KeptGraph(kept[0], kept[1], kept[2], kept.getOrNull(3)?.let(DrawnAxes::of))
+        fun of(kept: List<String>): KeptGraph? = if (kept.size < 3) null else KeptGraph(kept[0], kept[1], kept[2].toBoolean())
     }
 }

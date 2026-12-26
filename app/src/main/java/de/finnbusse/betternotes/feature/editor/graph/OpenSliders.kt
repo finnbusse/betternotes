@@ -106,7 +106,7 @@ internal class OpenSliders(
         for (s in session.sliders) {
             if (s.place != null) continue
             val taken = others ?: ArrayList(session.sliders.filter { it.place != null }.map { o -> SliderSpots.box(o.line, session.originX + o.place!!.x, session.originY + o.place!!.y) }).also { others = it }
-            val at = SliderSpots.find(s.line, session.originX, session.originY, area, taken, canvas.sliderPage, canvas.isPhone)
+            val at = SliderSpots.find(s.line, session.originX, session.originY, area, taken, canvas.sliderPage, canvas.isNarrow)
             session.placeSlider(s.letter, at.x - session.originX, at.y - session.originY)
             taken += SliderSpots.box(s.line, at.x, at.y)
         }
@@ -125,7 +125,7 @@ internal class OpenSliders(
             val y = originY + v.letter.y!!
             val isAway = !page.holds(boxOf(v.letter, x, y))
             if (!isAway && (v.slider?.place?.isByHand == true || !SliderSpots.isInTheWay(v.letter.line, x, y, area))) continue
-            val at = SliderSpots.find(v.letter.line, originX, originY, area, boxes(but = v.letter.letter), page, canvas.isPhone)
+            val at = SliderSpots.find(v.letter.line, originX, originY, area, boxes(but = v.letter.letter), page, canvas.isNarrow)
             session.placeSlider(v.letter.letter, at.x - originX, at.y - originY)
         }
     }

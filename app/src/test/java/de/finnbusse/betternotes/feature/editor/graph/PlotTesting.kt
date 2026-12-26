@@ -23,6 +23,7 @@ internal class TestPlotCanvas(
 ) : PlotCanvas {
     override val pageId = "page"
     override var isPhone = false
+    override var isNarrow = false
     override var fitScale = 3.38f
     override var pageWidth = 595f
     override var pageHeight = 842f

@@ -35,9 +35,9 @@ internal sealed interface KeptWord {
     /** The function it belongs to, counted in the description from 0. */
     val function: Int
 
-    /** A cross on place [number] of [kind] from the left; [other] is the function that is crossed, else -1. [isOnDerivative]: of the derivative of [function]. */
+    /** A cross on place [number] of [kind] from the left, of so many as [of] says when that is not 0; [other] is the function that is crossed, else -1. [isOnDerivative]: of the derivative of [function]. */
     @Immutable
-    data class Cross(val kind: PlaceKind, val number: Int, override val function: Int, val other: Int = -1, val isOnDerivative: Boolean = false) : KeptWord
+    data class Cross(val kind: PlaceKind, val number: Int, override val function: Int, val other: Int = -1, val isOnDerivative: Boolean = false, val of: Int = 0) : KeptWord
 
     /** A tangent at [place], a term. */
     @Immutable
@@ -53,6 +53,7 @@ internal sealed interface KeptWord {
  *
  *     h1@0        the first high point from the left of function 0; t low, w turning, n zero
  *     n2@0'       the second zero of its derivative
+ *     n1/2@0      the first of two zeros: with one alone it is not back yet
  *     s1@0.1      the first crossing of the functions 0 and 1
  *     T1.5@0      a tangent at 1.5
  *     g-5.4,0@0   a gap
@@ -73,10 +74,13 @@ internal object KeptWords {
     }
 
     private fun write(word: KeptWord): String = when (word) {
-        is KeptWord.Cross -> "${word.kind.word}${word.number + 1}@${word.function}" + if (word.isOnDerivative) "'" else if (word.other >= 0) ".${word.other}" else ""
+        is KeptWord.Cross -> "${word.kind.word}${word.number + 1}${ofAll(word)}@${word.function}" + if (word.isOnDerivative) "'" else if (word.other >= 0) ".${word.other}" else ""
         is KeptWord.Tangent -> "T${word.place}@${word.function}"
         is KeptWord.Gap -> "g${PlotTerms.number(word.from)},${PlotTerms.number(word.to)}@${word.function}"
     }
+
+    /** That it was the last one says its number already. */
+    private fun ofAll(word: KeptWord.Cross) = if (word.of > word.number + 1) "/${word.of}" else ""
 
     /** What cannot be read is left out: a later version may know more words. */
     fun read(text: String): List<KeptWord> = text.split(' ').mapNotNull { word -> runCatching { readOne(word) }.getOrNull() }
@@ -92,7 +96,8 @@ internal object KeptWords {
             'g' -> what.split(',').let { (from, to) -> KeptWord.Gap(from.toDouble(), to.toDouble(), curves[0]) }
             else -> PlaceKind.entries.firstOrNull { it.word == word[0] }?.let { kind ->
                 if ((kind == PlaceKind.CROSSING) != (curves.size == 2)) return null
-                KeptWord.Cross(kind, what.toInt() - 1, curves[0], curves.getOrElse(1) { -1 }, isOnDerivative).takeIf { it.number >= 0 }
+                val of = what.substringAfter('/', "0").toInt()
+                KeptWord.Cross(kind, what.substringBefore('/').toInt() - 1, curves[0], curves.getOrElse(1) { -1 }, isOnDerivative, of).takeIf { it.number >= 0 }
             }
         }
     }

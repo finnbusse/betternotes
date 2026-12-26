@@ -1,0 +1,162 @@
+package de.finnbusse.betternotes.feature.editor
+
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import de.finnbusse.betternotes.feature.editor.canvas.CanvasEditorController
+import de.finnbusse.betternotes.feature.editor.graph.GraphLine
+import de.finnbusse.betternotes.feature.editor.graph.GraphSession.Companion.CENTIMETRE
+import de.finnbusse.betternotes.feature.editor.graph.PlotArea
+import de.finnbusse.betternotes.feature.editor.graph.press
+import de.finnbusse.betternotes.feature.editor.graph.seen
+import kotlin.math.abs
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/** A graph that is ink is tapped: the formula keyboard comes for it as it does for a new one, and the page makes way and goes back. */
+@RunWith(AndroidJUnit4::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(qualifiers = "de-w1280dp-h800dp-land-xhdpi")
+internal class WiredAgainE2ETest : WiredEditorBase() {
+    private val keyboard get() = compose.onNode(SemanticsMatcher.expectValue(SemanticsProperties.PaneTitle, "Formeltastatur"))
+
+    private fun CanvasEditorController.where() = viewport.run { listOf(scale, tx, ty) }
+
+    private fun assertBack(what: String, was: List<Float>, c: CanvasEditorController) {
+        val now = c.where()
+        for (i in was.indices) assertEquals("$what: $was and $now", was[i], now[i], if (i == 0) 0.001f else 1f)
+    }
+
+    /** The graph of [term] with its origin at ([x], [y]) pt becomes ink. */
+    private fun put(c: CanvasEditorController, term: String, x: Float, y: Float) {
+        openGraph(c)
+        compose.runOnUiThread { c.graphs.session!!.run { press(term); moveOrigin(x, y) } }
+        rest()
+        tapKey("Fertig")
+        rest()
+        pause()
+        assertNull(c.graphs.session)
+    }
+
+    /** No second tap has come. */
+    private fun wait(message: String, isTrue: () -> Boolean) {
+        pause(400)
+        waitUntil(message = message, condition = isTrue)
+        rest()
+    }
+
+    /** A finger taps the page at ([x], [y]) pt. */
+    private fun tap(c: CanvasEditorController, x: Float, y: Float) {
+        val px = c.toScreenX(c.slots[0], x)
+        val py = c.toScreenY(c.slots[0], y)
+        contact(px, py, 0f, FINGER)
+        rest()
+    }
+
+    private fun assertSeen(c: CanvasEditorController) {
+        val s = c.graphs.session!!
+        val a = PlotArea.of(s.originX, s.originY, s.tickX, s.tickY, s.range)
+        val slot = c.slots[0]
+        val (bars, below) = c.graphDesk.taken!!
+        assertTrue("its upper end", c.toScreenY(slot, a.top) > bars.bottom)
+        assertTrue("its lower end", c.toScreenY(slot, a.bottom) < below.top)
+    }
+
+    private fun first(c: CanvasEditorController) = seen((c.graphs.session!!.lines[0] as GraphLine.Function).formula)
+
+    @Test
+    fun aTapOnItsCurveBringsTheKeyboardAndLeavingItWritesNothing() {
+        val c = open()
+        put(c, "a x² − 3", 200f, 420f)
+        c.view(0, 200f)
+        val was = c.where()
+        val ink = picture(page(c).handle)
+        tap(c, 200f + CENTIMETRE, 420f + 2 * CENTIMETRE)
+        wait("it is open") { c.graphs.session != null }
+        keyboard.assertExists()
+        assertTrue(c.graphs.session!!.isReopened)
+        assertEquals("a·x{2}−3", first(c))
+        compose.onNodeWithContentDescription("Formen").assertDoesNotExist()
+        assertFalse("the page has made way", was == c.where())
+        assertSeen(c)
+        tapKey("Abbrechen")
+        rest()
+        keyboard.assertDoesNotExist()
+        compose.onNodeWithText("Änderung verworfen").assertDoesNotExist()
+        assertBack("closed", was, c)
+        assertEquals("nothing was written", ink, picture(page(c).handle))
+    }
+
+    /** What was done to it is one step, or is gone with a word, and then the ink is what it was. */
+    @Test
+    fun whatIsChangedIsOneStepAndCanBeBroughtBack() {
+        val c = open()
+        put(c, "x² − 3", 200f, 420f)
+        c.view(0, 200f)
+        val ink = picture(page(c).handle)
+        fun change() {
+            tap(c, 200f + CENTIMETRE, 420f + 2 * CENTIMETRE)
+            wait("it is open") { c.graphs.session != null }
+            compose.runOnUiThread { c.graphs.session!!.press("⌫ 1 + 0 , 5 x") }
+            rest()
+        }
+        change()
+        tapKey("Abbrechen")
+        awaitNode(hasText("Änderung verworfen"))
+        assertEquals(ink, picture(page(c).handle))
+        click("Rückgängig")
+        waitUntil(message = "it is back") { c.graphs.session != null }
+        rest()
+        assertEquals("x{2}−1+0,5x", first(c))
+        tapKey("Fertig")
+        rest()
+        assertNull(c.graphs.session)
+        assertFalse(ink == picture(page(c).handle))
+        tapKey("Rückgängig")
+        rest()
+        assertEquals("one step back", ink, picture(page(c).handle))
+    }
+
+    /** The keyboard stays where it is, the page goes to the other one, and in the end back to where it was. */
+    @Test
+    fun aTapOnAnotherGraphShowsThatOneInstead() {
+        val c = open()
+        put(c, "x² − 3", 200f, 230f)
+        put(c, "− x² + 3", 200f, 620f)
+        c.view(0, 40f, scale = 0.86f)
+        val was = c.where()
+        tap(c, 200f + CENTIMETRE, 230f + 2 * CENTIMETRE)
+        wait("the first one") { c.graphs.session != null }
+        val first = c.graphs.session
+        assertSeen(c)
+        // the other one is pushed into view by hand
+        repeat(3) {
+            val (bars, below) = c.graphDesk.taken!!
+            val way = (bars.bottom + below.top) / 2 - c.toScreenY(c.slots[0], 620f)
+            val from = if (way < 0) below.top - 150f else bars.bottom + 150f
+            if (abs(way) > 60f) finger(left(), 40f, from, 40f, from + way.coerceIn(-500f, 500f))
+            rest()
+            pause()
+        }
+        val pushed = c.where()
+        tap(c, 200f + CENTIMETRE, 620f - 2 * CENTIMETRE)
+        wait("the second one") { c.graphs.session.let { it != null && it !== first } }
+        assertNotSame(first, c.graphs.session)
+        assertEquals("−x{2}+3", first(c))
+        assertSeen(c)
+        tapKey("Abbrechen")
+        rest()
+        assertFalse("he has moved the page himself", was == c.where())
+        assertEquals("it goes back to where he had it", pushed[0], c.where()[0], 0.001f)
+    }
+}

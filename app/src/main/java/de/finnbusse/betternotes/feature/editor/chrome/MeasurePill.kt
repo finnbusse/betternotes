@@ -360,7 +360,7 @@ internal class MeasurePillState {
  * canvas view) and above the page, below menus. It takes no touches: pen and fingers go through
  * the pill to what is under it. For that its siblings must include the canvas; do not wrap it.
  *
- * @param obstacles what the pill must not cover: the pills at the top, the toolbar, a card, in px
+ * @param obstacles what the pill must not cover: the pills at the top, the toolbar, a keyboard, in px
  *   of this layout. Read whenever the pill is placed: keep it in snapshot state.
  * @param insets the edges of the window that belong to the system
  */
@@ -719,7 +719,7 @@ private val PillPadding = 16.dp
 private val SignGap = 6.dp
 private val SignStroke = 1.6.dp
 
-/** What stays free between the pill and the edges of the window, the pills at the top, the toolbar and a card. */
+/** What stays free between the pill and the edges of the window, the pills at the top, the toolbar and a keyboard. */
 private val PillClearance = 12.dp
 
 /** From the lower edge of a [PlaceAbove] to what it stands above, and from the chrome to its upper one. */

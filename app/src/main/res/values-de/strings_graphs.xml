@@ -16,6 +16,8 @@
     <string name="graph_discarded">Graph verworfen</string>
     <string name="graph_change_discarded">Änderung verworfen</string>
     <string name="graph_not_inserted">Der Graph konnte nicht eingefügt werden</string>
+    <string name="graph_not_changed">Der Graph konnte nicht geändert werden</string>
+    <string name="graph_change">Graph ändern</string>
     <string name="graph_add_function">Funktion ergänzen</string>
     <string name="graph_units_unreadable">Einheit nicht lesbar</string>
 
