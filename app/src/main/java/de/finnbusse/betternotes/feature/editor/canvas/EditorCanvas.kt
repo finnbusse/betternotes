@@ -28,6 +28,7 @@ import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.viewinterop.AndroidView
 import de.finnbusse.betternotes.app.LocalAppContainer
+import de.finnbusse.betternotes.core.model.PaperColors
 import de.finnbusse.betternotes.core.ui.LocalFlightPage
 import de.finnbusse.betternotes.core.ui.components.LocalCanvasCovers
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
@@ -90,7 +91,7 @@ fun EditorCanvas(
         pageShadow = scheme.scrim.copy(alpha = if (dark) 0.5f else 0.16f).toArgb(),
         pageEdge = if (dark) scheme.outlineVariant.toArgb() else 0,
         ink = scheme.primary.toArgb(),
-        handleFill = (if (dark) scheme.onSurface else scheme.surfaceContainerLowest).toArgb(),
+        handleOnDark = (if (dark) scheme.onSurface else scheme.surfaceContainerLowest).toArgb(),
         flash = scheme.tertiary.copy(alpha = 0.32f).toArgb(),
         placeholder = scheme.onSurface.copy(alpha = 0.06f).toArgb(),
         // the pull indicator wears the floating chrome (like the page indicator next to it)
@@ -99,6 +100,8 @@ fun EditorCanvas(
         pullContent = scheme.onSurface.toArgb(),
         pullShadow = Color.Black.copy(alpha = if (dark) 0.5f else 0.22f).toArgb(),
         onInk = scheme.onPrimary.toArgb(),
+        inkOnLight = BnTheme.paperInk(PaperColors.WHITE).toArgb(),
+        inkOnDark = BnTheme.paperInk(PaperColors.INK).toArgb(),
     )
     val covers = LocalCanvasCovers.current
     val ime = WindowInsets.ime

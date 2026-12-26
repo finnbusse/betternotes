@@ -64,7 +64,7 @@ internal class LassoLine(private val c: CanvasEditorController) {
         if (n < 2) return
         update(ps)
         val dp = c.density
-        paint.color = c.colors.ink
+        paint.color = c.colors.inkOn(ps.ground.overall)
         paint.strokeWidth = WIDTH_DP * dp
         if (dp != dashDensity) {
             dashes = DashPathEffect(floatArrayOf(6f * dp, 6f * dp), 0f)

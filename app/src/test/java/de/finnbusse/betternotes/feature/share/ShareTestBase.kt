@@ -233,8 +233,7 @@ class OtherApp : ContentProvider() {
     }
 
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
-        opens.incrementAndGet()
-        hold?.await(20, TimeUnit.SECONDS)
+        if (opens.incrementAndGet() > free) hold?.await(20, TimeUnit.SECONDS)
         if (isDenied) throw SecurityException("no permission")
         val file = files[uri.lastPathSegment!!]?.takeIf { it.exists() } ?: throw FileNotFoundException()
         return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
@@ -260,6 +259,10 @@ class OtherApp : ContentProvider() {
         @Volatile
         var hold: CountDownLatch? = null
 
+        /** So many files can be opened before [hold] holds anything. */
+        @Volatile
+        var free = 0
+
         fun reset() {
             files.values.forEach { it.delete() }
             files.clear()
@@ -267,6 +270,7 @@ class OtherApp : ContentProvider() {
             opens.set(0)
             isDenied = false
             hold = null
+            free = 0
         }
 
         fun offer(name: String, bytes: ByteArray): Uri {

@@ -3,24 +3,19 @@ package de.finnbusse.betternotes.feature.library.trash
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.pluralStringResource
@@ -33,18 +28,17 @@ import de.finnbusse.betternotes.core.ui.StepContent
 import de.finnbusse.betternotes.core.ui.components.BnIconButton
 import de.finnbusse.betternotes.core.ui.components.BnSectionHeader
 import de.finnbusse.betternotes.core.ui.components.DelayedLoading
-import de.finnbusse.betternotes.core.ui.components.EmptyState
 import de.finnbusse.betternotes.core.ui.moving
 import de.finnbusse.betternotes.feature.library.LibraryActions
 import de.finnbusse.betternotes.feature.library.LibraryData
 import de.finnbusse.betternotes.feature.library.LibraryLogic
 import de.finnbusse.betternotes.feature.library.Overlay
 import de.finnbusse.betternotes.feature.library.components.DocumentRow
-import de.finnbusse.betternotes.feature.library.components.LibraryMenu
-import de.finnbusse.betternotes.feature.library.components.LibraryMenuItem
 import de.finnbusse.betternotes.feature.library.components.LocalNow
 import de.finnbusse.betternotes.feature.library.components.LocalShellChrome
+import de.finnbusse.betternotes.feature.library.components.PaneEmptyState
 import de.finnbusse.betternotes.feature.library.components.PaneHeader
+import de.finnbusse.betternotes.feature.library.components.QuietLink
 import de.finnbusse.betternotes.feature.library.components.overhanging
 import de.finnbusse.betternotes.feature.library.components.relativeTime
 import de.finnbusse.betternotes.feature.library.components.toPaneEnd
@@ -57,7 +51,6 @@ import de.finnbusse.betternotes.feature.library.components.withLinesThatStay
  */
 @Composable
 fun TrashScreen(data: LibraryData, actions: LibraryActions, modifier: Modifier = Modifier) {
-    val scheme = MaterialTheme.colorScheme
     val motion = MaterialTheme.motionScheme
     val deleted = remember(data.deleted, data.documents, data.trash) {
         Deleted(data.trash, deletedGroups(data.deleted, (data.documents + data.trash).associate { it.id to it.title }))
@@ -66,15 +59,8 @@ fun TrashScreen(data: LibraryData, actions: LibraryActions, modifier: Modifier =
         PaneHeader(
             title = stringResource(R.string.library_nav_trash),
             actions = {
-                AnimatedVisibility(
-                    !deleted.isEmpty,
-                    Modifier.offset(x = 12.dp),
-                    enter = fadeIn(motion.defaultEffectsSpec()),
-                    exit = fadeOut(motion.fastEffectsSpec()),
-                ) {
-                    TextButton(onClick = { actions.show(Overlay.EmptyTrash) }, shapes = ButtonDefaults.shapes()) {
-                        Text(stringResource(R.string.library_trash_empty_action), color = scheme.onSurfaceVariant)
-                    }
+                AnimatedVisibility(!deleted.isEmpty, enter = fadeIn(motion.defaultEffectsSpec()), exit = fadeOut(motion.fastEffectsSpec())) {
+                    QuietLink(stringResource(R.string.library_trash_empty_action), { actions.show(Overlay.EmptyTrash) })
                 }
             },
         )
@@ -85,13 +71,11 @@ fun TrashScreen(data: LibraryData, actions: LibraryActions, modifier: Modifier =
         // The last one that goes takes the list with it.
         StepContent(deleted, contentKey = { it.isEmpty }) { shown ->
             if (shown.isEmpty) {
-                Box(Modifier.toPaneEnd(LocalShellChrome.current).fillMaxSize().padding(bottom = 64.dp), contentAlignment = Alignment.Center) {
-                    EmptyState(
-                        icon = R.drawable.ms_delete,
-                        title = stringResource(R.string.library_trash_none_title),
-                        message = stringResource(R.string.library_trash_retention, LibraryLogic.TRASH_RETENTION_DAYS),
-                    )
-                }
+                PaneEmptyState(
+                    icon = R.drawable.ms_delete,
+                    title = stringResource(R.string.library_trash_none_title),
+                    message = stringResource(R.string.library_trash_retention, LibraryLogic.TRASH_RETENTION_DAYS),
+                )
             } else {
                 DeletedList(shown, actions)
             }
@@ -111,7 +95,7 @@ private fun DeletedList(deleted: Deleted, actions: LibraryActions) {
     val (documents, groups) = deleted
     LazyColumn(
         Modifier.fillMaxSize().overhanging(chrome),
-        contentPadding = PaddingValues(start = chrome.contentPadding, end = chrome.contentPadding + chrome.overhang, top = 4.dp, bottom = 32.dp),
+        contentPadding = PaddingValues(start = chrome.contentPadding, end = chrome.contentPadding + chrome.overhang, bottom = 32.dp),
     ) {
         item(key = "retention") {
             Text(
@@ -147,25 +131,7 @@ private fun DeletedList(deleted: Deleted, actions: LibraryActions) {
                 meta = meta,
                 clickOpensMenu = true,
                 menu = { expanded, dismiss ->
-                    LibraryMenu(expanded, dismiss) {
-                        LibraryMenuItem(
-                            stringResource(R.string.library_trash_restore),
-                            R.drawable.ms_restore_from_trash,
-                            onClick = {
-                                dismiss()
-                                actions.vm.restore(listOf(doc.id))
-                            },
-                        )
-                        LibraryMenuItem(
-                            stringResource(R.string.library_delete_forever),
-                            R.drawable.ms_delete_forever,
-                            onClick = {
-                                dismiss()
-                                actions.show(Overlay.DeleteForever(setOf(doc.id)))
-                            },
-                            destructive = true,
-                        )
-                    }
+                    RestoreOrDelete(expanded, dismiss, onRestore = { actions.vm.restore(listOf(doc.id)) }, onDelete = { actions.show(Overlay.DeleteForever(setOf(doc.id))) })
                 },
                 trailing = {
                     BnIconButton(

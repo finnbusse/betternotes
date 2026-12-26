@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -29,11 +31,14 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -43,6 +48,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.TextUnit
@@ -59,6 +65,7 @@ import de.finnbusse.betternotes.core.ui.components.BnIcon
 import de.finnbusse.betternotes.core.ui.components.BnListGroup
 import de.finnbusse.betternotes.core.ui.components.BnSectionHeader
 import de.finnbusse.betternotes.core.ui.components.DelayedLoading
+import de.finnbusse.betternotes.core.ui.layoutBy
 import de.finnbusse.betternotes.core.ui.moving
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
 import de.finnbusse.betternotes.feature.library.DayPart
@@ -79,7 +86,11 @@ import de.finnbusse.betternotes.feature.library.components.LocalLibraryClock
 import de.finnbusse.betternotes.feature.library.components.LocalNow
 import de.finnbusse.betternotes.feature.library.components.LocalShellChrome
 import de.finnbusse.betternotes.feature.library.components.PaneHeader
+import de.finnbusse.betternotes.feature.library.components.PaneMiddle
+import de.finnbusse.betternotes.feature.library.components.PaneMiddleFoot
+import de.finnbusse.betternotes.feature.library.components.QuietLink
 import de.finnbusse.betternotes.feature.library.components.SearchAndOptions
+import de.finnbusse.betternotes.feature.library.components.ShellChrome
 import de.finnbusse.betternotes.feature.library.components.atPaneEnd
 import de.finnbusse.betternotes.feature.library.components.filterLabel
 import de.finnbusse.betternotes.feature.library.components.folderCards
@@ -134,51 +145,49 @@ private fun Start(data: LibraryData, actions: LibraryActions) {
                     LibraryLogic.startShelves(data, type, settings.startSort, columns, rows, nameOrder)
                 }
                 val grid = rememberLazyGridState()
+                val greetingEnd = remember { mutableIntStateOf(0) }
+                if (chrome.openDrawer == null) GreetingLine(name, greetingEnd, grid, options)
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(columns),
                     state = grid,
-                    modifier = Modifier.fillMaxSize().overhanging(chrome).dragScroll(actions.drag, grid),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(top = if (chrome.openDrawer == null) chrome.headerHeight else 0.dp)
+                        .overhanging(chrome)
+                        .dragScroll(actions.drag, grid),
                     contentPadding = PaddingValues(start = chrome.contentPadding, end = chrome.contentPadding + chrome.overhang, bottom = 32.dp),
                     horizontalArrangement = Arrangement.spacedBy(CardGap),
                 ) {
                     item(key = "greeting", span = { GridItemSpan(maxLineSpan) }, contentType = "greeting") {
                         Column {
                             if (chrome.openDrawer != null) {
-                                Spacer(Modifier.height(16.dp))
+                                Spacer(Modifier.height(8.dp))
                                 Text(greeting(name), style = BnTheme.type.heroSerif, color = MaterialTheme.colorScheme.onSurface)
+                                Spacer(Modifier.height(GreetingGap))
                             } else {
-                                Row(Modifier.padding(top = chrome.topPadding), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                                    val style = BnTheme.type.heroSerif
-                                    Text(
-                                        greeting(name),
-                                        style = style,
-                                        autoSize = OnOneLine(style.fontSize),
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        modifier = Modifier.weight(1f).withLinesThatStay(chrome).padding(top = 4.dp),
-                                    )
-                                    Box(Modifier.atPaneEnd(chrome)) { options() }
-                                }
+                                Spacer(Modifier.under(greetingEnd, chrome))
                             }
                             Column(Modifier.toPaneEnd(chrome)) {
-                                Spacer(Modifier.height(20.dp))
                                 QuickCreate(actions)
-                                Spacer(Modifier.height(20.dp))
-                                GoodNotesImportRow(onOpen = actions.showImport, modifier = Modifier.padding(bottom = 20.dp))
+                                Spacer(Modifier.height(12.dp))
+                                GoodNotesImportRow(onOpen = actions.showImport, modifier = Modifier.padding(top = 8.dp, bottom = 12.dp))
                             }
                         }
                     }
                     if (shelves.next.isNotEmpty() || type != null) {
                         item(key = "next", span = { GridItemSpan(maxLineSpan) }, contentType = "header") {
-                            NextHeader(type, { type = null }, settings.startSort, shelves.next.isEmpty(), actions)
+                            // Cards on their way to another row pass over the words.
+                            NextHeader(type, { type = null }, settings.startSort, shelves.next.isEmpty(), actions, moving(Modifier.zIndex(-1f)))
                         }
                     }
                     documentCards(shelves.next, data, actions)
                     if (shelves.folders.isNotEmpty() || shelves.loose.isNotEmpty()) {
                         item(key = "notes", span = { GridItemSpan(maxLineSpan) }, contentType = "header") {
-                            Column(Modifier.zIndex(-1f).toPaneEnd(chrome).padding(top = 8.dp)) {
+                            Column(moving(Modifier.zIndex(-1f)).toPaneEnd(chrome).padding(top = 8.dp)) {
                                 BnSectionHeader(
                                     stringResource(R.string.library_nav_notes),
-                                    action = { QuietLink(R.string.library_home_all) { actions.nav.openFolder(null) } },
+                                    Modifier.heightIn(min = 48.dp),
+                                    action = { QuietLink(stringResource(R.string.library_home_all), { actions.nav.openFolder(null) }) },
                                 )
                                 Spacer(Modifier.height(4.dp))
                             }
@@ -190,6 +199,55 @@ private fun Start(data: LibraryData, actions: LibraryActions) {
             }
         }
     }
+}
+
+/**
+ * The first line of Start on a wide window, over the [list] that begins below it. The words belong
+ * to the list and leave with it; the buttons stay, where they are in the notes, too. [end] is told
+ * where the line ends, with as many lines as the greeting needs. It looks at the clock itself: the
+ * page around it is not composed again each minute.
+ */
+@Composable
+private fun GreetingLine(name: String, end: MutableIntState, list: LazyGridState, options: @Composable () -> Unit) {
+    val chrome = LocalShellChrome.current
+    val style = BnTheme.type.heroSerif
+    Row(
+        Modifier
+            .layoutBy("greeting line", end) { measurable, constraints ->
+                val placeable = measurable.measure(constraints)
+                end.intValue = placeable.height
+                layout(placeable.width, placeable.height) { placeable.placeRelative(0, 0) }
+            }
+            .padding(horizontal = chrome.contentPadding)
+            .padding(top = chrome.topPadding),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Text(
+            greeting(name),
+            style = style,
+            autoSize = OnOneLine(style.fontSize),
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f).leavingWith(list).withLinesThatStay(chrome).padding(top = 4.dp),
+        )
+        Box(Modifier.atPaneEnd(chrome)) { options() }
+    }
+}
+
+/** Scrolls with [list], and is gone when the first row of it is. */
+private fun Modifier.leavingWith(list: LazyGridState): Modifier = layoutBy("leavingWith", list) { measurable, constraints ->
+    val placeable = measurable.measure(constraints)
+    layout(placeable.width, placeable.height) {
+        if (list.firstVisibleItemIndex == 0) placeable.placeRelativeWithLayer(0, -list.firstVisibleItemScrollOffset)
+    }
+}
+
+/** Free under the greeting. */
+private val GreetingGap = 20.dp
+
+/** The room in the list for a greeting down to [end], and the [GreetingGap] below it. */
+private fun Modifier.under(end: MutableIntState, chrome: ShellChrome): Modifier = layoutBy("under", end, chrome) { measurable, constraints ->
+    val placeable = measurable.measure(constraints)
+    layout(placeable.width, (end.intValue + GreetingGap.roundToPx() - chrome.headerHeight.roundToPx()).coerceAtLeast(0)) {}
 }
 
 private fun LazyGridScope.documentCards(documents: List<DocumentEntity>, data: LibraryData, actions: LibraryActions) {
@@ -311,10 +369,9 @@ private fun StartOptions(
 
 /** Heading of the first shelf; it says what the order is, and names a filter while there is one. */
 @Composable
-private fun NextHeader(type: DocumentType?, onClearType: () -> Unit, sort: StartSort, empty: Boolean, actions: LibraryActions) {
+private fun NextHeader(type: DocumentType?, onClearType: () -> Unit, sort: StartSort, empty: Boolean, actions: LibraryActions, modifier: Modifier) {
     val clear = stringResource(R.string.library_filter_reset)
-    // Cards on their way to another row pass over the words.
-    Column(Modifier.zIndex(-1f).toPaneEnd(LocalShellChrome.current)) {
+    Column(modifier.toPaneEnd(LocalShellChrome.current)) {
         BnSectionHeader(
             stringResource(
                 when (sort) {
@@ -322,8 +379,10 @@ private fun NextHeader(type: DocumentType?, onClearType: () -> Unit, sort: Start
                     StartSort.TITLE -> R.string.library_home_by_title
                 },
             ),
+            // As high with the link as without it: nothing under it moves when a filter comes.
+            Modifier.heightIn(min = 48.dp),
             // Only of one kind the notes show really all, from every folder; without a filter just the top level.
-            action = if (type == null) null else ({ QuietLink(R.string.library_home_all) { actions.nav.openFolder(null, DocumentFilter(type = type)) } }),
+            action = if (type == null) null else ({ QuietLink(stringResource(R.string.library_home_all), { actions.nav.openFolder(null, DocumentFilter(type = type)) }) }),
         )
         Spacer(Modifier.height(4.dp))
         if (type != null) {
@@ -348,21 +407,13 @@ private fun NextHeader(type: DocumentType?, onClearType: () -> Unit, sort: Start
     }
 }
 
-/** Text link at the end of a section header; its label ends flush with the content edge. */
-@Composable
-private fun QuietLink(label: Int, onClick: () -> Unit) {
-    TextButton(onClick = onClick, shapes = ButtonDefaults.shapes(), contentPadding = PaddingValues(horizontal = 12.dp), modifier = Modifier.offset(x = 12.dp)) {
-        Text(stringResource(label), color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
-
 /** Empty library: one serif line, one sentence, the three ways to begin. */
 @Composable
 private fun FirstRun(name: String, actions: LibraryActions, modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
     val chrome = LocalShellChrome.current
-    Box(Modifier.toPaneEnd(chrome).then(modifier).padding(horizontal = chrome.contentPadding), contentAlignment = Alignment.Center) {
-        Column(Modifier.widthIn(max = 520.dp).padding(bottom = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    PaneMiddle(modifier.padding(horizontal = chrome.contentPadding).padding(bottom = PaneMiddleFoot)) {
+        Column(Modifier.widthIn(max = 520.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             BnIcon(R.drawable.ms_stylus_note, null, Modifier.size(36.dp), scheme.onSurface)
             Spacer(Modifier.height(20.dp))
             Text(
@@ -374,7 +425,7 @@ private fun FirstRun(name: String, actions: LibraryActions, modifier: Modifier =
             Spacer(Modifier.height(10.dp))
             Text(
                 stringResource(R.string.library_welcome_text),
-                style = MaterialTheme.typography.bodyLarge,
+                style = MaterialTheme.typography.bodyLarge.copy(lineBreak = LineBreak.Heading),
                 color = scheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
             )
@@ -383,7 +434,12 @@ private fun FirstRun(name: String, actions: LibraryActions, modifier: Modifier =
             Spacer(Modifier.height(12.dp))
             // After a reinstall the copies are still on the tablet, and the app may not see them by itself.
             TextButton(onClick = actions.bringBackNotebooks, shapes = ButtonDefaults.shapes()) {
-                Text(stringResource(R.string.copy_offer), color = scheme.onSurfaceVariant, textAlign = TextAlign.Center)
+                Text(
+                    stringResource(R.string.copy_offer),
+                    color = scheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    style = LocalTextStyle.current.copy(lineBreak = LineBreak.Heading),
+                )
             }
             GoodNotesImportRow(onOpen = actions.showImport, modifier = Modifier.padding(top = 12.dp))
         }

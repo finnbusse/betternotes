@@ -53,6 +53,7 @@ import de.finnbusse.betternotes.core.ui.components.BnIcon
 import de.finnbusse.betternotes.core.ui.components.BnIconButton
 import de.finnbusse.betternotes.core.ui.components.BnListGroup
 import de.finnbusse.betternotes.core.ui.components.BnListRow
+import de.finnbusse.betternotes.core.ui.components.serifCentred
 import de.finnbusse.betternotes.core.ui.theme.BnDimens
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
 import de.finnbusse.betternotes.feature.editor.HalfPadding
@@ -119,7 +120,7 @@ internal fun SplitChooser(
                         BnIconButton(R.drawable.ms_arrow_back, stringResource(R.string.action_back), { state.back() })
                         Text(
                             stringResource(R.string.editor_chooser_all),
-                            Modifier.padding(start = 4.dp).semantics { heading() },
+                            Modifier.padding(start = 4.dp).serifCentred(BnTheme.type.titleSerif.fontSize).semantics { heading() },
                             style = BnTheme.type.titleSerif,
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
@@ -141,7 +142,7 @@ private fun Shelf(documents: List<DocumentEntity>, instead: Boolean, beneath: Be
         Row(Modifier.fillMaxWidth().padding(start = Side, top = 12.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 stringResource(if (instead) R.string.editor_chooser_title_instead else R.string.editor_chooser_title),
-                Modifier.weight(1f).semantics { heading() },
+                Modifier.weight(1f).serifCentred(BnTheme.type.headlineSerif.fontSize).semantics { heading() },
                 style = BnTheme.type.headlineSerif,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,

@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -74,13 +75,14 @@ internal fun placeContextBar(
 
 /**
  * Places [content] next to [bounds] (root px) with [placeContextBar]; fills its parent. [bounds]
- * is asked for while placing, so content that moves is followed without composing or measuring.
+ * and [topInset] are asked for while placing, so content that moves is followed without composing or
+ * measuring.
  */
 @Composable
 internal fun ContextBarLayout(
     bounds: () -> Rect,
     modifier: Modifier = Modifier,
-    topInset: Dp = 0.dp,
+    topInset: () -> Dp = { 0.dp },
     bottomInset: Dp = 0.dp,
     gap: Dp = 16.dp,
     /** Above the content, where something may stick out of it (the knob that turns a selection). */
@@ -91,7 +93,6 @@ internal fun ContextBarLayout(
     val margin = with(density) { ChromeDefaults.CompactMargin.roundToPx() }
     val gapPx = with(density) { gap.roundToPx() }
     val gapAbovePx = with(density) { gapAbove.roundToPx() }
-    val top = with(density) { topInset.roundToPx() }
     val bottom = with(density) { bottomInset.roundToPx() }
     Layout(content, modifier.fillMaxSize()) { measurables, constraints ->
         val placeable = measurables.firstOrNull()?.measure(
@@ -107,7 +108,7 @@ internal fun ContextBarLayout(
                         container = IntSize(constraints.maxWidth, constraints.maxHeight),
                         margin = margin,
                         gap = gapPx,
-                        topInset = top,
+                        topInset = topInset().roundToPx(),
                         bottomInset = bottom,
                         gapAbove = gapAbovePx,
                     ),
@@ -181,7 +182,8 @@ internal fun SelectionBar(
                     SelectionBarMode.COLOR -> {
                         BnIconButton(R.drawable.ms_arrow_back, stringResource(R.string.action_back), { mode = SelectionBarMode.MAIN })
                         // on a phone the colours scroll beside the toggle
-                        Row(Modifier.weight(1f, fill = false).horizontalScroll(rememberScrollState())) {
+                        val scroll = rememberScrollState()
+                        Row(Modifier.weight(1f, fill = false).fadingEdges(scroll).horizontalScroll(scroll)) {
                             palette.forEach { color ->
                                 ColorSwatch(
                                     color = color,
@@ -252,7 +254,7 @@ private const val WidthStep = 1.25f
 internal fun CropBar(onCancel: () -> Unit, onApply: () -> Unit, modifier: Modifier = Modifier) {
     BnFloatingSurface(modifier) {
         Row(Modifier.padding(ChromeDefaults.PillPadding), verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = onCancel) { Text(stringResource(R.string.action_cancel)) }
+            TextButton(onClick = onCancel, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.action_cancel)) }
             Spacer(Modifier.width(4.dp))
             PrimaryButton(stringResource(R.string.editor_crop_apply), onApply)
         }

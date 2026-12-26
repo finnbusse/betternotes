@@ -165,6 +165,7 @@ class ChromeCoversTest {
         assertCovered("the toolbar at the top", tool = Tool.ERASER, anchor = ToolbarAnchor.TOP)
         assertCovered("the toolbar at the side", anchor = ToolbarAnchor.END)
         assertCovered("the folded toolbar") { toolbarCollapsed = true }
+        for (anchor in ToolbarAnchor.entries) assertCovered("a recording with the toolbar at $anchor", anchor = anchor, audio = AudioState.Recording("", "r", 0, 134_000, 0.6f))
         assertCovered("focus mode") { focusMode = true }
         for (dark in listOf(false, true)) assertCovered("focus mode with a recording", dark = dark, audio = AudioState.Recording("", "r", 0, 134_000, 0.6f)) { focusMode = true }
         assertCovered("the hint for the pen") { stylusHint = true }
@@ -204,10 +205,12 @@ class ChromeCoversTest {
 
     @Test
     fun aMessage() {
-        val state = SnackbarHostState()
-        assertCovered("a message", EditorFixture()) {
-            LaunchedEffect(state) { state.showSnackbar("Page deleted", "Undo", duration = SnackbarDuration.Indefinite) }
-            Box(Modifier.fillMaxSize().background(paper)) { BnSnackbarHost(state, Modifier.align(Alignment.BottomCenter)) }
+        for (dark in listOf(false, true)) {
+            val state = SnackbarHostState()
+            assertCovered("a message, dark: $dark", EditorFixture(), dark) {
+                LaunchedEffect(state) { state.showSnackbar("Page deleted", "Undo", duration = SnackbarDuration.Indefinite) }
+                Box(Modifier.fillMaxSize().background(paper)) { BnSnackbarHost(state, Modifier.align(Alignment.BottomCenter)) }
+            }
         }
     }
 

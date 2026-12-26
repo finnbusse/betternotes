@@ -32,7 +32,7 @@
     <string name="settings_haptics">Haptic feedback</string>
     <string name="settings_haptics_text">Light ticks when switching and snapping</string>
     <string name="settings_keep_on">Keep screen on</string>
-    <string name="settings_keep_on_text">The display stays awake while a document is open</string>
+    <string name="settings_keep_on_text">The display stays awake while a notebook is open</string>
     <string name="settings_paper">Default paper</string>
     <string name="settings_paper_default">Paper for new notebooks</string>
     <string name="settings_paper_portrait">Portrait</string>
@@ -67,7 +67,7 @@
     <string name="settings_backup_import">Restore backup</string>
     <string name="settings_backup_import_text">Replaces the current library with a backup</string>
     <string name="settings_backup_exporting">Creating backup</string>
-    <string name="settings_backup_exporting_text">All documents, recordings and settings are being packed. Please keep the app open.</string>
+    <string name="settings_backup_exporting_text">All notebooks, recordings and settings are being packed. Please keep the app open.</string>
     <string name="settings_backup_restoring">Restoring backup</string>
     <string name="settings_backup_restoring_text">The backup is checked first; your library is only replaced once everything is complete.</string>
     <string name="settings_backup_done_title">Backup saved</string>
@@ -83,7 +83,7 @@
     <string name="settings_backup_failed_title">Backup failed</string>
     <string name="settings_backup_failed_text">The file could not be written. Check the free storage at the chosen location.</string>
     <string name="settings_restore_confirm_title">Replace your library?</string>
-    <string name="settings_restore_confirm_text">The backup from %1$s with %2$s replaces everything that is in BetterNotes right now.</string>
+    <string name="settings_restore_confirm_text">The backup from %1$s %2$s replaces everything that is in BetterNotes right now.</string>
     <string name="settings_restore_confirm_action">Replace</string>
     <string name="settings_restore_done_title">Backup restored</string>
     <string name="settings_restore_done_text">BetterNotes restarts now so everything is loaded fresh.</string>
@@ -106,23 +106,21 @@
     <string name="settings_accent_text">Colours the main button, switches and the active tool</string>
     <string name="settings_accent_dynamic_text">Taken from your wallpaper while dynamic colour is on</string>
     <string name="settings_auto_backup">Automatic backup</string>
-    <string name="settings_auto_backup_off">Once a day into a folder you choose; the newest three are kept</string>
     <string name="settings_auto_backup_running">Backing up…</string>
-    <string name="settings_auto_backup_folder_gone">The folder is no longer available – choose it again</string>
-    <string name="settings_auto_backup_failed">The attempt on %s failed – it will be tried again</string>
+    <string name="settings_auto_backup_folder_gone">The folder is no longer available. Choose it again.</string>
+    <string name="settings_auto_backup_failed">The attempt on %s failed and is tried again</string>
     <string name="settings_auto_backup_last">Last backup: %s</string>
     <string name="settings_auto_backup_incomplete">Last backup: %1$s. Parts of %2$s could not be read.</string>
     <string name="settings_auto_backup_pending">First backup when you next leave the app</string>
     <string name="settings_auto_backup_folder">Backup folder</string>
     <string name="settings_auto_backup_folder_none">No folder chosen</string>
     <!-- Backup destinations (1.2) -->
-    <string name="settings_folder_backup">Automatically to a folder</string>
+    <string name="settings_folder_backup">Backup to a folder</string>
     <string name="settings_folder_backup_text">Once a day, when the library changed, a complete backup is saved into a folder you choose. The newest three are kept.</string>
-    <string name="settings_server_backup">Automatically to a server</string>
+    <string name="settings_server_backup">Backup to a server</string>
     <string name="settings_server_backup_text">Saves changed notebooks to your school server (IServ) or another WebDAV server such as Nextcloud. Only what changed is uploaded, and the version before stays on the server.</string>
     <string name="settings_backup_off">Off</string>
-    <string name="settings_server_off">Off – for example to IServ or Nextcloud</string>
-    <string name="settings_server_running">Backing up… %d %%</string>
+    <string name="settings_server_running">Backing up… %d\u00A0%%</string>
     <string name="settings_server_running_plain">Backing up…</string>
     <string name="settings_server_last">Last backup: %s</string>
     <string name="settings_server_pending">First backup when you next leave the app</string>
@@ -139,20 +137,21 @@
     <string name="settings_server_problem_password">Enter your password again</string>
     <string name="settings_server_problem_wrong_password">The user name or password is wrong</string>
     <string name="settings_server_problem_address">The server address was not found</string>
-    <string name="settings_server_problem_connection">No connection to the server – it will be tried again</string>
+    <string name="settings_server_problem_connection">No connection to the server</string>
+    <string name="settings_server_again">%s. It will be tried again.</string>
     <string name="settings_server_problem_certificate">The server\'s certificate is not trusted</string>
     <string name="settings_server_problem_insecure">Only encrypted addresses (https://) are allowed</string>
     <string name="settings_server_problem_webdav">There is no WebDAV access at this address</string>
     <string name="settings_server_problem_permission">You are not allowed to write into this folder</string>
     <string name="settings_server_problem_quota">Your storage on the server is full</string>
-    <string name="settings_server_problem_locked">The folder is locked on the server – it will be tried again</string>
-    <string name="settings_server_problem_other_device">Another device backs up into this folder. Nothing was overwritten. If this device continues, the other device’s notebooks stay on the server. Where a notebook differs, the newer version counts and the other one is kept for 30 days.</string>
+    <string name="settings_server_problem_locked">The folder is locked on the server</string>
+    <string name="settings_server_problem_other_device">Another device backs up into this folder. Nothing was overwritten. If this device continues, the other device’s notebooks stay on the server. Where a notebook differs, the newer version counts and the other one is kept for 30\u00A0days.</string>
     <string name="settings_server_problem_empty">Your library is empty, so the backup on the server was left as it is</string>
     <string name="settings_server_problem_index_lost">The list of notebooks on the server is missing or unreadable, so nothing there was changed. It can be rebuilt from the notebooks in the folder; none of them is deleted.</string>
     <string name="settings_server_rebuild_index">Rebuild the list</string>
     <plurals name="settings_server_missing">
-        <item quantity="one">%d notebook on the server is missing here. Everything else is backed up. If you deleted it, confirm that: it stays restorable for 30 days.</item>
-        <item quantity="other">%d notebooks on the server are missing here. Everything else is backed up. If you deleted them, confirm that: they stay restorable for 30 days.</item>
+        <item quantity="one">%d notebook on the server is missing here. Everything else is backed up. If you deleted it, confirm that: it stays restorable for 30\u00A0days.</item>
+        <item quantity="other">%d notebooks on the server are missing here. Everything else is backed up. If you deleted them, confirm that: they stay restorable for 30\u00A0days.</item>
     </plurals>
     <string name="settings_server_confirm_missing">Confirm deletion</string>
     <string name="settings_server_waiting">Not everything in %s is backed up yet. It will be tried again.</string>
@@ -165,7 +164,7 @@
     <string name="settings_server_problem_storage">The library could not be read, or this device\'s storage is full</string>
     <string name="settings_server_problem_no_backup">There is no backup in this folder yet</string>
     <string name="settings_server_problem_damaged">The backup on the server is incomplete or from a newer app version</string>
-    <string name="settings_server_problem_server">The server reported an error – it will be tried again</string>
+    <string name="settings_server_problem_server">The server reported an error</string>
 
     <string name="settings_server_kind_iserv">IServ</string>
     <string name="settings_server_kind_webdav">WebDAV</string>
@@ -203,6 +202,6 @@
     <string name="settings_server_copy_kept">Another version</string>
     <string name="settings_server_copy_text">The notebook is added to your library as a copy; nothing is replaced.</string>
     <string name="settings_server_copy_done">“%s” was added to your library</string>
-    <string name="settings_server_copy_failed">The notebook could not be restored</string>
+    <string name="settings_server_copy_failed">The notebook could not be restored. %s</string>
     <string name="settings_server_restore_failed">Nothing was changed. %s</string>
 </resources>

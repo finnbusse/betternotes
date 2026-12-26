@@ -26,7 +26,6 @@
     <string name="audio_speed">Playback speed</string>
     <string name="audio_close_player">Close player</string>
     <string name="audio_position">Playback position</string>
-    <string name="audio_time_of_total">%1$s / %2$s</string>
     <string name="audio_level">Input level</string>
 
     <!-- Recordings sheet -->
@@ -38,7 +37,7 @@
     <string name="audio_rename_title">Rename recording</string>
     <string name="audio_title_label">Title</string>
     <string name="audio_delete_title">Delete recording?</string>
-    <string name="audio_delete_message">“%1$s” stays in the trash for 30 days. Your handwriting stays as it is.</string>
+    <string name="audio_delete_message">“%1$s” stays in the trash for 30\u00A0days. Your handwriting stays as it is.</string>
     <string name="audio_share_chooser">Share recording</string>
     <string name="audio_start_failed">The recording couldn’t be started.</string>
 

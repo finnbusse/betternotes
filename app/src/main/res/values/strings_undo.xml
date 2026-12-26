@@ -12,7 +12,7 @@
 
     <!-- Earlier versions of a page -->
     <string name="undo_states">Earlier versions</string>
-    <string name="undo_states_text">This is how the page looked before. Earlier versions stay for up to 30 days.</string>
+    <string name="undo_states_text">This is how the page looked before. Earlier versions stay for up to 30\u00A0days.</string>
     <string name="undo_states_none_title">No earlier versions</string>
     <string name="undo_states_none_text">When you go on writing, BetterNotes remembers how the page looked before.</string>
     <string name="undo_state_today">Today, %1$s</string>

@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="search_hint">Search titles, text and handwriting</string>
+    <string name="search_hint_short">Titles, text, handwriting</string>
     <string name="search_clear">Clear search</string>
     <string name="search_idle_title">Find anything</string>
     <string name="search_idle_text">Search covers titles, typed text, your handwriting and the text inside PDFs.</string>
@@ -15,7 +16,7 @@
     <string name="search_kind_handwriting">Handwriting</string>
     <string name="search_kind_pdf">PDF</string>
     <string name="search_hit_label">%1$s · page %2$d</string>
-    <string name="search_model_title">Make handwriting searchable</string>
+    <string name="search_model_title">Search handwriting</string>
     <string name="search_model_text">Load the recognition model (about 20 MB) once. It then works on this device, offline.</string>
     <string name="search_model_downloading">Loading the recognition model …</string>
     <string name="search_model_failed">The model could not be loaded. Check your connection.</string>

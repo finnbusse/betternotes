@@ -1,0 +1,104 @@
+# What the walks through the app find and what is known: the rule, for REACH the dp that are asked for
+# (44, on the phone 48), and the thing; # stands for every number and every colour. Whoever repairs
+# something takes its line out, and the walks see to it that it stays repaired.
+REACH 44 Arrow
+REACH 44 Collapse toolbar (drag to move)
+REACH 44 Colour #
+REACH 44 Dot
+REACH 44 Ellipse
+REACH 44 Farbe #
+REACH 44 Formen
+REACH 44 Lasso
+REACH 44 Line
+REACH 44 Linie
+REACH 44 Manage tags
+REACH 44 Neuer Ordner
+REACH 44 New folder
+REACH 44 Nur Stelle
+REACH 44 Only here
+REACH 44 Page text
+REACH 44 Pfeil
+REACH 44 Punkt
+REACH 44 Radierer
+REACH 44 Rechteck
+REACH 44 Rectangle
+REACH 44 Seitentext
+REACH 44 Strichstärke #,# pt
+REACH 44 Stroke width #.# pt
+REACH 44 Tags verwalten
+REACH 44 Text
+REACH 44 Textmarker
+REACH 44 Werkzeugleiste einklappen (ziehen zum Verschieben)
+REACH 48 Anpinnen
+REACH 48 Aufnahme beenden
+REACH 48 Ausrichtung
+REACH 48 Ausschneiden
+REACH 48 Auswählen
+REACH 48 Automatisch
+REACH 48 Dreieck
+REACH 48 Duplizieren
+REACH 48 Durchgestrichen
+REACH 48 Dünner
+REACH 48 Ellipse
+REACH 48 Farbe
+REACH 48 Farbe #
+REACH 48 Fett
+REACH 48 Formen
+REACH 48 Freihand
+REACH 48 Ganzer Strich
+REACH 48 In anderes Heft kopieren …
+REACH 48 In anderes Heft verschieben …
+REACH 48 In den Papierkorb
+REACH 48 Indigo
+REACH 48 Inhalt
+REACH 48 Kopieren
+REACH 48 Kursiv
+REACH 48 Laserpointer
+REACH 48 Lasso
+REACH 48 Lesezeichen
+REACH 48 Lesezeichen setzen
+REACH 48 Linie
+REACH 48 Liste
+REACH 48 Löschen
+REACH 48 Markieren
+REACH 48 Mehr
+REACH 48 Neue Aufnahme
+REACH 48 Neuer Ordner
+REACH 48 Nicht mehr anpinnen
+REACH 48 Notizzettel
+REACH 48 Nur Stelle
+REACH 48 Nur Textmarker
+REACH 48 Ozean
+REACH 48 Papier ändern
+REACH 48 Pfeil
+REACH 48 Pflaume
+REACH 48 Punkt
+REACH 48 Radierer
+REACH 48 Rechteck
+REACH 48 Rückgängig
+REACH 48 Schließen
+REACH 48 Schrift
+REACH 48 Seite hinzufügen
+REACH 48 Seitentext
+REACH 48 Spur
+REACH 48 Stift
+REACH 48 Strichstärke
+REACH 48 Strichstärke #,# pt
+REACH 48 Tags verwalten
+REACH 48 Teilen
+REACH 48 Text
+REACH 48 Textfarbe
+REACH 48 Textfeld
+REACH 48 Textmarker
+REACH 48 Tinte
+REACH 48 Ton
+REACH 48 Unterordner anzeigen
+REACH 48 Unterordner ausblenden
+REACH 48 Unterstrichen
+REACH 48 Verschieben
+REACH 48 Wald
+REACH 48 Werkzeugleiste einklappen (ziehen zum Verschieben)
+REACH 48 Zettelfarbe
+REACH 48 Ziehpunkt
+REACH 48 Zurück
+REACH 48 Zuschneiden

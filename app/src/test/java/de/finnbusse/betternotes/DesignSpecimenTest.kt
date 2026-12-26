@@ -107,7 +107,7 @@ private fun Specimen() {
                         Button(onClick = {}, shapes = ButtonDefaults.shapes()) {
                             BnIcon(R.drawable.ms_add, null, Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text("Neues Notizheft")
+                            Text("Neues Heft")
                         }
                         FilledTonalButton(onClick = {}, shapes = ButtonDefaults.shapes()) { Text("Whiteboard") }
                         FilledTonalButton(onClick = {}, shapes = ButtonDefaults.shapes()) { Text("PDF importieren") }
@@ -124,7 +124,7 @@ private fun Specimen() {
                     Spacer(Modifier.height(20.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         BnChip("Alle", selected = true, onClick = {})
-                        BnChip("Notizhefte", selected = false, onClick = {})
+                        BnChip("Hefte", selected = false, onClick = {})
                         BnChip("Whiteboards", selected = false, onClick = {})
                         BnChip("PDFs", selected = false, onClick = {})
                     }

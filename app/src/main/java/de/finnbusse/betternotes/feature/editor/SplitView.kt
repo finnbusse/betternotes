@@ -195,7 +195,7 @@ internal fun SplitPanes(
         val axis = scene.axis
         if (axis != null && scene.places.size > 1) {
             val stay = SplitSide.entries.filter { side -> scene.places.any { !it.leaves && it.side == side && it.paper != null } }
-            SplitDivider(desk, axis, fraction, stay, isInUse = scene.isDecided, onSettle, onSwap, handle, stylus)
+            SplitDivider(desk, axis, fraction, stay, isInUse = scene.isDecided, onSettle, onSwap, handle, stylus, padding)
         }
     }
 }
@@ -329,6 +329,7 @@ private fun SplitDivider(
     onSwap: () -> Unit,
     handle: SplitHandle,
     stylus: StylusPresence,
+    padding: PaddingValues,
 ) {
     val stacked = axis == Orientation.Vertical
     val rtl = !stacked && LocalLayoutDirection.current == LayoutDirection.Rtl
@@ -424,7 +425,7 @@ private fun SplitDivider(
     }
     Box(
         Modifier
-            .atDivider(desk, axis)
+            .atDivider(desk, axis, padding)
             .then(if (stacked) Modifier.size(Divider.GrabAcross, Divider.Grab) else Modifier.size(Divider.Grab, Divider.GrabAcross))
             .then(
                 if (!isInUse) {
@@ -477,13 +478,18 @@ private val OpeningKeys = setOf(Key.Enter, Key.NumPadEnter, Key.Spacebar, Key.Di
 /** Whether a contact has the divider already. */
 private class Taken(var isTaken: Boolean = false)
 
-/** In the middle of the gap, wherever that is, over both halves; read while laying out. */
-private fun Modifier.atDivider(desk: SplitDesk, axis: Orientation): Modifier = zIndex(2f).layout { measurable, constraints ->
+/**
+ * In the middle of the gap, wherever that is, over both halves; between halves that lie one above the
+ * other in the middle of what [padding] leaves of them, as their pages are. Read while laying out.
+ */
+private fun Modifier.atDivider(desk: SplitDesk, axis: Orientation, padding: PaddingValues? = null): Modifier = zIndex(2f).layout { measurable, constraints ->
     val placeable = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
     layout(constraints.maxWidth, constraints.maxHeight) {
         val centre = desk.centre
         if (axis == Orientation.Vertical) {
-            placeable.place((constraints.maxWidth - placeable.width) / 2, (centre - placeable.height / 2f).roundToInt())
+            val left = padding?.calculateLeftPadding(layoutDirection)?.roundToPx() ?: 0
+            val right = padding?.calculateRightPadding(layoutDirection)?.roundToPx() ?: 0
+            placeable.place((constraints.maxWidth + left - right - placeable.width) / 2, (centre - placeable.height / 2f).roundToInt())
         } else {
             val x = if (layoutDirection == LayoutDirection.Rtl) constraints.maxWidth - centre else centre
             placeable.place((x - placeable.width / 2f).roundToInt(), (constraints.maxHeight - placeable.height) / 2)

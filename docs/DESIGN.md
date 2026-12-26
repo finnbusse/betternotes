@@ -40,7 +40,7 @@ user-chosen accent. Build every screen from **four surface levels** (`BnTheme`):
 - **`primary` (the ink colour) is reserved** for: the single main action of a screen (filled
   `Button`, FAB), the active tool / selected chip / selected toggle, switches and sliders.
   Nothing else. A choice between equal options (theme, pen feel, template) is neutral like every
-  other selection (`ChromeDefaults.wellSelectedColor`).
+  other selection (`BnTheme.chosen`; `BnChip(neutral = true)`).
 - **Never** use `primaryContainer`, `secondaryContainer` or `tertiaryContainer` as the background
   of rows, cards, sheets or large areas. Selection is neutral (`cardSelected` + filled icon +
   emphasized label). No tinted icon circles, no pastel fills.
@@ -50,7 +50,7 @@ user-chosen accent. Build every screen from **four surface levels** (`BnTheme`):
   unsaved marker. `error` only for destructive confirmation.
 - User-chosen colours (folders, tags, covers) come from `BnPalette.tone(index)`; show them as
   small marks (a 10dp dot, a 4dp spine, the folder icon tint) – not as big coloured cards.
-- Ink and paper colours inside documents are data, not UI. Colour swatches always carry a 1dp
+- Ink and paper colours inside notebooks are data, not UI. Colour swatches always carry a 1dp
   ring (`outlineVariant`) so dark inks read on dark chrome and light inks on light chrome.
 - Never hard-code a UI colour. Check light **and** dark.
 
@@ -62,13 +62,26 @@ user-chosen accent. Build every screen from **four surface levels** (`BnTheme`):
   in `onSurfaceVariant`; buttons/chips/nav `labelLarge`.
 - The serif (Newsreader, `BnTheme.type`) appears **at most once per view**: `heroSerif` for the
   greeting and big empty states, `headlineSerif` for sheet/dialog headlines, `titleSerif` for the
-  wordmark and document titles on covers.
+  wordmark and the titles of notebooks on covers. In one row with icons it is moved down a little
+  (`serifCentred`): the middle of its capitals is the middle of the icons.
+- Larger letters and longer languages keep whole words: a popover grows with the letters, by a third at
+  most (`withLetters`), and the label of a tile takes a second line (`TileRow`). A short text that needs
+  two lines breaks into two of about one length (`LineBreak.Heading`; `headlineSerif` brings it). A
+  greeting does not: it breaks before the name.
+- **A time never pushes anything around.** A clock that runs has the room of the widest time it can show
+  (`TimeSlot`), and no time is ever cut.
 - Mathematics is set in the same serif wherever it stands: line, key, chip, pill (`SetFormula`). Letters
   are italic, digits, brackets and names of functions upright. That does not count as the one serif line
   of a view. Words around it stay Google Sans Flex.
 - From five digits on a number stands in groups of three (`SetFormula`). The space is drawn, never typed.
 - Numbers that matter (page counter, timers, zoom): `BnTheme.type.numeral`.
 - At most three text styles per card. Sentence case. German addresses the user with "du".
+- **One word for one thing.** A notebook is "Heft" in German and "notebook" in English wherever the app
+  speaks of one: on buttons, in questions and messages, and for what a folder holds ("3 Hefte"). There is
+  no "Dokument" and no "Notizheft" beside it. "Whiteboard" stands where only a whiteboard is meant, "PDF"
+  for a file that comes in or goes out. What other apps and Android call their things stays as they say
+  it, and so do names that are stored or read elsewhere (`documents`, `notebook.json`,
+  `Documents/BetterNotes`).
 - What says that something is wrong is read to its end: in two lines where one has no room, then smaller,
   and a chip that is of no help beside it gives way. It never fades.
 - What goes on beyond an edge fades there over 16dp. Lines in a list with few places roll by whole lines,
@@ -110,10 +123,16 @@ Rules:
 - Menus are `LibraryPopover` / `PopoverMenu` with `BnListGroup`s. What is needed in a lesson stands
   on the first level; rare things sit behind one row. Deleting comes last and in `error`; what
   cannot be taken back asks first. What can never work on this device is left out, not greyed out.
-- Sheets start with `SheetHeader` or `LibrarySheet`; their content begins under the title, at 24dp.
-  A level inside a sheet has its back arrow in the header (`onBack`) and a `BackHandler`. Title and
-  actions fit at 360dp in German, else the actions are icon buttons.
-- The button that ends or confirms something never lies in a row that scrolls.
+- Sheets start with `SheetHeader` or `LibrarySheet`; their content begins under the title, at 24dp. Title
+  and content stand at the same height in both.
+  A level inside a sheet has its back arrow in the header (`onBack`) and a `BackHandler`, and no
+  "Fertig": it is a page of the same sheet (`StepContent`), never a second sheet on top. Back from it
+  the page before stands where it was scrolled to. The arrow is level with the capitals of the first
+  line of the title. Title and actions fit at 360dp in German, else the actions are icon buttons.
+- However much is in it, a sheet ends 8dp below the status bar; what goes on further down fades out
+  over 24dp (`sheetScroll`), and nothing fades where nothing follows.
+- The button that ends or confirms something never lies in a row that scrolls. A text button under a
+  text stands with its icon or words on the edge of that text, not with the room around them (`ActionBelow`).
 - `widthIn(max = …)` has no effect after `fillMax…`: `wrapContentWidth`, then `widthIn`, then
   `fillMaxWidth`.
 - The same task has the same component everywhere, and nothing looks like a button or a switch that
@@ -121,8 +140,34 @@ Rules:
 - Cards: `BnTheme.card`, radius 20dp, 10–12dp inner padding, no border, no shadow. Thumbnails
   inside: radius 12dp (10dp on the cards of the page overview, see there), the page's own paper colour,
   1dp soft shadow.
-- Floating chrome: `BnFloatingSurface` only (white/charcoal, hairline edge, soft wide shadow).
-- Empty states: `EmptyState` (icon, serif headline, one sentence, one action).
+- Floating chrome: `BnFloatingSurface` only (white/charcoal, hairline edge, soft wide shadow). The
+  menus of the library have the same hairline. The shadow is our own (`floatingShadow`): the same on
+  every side and wherever in the window a bar lies, light enough for white paper in the dark theme. It
+  is seen for 40dp (`FloatingShadowReach`); by so much the layer of a surface that fades is larger than
+  the surface (`floatingLayer`), else the shadow would end in an edge.
+- What cannot be used at the moment but keeps its place is seen with 38% (`DisabledAlpha`).
+- Buttons are 40dp high in every sheet, and a text button has a shape of its own when it is pressed
+  (`ButtonDefaults.shapes()`), like all the others.
+- A short message (`BnSnackbarHost`) looks the same wherever it appears. In the dark it is a floating
+  surface like the bars of the editor: same colour, hairline and shadow, the words in `onSurface`, its
+  action in `primary`, both with a contrast of at least 4.5 : 1. In the light it is dark. A message is
+  read in passing and never the brightest thing on the screen.
+- Empty states: `EmptyState` (icon, serif headline, one sentence, one action), in a pane as
+  `PaneEmptyState`: always in the middle, a little above the centre, whatever stands over it.
+- In a group where one row has an icon the others keep its place free (`keepsIconPlace`), so that all
+  words begin at one edge. What is chosen from a list has its tick at the end.
+- A row with a switch is the switch as a whole: one thing to touch, with one name and one state.
+- Colours to choose from are `ColorSwatch`es, in the library (`Swatch`, 24dp in 44dp), for pens (28dp)
+  and for paper (30dp, `PaperColorRow`): the chosen one with a ring of 2dp in `outline`. The first dot,
+  not the room around it, stands under its label (`swatchInset`). Paper has names a screen reader can
+  say, ink has its number.
+- **Sharing is one sheet** (`ExportSheet`), wherever it is asked for. From the library, where no page is
+  open, it says the name of the notebook instead of asking for pages. The work says how far it is and can
+  be stopped; what goes wrong is said there, with its reason.
+- A short list closes its gap when a row goes (`ShortListGroup`); a lazy one uses `moving()`.
+- A number and its unit stay on one line, with a no-break space between them (`dataSize`).
+- A question names the thing it is about ("„Biologie LK“ endgültig löschen?"), says only what applies
+  to it, and its button says what happens. "Abbrechen" and "Zurück" never change anything.
 - Loading: nothing for the first 300ms, then `LoadingIndicator`; long tasks get a wavy progress
   indicator with a plain-language label.
 
@@ -206,16 +251,25 @@ Pressed states morph their shape (comes with the `shapes` parameters of the Mate
 - Window gutter 16dp (8dp compact); pane content padding 32dp horizontal / 28dp top (16dp
   compact); gaps between cards 12dp, between sections 20–24dp. Everything on a 4dp grid.
 - Grids are adaptive (`GridCells.Adaptive`), never fixed counts. Text-only content ≤ 720dp wide.
+- Under a header 8dp stay free: what is scrolled away ends there, not at the buttons.
+- What scrolls sideways (a path, filters, tabs) fades out where it goes on (`fadingEdges`).
 - Whitespace is a feature: when in doubt, remove an element rather than shrink the gaps.
 
 ## Library
 
 - The header has the title at the start and round `HeaderButton`s: navigation (medium and compact),
   search, options (⋮). Sorting, filters and the view live in the options menu, not in the header.
+  Search and options stay in their place while the list is scrolled, in Start as in the notes. The
+  greeting is the first line of the list of Start: it goes with it, and nothing takes its place.
 - Folders lie among the notebooks: the same cell, the same place for name and line below, a folder
   made of paper instead of a cover, with the first notebooks looking out. Folders come first.
 - A long press lifts a notebook or a folder; it can be dropped on a folder, on a step of the path or
   on "Notizen" to go one level up. The target grows, whatever cannot take it stays still.
+- While notebooks are chosen the folders step back: a tap on one neither opens it nor ends the choice,
+  but what is held over it goes in. The mark of a chosen notebook is in the ink of its paper
+  (`PageMark`): seen on white as on black.
+- Folders and tags stand in the order of the user's language everywhere, 2 before 10
+  (`rememberNameOrder`).
 - Pinned notebooks come first where they are anyway ("Weiterarbeiten", their folder) and carry the
   pin. There is no section of their own.
 - One "Importieren" for every file: the app finds out by the content what it is.
@@ -233,24 +287,44 @@ Pressed states morph their shape (comes with the `shapes` parameters of the Mate
   docks to bottom/top (horizontal) or the sides (vertical), collapsible.
 - Top-left pill: back + title + tabs. Top-right pill: undo/redo + overflow. Bottom corner pill:
   page indicator / zoom. Separate small `BnFloatingSurface`s – never a full-width app bar.
-- Selection shows a contextual pill right above/below the selection bounds.
+- Selection shows a contextual pill right above/below the selection bounds. A bar that does not fit
+  fades out where it goes on, on both sides.
+- **The open tab is always in sight**, whatever makes the strip narrower, and a tab that is in sight does
+  not move when it is tapped. In a narrow window the only name has all the room there is, and
+  where it could not be read beside its cross, the notebook is closed by the menu.
 - When the pen touches down, secondary chrome dims; it returns on pen-up without jumping.
 - **Tools never move under the pen.** Where the toolbar lies and how big it is depends on the window
-  only, never on the tool in use.
+  only, never on the tool in use: the tool that is tapped stays under the finger, and the settings of
+  another one take the place of the old ones.
 - A popover shows only what the strip beside it does not. A tap that closes a popover, a selection or
   a text box does nothing else; the pen writes at once.
-- Everything that lies over the page keeps its distance by one shared value (`topReserved`).
+- **What comes finds its own place; the toolbar and the page do not move for it, not by a pixel.** The
+  bar of a recording lies 8dp under a toolbar at the top, in its middle, and under the first row when the
+  toolbar is elsewhere (`RecordingPlace`). It leaves the toolbar its whole room: folded, or with a tool
+  that has no settings, the bar stays where it is. Only in a narrow window, where a toolbar at the side
+  reaches up to it, it steps aside. The search, running work, the page number and the pill at a
+  selection make room for the bar.
+- Beside a toolbar at the side a popover is as wide as the room that is left: it never lies on the tools.
+- What stands at the lower edge (page number, notices) stays 8dp from the edges of a narrow window
+  and makes room for the hits of a search above the keyboard.
 - The page panel opens as a strip and grows to a grid on demand. The strip has the title above its
   tools; the grid has room for both in one row, so its pages begin a row higher. While it grows, the
   title and the switch stand still and the tools come out from behind the title. Where the window is too
   narrow for that, the grid has its tools below the title too, and nothing but the pages changes. The
   buttons of the panel stand on the line of the pill beside it and are as neutral when they are on.
+- **The page panel is as it was left**, in the next notebook and also after the app was ended
+  (`AppSettings.pagePanelOpen`, one value for all notebooks). It is there with the first frame of the
+  notebook: nothing slides in and the page does not move. A window without room for it starts with the
+  sheet closed and says nothing about the panel. Back closes it too, but may only be the first step out
+  of the notebook, so that counts once one has stayed for two seconds. A folded toolbar unfolds.
 - **The overview of the pages is one thing** in the strip, in the grid and in the sheet of a phone.
   While pages are chosen, the number stands where the title stood, the tools stay where they are (only
   the one that ends it can be used), and what can be done with the pages floats in one pill at the lower
   edge: all of it at once from an 11 inch tablet on, only what does not fit waits behind "more". Nothing
   in the pill changes its place; what these pages cannot do is grey. The end of the list, a page that is
   held and messages rise above it.
+- A whiteboard is one page without an end: its panel shows it and offers nothing else, no choosing, no
+  adding, no grid.
 - **Only what is seen is chosen.** A page that goes away or out of sight leaves the selection, and with
   the last one the selection ends.
 - **A page card has the same border of 10dp on all sides**, and the corners of the picture are those
@@ -265,9 +339,13 @@ Pressed states morph their shape (comes with the `shapes` parameters of the Mate
   button and leads to the share menu without a step in between.
 - Black paper on the dark backdrop has a hairline edge (`CanvasColors.pageEdge`); there a shadow
   shows nothing.
-- What lies on the paper (glass, handles, dashed lines) follows the paper, what floats above it (pill,
-  keyboard, grip) follows the theme. On white paper in the dark theme the set square is printed in ink
+- What lies on the paper (frame, handles, lasso, cursor, glass, dashed lines) follows the paper
+  (`CanvasColors.inkOn`, `handleOn`), what floats above it (pill, keyboard, grip) follows the theme. On white paper in the dark theme the set square is printed in ink
   and the pill on it is dark.
+- A sheet or a dialog that shows a list or groups keeps its height while one types or changes the group
+  (the choice of a notebook, the stickers): nothing jumps under the finger.
+- A notebook opens where it was left, to the pixel, also when the page panel was opened or closed in
+  another one meanwhile: what is kept is the middle of what is seen.
 - One measure is said at a time, in the measure pill, and never below the hand.
 - What comes onto the paper with a tap lies where nothing is: beside ink, images and whatever else lies
   there. A graph becomes smaller, or takes the page to a free place further down, before it covers
@@ -306,7 +384,9 @@ Two sheets of paper on one desk, not two windows.
 - **The menu of the handle** has the three things one does to two sheets, as they lie: only the left one,
   the other way round, only the right one. What cannot be done is not there: a half that asks for a
   notebook is not shown alone. A tap opens the menu, a second one straight after makes both halves the
-  same size and leaves no menu behind. Enter opens it, too.
+  same size and leaves no menu behind. Enter opens it, too. One above the other the menu opens below the
+  handle, clear of the bar of the upper half, and the handle stands in the middle of the pages, not of the
+  window with the panel.
 - **The active half** is the one whose name is filled in the capsule of the tab strip; its page number is
   the stronger one of the two. Around the sheet itself there is nothing.
 - **The chrome exists once** and acts on the active half. Only the page number is there twice, each at the

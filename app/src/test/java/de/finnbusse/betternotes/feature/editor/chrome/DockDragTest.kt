@@ -13,7 +13,6 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.core.model.Tool
 import de.finnbusse.betternotes.core.model.ToolbarAnchor
-import de.finnbusse.betternotes.feature.audio.AudioState
 import de.finnbusse.betternotes.testing.Devices
 import kotlin.math.abs
 import org.junit.Assert.assertEquals
@@ -126,8 +125,10 @@ class DockDragTest : EditorMotionBase() {
         assertEquals(ToolbarAnchor.END, dock.dragAnchor)
         val picture = picture()
         val x = 1280 - 16 - 28
-        val top = (96 until 380).first { picture[x, it] != picture[x, 95] }
-        val bottom = (710 downTo 460).first { picture[x, it] != picture[x, 95] }
+        // The shadow of the bar above changes from one pixel to the next by a shade at most, the edge of the capsule by more.
+        fun isEdge(y: Int, before: Int) = listOf(16, 8, 0).any { abs((picture[x, y] shr it and 0xFF) - (picture[x, before] shr it and 0xFF)) > 2 }
+        val top = (96 until 380).first { isEdge(it, it - 1) }
+        val bottom = (710 downTo 460).first { isEdge(it, it + 1) }
         letGo()
         assertTrue("it flies from where it was let go", placeOf(folded).center.y > 360f)
         val tops = (1..90).map {
@@ -324,6 +325,26 @@ class DockDragTest : EditorMotionBase() {
         assertEquals(size, placeOf(R.string.editor_tool_eraser).width, 0.1f)
     }
 
+    /** The settings of the pen are a little longer than the room that is kept for the longest ones: nobody sees that. */
+    @Test
+    @Config(qualifiers = "de-w1707dp-h971dp-land-hdpi")
+    fun theToolsStandStillWhateverToolIsInTheHand() {
+        show(ToolbarAnchor.TOP)
+        for (anchor in ToolbarAnchor.entries) {
+            dock.anchor = anchor
+            controller.selectTool(Tool.PEN)
+            settle()
+            val place = placeOf(R.string.editor_tool_pen).topLeft
+            for (tool in Tool.entries) {
+                controller.selectTool(tool)
+                repeat(12) {
+                    frame()
+                    assertTrue("$anchor, $tool, frame $it", (placeOf(R.string.editor_tool_pen).topLeft - place).getDistance() < 0.5f)
+                }
+            }
+        }
+    }
+
     /** Folded by a tap and back it has its middle where it had it all the time. */
     private fun staysInTheMiddle() {
         show()
@@ -364,21 +385,33 @@ class DockDragTest : EditorMotionBase() {
         assertTrue(shown(R.string.editor_insert))
     }
 
-    /** A recording that begins pushes the toolbar at the top down softly, like everything there. */
+    /** The bar of a recording makes room for the toolbar as soon as that is held over the top, and stays under it there. */
     @Test
-    fun atTheTopItGlidesOutOfTheWayOfTheRecording() {
-        show(anchor = ToolbarAnchor.TOP)
-        val home = chrome.dockBounds.top
+    fun heldOverTheTopTheRecordingMakesRoom() {
+        show()
         audio(recording())
-        val tops = (1..60).map {
-            frame()
-            chrome.dockBounds.top
-        }
-        val steps = (listOf(home) + tops).zipWithNext { a, b -> b - a }
-        assertTrue("$home, $tops", tops.last() > home + 50f && steps.max() < (tops.last() - home) / 2)
-        audio(AudioState.Idle)
+        settle()
+        fun bar() = placeOf(R.string.audio_stop_recording).center.y - 32f
+        val high = bar()
+        take()
+        moveTo(Offset(640f, 60f), steps = 20)
+        assertEquals(ToolbarAnchor.TOP, dock.dragAnchor)
         frame(60)
-        assertEquals(home, chrome.dockBounds.top)
+        assertEquals("under the place it would have", high + 64f, bar(), 0.5f)
+        moveTo(Offset(640f, 700f), steps = 20)
+        frame(60)
+        assertEquals("it is back", high, bar(), 0.5f)
+        moveTo(Offset(640f, 60f), steps = 20)
+        letGo()
+        frame(60)
+        assertEquals("under the toolbar", chrome.dockBounds.bottom + 8f, bar(), 0.5f)
+        take()
+        moveTo(Offset(640f, 700f), steps = 20)
+        frame(60)
+        assertEquals("until that has another edge", high + 64f, bar(), 0.5f)
+        letGo()
+        frame(60)
+        assertEquals(high, bar(), 0.5f)
     }
 
     @Test

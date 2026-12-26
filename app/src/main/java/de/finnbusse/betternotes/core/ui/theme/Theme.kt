@@ -15,6 +15,7 @@ import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import com.materialkolor.PaletteStyle
@@ -25,6 +26,7 @@ import com.materialkolor.ktx.toColor
 import com.materialkolor.ktx.toHct
 import de.finnbusse.betternotes.core.model.AccentColor
 import de.finnbusse.betternotes.core.model.AppSettings
+import de.finnbusse.betternotes.core.model.PaperColors
 import de.finnbusse.betternotes.core.model.ThemeMode
 
 /** True when the app currently renders its dark scheme. */
@@ -178,6 +180,14 @@ object BnTheme {
     val backdrop: Color
         @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.background
 
+    /**
+     * Ink of a mark that lies on [paper] (a chosen page, the frame of a selection): dark on light paper
+     * and light on dark paper, whatever the theme.
+     */
+    @Composable @ReadOnlyComposable
+    fun paperInk(paper: Int): Color =
+        if (PaperColors.isDark(paper) == LocalIsDark.current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.inversePrimary
+
     /** Large rounded content panes sitting on [backdrop]. */
     val pane: Color
         @Composable @ReadOnlyComposable get() =
@@ -192,6 +202,18 @@ object BnTheme {
     val cardSelected: Color
         @Composable @ReadOnlyComposable get() =
             if (LocalIsDark.current) MaterialTheme.colorScheme.surfaceBright else MaterialTheme.colorScheme.surfaceContainerHighest
+
+    /**
+     * The chosen one of several equal options (neutral, never tinted). In the dark the step from
+     * [card] has to be bigger than in the light to read as "chosen".
+     */
+    val chosen: Color
+        @Composable @ReadOnlyComposable get() =
+            if (LocalIsDark.current) {
+                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.2f).compositeOver(MaterialTheme.colorScheme.surfaceContainerHighest)
+            } else {
+                cardSelected
+            }
 
     /** Floating chrome: toolbars, pills, popovers (pair with `BnFloatingSurface`). */
     val floating: Color

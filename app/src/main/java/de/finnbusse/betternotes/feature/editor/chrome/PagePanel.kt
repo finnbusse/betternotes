@@ -171,9 +171,11 @@ internal class PanelPadding(private val base: PaddingValues, private val panel: 
 @Composable
 internal fun rememberPagePanelLayout(open: Boolean, windowWidth: Dp): PagePanelLayout {
     val needsRoom = remember { mutableStateOf(false) }
-    val settings by LocalAppContainer.current.settings.settings.collectAsStateWithLifecycle()
+    val settings = LocalAppContainer.current.settings.settings.collectAsStateWithLifecycle()
+    // Who calls this composes again when the width changes, not with every setting.
+    val expanded by remember(settings) { derivedStateOf { settings.value.pagePanelExpanded } }
     val reveal = animateFloatAsState(if (open) 1f else 0f, MaterialTheme.motionScheme.defaultSpatialSpec(), label = "pagePanel")
-    val target = rememberUpdatedState(pagePanelWidth(settings.pagePanelExpanded || needsRoom.value, windowWidth))
+    val target = rememberUpdatedState(pagePanelWidth(expanded || needsRoom.value, windowWidth))
     val width = animateDpAsState(target.value, MaterialTheme.motionScheme.defaultSpatialSpec(), label = "pagePanelWidth")
     val shown = rememberUpdatedState(open)
     val window = rememberUpdatedState(windowWidth)

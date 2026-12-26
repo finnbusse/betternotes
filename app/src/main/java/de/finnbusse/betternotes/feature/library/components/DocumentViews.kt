@@ -67,6 +67,8 @@ import de.finnbusse.betternotes.core.ui.components.BnListGroup
 import de.finnbusse.betternotes.core.ui.theme.BnPalette
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
 import de.finnbusse.betternotes.feature.editor.chrome.MenuTile
+import de.finnbusse.betternotes.feature.editor.chrome.PageMark
+import de.finnbusse.betternotes.feature.editor.chrome.TileRow
 import de.finnbusse.betternotes.feature.library.DragPayload
 import de.finnbusse.betternotes.feature.library.DragSource
 import de.finnbusse.betternotes.feature.library.LibraryDragState
@@ -79,7 +81,7 @@ enum class DocumentAction { SELECT, PIN, RENAME, TAGS, COLOR, MOVE, DUPLICATE, H
 
 enum class FolderAction { RENAME, COLOR, MOVE, HOME_SCREEN, DELETE }
 
-/** "vor 5 Min. · 12 Seiten", "Gestern · PDF · 86 Seiten", "Sa. · Whiteboard" (+ folder when given). */
+/** "Vor 5 Min. · 12 Seiten", "Gestern · PDF · 86 Seiten", "Sa. · Whiteboard" (+ folder when given). */
 @Composable
 fun documentMeta(doc: DocumentEntity, folderName: String? = null): String {
     val parts = ArrayList<String>(4)
@@ -141,9 +143,12 @@ fun SelectionMark(selected: Boolean, modifier: Modifier = Modifier) {
     }
 }
 
-/** The [SelectionMark] of a notebook: springs in with the multi-select mode and goes as it was; in a row its room opens and closes. */
+/**
+ * The mark of a notebook: springs in with the multi-select mode and goes as it was; in a row its room opens and closes.
+ * On its picture it is the [PageMark] of that [paper], beside it the [SelectionMark].
+ */
 @Composable
-private fun SelectingMark(selecting: Boolean, selected: Boolean, modifier: Modifier = Modifier, gap: Dp = 0.dp) {
+private fun SelectingMark(selecting: Boolean, selected: Boolean, modifier: Modifier = Modifier, gap: Dp = 0.dp, paper: Int? = null) {
     val motion = MaterialTheme.motionScheme
     val last = remember { booleanArrayOf(selected) }
     if (selecting) last[0] = selected
@@ -156,7 +161,7 @@ private fun SelectingMark(selecting: Boolean, selected: Boolean, modifier: Modif
             scaleOut(motion.fastSpatialSpec(), 0.4f) + fadeOut(motion.fastEffectsSpec()),
         label = "selecting",
     ) {
-        SelectionMark(last[0], Modifier.padding(start = gap))
+        if (paper != null) PageMark(last[0], paper) else SelectionMark(last[0], Modifier.padding(start = gap))
     }
 }
 
@@ -174,16 +179,18 @@ internal fun Modifier.contextClick(onContextClick: () -> Unit): Modifier = point
 /**
  * The card everything in the library shares, notebook or folder: a picture, the name, one line
  * about it. A long press or right click opens [menu]; a long press followed by a move drags.
+ * Without [onClick] it answers to nothing, and one that stands [back] is only half there.
  */
 @Composable
 internal fun LibraryCard(
     title: String,
     meta: String,
-    onClick: () -> Unit,
+    onClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
     selected: Boolean = false,
     selecting: Boolean = false,
     dragged: Boolean = false,
+    back: Boolean = false,
     menu: (@Composable (expanded: Boolean, onDismiss: () -> Unit) -> Unit)? = null,
     drag: LibraryDragState? = null,
     dragPayload: (() -> DragPayload)? = null,
@@ -192,7 +199,7 @@ internal fun LibraryCard(
     metaMark: (@Composable () -> Unit)? = null,
     picture: @Composable BoxScope.() -> Unit,
 ) {
-    val press = rememberLibraryPress(onClick, selecting, dragged, menu != null, drag, dragPayload, dragSource)
+    val press = rememberLibraryPress(onClick, selecting, dragged, back, menu != null, drag, dragPayload, dragSource)
     val container by animateColorAsState(
         if (selected || press.menuOpen) BnTheme.cardSelected else BnTheme.card,
         MaterialTheme.motionScheme.fastEffectsSpec(),
@@ -242,11 +249,12 @@ internal fun LibraryCard(
 internal fun LibraryRow(
     title: String,
     meta: String,
-    onClick: () -> Unit,
+    onClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
     selected: Boolean = false,
     selecting: Boolean = false,
     dragged: Boolean = false,
+    back: Boolean = false,
     menu: (@Composable (expanded: Boolean, onDismiss: () -> Unit) -> Unit)? = null,
     /** A plain tap opens [menu] instead of calling [onClick] (rows that cannot be opened). */
     clickOpensMenu: Boolean = false,
@@ -256,7 +264,7 @@ internal fun LibraryRow(
     trailing: @Composable RowScope.() -> Unit = {},
     picture: @Composable BoxScope.() -> Unit,
 ) {
-    val press = rememberLibraryPress(onClick, selecting, dragged, menu != null, drag, dragPayload, dragSource, clickOpensMenu)
+    val press = rememberLibraryPress(onClick, selecting, dragged, back, menu != null, drag, dragPayload, dragSource, clickOpensMenu)
     val container by animateColorAsState(
         if (selected || press.menuOpen) BnTheme.cardSelected else BnTheme.card,
         MaterialTheme.motionScheme.fastEffectsSpec(),
@@ -302,9 +310,10 @@ private class LibraryPress(val modifier: Modifier, val alpha: State<Float>, priv
 
 @Composable
 private fun rememberLibraryPress(
-    onClick: () -> Unit,
+    onClick: (() -> Unit)?,
     selecting: Boolean,
     dragged: Boolean,
+    back: Boolean,
     hasMenu: Boolean,
     drag: LibraryDragState?,
     dragPayload: (() -> DragPayload)?,
@@ -313,7 +322,16 @@ private fun rememberLibraryPress(
 ): LibraryPress {
     val haptics = rememberHaptics()
     val menuOpen = remember { mutableStateOf(false) }
-    val alpha = animateFloatAsState(if (dragged) 0.4f else 1f, MaterialTheme.motionScheme.fastEffectsSpec(), label = "dragged")
+    val alpha = animateFloatAsState(
+        when {
+            dragged -> 0.4f
+            back -> 0.5f
+            else -> 1f
+        },
+        MaterialTheme.motionScheme.fastEffectsSpec(),
+        label = "there",
+    )
+    if (onClick == null) return LibraryPress(Modifier.combinedClickable(enabled = false) {}, alpha, menuOpen)
     // Draggable: a long press followed by a move drags; released in place it acts as before.
     val canDrag = drag != null && dragPayload != null && dragSource != null
     val openMenu = {
@@ -404,7 +422,7 @@ fun DocumentCard(
         metaMark = { TagDots(tags) },
     ) {
         DocumentPreview(doc, Modifier.fillMaxSize())
-        SelectingMark(selecting, selected, Modifier.align(Alignment.TopEnd).padding(8.dp))
+        SelectingMark(selecting, selected, Modifier.align(Alignment.TopEnd).padding(6.5.dp), paper = doc.defaultPaperColor)
     }
 }
 
@@ -457,7 +475,8 @@ fun DocumentRow(
                 trailing()
             } else {
                 TagDots(tags)
-                PinMark(doc.favorite, gap = 10.dp)
+                // Its place is there without it as well: the dots of all rows stand below each other.
+                Box(Modifier.padding(start = 8.dp).size(20.dp), Alignment.CenterEnd) { PinMark(doc.favorite, gap = 0.dp) }
                 SelectingMark(selecting, selected, gap = 12.dp)
                 Spacer(Modifier.width(4.dp))
             }
@@ -481,7 +500,7 @@ fun DocumentMenu(
         onAction(action)
     }
     LibraryPopover(expanded, onDismiss) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TileRow {
             MenuTile(
                 R.drawable.ms_keep,
                 stringResource(if (doc.favorite) R.string.library_pinned else R.string.library_action_pin),
@@ -493,7 +512,7 @@ fun DocumentMenu(
             MenuTile(R.drawable.ms_edit, stringResource(R.string.action_rename), pick(DocumentAction.RENAME))
             MenuTile(R.drawable.ms_drive_file_move, stringResource(R.string.library_action_move), pick(DocumentAction.MOVE))
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TileRow {
             MenuTile(R.drawable.ms_label, stringResource(R.string.library_action_tags), pick(DocumentAction.TAGS))
             MenuTile(R.drawable.ms_palette, stringResource(R.string.library_action_color), pick(DocumentAction.COLOR))
             MenuTile(R.drawable.ms_ios_share, stringResource(R.string.action_share), pick(DocumentAction.EXPORT))
@@ -514,7 +533,7 @@ fun FolderMenu(expanded: Boolean, onDismiss: () -> Unit, onAction: (FolderAction
         onAction(action)
     }
     LibraryPopover(expanded, onDismiss) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TileRow {
             MenuTile(R.drawable.ms_edit, stringResource(R.string.action_rename), pick(FolderAction.RENAME))
             MenuTile(R.drawable.ms_drive_file_move, stringResource(R.string.library_action_move), pick(FolderAction.MOVE))
             MenuTile(R.drawable.ms_palette, stringResource(R.string.library_action_color), pick(FolderAction.COLOR))

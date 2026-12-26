@@ -3,6 +3,7 @@ package de.finnbusse.betternotes.feature.settings
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.app.AppContainer
 import de.finnbusse.betternotes.core.data.db.SearchKind
+import de.finnbusse.betternotes.core.model.AppSettings
 import de.finnbusse.betternotes.core.model.DocumentType
 import de.finnbusse.betternotes.feature.settings.backup.BackupManager
 import de.finnbusse.betternotes.feature.settings.backup.RestoreFailure
@@ -291,5 +292,16 @@ class BackupManagerTest {
         started.scope.cancel() // nobody reads them in the background
         assertEquals("", started.settings.settings.value.displayName)
         assertTrue("Kim" in BackupManager(started).settingsJson())
+    }
+
+    /** What the app keeps of how it was left goes with the other settings: a new tablet opens a notebook like the old one. */
+    @Test
+    fun thePagePanelComesBackWithTheOtherSettings() {
+        seed()
+        runBlocking { app.settings.update { it.copy(pagePanelOpen = true, pagePanelExpanded = true) } }
+        val zip = export()
+        runBlocking { app.settings.update { AppSettings() } }
+        assertTrue(runBlocking { backup.restoreFrom(ByteArrayInputStream(zip)) } is RestoreResult.Success)
+        assertTrue(runBlocking { app.settings.loaded() }.let { it.pagePanelOpen && it.pagePanelExpanded })
     }
 }

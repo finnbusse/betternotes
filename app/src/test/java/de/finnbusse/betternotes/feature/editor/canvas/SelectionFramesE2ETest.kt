@@ -58,7 +58,7 @@ internal class SelectionFramesE2ETest : BackdropCanvas() {
         frames = WindowFrames(h.activity)
         h.view.ink.covers = CanvasCovers()
         // the lines and handles around the selection are there at once and would cross ink that is not
-        c.colors = c.colors.copy(ink = 0, handleFill = 0)
+        c.colors = c.colors.copy(inkOnLight = 0, handleOnLight = 0)
         for ((i, ink) in inks.withIndex()) {
             take(ink)
             h.stroke(wave(100f + 2 * MOVED * i))

@@ -1,8 +1,14 @@
 package de.finnbusse.betternotes.core.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -26,9 +32,12 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.LineBreak
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
@@ -49,7 +58,7 @@ fun BnTextField(
         singleLine = true,
         textStyle = MaterialTheme.typography.bodyLarge,
         placeholder = if (placeholder != null) {
-            { Text(placeholder, style = MaterialTheme.typography.bodyLarge) }
+            { FieldPlaceholder(placeholder, MaterialTheme.typography.bodyLarge) }
         } else {
             null
         },
@@ -66,6 +75,11 @@ fun BnTextField(
     )
 }
 
+/** The words in a field that is still empty: they begin behind the cursor, which would cover their first letter. */
+@Composable
+fun FieldPlaceholder(text: String, style: TextStyle, color: Color = Color.Unspecified, maxLines: Int = 1) =
+    Text(text, Modifier.padding(start = 2.dp), color, style = style, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
+
 /** Short text input (names, titles): serif headline on the pane, the field focused with its text selected. */
 @Composable
 fun BnTextInputDialog(
@@ -76,11 +90,14 @@ fun BnTextInputDialog(
     onConfirm: (String) -> Unit,
     placeholder: String? = null,
     allowEmpty: Boolean = false,
+    /** Why the text cannot be taken, said under the field; null when it can. */
+    problem: @Composable (String) -> String? = { null },
     extra: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
     var value by remember(initial) { mutableStateOf(TextFieldValue(initial, TextRange(0, initial.length))) }
     val focus = remember { FocusRequester() }
-    val valid = allowEmpty || value.text.isNotBlank()
+    val wrong = problem(value.text.trim())
+    val valid = (allowEmpty || value.text.isNotBlank()) && wrong == null
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -97,6 +114,16 @@ fun BnTextInputDialog(
                     placeholder = placeholder,
                     onDone = { if (valid) onConfirm(value.text.trim()) },
                 )
+                val said = remember { arrayOf("") }
+                if (wrong != null) said[0] = wrong
+                val motion = MaterialTheme.motionScheme
+                AnimatedVisibility(
+                    wrong != null,
+                    enter = expandVertically(motion.fastSpatialSpec()) + fadeIn(motion.fastEffectsSpec()),
+                    exit = shrinkVertically(motion.fastSpatialSpec()) + fadeOut(motion.fastEffectsSpec()),
+                ) {
+                    Text(said[0], Modifier.padding(start = 16.dp, top = 6.dp), MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                }
                 extra?.invoke(this)
             }
         },
@@ -108,13 +135,13 @@ fun BnTextInputDialog(
 }
 
 /**
- * Confirmation dialog. [destructive] fills the confirm button with the error colour (the only
+ * Confirmation dialog; without a [message] the question says it all. [destructive] fills the confirm button with the error colour (the only
  * place it is used); otherwise it is the ink-filled main action.
  */
 @Composable
 fun BnConfirmDialog(
     title: String,
-    message: String,
+    message: String?,
     confirmLabel: String,
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
@@ -127,7 +154,7 @@ fun BnConfirmDialog(
         containerColor = BnTheme.pane,
         tonalElevation = 0.dp,
         title = { Text(title, style = BnTheme.type.headlineSerif) },
-        text = { Text(message, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant) },
+        text = message?.let { { Text(it, style = MaterialTheme.typography.bodyMedium.copy(lineBreak = LineBreak.Heading), color = scheme.onSurfaceVariant) } },
         confirmButton = {
             Button(
                 onClick = onConfirm,

@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -63,12 +62,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.core.ui.components.BnIcon
+import de.finnbusse.betternotes.core.ui.components.DisabledAlpha
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
 
 /**
- * A round colour swatch as in the design specimen: a 22dp dot with a 1dp ring (so dark inks read
- * on dark chrome), and a wider ring that springs in around the selected one. An [editable]
- * selected swatch shows a small pencil – tapping it again opens the colour picker.
+ * The one colour swatch of the app: a dot with a 1dp ring (so dark inks read on dark chrome), and a
+ * wider, neutral ring that springs in around the selected one. An [editable] selected swatch shows
+ * a small pencil – tapping it again opens the colour picker. A row of them begins [swatchInset]
+ * before its label.
  */
 @Composable
 internal fun ColorSwatch(
@@ -82,6 +83,7 @@ internal fun ColorSwatch(
     height: Dp = 44.dp,
     editable: Boolean = false,
     onLongClick: (() -> Unit)? = null,
+    enabled: Boolean = true,
 ) {
     val ring by animateFloatAsState(
         targetValue = if (selected) 1f else 0f,
@@ -101,6 +103,7 @@ internal fun ColorSwatch(
             .combinedClickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = ripple(bounded = false, radius = 20.dp),
+                enabled = enabled,
                 onClick = onClick,
                 onLongClick = onLongClick,
             ),
@@ -108,7 +111,7 @@ internal fun ColorSwatch(
     ) {
         Canvas(Modifier.size(width, height)) {
             val radius = dotSize.toPx() / 2f
-            drawCircle(Color(color), radius)
+            drawCircle(if (enabled) Color(color) else Color(color).copy(alpha = DisabledAlpha), radius)
             drawCircle(ringColor, radius - 0.5.dp.toPx(), style = Stroke(1.dp.toPx()))
             if (ring > 0.01f) {
                 drawCircle(
@@ -123,6 +126,9 @@ internal fun ColorSwatch(
         }
     }
 }
+
+/** The room around a [dot] in a target of [width]: by so much a row of swatches begins before its label, and the first dot stands on its edge. */
+internal fun swatchInset(dot: Dp, width: Dp): Dp = (width - dot) / 2
 
 /**
  * HSV colour picker: saturation/value square, hue slider, hex field and recently used colours.
@@ -164,7 +170,7 @@ internal fun ColorPicker(
                 SectionLabel(stringResource(R.string.editor_color_recent))
                 Spacer(Modifier.height(4.dp))
                 val scroll = rememberScrollState()
-                Row(Modifier.fadingEdges(scroll).horizontalScroll(scroll)) {
+                Row(Modifier.bleed(swatchInset(22.dp, 44.dp)).fadingEdges(scroll).horizontalScroll(scroll)) {
                     recentColors.take(8).forEach { recent ->
                         ColorSwatch(
                             color = recent,
@@ -192,7 +198,6 @@ private fun SaturationValuePanel(hsv: Hsv, onChange: (Hsv) -> Unit) {
         Modifier
             .fillMaxWidth()
             .height(168.dp)
-            .clip(RoundedCornerShape(20.dp))
             .semantics { contentDescription = description }
             .pointerInput(Unit) {
                 fun report(position: Offset) {
@@ -212,8 +217,10 @@ private fun SaturationValuePanel(hsv: Hsv, onChange: (Hsv) -> Unit) {
             },
     ) {
         val pure = Color(hsvToArgb(Hsv(hsv.hue, 1f, 1f)))
-        drawRect(Brush.horizontalGradient(listOf(Color.White, pure)))
-        drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color.Black)))
+        val corner = CornerRadius(20.dp.toPx())
+        drawRoundRect(Brush.horizontalGradient(listOf(Color.White, pure)), cornerRadius = corner)
+        drawRoundRect(Brush.verticalGradient(listOf(Color.Transparent, Color.Black)), cornerRadius = corner)
+        // At the edge it lies over it, whole, as the one of the hue does.
         val centre = Offset(hsv.saturation * size.width, (1f - hsv.value) * size.height)
         drawThumb(centre, Color(hsvToArgb(hsv)), 11.dp.toPx())
     }

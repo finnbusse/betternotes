@@ -2,16 +2,16 @@ package de.finnbusse.betternotes.feature.settings
 
 import android.net.Uri
 import android.os.Build
-import android.text.format.DateUtils
-import android.text.format.Formatter
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.DrawableRes
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
@@ -20,10 +20,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
@@ -34,6 +35,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -48,6 +50,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -62,6 +65,7 @@ import de.finnbusse.betternotes.core.model.StylusButtonAction
 import de.finnbusse.betternotes.core.model.ThemeMode
 import de.finnbusse.betternotes.core.ui.SheetHost
 import de.finnbusse.betternotes.core.ui.components.BnListGroup
+import de.finnbusse.betternotes.feature.library.components.SwatchInset
 import de.finnbusse.betternotes.feature.library.goodnotes.GoodNotesImportSheet
 import de.finnbusse.betternotes.core.ui.components.BnListRow
 import de.finnbusse.betternotes.core.ui.components.BnSectionHeader
@@ -80,14 +84,12 @@ import de.finnbusse.betternotes.feature.measure.MeasuringSheet
 import de.finnbusse.betternotes.feature.settings.backup.AutoBackupError
 import de.finnbusse.betternotes.feature.settings.backup.AutoBackupState
 import de.finnbusse.betternotes.feature.settings.backup.BackupManager
-import de.finnbusse.betternotes.feature.widget.WidgetChooser
-import de.finnbusse.betternotes.feature.widget.WidgetKind
 import de.finnbusse.betternotes.feature.widget.WidgetsSheet
 import de.finnbusse.betternotes.feature.widget.rememberWidgetPlacing
 import de.finnbusse.betternotes.feature.widget.canPinWidgets
 import kotlin.math.roundToInt
 
-private enum class SettingsSheet { PAPER, LANGUAGE, LICENSES, REPLACED, TABLET_COPY, FOLDER_BACKUP, SERVER_BACKUP, GOODNOTES, WIDGETS, WIDGET_NOTEBOOK, WIDGET_FOLDER, MEASURING }
+private enum class SettingsSheet { PAPER, LANGUAGE, LICENSES, REPLACED, TABLET_COPY, FOLDER_BACKUP, SERVER_BACKUP, GOODNOTES, WIDGETS, MEASURING }
 
 /** Einstellungen: grouped, segmented rows bound to `SettingsRepository`; changes apply at once. */
 @Composable
@@ -153,14 +155,14 @@ fun SettingsScreen(restoreFrom: Uri? = null, onRestoreHandled: () -> Unit = {}, 
                 }
                 val dynamicAvailable = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
                 if (dynamicAvailable) {
-                    SwitchRow(R.string.settings_dynamic, R.string.settings_dynamic_text, settings.dynamicColor) { on -> vm.update { it.copy(dynamicColor = on) } }
+                    SwitchRow(stringResource(R.string.settings_dynamic), stringResource(R.string.settings_dynamic_text), settings.dynamicColor) { on -> vm.update { it.copy(dynamicColor = on) } }
                 }
                 AccentBlock(settings, enabled = !(dynamicAvailable && settings.dynamicColor)) { accent -> vm.update { it.copy(accent = accent) } }
             }
 
             Group(R.string.settings_input) {
-                SwitchRow(R.string.settings_finger, R.string.settings_finger_text, settings.fingersDraw) { on -> vm.update { it.withFingersDrawing(on) } }
-                SwitchRow(R.string.settings_palm, R.string.settings_palm_text, settings.palmRejection) { on -> vm.update { it.copy(palmRejection = on) } }
+                SwitchRow(stringResource(R.string.settings_finger), stringResource(R.string.settings_finger_text), settings.fingersDraw) { on -> vm.update { it.withFingersDrawing(on) } }
+                SwitchRow(stringResource(R.string.settings_palm), stringResource(R.string.settings_palm_text), settings.palmRejection) { on -> vm.update { it.copy(palmRejection = on) } }
                 Block(stringResource(R.string.settings_stylus_button)) {
                     ChoiceRow(
                         options = listOf(
@@ -174,10 +176,10 @@ fun SettingsScreen(restoreFrom: Uri? = null, onRestoreHandled: () -> Unit = {}, 
                     )
                 }
                 PressureBlock(settings.pressureSensitivity) { value -> vm.update { it.copy(pressureSensitivity = value) } }
-                SwitchRow(R.string.settings_adapt_ink, R.string.settings_adapt_ink_text, settings.adaptInk) { on -> vm.update { it.copy(adaptInk = on) } }
-                SwitchRow(R.string.settings_prediction, R.string.settings_prediction_text, settings.motionPrediction) { on -> vm.update { it.copy(motionPrediction = on) } }
-                SwitchRow(R.string.settings_haptics, R.string.settings_haptics_text, settings.hapticFeedback) { on -> vm.update { it.copy(hapticFeedback = on) } }
-                SwitchRow(R.string.settings_keep_on, R.string.settings_keep_on_text, settings.keepScreenOn) { on -> vm.update { it.copy(keepScreenOn = on) } }
+                SwitchRow(stringResource(R.string.settings_adapt_ink), stringResource(R.string.settings_adapt_ink_text), settings.adaptInk) { on -> vm.update { it.copy(adaptInk = on) } }
+                SwitchRow(stringResource(R.string.settings_prediction), stringResource(R.string.settings_prediction_text), settings.motionPrediction) { on -> vm.update { it.copy(motionPrediction = on) } }
+                SwitchRow(stringResource(R.string.settings_haptics), stringResource(R.string.settings_haptics_text), settings.hapticFeedback) { on -> vm.update { it.copy(hapticFeedback = on) } }
+                SwitchRow(stringResource(R.string.settings_keep_on), stringResource(R.string.settings_keep_on_text), settings.keepScreenOn) { on -> vm.update { it.copy(keepScreenOn = on) } }
             }
 
             Group(R.string.settings_paper) {
@@ -220,7 +222,7 @@ fun SettingsScreen(restoreFrom: Uri? = null, onRestoreHandled: () -> Unit = {}, 
                         }
                     },
                 )
-                SwitchRow(R.string.settings_hwr_index, R.string.settings_hwr_index_text, settings.handwritingIndexing) { on -> vm.update { it.copy(handwritingIndexing = on) } }
+                SwitchRow(stringResource(R.string.settings_hwr_index), stringResource(R.string.settings_hwr_index_text), settings.handwritingIndexing, keepsIconPlace = true) { on -> vm.update { it.copy(handwritingIndexing = on) } }
             }
 
             Group(R.string.settings_personal) {
@@ -275,8 +277,8 @@ fun SettingsScreen(restoreFrom: Uri? = null, onRestoreHandled: () -> Unit = {}, 
                 BnListRow(
                     headline = stringResource(R.string.settings_storage),
                     supporting = storage?.let {
-                        val used = stringResource(R.string.settings_storage_used, Formatter.formatShortFileSize(context, it))
-                        if (tabletCopy.bytes > 0) stringResource(R.string.copy_storage, used, Formatter.formatShortFileSize(context, tabletCopy.bytes)) else used
+                        val used = stringResource(R.string.settings_storage_used, dataSize(context, it))
+                        if (tabletCopy.bytes > 0) stringResource(R.string.copy_storage, used, dataSize(context, tabletCopy.bytes)) else used
                     } ?: stringResource(R.string.settings_storage_measuring),
                     icon = R.drawable.ms_inventory_2,
                 )
@@ -320,21 +322,7 @@ fun SettingsScreen(restoreFrom: Uri? = null, onRestoreHandled: () -> Unit = {}, 
             ) { sheet = null }
             SettingsSheet.SERVER_BACKUP -> ServerBackupSheet(onDismiss = { sheet = null })
             SettingsSheet.GOODNOTES -> GoodNotesImportSheet(onDismiss = { sheet = null })
-            SettingsSheet.WIDGETS -> WidgetsSheet(
-                // Which notebook or folder is a question; everything else is there at once.
-                onPick = { kind, source ->
-                    when (kind) {
-                        WidgetKind.NOTEBOOK -> sheet = SettingsSheet.WIDGET_NOTEBOOK
-                        WidgetKind.FOLDER -> sheet = SettingsSheet.WIDGET_FOLDER
-                        else -> placeWidget(kind, source)
-                    }
-                },
-            ) { sheet = null }
-            SettingsSheet.WIDGET_NOTEBOOK, SettingsSheet.WIDGET_FOLDER -> {
-                val kind = if (shown == SettingsSheet.WIDGET_FOLDER) WidgetKind.FOLDER else WidgetKind.NOTEBOOK
-                val back = { sheet = SettingsSheet.WIDGETS }
-                WidgetChooser(kind, null, onChoose = { placeWidget(kind, it) }, onDismiss = back, foldersOnly = kind == WidgetKind.FOLDER, onGone = back)
-            }
+            SettingsSheet.WIDGETS -> WidgetsSheet(placeWidget) { sheet = null }
             SettingsSheet.MEASURING -> MeasuringSheet { sheet = null }
         }
     }
@@ -377,24 +365,37 @@ private fun Modifier.onSevenTaps(act: () -> Unit): Modifier = pointerInput(Unit)
 
 @Composable
 private fun Group(title: Int, first: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
-    Spacer(Modifier.height(if (first) 4.dp else 20.dp))
+    if (!first) Spacer(Modifier.height(20.dp))
     BnSectionHeader(stringResource(title))
     Spacer(Modifier.height(4.dp))
     BnListGroup(content = content)
 }
 
+/** A row that is a switch as a whole: a tap anywhere turns it, and one name and one state are read out. */
 @Composable
-private fun SwitchRow(headline: Int, supporting: Int, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
+internal fun SwitchRow(
+    headline: String,
+    supporting: String,
+    checked: Boolean,
+    supportingMaxLines: Int = 2,
+    @DrawableRes icon: Int? = null,
+    keepsIconPlace: Boolean = false,
+    onChange: (Boolean) -> Unit,
+) {
     val haptics = rememberHaptics()
-    val toggle = { value: Boolean ->
-        haptics.toggle(value)
-        onChange(value)
-    }
+    // The switch moves under the finger wherever on the row that is.
+    val touches = remember { MutableInteractionSource() }
     BnListRow(
-        headline = stringResource(headline),
-        supporting = stringResource(supporting),
-        onClick = if (enabled) ({ toggle(!checked) }) else null,
-        trailing = { Switch(checked = checked, onCheckedChange = toggle, enabled = enabled) },
+        headline = headline,
+        modifier = Modifier.clip(RoundedCornerShape(6.dp)).toggleable(checked, touches, LocalIndication.current, role = Role.Switch) {
+            haptics.toggle(it)
+            onChange(it)
+        },
+        supporting = supporting,
+        supportingMaxLines = supportingMaxLines,
+        icon = icon,
+        keepsIconPlace = keepsIconPlace,
+        trailing = { Switch(checked, onCheckedChange = null, Modifier.minimumInteractiveComponentSize(), interactionSource = touches) },
     )
 }
 
@@ -425,7 +426,7 @@ private fun Block(label: String, trailing: String? = null, supporting: String? =
 private fun PressureBlock(value: Float, onChange: (Float) -> Unit) {
     // Local while dragging, written when the finger lifts: no settings write per frame.
     var local by remember(value) { mutableFloatStateOf(value) }
-    Block(stringResource(R.string.settings_pressure), trailing = "${(local * 100).roundToInt()} %") {
+    Block(stringResource(R.string.settings_pressure), trailing = "${(local * 100).roundToInt()}\u00A0%") {
         Slider(value = local, onValueChange = { local = it }, onValueChangeFinished = { onChange(local) }, valueRange = 0f..1f)
     }
 }
@@ -449,7 +450,7 @@ internal fun AccentBlock(settings: AppSettings, enabled: Boolean, onSelect: (Acc
             verticalArrangement = Arrangement.spacedBy(8.dp),
             itemVerticalAlignment = Alignment.CenterVertically,
         ) {
-            Row {
+            Row(Modifier.offset(x = -SwatchInset)) {
                 AccentColor.entries.forEach { accent ->
                     Swatch(
                         color = brandColorScheme(accent, dark).primary,
@@ -473,35 +474,14 @@ internal fun AccentBlock(settings: AppSettings, enabled: Boolean, onSelect: (Acc
  */
 @Composable
 internal fun AutoBackupRows(state: AutoBackupState, onToggle: (Boolean) -> Unit, onChooseFolder: () -> Unit) {
-    val haptics = rememberHaptics()
-    val context = LocalContext.current
-    val toggle = { value: Boolean ->
-        haptics.toggle(value)
-        onToggle(value)
-    }
-    fun date(time: Long): String = DateUtils.formatDateTime(
-        context,
-        time,
-        DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_ABBREV_MONTH,
-    )
-    val status = when {
-        !state.enabled -> stringResource(R.string.settings_auto_backup_off)
-        state.running -> stringResource(R.string.settings_auto_backup_running)
-        state.lastError == AutoBackupError.FOLDER_UNAVAILABLE -> stringResource(R.string.settings_auto_backup_folder_gone)
-        state.lastError == AutoBackupError.WRITE_FAILED -> stringResource(R.string.settings_auto_backup_failed, date(state.lastAttemptAt ?: 0L))
-        state.lastSuccessAt != null && state.incomplete.isNotEmpty() ->
-            stringResource(R.string.settings_auto_backup_incomplete, date(state.lastSuccessAt), titleList(state.incomplete))
-        state.lastSuccessAt != null -> stringResource(R.string.settings_auto_backup_last, date(state.lastSuccessAt))
-        else -> stringResource(R.string.settings_auto_backup_pending)
-    }
-    BnListRow(
+    SwitchRow(
         headline = stringResource(R.string.settings_auto_backup),
-        supporting = status,
+        supporting = folderBackupStatus(state),
+        checked = state.enabled,
         // Which notebooks a backup lacks must be readable in full.
         supportingMaxLines = if (state.incomplete.isNotEmpty()) 4 else 2,
         icon = R.drawable.ms_history,
-        onClick = { toggle(!state.enabled) },
-        trailing = { Switch(checked = state.enabled, onCheckedChange = toggle) },
+        onChange = onToggle,
     )
     if (state.enabled) {
         val unavailable = state.lastError == AutoBackupError.FOLDER_UNAVAILABLE

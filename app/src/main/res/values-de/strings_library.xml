@@ -28,7 +28,7 @@
     <string name="library_welcome_name">Willkommen, %1$s</string>
     <string name="library_welcome_text">Deine Notizen bleiben auf diesem Gerät und funktionieren ohne Internet.</string>
     <string name="library_create">Neu erstellen</string>
-    <string name="library_new_notebook">Neues Notizheft</string>
+    <string name="library_new_notebook">Neues Heft</string>
     <string name="library_new_whiteboard">Neues Whiteboard</string>
     <string name="library_new_folder">Neuer Ordner</string>
     <string name="library_import">Importieren</string>
@@ -42,7 +42,7 @@
     <string name="library_folder_root">Notizen</string>
     <string name="library_folder_choose">Ordner wählen</string>
     <string name="library_folder_options">Ordneroptionen</string>
-    <string name="library_import_running">Wird importiert</string>
+    <string name="library_import_running">Import läuft</string>
     <string name="library_import_running_text">Die Seiten werden in deine Bibliothek kopiert. Bei großen Dateien dauert das einen Moment.</string>
     <string name="library_import_locked_title">Dieses PDF ist geschützt</string>
     <string name="library_import_locked_text">Passwortgeschützte PDFs lassen sich nicht importieren. Entferne das Passwort in einer anderen App und versuch es erneut.</string>
@@ -69,7 +69,7 @@
     <string name="library_msg_folder_moved_to">„%1$s“ nach „%2$s“ verschoben</string>
     <string name="library_msg_folder_moved_root">„%1$s“ nach Notizen verschoben</string>
     <string name="library_filter_all">Alle</string>
-    <string name="library_filter_notebooks">Notizhefte</string>
+    <string name="library_filter_notebooks">Hefte</string>
     <string name="library_filter_whiteboards">Whiteboards</string>
     <string name="library_filter_pdfs">PDFs</string>
     <string name="library_filter_reset">Filter zurücksetzen</string>
@@ -90,100 +90,96 @@
     <string name="library_move_create">Erstellen und verschieben</string>
     <string name="library_empty_notes_title">Noch nichts hier</string>
     <string name="library_empty_folder_title">Dieser Ordner ist leer</string>
-    <string name="library_empty_notes_text">Mit dem Knopf unten erstellst du ein Notizheft oder importierst, was du schon hast.</string>
+    <string name="library_empty_notes_text">Tippe auf +, um ein Heft anzulegen oder zu importieren, was du schon hast.</string>
     <string name="library_empty_filter_title">Keine Treffer</string>
-    <string name="library_empty_filter_text">Kein Dokument passt zu diesen Filtern.</string>
+    <string name="library_empty_filter_text">Kein Heft passt zu diesen Filtern.</string>
+    <string name="library_empty_tag_text">Kein Heft hat diesen Tag.</string>
     <string name="library_tags_manage">Tags verwalten</string>
     <string name="library_tags_new">Neuer Tag</string>
     <string name="library_tags_edit">Tag bearbeiten</string>
+    <string name="library_tags_exists">Diesen Tag gibt es schon.</string>
     <string name="library_tags_delete">Tag löschen</string>
     <string name="library_tags_delete_title">„%1$s“ löschen?</string>
     <plurals name="library_tags_delete_message">
-        <item quantity="one">Der Tag wird von %d Dokument entfernt. Das Dokument selbst bleibt erhalten.</item>
-        <item quantity="other">Der Tag wird von %d Dokumenten entfernt. Die Dokumente selbst bleiben erhalten.</item>
+        <item quantity="one">Der Tag wird von %d Heft entfernt. Das Heft selbst bleibt erhalten.</item>
+        <item quantity="other">Der Tag wird von %d Heften entfernt. Die Hefte selbst bleiben erhalten.</item>
     </plurals>
-    <string name="library_tags_empty">Tags bündeln Dokumente über Ordner hinweg. Leg unten deinen ersten an.</string>
-    <string name="library_export_title">Teilen</string>
-    <string name="library_export_format">Format</string>
-    <string name="library_export_images">Bilder (PNG)</string>
-    <string name="library_export_paper">Papier einbeziehen</string>
-    <string name="library_export_paper_text">Papierfarbe und Linien werden mit exportiert</string>
-    <string name="library_export_running">Dein Export wird vorbereitet …</string>
-    <string name="library_export_save">Speichern unter …</string>
-    <string name="library_export_failed">Der Export hat nicht geklappt. Bitte versuch es noch einmal.</string>
-    <string name="library_export_saved">Export gespeichert</string>
+    <string name="library_tags_empty">Tags bündeln Hefte über Ordner hinweg. Leg unten deinen ersten an.</string>
     <string name="library_delete_forever">Endgültig löschen</string>
     <string name="library_delete_forever_text">Das lässt sich nicht rückgängig machen.</string>
     <string name="library_delete_folder_title">„%1$s“ löschen?</string>
-    <string name="library_delete_folder_text">Auch die Unterordner werden gelöscht. Enthaltene Dokumente wandern in den Papierkorb und lassen sich dort wiederherstellen.</string>
+    <string name="library_delete_folder_folders">Auch die Unterordner werden gelöscht.</string>
+    <string name="library_delete_folder_notebooks">Die Hefte darin kommen in den Papierkorb.</string>
     <string name="library_msg_folder_deleted">„%1$s“ gelöscht</string>
     <string name="library_trash_restore">Wiederherstellen</string>
     <string name="library_trash_empty_action">Papierkorb leeren</string>
+    <string name="library_trash_empty_confirm">Leeren</string>
     <string name="library_trash_empty_title">Papierkorb leeren?</string>
     <string name="library_trash_none_title">Der Papierkorb ist leer</string>
-    <string name="library_trash_retention">Was du löschst, bleibt %1$d Tage hier. Danach wird es endgültig entfernt.</string>
-    <string name="library_trash_meta">Gelöscht %1$s · %2$s</string>
+    <string name="library_trash_retention">Was du löschst, bleibt %1$d\u00A0Tage hier. Danach wird es endgültig entfernt.</string>
+    <string name="library_trash_meta">%1$s · %2$s</string>
     <string name="library_time_now">Gerade eben</string>
-    <string name="library_time_minutes">vor %1$d Min.</string>
-    <string name="library_time_hours">vor %1$d Std.</string>
+    <string name="library_time_minutes">Vor %1$d Min.</string>
+    <string name="library_time_hours">Vor %1$d Std.</string>
     <string name="library_time_yesterday">Gestern</string>
     <plurals name="library_document_count">
-        <item quantity="one">%1$d Dokument</item>
-        <item quantity="other">%1$d Dokumenten</item>
+        <item quantity="one">%1$d Heft</item>
+        <item quantity="other">%1$d Heften</item>
     </plurals>
     <!-- Second line of a folder's card -->
     <string name="library_folder_empty">Leer</string>
     <plurals name="library_folder_count">
-        <item quantity="one">%1$d Dokument</item>
-        <item quantity="other">%1$d Dokumente</item>
+        <item quantity="one">%1$d Heft</item>
+        <item quantity="other">%1$d Hefte</item>
     </plurals>
     <plurals name="library_selected">
         <item quantity="one">%1$d ausgewählt</item>
         <item quantity="other">%1$d ausgewählt</item>
     </plurals>
     <plurals name="library_time_days">
-        <item quantity="one">vor %1$d Tag</item>
-        <item quantity="other">vor %1$d Tagen</item>
+        <item quantity="one">Vor %1$d Tag</item>
+        <item quantity="other">Vor %1$d Tagen</item>
     </plurals>
     <plurals name="library_trash_days_left">
         <item quantity="one">noch %1$d Tag</item>
         <item quantity="other">noch %1$d Tage</item>
     </plurals>
     <plurals name="library_trash_empty_text">
-        <item quantity="one">Ein Dokument wird endgültig gelöscht. Das lässt sich nicht rückgängig machen.</item>
-        <item quantity="other">%1$d Dokumente werden endgültig gelöscht. Das lässt sich nicht rückgängig machen.</item>
+        <item quantity="one">Ein Heft wird endgültig gelöscht. Das lässt sich nicht rückgängig machen.</item>
+        <item quantity="other">%1$d Hefte werden endgültig gelöscht. Das lässt sich nicht rückgängig machen.</item>
     </plurals>
+    <string name="library_delete_page_title">Seite %1$d endgültig löschen?</string>
     <plurals name="library_delete_forever_title">
-        <item quantity="one">Dieses Dokument endgültig löschen?</item>
-        <item quantity="other">%1$d Dokumente endgültig löschen?</item>
+        <item quantity="one">„%2$s“ endgültig löschen?</item>
+        <item quantity="other">%1$d Hefte endgültig löschen?</item>
     </plurals>
     <plurals name="library_msg_trashed">
         <item quantity="one">In den Papierkorb verschoben</item>
-        <item quantity="other">%1$d Dokumente in den Papierkorb verschoben</item>
+        <item quantity="other">%1$d Hefte in den Papierkorb verschoben</item>
     </plurals>
     <plurals name="library_msg_restored">
-        <item quantity="one">Dokument wiederhergestellt</item>
-        <item quantity="other">%1$d Dokumente wiederhergestellt</item>
+        <item quantity="one">„%2$s“ wiederhergestellt</item>
+        <item quantity="other">%1$d Hefte wiederhergestellt</item>
     </plurals>
     <plurals name="library_msg_deleted">
-        <item quantity="one">Dokument endgültig gelöscht</item>
-        <item quantity="other">%1$d Dokumente endgültig gelöscht</item>
+        <item quantity="one">Heft endgültig gelöscht</item>
+        <item quantity="other">%1$d Hefte endgültig gelöscht</item>
     </plurals>
     <plurals name="library_msg_moved_to">
         <item quantity="one">Nach „%2$s“ verschoben</item>
-        <item quantity="other">%1$d Dokumente nach „%2$s“ verschoben</item>
+        <item quantity="other">%1$d Hefte nach „%2$s“ verschoben</item>
     </plurals>
     <plurals name="library_msg_moved_root">
         <item quantity="one">Nach Notizen verschoben</item>
-        <item quantity="other">%1$d Dokumente nach Notizen verschoben</item>
+        <item quantity="other">%1$d Hefte nach Notizen verschoben</item>
     </plurals>
     <plurals name="library_msg_duplicated">
         <item quantity="one">Kopie erstellt</item>
         <item quantity="other">%1$d Kopien erstellt</item>
     </plurals>
     <plurals name="library_msg_folder_deleted_docs">
-        <item quantity="one">„%1$s“ gelöscht, ein Dokument im Papierkorb</item>
-        <item quantity="other">„%1$s“ gelöscht, %2$d Dokumente im Papierkorb</item>
+        <item quantity="one">„%1$s“ gelöscht, ein Heft im Papierkorb</item>
+        <item quantity="other">„%1$s“ gelöscht, %2$d Hefte im Papierkorb</item>
     </plurals>
     <!-- GoodNotes-Import -->
     <string name="library_goodnotes_entry">Aus GoodNotes importieren</string>
@@ -215,8 +211,8 @@
     <string name="library_goodnotes_row_running">Import läuft</string>
     <string name="library_goodnotes_row_done">Import abgeschlossen</string>
     <plurals name="library_goodnotes_imported">
-        <item quantity="one">%d Dokument importiert</item>
-        <item quantity="other">%d Dokumente importiert</item>
+        <item quantity="one">%d Heft importiert</item>
+        <item quantity="other">%d Hefte importiert</item>
     </plurals>
     <plurals name="library_goodnotes_skipped">
         <item quantity="one">%d schon vorhanden</item>
@@ -229,7 +225,7 @@
 
     <!-- In Ordner ziehen -->
     <plurals name="library_drag_documents">
-        <item quantity="one">%d Dokument</item>
-        <item quantity="other">%d Dokumente</item>
+        <item quantity="one">%d Heft</item>
+        <item quantity="other">%d Hefte</item>
     </plurals>
 </resources>

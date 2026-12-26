@@ -228,6 +228,8 @@ data class AppSettings(
     val toolbarAnchor: ToolbarAnchor = ToolbarAnchor.BOTTOM,
     /** The page overview side panel shows a grid instead of the narrow strip of thumbnails. */
     val pagePanelExpanded: Boolean = false,
+    /** The page overview side panel is open: a notebook opens with it as it was left, on windows that have room for it. */
+    val pagePanelOpen: Boolean = false,
     val defaultTemplate: PaperTemplate = PaperTemplate.RULED,
     val defaultPaperColor: Int = PaperColors.WHITE,
     /** Line spacing of new notebooks in pt; null = the default spacing of [defaultTemplate]. */

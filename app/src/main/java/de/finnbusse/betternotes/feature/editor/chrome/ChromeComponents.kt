@@ -14,9 +14,11 @@ import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -51,19 +53,20 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -73,6 +76,8 @@ import androidx.compose.ui.unit.offset
 import androidx.compose.ui.unit.sp
 import de.finnbusse.betternotes.app.LocalAppContainer
 import de.finnbusse.betternotes.core.ui.components.BnIcon
+import de.finnbusse.betternotes.core.ui.components.DisabledAlpha
+import de.finnbusse.betternotes.core.ui.components.FloatingShadowReach
 import de.finnbusse.betternotes.core.ui.components.coversCanvas
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
 import kotlinx.coroutines.coroutineScope
@@ -109,17 +114,9 @@ internal object ChromeDefaults {
         @Composable @ReadOnlyComposable get() =
             if (BnTheme.isDark) MaterialTheme.colorScheme.surfaceContainerHighest else BnTheme.card
 
-    /**
-     * Selected state of a well: a neutral darker (dark mode: clearly lighter) tone, never tinted.
-     * In the dark the step from [wellColor] has to be bigger than in the light to read as "chosen".
-     */
+    /** Selected state of a well. */
     val wellSelectedColor: Color
-        @Composable @ReadOnlyComposable get() =
-            if (BnTheme.isDark) {
-                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.2f).compositeOver(MaterialTheme.colorScheme.surfaceContainerHighest)
-            } else {
-                BnTheme.cardSelected
-            }
+        @Composable @ReadOnlyComposable get() = BnTheme.chosen
 }
 
 /** The one separator the design allows: a hairline between groups inside the tool pill. */
@@ -250,8 +247,24 @@ internal fun MenuRow(
 }
 
 /**
+ * Tiles of a popover beside each other, all as high as the highest: with larger letters or in another
+ * language a label may take a second line.
+ */
+@Composable
+internal fun TileRow(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
+    Row(modifier.height(IntrinsicSize.Min), Arrangement.spacedBy(TileGap), content = content)
+}
+
+/** Between the tiles of a [TileRow], and between two of them. */
+internal val TileGap = 8.dp
+
+/** How wide a popover is that is this wide with letters of normal size: it grows with them, up to a third. */
+@Composable
+internal fun Dp.withLetters(): Dp = this * LocalDensity.current.fontScale.coerceIn(1f, 1.3f)
+
+/**
  * Tile of a popover: icon over a short label, for the things one reaches for often (rows are for
- * the rest). Lay them out in rows of two or three with 8dp gaps.
+ * the rest). They stand in a [TileRow] of two or three.
  *
  * @param description what a screen reader says when the short [label] alone is not clear enough
  * @param selected for tiles that switch something on and off: a neutral darker tone, never ink
@@ -272,11 +285,12 @@ internal fun RowScope.MenuTile(
         MaterialTheme.motionScheme.fastEffectsSpec(),
         label = "menuTile",
     )
-    val content = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else 0.3f)
+    val content = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else DisabledAlpha)
     Column(
         Modifier
             .weight(1f)
-            .height(76.dp)
+            .heightIn(min = 76.dp)
+            .fillMaxHeight()
             .clip(RoundedCornerShape(20.dp))
             .drawBehind { drawRect(fill.value) }
             .then(
@@ -287,7 +301,7 @@ internal fun RowScope.MenuTile(
                 },
             )
             .then(if (description != null) Modifier.semantics { contentDescription = description } else Modifier)
-            .padding(horizontal = 2.dp),
+            .padding(horizontal = 2.dp, vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
@@ -296,9 +310,9 @@ internal fun RowScope.MenuTile(
         Text(
             label,
             // Set a little tighter than usual: "Umbenennen" has to fit beside two others.
-            style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 0.sp),
+            style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 0.sp, hyphens = Hyphens.Auto),
             color = content,
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
             modifier = if (description != null) Modifier.clearAndSetSemantics {} else Modifier, // [description] says it
@@ -321,9 +335,6 @@ internal fun SectionLabel(text: String, modifier: Modifier = Modifier, trailing:
         if (trailing != null) trailing()
     }
 }
-
-/** Content that cannot be used at the moment but keeps its place. */
-private const val DisabledAlpha = 0.38f
 
 /** A full-width row with a title, optional supporting line and a switch; the whole row toggles. */
 @Composable
@@ -405,9 +416,6 @@ internal fun Modifier.repeatOnHold(enabled: Boolean, onRepeat: () -> Unit): Modi
 private const val RepeatInitialDelayMs = 420L
 private const val RepeatIntervalMs = 110L
 
-/** How far around a floating surface its layer reaches: as far as its shadow is seen. */
-private val ShadowRoom = 40.dp
-
 /** Farther (px) than any window reaches. */
 private const val OutOfReach = 10_000
 
@@ -416,7 +424,7 @@ private const val OutOfReach = 10_000
  * away from now on, it is only drawn where it was.
  */
 internal fun Modifier.outOfReach(): Modifier = this
-    .coversCanvas(ShadowRoom)
+    .coversCanvas(FloatingShadowReach)
     .drawWithContent { translate(left = -OutOfReach.toFloat()) { this@drawWithContent.drawContent() } }
     .layout { measurable, constraints ->
         val leaving = measurable.measure(constraints)
@@ -431,7 +439,7 @@ internal fun Modifier.outOfReach(): Modifier = this
  */
 internal fun Modifier.floatingLayer(origin: () -> TransformOrigin, alpha: () -> Float, scale: () -> Float): Modifier = this
     .layout { measurable, constraints ->
-        val room = ShadowRoom.roundToPx()
+        val room = FloatingShadowReach.roundToPx()
         val large = measurable.measure(constraints.offset(room * 2, room * 2))
         val width = large.width - room * 2
         val height = large.height - room * 2
@@ -445,7 +453,7 @@ internal fun Modifier.floatingLayer(origin: () -> TransformOrigin, alpha: () -> 
             }
         }
     }
-    .padding(ShadowRoom)
+    .padding(FloatingShadowReach)
 
 /** Whether a [FloatingVisibility] is there: two that have the same place look at each other's. */
 @Composable

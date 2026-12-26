@@ -401,9 +401,9 @@ class ShareActivityTest : ShareTestBase() {
     @Test
     fun withoutANotebookThereIsOnlyANewOne() {
         share(pdf("Blatt 7.pdf")).use {
-            waitForText("Neues Notizheft")
+            waitForText("Neues Heft")
             compose.onAllNodesWithText("Anderes Heft …").assertCountEquals(0)
-            tap("Neues Notizheft")
+            tap("Neues Heft")
             opened()
         }
         val made = documents().single()
@@ -418,7 +418,7 @@ class ShareActivityTest : ShareTestBase() {
             pdf("s.pdf")
             OtherApp.names["s.pdf"] = name
             share(OtherApp.uri("s.pdf")).use {
-                tap("Neues Notizheft")
+                tap("Neues Heft")
                 opened()
             }
             assertEquals(1, documents().count { it.title == title })
@@ -446,10 +446,10 @@ class ShareActivityTest : ShareTestBase() {
     @Test
     fun photosGetANotebookWithANameAndNotWithANumber() {
         share(picture("IMG_20261224_101502.jpg", 300, 200), type = "image/jpeg").use {
-            tap("Neues Notizheft")
+            tap("Neues Heft")
             opened()
         }
-        assertEquals("Notizheft", documents().single().title)
+        assertEquals("Heft", documents().single().title)
     }
 
     @Test
@@ -472,7 +472,7 @@ class ShareActivityTest : ShareTestBase() {
     fun onAWhiteboardPicturesAreLaidAndPdfsAreNotOffered() {
         library.add("Ideen", 5, DocumentType.WHITEBOARD)
         share(pdf("Blatt.pdf")).use { scenario ->
-            waitForText("Neues Notizheft")
+            waitForText("Neues Heft")
             settle()
             assertFalse(isShown("Ideen"))
             assertFalse(isShown("Anderes Heft …"))

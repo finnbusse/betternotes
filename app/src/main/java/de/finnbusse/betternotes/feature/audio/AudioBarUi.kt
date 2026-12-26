@@ -40,15 +40,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleStartEffect
@@ -59,6 +63,7 @@ import de.finnbusse.betternotes.core.ui.StepContent
 import de.finnbusse.betternotes.core.ui.components.BnChip
 import de.finnbusse.betternotes.core.ui.components.BnFloatingSurface
 import de.finnbusse.betternotes.core.ui.components.BnIconButton
+import de.finnbusse.betternotes.core.ui.layoutBy
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
 import de.finnbusse.betternotes.feature.editor.chrome.FloatingVisibility
 import de.finnbusse.betternotes.feature.editor.chrome.rememberLastNonNull
@@ -169,7 +174,8 @@ private fun RecordingContent(state: AudioState.Recording, title: String?, action
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         RecordingDot(state.paused, state.elapsedMs)
-        Column(Modifier.widthIn(min = 56.dp, max = 168.dp)) {
+        // Where it is narrow the words give way to the meter, the meter to the time, and nothing to the buttons.
+        Column(Modifier.leaving(LEVEL_LEAST + 124.dp, least = 84.sp).widthIn(min = 56.dp, max = 168.dp)) {
             Text(formatClock(state.elapsedMs), style = timerStyle(), maxLines = 1)
             val what = stringResource(if (state.paused) R.string.audio_paused else R.string.audio_recording)
             Text(
@@ -185,7 +191,7 @@ private fun RecordingContent(state: AudioState.Recording, title: String?, action
             tick = state.elapsedMs,
             active = !state.paused,
             seed = levelSeed,
-            modifier = Modifier.width(84.dp).height(32.dp),
+            modifier = Modifier.weight(1f, fill = false).width(84.dp).height(32.dp),
         )
         Spacer(Modifier.width(0.dp))
         if (state.paused) {
@@ -196,6 +202,13 @@ private fun RecordingContent(state: AudioState.Recording, title: String?, action
         // The recording dot already marks the state; Stop stays neutral.
         BnIconButton(R.drawable.ms_stop_fill, stringResource(R.string.audio_stop_recording), actions.onStopRecording)
     }
+}
+
+/** Not wider than leaves [rest] of the room free, but for [least] it takes from that, too. */
+private fun Modifier.leaving(rest: Dp, least: TextUnit): Modifier = layoutBy("leaving", rest, least) { measurable, constraints ->
+    val most = maxOf(constraints.maxWidth - rest.roundToPx(), least.roundToPx()).coerceIn(0, constraints.maxWidth)
+    val placeable = measurable.measure(constraints.copy(minWidth = 0, maxWidth = most))
+    layout(placeable.width, placeable.height) { placeable.placeRelative(0, 0) }
 }
 
 @Composable
@@ -246,8 +259,8 @@ internal class LevelSpring(spec: FiniteAnimationSpec<Float>, private var target:
 }
 
 /**
- * Scrolling level meter: one rounded bar per 100 ms, newest on the right, the amplitude is
- * smoothed with a spring so the bars breathe instead of jitter.
+ * Scrolling level meter: one rounded bar per 100 ms, newest on the right, as many as there is room
+ * for up to [LEVEL_BARS]; the amplitude is smoothed with a spring so the bars breathe instead of jitter.
  */
 @Composable
 private fun LevelMeter(
@@ -277,11 +290,13 @@ private fun LevelMeter(
     val description = stringResource(R.string.audio_level)
     Canvas(modifier.semantics { contentDescription = description }) {
         val barWidth = 3.dp.toPx()
-        val gap = (size.width - barWidth * LEVEL_BARS) / (LEVEL_BARS - 1)
+        val bars = ((size.width - barWidth) / LEVEL_PITCH.toPx() + 1.01f).toInt().coerceAtMost(LEVEL_BARS)
+        if (bars < 2) return@Canvas
+        val gap = (size.width - barWidth * bars) / (bars - 1)
         val minHeight = 3.dp.toPx()
-        history.forEachIndexed { i, level ->
-            val h = (minHeight + level.coerceIn(0f, 1f) * (size.height - minHeight))
-            val fade = 0.25f + 0.75f * (i + 1f) / LEVEL_BARS
+        for (i in 0 until bars) {
+            val h = (minHeight + history[LEVEL_BARS - bars + i].coerceIn(0f, 1f) * (size.height - minHeight))
+            val fade = 0.25f + 0.75f * (i + 1f) / bars
             drawRoundRect(
                 color = color.copy(alpha = fade),
                 topLeft = Offset(i * (barWidth + gap), (size.height - h) / 2f),
@@ -294,7 +309,19 @@ private fun LevelMeter(
 
 private const val LEVEL_BARS = 18
 
+/** From one bar to the next. */
+private val LEVEL_PITCH = 4.75.dp
+
+/** The width of a meter with ten bars: enough to see that somebody is heard. */
+private val LEVEL_LEAST = 46.dp
+
 // -------------------------------------------------------------------- playback
+
+/** From here on the player has everything in one row. */
+private val PlayerRow = 560.dp
+
+/** How high the bar is in so much [width], for those who have to know before it has been measured. */
+internal fun audioBarHeight(recording: Boolean, width: Dp): Dp = if (recording || width >= PlayerRow) 64.dp else 112.dp
 
 @Composable
 private fun PlaybackContent(state: AudioState.Playing, title: String?, actions: AudioBarActions) {
@@ -315,9 +342,7 @@ private fun PlaybackContent(state: AudioState.Playing, title: String?, actions: 
             modifier = mod.semantics { contentDescription = positionLabel },
         )
     }
-    val time: @Composable (Long) -> Unit = { ms ->
-        Text(formatClock(ms), style = smallTimeStyle(), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-    }
+    val time: @Composable (Long, Alignment) -> Unit = { ms, alignment -> TimeSlot(ms, duration, alignment) }
 
     Column(Modifier.widthIn(max = 640.dp).fillMaxWidth()) {
         if (title != null) {
@@ -331,7 +356,7 @@ private fun PlaybackContent(state: AudioState.Playing, title: String?, actions: 
             )
         }
         BoxWithConstraints {
-            if (maxWidth >= 560.dp) {
+            if (maxWidth >= PlayerRow) {
                 Row(
                     Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -341,18 +366,18 @@ private fun PlaybackContent(state: AudioState.Playing, title: String?, actions: 
                     PlayPauseButton(state.playing, actions)
                     SkipButton(R.drawable.ms_forward_10, R.string.audio_forward_10) { actions.onSeek(state.positionMs + 10_000) }
                     Spacer(Modifier.width(8.dp))
-                    Box(Modifier.width(40.dp), contentAlignment = Alignment.CenterEnd) { time(shownPosition) }
+                    time(shownPosition, Alignment.CenterEnd)
                     scrubber(Modifier.weight(1f))
-                    Box(Modifier.width(40.dp)) { time(duration) }
+                    time(duration, Alignment.CenterStart)
                     SpeedChip(state.speed, actions)
                     CloseButton(actions)
                 }
             } else {
                 Column(Modifier.padding(start = 20.dp, end = 12.dp, top = 8.dp, bottom = 8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Box(Modifier.width(40.dp), contentAlignment = Alignment.CenterStart) { time(shownPosition) }
+                        time(shownPosition, Alignment.CenterStart)
                         scrubber(Modifier.weight(1f))
-                        Box(Modifier.width(40.dp), contentAlignment = Alignment.CenterEnd) { time(duration) }
+                        time(duration, Alignment.CenterEnd)
                         Spacer(Modifier.width(8.dp))
                     }
                     Row(
@@ -371,6 +396,19 @@ private fun PlaybackContent(state: AudioState.Playing, title: String?, actions: 
                 }
             }
         }
+    }
+}
+
+/**
+ * A time of a recording that is so [long], at [alignment] in the room the widest one takes: whatever
+ * the size of the font none is cut, and nothing beside it moves while the recording plays.
+ */
+@Composable
+private fun TimeSlot(ms: Long, long: Long, alignment: Alignment) {
+    val style = smallTimeStyle()
+    Box(Modifier.widthIn(min = 40.dp), contentAlignment = alignment) {
+        Text(widestClock(long), Modifier.alpha(0f).clearAndSetSemantics {}, style = style, softWrap = false, maxLines = 1)
+        Text(formatClock(ms), style = style, color = MaterialTheme.colorScheme.onSurfaceVariant, softWrap = false, maxLines = 1)
     }
 }
 

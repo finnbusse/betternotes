@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
@@ -157,6 +158,9 @@ internal fun toolbarLayout(vertical: Boolean, maxWidth: Dp, maxHeight: Dp, state
     return ToolbarLayout(buttonSize, tools, single, minOf(length, available))
 }
 
+/** How far a toolbar at the top or bottom reaches into the window: in [twoRows] the quick settings have a pill of their own. */
+internal fun toolbarDepth(twoRows: Boolean): Dp = ChromeDefaults.PillHeight + if (twoRows) StripGap + ChromeDefaults.PillHeight else 0.dp
+
 /** The quick settings of the active tool that are in the pill with the tools. */
 private fun inlineItems(layout: ToolbarLayout, vertical: Boolean, state: ToolState, actions: ToolbarActions): List<StripItem> = when {
     layout.single -> stripItems(state, compact = false, actions = actions)
@@ -261,6 +265,7 @@ internal fun ToolPill(
                                     .padding(if (vertical) PaddingVerticalGap else PaddingHorizontalGap)
                                     .then(if (active) Modifier.onGloballyPositioned { actions.onActiveToolBounds(it.boundsInRoot()) } else Modifier),
                                 size = buttonSize,
+                                selected = active && !collapsed,
                             )
                         }
                     }
@@ -294,7 +299,7 @@ internal fun ToolPill(
     val stripPill = @Composable {
         FloatingVisibility(
             detached.isNotEmpty(),
-            Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+            Modifier.padding(horizontal = 12.dp, vertical = StripGap),
             origin = if (below) Alignment.TopCenter else Alignment.BottomCenter,
         ) {
             BnFloatingSurface {
@@ -362,6 +367,9 @@ private val GripLength = 26.dp
 /** The last part of the grip before the pen, where a tap does nothing: beside the pen one misses easily. */
 private val GripClearance = 4.dp
 private val HairlineLength = 13.dp
+
+/** Between the pill with the tools and the one with their quick settings. */
+private val StripGap = 4.dp
 private val PaddingHorizontalGap = PaddingValues(horizontal = 1.dp)
 private val PaddingVerticalGap = PaddingValues(vertical = 1.dp)
 
@@ -602,7 +610,8 @@ internal fun WidthDot(
     Box(
         modifier
             .semantics { contentDescription = description }
-            .clickable(
+            .selectable(
+                selected = selected,
                 interactionSource = remember { MutableInteractionSource() },
                 indication = ripple(bounded = false, radius = 20.dp),
                 role = Role.RadioButton,

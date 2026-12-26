@@ -6,13 +6,19 @@ import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.View
 
-/** Fingers and the pen on the window of [activity], at places in px of a [View] in it: what they do goes the way of every touch. */
+/**
+ * Fingers and the pen on the window of [activity], at places in px of a [View] in it: what they do goes
+ * the way of every touch. [touch] can also begin in a window in front of it, a sheet or a dialog.
+ */
 class WindowHand(private val activity: () -> Activity) {
     private var downTime = 0L
 
     /** What is on the glass in this moment, for [touch], [slide] and [lift]. */
     private class Contact(val id: Int, val tool: Int, var x: Float, var y: Float, val major: Float)
     private val contacts = ArrayList<Contact>()
+
+    /** The window that gets everything from the first finger on it to the last. */
+    private lateinit var glass: View
 
     /** Pointers of the kind [tool] at [at]; for [MotionEvent.ACTION_POINTER_DOWN] and `…_UP` it is the last one that comes or goes. */
     fun send(view: View, action: Int, tool: Int, vararg at: Pair<Float, Float>) {
@@ -57,6 +63,7 @@ class WindowHand(private val activity: () -> Activity) {
      */
     fun touch(view: View, id: Int, tool: Int, x: Float, y: Float, major: Float = 20f) {
         val at = IntArray(2).also(view::getLocationInWindow)
+        if (contacts.isEmpty()) glass = view.rootView
         contacts += Contact(id, tool, x + at[0], y + at[1], major)
         sendContacts(if (contacts.size == 1) MotionEvent.ACTION_DOWN else MotionEvent.ACTION_POINTER_DOWN, id)
     }
@@ -94,7 +101,7 @@ class WindowHand(private val activity: () -> Activity) {
         // one stream comes from one device, whatever is on the glass: a source that changes would end the gesture on its way to the page
         val source = InputDevice.SOURCE_STYLUS or InputDevice.SOURCE_TOUCHSCREEN
         val e = MotionEvent.obtain(downTime, now, action or pointer, contacts.size, props, coords, 0, 0, 1f, 1f, 0, 0, source, flags)
-        activity().window.decorView.dispatchTouchEvent(e)
+        glass.dispatchTouchEvent(e)
         e.recycle()
         SystemClock.setCurrentTimeMillis(now + STEP_MS)
     }

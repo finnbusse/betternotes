@@ -93,14 +93,14 @@ class TabletCopyScreenshotTest {
     }
 
     @Composable
-    private fun Overview(status: TabletCopyStatus) = Page("Kopie auf diesem Tablet") { TabletCopyOverview(status, {}, {}, {}, {}) }
+    private fun Overview(status: TabletCopyStatus) = Page("Kopie auf diesem Gerät") { TabletCopyOverview(status, {}, {}, {}, {}) }
 
     @Composable
     private fun Pages() {
         Row(horizontalArrangement = Arrangement.spacedBy(24.dp), verticalAlignment = Alignment.Top) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(24.dp)) {
                 Overview(good)
-                Page("Zum Stand davor zurück") { ReplacedLibraryList(listOf(replaced), {}, {}) }
+                Page("Frühere Bibliothek") { ReplacedLibraryList(listOf(replaced), {}, {}) }
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(24.dp)) {
                 Page("Hefte zurückholen") { NothingFound(CopyRestoreState.Nothing(picked = true)) }
@@ -133,7 +133,7 @@ class TabletCopyScreenshotTest {
     @Test
     @Config(qualifiers = "en-" + Devices.PHONE)
     fun englishPhone() = shot("settings_en_copy_phone") {
-        Page("Copy on this tablet") { TabletCopyOverview(good.copy(missing = 1), {}, {}, {}, {}) }
+        Page("Copy on this device") { TabletCopyOverview(good.copy(missing = 1), {}, {}, {}, {}) }
     }
 
     @Test
@@ -149,7 +149,8 @@ class TabletCopyScreenshotTest {
         assertEquals("Zuletzt heute, 14:32 · 23\u00A0Hefte, geprüft", said[0])
         assertEquals("Zuletzt gestern, 14:32 · 23\u00A0Hefte", said[1])
         assertTrue(said[2], "zu wenig Platz" in said[2] && "19 von 23" in said[2])
-        assertTrue(said[3], "30 Tage" in said[3])
+        assertTrue(said[3], "Das Backup vom 3. Okt. mit 5\u00A0Heften ersetzt alles" in said[3])
+        assertTrue(said[3], "30\u00A0Tage" in said[3] && "„Frühere Bibliothek“" in said[3])
         assertTrue(said[4], "nicht zurückholen" in said[4])
     }
 }

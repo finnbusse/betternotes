@@ -3,7 +3,7 @@ package de.finnbusse.betternotes.feature.widget
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.RemoteViews
-import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -30,6 +30,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -44,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.app.LocalAppContainer
+import de.finnbusse.betternotes.core.ui.StepContent
 import de.finnbusse.betternotes.core.ui.theme.BnDimens
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
 import de.finnbusse.betternotes.feature.library.components.LibrarySheet
@@ -70,19 +72,38 @@ internal fun rememberWidgetPlacing(): (WidgetKind, WidgetSource?) -> Unit {
     }
 }
 
-/** The widgets there are, drawn with the user's own notebooks; [onPick] is told which one was tapped. */
+/** The widgets there are, drawn with the user's own notebooks. One tap places one; for a notebook or a folder it is asked which. */
 @Composable
-internal fun WidgetsSheet(onPick: (WidgetKind, WidgetSource?) -> Unit, onDismiss: () -> Unit) {
-    LibrarySheet(stringResource(R.string.widget_add), onDismiss, toTheEdge = true) {
-        Gallery { onPick(it, it.source) }
+internal fun WidgetsSheet(onPlace: (WidgetKind, WidgetSource?) -> Unit, onDismiss: () -> Unit) {
+    val widgets = LocalAppContainer.current.widgets
+    var asking by rememberSaveable { mutableStateOf<WidgetKind?>(null) }
+    // Back from the question the gallery stands as it was.
+    val examples by produceState<Map<WidgetKind, WidgetSource?>?>(null) { value = widgets.examples() }
+    val scroll = rememberScrollState()
+    LibrarySheet(
+        stringResource(asking?.let { question(it, foldersOnly = true) } ?: R.string.widget_add),
+        onDismiss,
+        toTheEdge = true,
+        onBack = if (asking == null) null else ({ asking = null }),
+    ) {
+        StepContent(asking, Modifier.weight(1f, fill = false), depth = { if (it == null) 0 else 1 }) { kind ->
+            if (kind == null) {
+                Gallery(examples, scroll) { if (it == WidgetKind.NOTEBOOK || it == WidgetKind.FOLDER) asking = it else onPlace(it, it.source) }
+            } else {
+                Column(Modifier.fillMaxWidth()) {
+                    WidgetChoice(kind, current = null, foldersOnly = true) {
+                        onPlace(kind, it)
+                        asking = null
+                    }
+                }
+            }
+        }
     }
 }
 
 @Composable
-private fun Gallery(onPick: (WidgetKind) -> Unit) {
-    val widgets = LocalAppContainer.current.widgets
-    val examples by produceState<Map<WidgetKind, WidgetSource?>?>(null) { value = widgets.examples() }
-    BoxWithConstraints(Modifier.verticalScroll(rememberScrollState()).padding(bottom = sheetFoot())) {
+private fun Gallery(examples: Map<WidgetKind, WidgetSource?>?, scroll: ScrollState, onPick: (WidgetKind) -> Unit) {
+    BoxWithConstraints(Modifier.verticalScroll(scroll).padding(bottom = sheetFoot())) {
         val columns = if (maxWidth >= 560.dp) 2 else 1
         val column = (maxWidth - GAP * (columns - 1)) / columns
         val kinds = examples?.keys ?: WidgetKind.entries
@@ -117,7 +138,7 @@ private fun Tile(kind: WidgetKind, examples: Map<WidgetKind, WidgetSource?>?, mo
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(Modifier.weight(1f), Alignment.Center) {
-            Crossfade(views, label = "widget") { drawn -> if (drawn != null) Picture(drawn, kind.usualSize) }
+            StepContent(views) { drawn -> if (drawn != null) Picture(drawn, kind.usualSize) }
         }
         Box(Modifier.height(40.dp), Alignment.Center) {
             Text(stringResource(kind.title), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)

@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="window_background">#F2EEEA</color>
+    <!-- Cursor, handles and selection of a text field that is no Compose one: the ink of the plain scheme. -->
+    <color name="ink">#1C1B19</color>
+    <color name="ink_selection">#4D1C1B19</color>
     <color name="shortcut_background">#F7F5F1</color>
     <color name="shortcut_glyph">#1C1B19</color>
 </resources>

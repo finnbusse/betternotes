@@ -62,7 +62,7 @@ internal fun daysBefore(then: Long, now: Long, zone: ZoneId = ZoneId.systemDefau
     return ChronoUnit.DAYS.between(day(then), day(now))
 }
 
-/** When a state was written: "Today, 10:42", "Yesterday, 13:05", "12 December, 08:15". */
+/** When something was made: "Today, 10:42", "Yesterday, 13:05", "12 December, 08:15"; the year only when it is another one. */
 @Composable
 internal fun stateTime(savedAt: Long, now: Long = System.currentTimeMillis()): String {
     val time = DateFormat.getTimeFormat(LocalContext.current).format(Date(savedAt))
@@ -70,7 +70,8 @@ internal fun stateTime(savedAt: Long, now: Long = System.currentTimeMillis()): S
         0L -> stringResource(R.string.undo_state_today, time)
         1L -> stringResource(R.string.undo_state_yesterday, time)
         else -> {
-            val pattern = DateFormat.getBestDateTimePattern(LocalConfiguration.current.locales[0], "dMMMM")
+            fun year(stamp: Long) = Instant.ofEpochMilli(stamp).atZone(ZoneId.systemDefault()).year
+            val pattern = DateFormat.getBestDateTimePattern(LocalConfiguration.current.locales[0], if (year(savedAt) == year(now)) "dMMMM" else "dMMMMy")
             stringResource(R.string.undo_state_on_day, DateFormat.format(pattern, savedAt), time)
         }
     }
@@ -89,7 +90,7 @@ internal fun hasEarlierStates(page: PageEntity?): Boolean {
 /** The earlier states of one page as a sheet of their own. */
 @Composable
 internal fun EarlierStatesSheet(page: PageEntity, onDismiss: () -> Unit, onRestored: (before: EarlierState?, message: String) -> Unit) {
-    EditorSheet(onDismiss) { EarlierStatesContent(page, onBack = null, onRestored) }
+    EditorSheet(onDismiss, glides = false) { EarlierStatesContent(page, onBack = null, onRestored) }
 }
 
 /**
@@ -160,7 +161,7 @@ internal fun EarlierStatesContent(
                         LazyVerticalGrid(
                             columns = GridCells.Adaptive(168.dp),
                             state = list,
-                            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 24.dp),
+                            contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 24.dp),
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
@@ -180,7 +181,7 @@ internal fun EarlierStatesContent(
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 SheetHeader(time, onBack = { opened = null })
                 // The paper takes the room the header and the button leave.
-                Box(Modifier.weight(1f, fill = false).fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp), Alignment.Center) {
+                Box(Modifier.weight(1f, fill = false).fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 8.dp), Alignment.Center) {
                     StatePicture(page, state, widthPx = 1080, corner = 16.dp)
                 }
                 failure?.let {

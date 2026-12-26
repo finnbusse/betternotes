@@ -95,7 +95,8 @@ sealed interface RelativeTime {
 sealed interface LibraryEvent {
     /** Documents were moved to the trash; can be undone. */
     data class Trashed(val ids: List<String>) : LibraryEvent
-    data class Restored(val count: Int) : LibraryEvent
+    /** [title]: of the first of them. */
+    data class Restored(val count: Int, val title: String) : LibraryEvent
     /** [inCopy]: the copy on the tablet still has all of the notebooks. */
     data class DeletedForever(val count: Int, val inCopy: Boolean = false) : LibraryEvent
 
@@ -109,6 +110,5 @@ sealed interface LibraryEvent {
     data class FolderMoved(val id: String, val name: String, val targetName: String?, val from: String?) : LibraryEvent
     data class Duplicated(val count: Int) : LibraryEvent
     data class FolderDeleted(val name: String, val trashedDocuments: Int) : LibraryEvent
-    data object ExportFailed : LibraryEvent
     data object ExportSaved : LibraryEvent
 }

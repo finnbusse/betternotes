@@ -10,6 +10,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.unit.sp
 import de.finnbusse.betternotes.R
 
@@ -116,7 +117,7 @@ val BnTypography: Typography = Typography(
 /** Styles outside the Material scale. Read through `BnTheme.type`. */
 @Immutable
 data class BnTypeExtras(
-    /** Greeting / hero line on the home screen and in empty states. */
+    /** Greeting / hero line on the home screen and in empty states. On two lines it breaks after its comma, before the name. */
     val heroSerif: TextStyle = TextStyle(
         fontFamily = SerifDisplay,
         fontWeight = FontWeight(400),
@@ -131,6 +132,7 @@ data class BnTypeExtras(
         fontSize = 30.sp,
         lineHeight = 36.sp,
         letterSpacing = (-0.3).sp,
+        lineBreak = LineBreak.Heading,
     ),
     /** Document titles on covers and cards. */
     val titleSerif: TextStyle = TextStyle(

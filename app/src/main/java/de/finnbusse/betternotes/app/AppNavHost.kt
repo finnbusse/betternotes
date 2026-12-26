@@ -84,7 +84,7 @@ fun AppNavHost(
     val scope = rememberCoroutineScope()
     val flights = remember { PageFlights() }
     // How the editor is set up: the page panel and a folded toolbar.
-    val layout = rememberSaveable(saver = EditorLayoutState.Saver) { EditorLayoutState() }
+    val layout = rememberSaveable(saver = EditorLayoutState.Saver) { EditorLayoutState(app.settings.settings.value.pagePanelOpen) }
 
     // in every field of the app the keyboard of the system shows how it moves here
     WatchSystemKeyboard()
@@ -102,7 +102,7 @@ fun AppNavHost(
 
     fun forgetEditor() {
         split.close()
-        layout.reset()
+        layout.reset(app.settings.settings.value.pagePanelOpen)
     }
 
     NavHost(

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -87,7 +88,7 @@ internal fun ToolOptions(
     BackHandler(enabled = editing != null) { editing = null }
     StepContent(
         editing,
-        modifier = modifier.widthIn(max = 344.dp).fillMaxWidth(),
+        modifier = modifier.widthIn(max = 344.dp.withLetters()).fillMaxWidth(),
         depth = { if (it == null) 0 else 1 },
         sized = true,
     ) { index ->
@@ -199,7 +200,7 @@ private fun PenPaletteSection(state: ToolState, onUpdate: ((ToolState) -> ToolSt
     if (colors) Column {
         SectionLabel(stringResource(R.string.editor_color_label))
         Spacer(Modifier.height(4.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Row(Modifier.fillMaxWidth().bleed(swatchInset(28.dp, 48.dp)), horizontalArrangement = Arrangement.SpaceBetween) {
             state.penPalette.forEachIndexed { index, color ->
                 val selected = color == state.pen.color
                 ColorSwatch(
@@ -239,7 +240,6 @@ internal fun AdaptRow(neutral: Boolean, adapts: Boolean, onChange: (Boolean) -> 
                 else -> R.string.editor_adapt_exact
             },
         ),
-        icon = R.drawable.ms_contrast,
         enabled = atAll && neutral,
         checked = adapts && atAll,
         onCheckedChange = onChange,
@@ -327,7 +327,7 @@ private fun HighlighterOptions(
     if (!stripShown) Column {
         SectionLabel(stringResource(R.string.editor_color_label))
         Spacer(Modifier.height(4.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Row(Modifier.fillMaxWidth().bleed(swatchInset(28.dp, 48.dp)), horizontalArrangement = Arrangement.SpaceBetween) {
             state.highlighterPalette.forEachIndexed { index, color ->
                 val selected = color == state.highlighterColor
                 ColorSwatch(
@@ -473,7 +473,7 @@ private fun LaserOptions(state: ToolState, onUpdate: ((ToolState) -> ToolState) 
     Column {
         SectionLabel(stringResource(R.string.editor_color_label))
         Spacer(Modifier.height(4.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.offset(x = -swatchInset(28.dp, 48.dp)), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             LaserColors.forEach { color ->
                 ColorSwatch(
                     color = color,

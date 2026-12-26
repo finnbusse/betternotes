@@ -2,6 +2,11 @@ package de.finnbusse.betternotes.feature.library.goodnotes
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -14,10 +19,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.background
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -37,12 +40,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.app.LocalAppContainer
 import de.finnbusse.betternotes.core.ui.components.BnIcon
+import de.finnbusse.betternotes.core.ui.components.BnIconButton
 import de.finnbusse.betternotes.core.ui.components.BnListGroup
 import de.finnbusse.betternotes.core.ui.components.BnListRow
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
 import de.finnbusse.betternotes.feature.library.components.FieldLabel
 import de.finnbusse.betternotes.feature.library.components.LibrarySheet
 import de.finnbusse.betternotes.feature.library.components.asLongAsOpen
+import de.finnbusse.betternotes.feature.library.components.sheetScroll
 
 /** MIME types document providers use for zip archives. */
 private val ZIP_TYPES = arrayOf("application/zip", "application/x-zip-compressed", "application/x-zip", "application/octet-stream")
@@ -183,7 +188,7 @@ internal fun ColumnScope.GoodNotesImportContent(
             }
             if (summary.failed.isNotEmpty()) {
                 FieldLabel(stringResource(R.string.library_goodnotes_failed_header))
-                Column(Modifier.weight(1f, fill = false).heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+                Column(Modifier.weight(1f, fill = false).heightIn(max = 360.dp).sheetScroll()) {
                     BnListGroup {
                         summary.failed.forEach { file ->
                             BnListRow(
@@ -211,52 +216,69 @@ internal fun ColumnScope.GoodNotesImportContent(
 fun GoodNotesImportRow(onOpen: () -> Unit, modifier: Modifier = Modifier) {
     val import = GoodNotesImport.of(LocalAppContainer.current)
     val state by import.state.collectAsStateWithLifecycle()
-    GoodNotesImportRow(state, onOpen, modifier)
+    val shown = remember { arrayOf<GoodNotesImportState>(GoodNotesImportState.Idle) }
+    if (state != GoodNotesImportState.Idle) shown[0] = state
+    val motion = MaterialTheme.motionScheme
+    AnimatedVisibility(
+        state != GoodNotesImportState.Idle,
+        enter = expandVertically(motion.slowEffectsSpec(), Alignment.Top) + fadeIn(motion.defaultEffectsSpec()),
+        exit = shrinkVertically(motion.slowEffectsSpec(), Alignment.Top) + fadeOut(motion.fastEffectsSpec()),
+        label = "import",
+    ) {
+        GoodNotesImportRow(shown[0], onOpen, modifier, import::dismiss)
+    }
 }
 
+/** What it does stands above what is being read. One that is done is put away here, or tapped for its summary. */
 @Composable
-internal fun GoodNotesImportRow(state: GoodNotesImportState, onOpen: () -> Unit, modifier: Modifier = Modifier) {
+internal fun GoodNotesImportRow(state: GoodNotesImportState, onOpen: () -> Unit, modifier: Modifier = Modifier, onClose: () -> Unit = {}) {
     if (state == GoodNotesImportState.Idle) return
     val scheme = MaterialTheme.colorScheme
+    val running = state as? GoodNotesImportState.Running
     Column(
         modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
             .background(BnTheme.card)
-            .clickable(onClick = onOpen)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .clickable(onClick = onOpen),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            BnIcon(R.drawable.ms_move_to_inbox, null, Modifier.size(20.dp), scheme.onSurfaceVariant)
+        Row(Modifier.heightIn(min = 64.dp).padding(start = 16.dp, end = if (running != null) 16.dp else 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            BnIcon(R.drawable.ms_move_to_inbox, null, Modifier.size(22.dp), scheme.onSurfaceVariant)
+            Spacer(Modifier.width(16.dp))
+            Column(Modifier.weight(1f).padding(vertical = 10.dp)) {
+                Text(
+                    stringResource(if (running != null) R.string.library_goodnotes_row_running else R.string.library_goodnotes_row_done),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = scheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    when (state) {
+                        is GoodNotesImportState.Running -> progressLine(state.progress)
+                        is GoodNotesImportState.Finished -> if (state.problem != null) stringResource(R.string.library_goodnotes_problem_title) else summaryLine(state.summary)
+                        GoodNotesImportState.Idle -> ""
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
             Spacer(Modifier.width(12.dp))
-            Text(
-                stringResource(if (state is GoodNotesImportState.Running) R.string.library_goodnotes_row_running else R.string.library_goodnotes_row_done),
-                style = MaterialTheme.typography.titleSmall,
-                color = scheme.onSurface,
-                maxLines = 1,
-                modifier = Modifier.weight(1f, fill = false),
-            )
-            Spacer(Modifier.width(12.dp))
-            Text(
-                when (state) {
-                    is GoodNotesImportState.Running -> progressLine(state.progress)
-                    is GoodNotesImportState.Finished -> if (state.problem != null) stringResource(R.string.library_goodnotes_problem_title) else summaryLine(state.summary)
-                    GoodNotesImportState.Idle -> ""
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = scheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-        }
-        if (state is GoodNotesImportState.Running) {
-            Spacer(Modifier.height(10.dp))
-            val progress = state.progress
-            if (progress is ImportProgress.Importing && progress.total > 0) {
-                LinearWavyProgressIndicator(progress = { progress.done.toFloat() / progress.total }, modifier = Modifier.fillMaxWidth(), amplitude = { 0f })
+            if (running != null) {
+                BnIcon(R.drawable.ms_chevron_right, null, Modifier.size(20.dp), scheme.onSurfaceVariant)
             } else {
-                LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth(), amplitude = 0f)
+                BnIconButton(R.drawable.ms_close, stringResource(R.string.action_close), onClose, tint = scheme.onSurfaceVariant)
+            }
+        }
+        if (running != null) {
+            val progress = running.progress
+            val line = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp).fillMaxWidth()
+            if (progress is ImportProgress.Importing && progress.total > 0) {
+                LinearWavyProgressIndicator(progress = { progress.done.toFloat() / progress.total }, modifier = line, amplitude = { 0f })
+            } else {
+                LinearWavyProgressIndicator(modifier = line, amplitude = 0f)
             }
         }
     }

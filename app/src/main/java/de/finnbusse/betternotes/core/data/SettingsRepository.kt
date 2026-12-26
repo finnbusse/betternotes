@@ -11,12 +11,12 @@ import androidx.datastore.preferences.preferencesDataStore
 import de.finnbusse.betternotes.core.model.AppSettings
 import de.finnbusse.betternotes.core.model.ToolState
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 
 /**
@@ -43,19 +43,34 @@ class SettingsRepository(
 
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true; coerceInputValues = true }
 
-    val settings: StateFlow<AppSettings> = store.data
-        .map { decode(it[KEY_SETTINGS]) { AppSettings() } }
-        .distinctUntilChanged()
-        .stateIn(scope, SharingStarted.Eagerly, AppSettings())
+    private val currentSettings = MutableStateFlow(AppSettings())
+    private val currentTools = MutableStateFlow(ToolState())
+    private val hasRead = MutableStateFlow(false)
 
-    val toolState: StateFlow<ToolState> = store.data
-        .map { decode(it[KEY_TOOLS]) { ToolState() } }
-        .distinctUntilChanged()
-        .stateIn(scope, SharingStarted.Eagerly, ToolState())
+    val settings: StateFlow<AppSettings> = currentSettings.asStateFlow()
+    val toolState: StateFlow<ToolState> = currentTools.asStateFlow()
+
+    /** Whether [settings] and [toolState] are what is stored. Until the file has been read they are the defaults. */
+    val isRead: StateFlow<Boolean> = hasRead.asStateFlow()
+
+    init {
+        scope.launch {
+            try {
+                store.data.collect {
+                    currentSettings.value = decode(it[KEY_SETTINGS]) { AppSettings() }
+                    currentTools.value = decode(it[KEY_TOOLS]) { ToolState() }
+                    hasRead.value = true
+                }
+            } finally {
+                // A file that cannot be read leaves the defaults, and keeps nobody waiting.
+                hasRead.value = true
+            }
+        }
+    }
 
     /**
-     * The stored settings, read from disk. Unlike [settings], which starts with the defaults until
-     * DataStore has been read, this suspends until the real values are known.
+     * The stored settings, read from disk. Unlike [settings], which starts with the defaults
+     * ([isRead]), this suspends until the real values are known.
      */
     suspend fun loaded(): AppSettings = store.data.map { decode(it[KEY_SETTINGS]) { AppSettings() } }.first()
 

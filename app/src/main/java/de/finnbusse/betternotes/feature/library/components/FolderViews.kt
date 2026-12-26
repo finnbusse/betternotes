@@ -230,7 +230,11 @@ private fun comingPapers(folder: FolderEntity, papers: List<DocumentEntity>, dra
     return if (landing) papers.mapTo(HashSet()) { it.id } - before[0].mapTo(HashSet()) { it.id } else emptySet()
 }
 
-/** A folder as a card among the notebooks. Notebooks and folders held over it can be dropped into it. */
+/**
+ * A folder as a card among the notebooks. Notebooks and folders held over it can be dropped into it.
+ * While notebooks are chosen ([selecting]) it steps back and does not open, which would end the
+ * choice; what is held over it still goes in.
+ */
 @Composable
 fun FolderCard(
     node: FolderNode,
@@ -240,6 +244,7 @@ fun FolderCard(
     menu: (@Composable (expanded: Boolean, onDismiss: () -> Unit) -> Unit)? = null,
     drag: LibraryDragState? = null,
     folders: List<FolderEntity> = emptyList(),
+    selecting: Boolean = false,
 ) {
     val folder = node.folder
     val over = drag?.isOver(folder.id) == true
@@ -248,13 +253,14 @@ fun FolderCard(
     LibraryCard(
         title = folder.name,
         meta = folderMeta(node.totalCount),
-        onClick = onClick,
+        onClick = onClick.takeUnless { selecting },
         modifier = modifier.folderDropTarget(drag, folder.id, mouth).graphicsLayer {
             scaleX = 1f + 0.03f * open.value
             scaleY = 1f + 0.03f * open.value
         },
         selected = over,
         dragged = drag?.isAway(folder.id) == true,
+        back = selecting && !over,
         menu = menu,
         drag = drag,
         dragPayload = { DragLogic.payload(folder, folders, papers) },
@@ -275,6 +281,7 @@ fun FolderRow(
     menu: (@Composable (expanded: Boolean, onDismiss: () -> Unit) -> Unit)? = null,
     drag: LibraryDragState? = null,
     folders: List<FolderEntity> = emptyList(),
+    selecting: Boolean = false,
 ) {
     val folder = node.folder
     val over = drag?.isOver(folder.id) == true
@@ -283,10 +290,11 @@ fun FolderRow(
     LibraryRow(
         title = folder.name,
         meta = folderMeta(node.totalCount),
-        onClick = onClick,
+        onClick = onClick.takeUnless { selecting },
         modifier = modifier.folderDropTarget(drag, folder.id, mouth),
         selected = over,
         dragged = drag?.isAway(folder.id) == true,
+        back = selecting && !over,
         menu = menu,
         drag = drag,
         dragPayload = { DragLogic.payload(folder, folders, papers.take(2)) },
@@ -298,7 +306,7 @@ fun FolderRow(
 }
 
 /** Folders as cards of a library grid, before the notebooks beside them. */
-internal fun LazyGridScope.folderCards(folders: List<FolderNode>, data: LibraryData, actions: LibraryActions) {
+internal fun LazyGridScope.folderCards(folders: List<FolderNode>, data: LibraryData, actions: LibraryActions, selecting: Boolean = false) {
     items(folders, key = { "f:" + it.folder.id }, contentType = { "folder" }) { node ->
         FolderCard(
             node = node,
@@ -308,6 +316,7 @@ internal fun LazyGridScope.folderCards(folders: List<FolderNode>, data: LibraryD
             menu = { expanded, dismiss -> FolderMenu(expanded, dismiss) { actions.onFolderAction(it, node.folder) } },
             drag = actions.drag,
             folders = data.folders,
+            selecting = selecting,
         )
     }
 }

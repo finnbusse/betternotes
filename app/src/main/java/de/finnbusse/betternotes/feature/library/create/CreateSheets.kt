@@ -3,8 +3,7 @@ package de.finnbusse.betternotes.feature.library.create
 import androidx.compose.runtime.rememberUpdatedState
 import de.finnbusse.betternotes.core.ui.SheetHost
 import de.finnbusse.betternotes.feature.editor.chrome.ChromeDefaults
-import de.finnbusse.betternotes.feature.editor.chrome.ColorSwatch
-import de.finnbusse.betternotes.feature.editor.chrome.colorToHex
+import de.finnbusse.betternotes.feature.editor.chrome.PaperColorRow
 import de.finnbusse.betternotes.feature.library.components.LibrarySheetPadding
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -12,10 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ButtonGroupDefaults
@@ -50,7 +46,6 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import de.finnbusse.betternotes.R
-import de.finnbusse.betternotes.core.model.PageSpec
 import de.finnbusse.betternotes.core.model.PaperColors
 import de.finnbusse.betternotes.core.model.PaperTemplate
 import de.finnbusse.betternotes.core.ui.components.BnIcon
@@ -70,6 +65,7 @@ import de.finnbusse.betternotes.feature.library.components.PaletteSwatches
 import de.finnbusse.betternotes.feature.library.components.SuggestedNameField
 import de.finnbusse.betternotes.feature.library.components.rememberHaptics
 import de.finnbusse.betternotes.feature.library.components.rememberSuggestedName
+import de.finnbusse.betternotes.feature.library.components.sheetScroll
 import de.finnbusse.betternotes.feature.library.sheets.FolderPickerSheet
 import de.finnbusse.betternotes.feature.pdf.ImportFailure
 
@@ -169,7 +165,7 @@ private fun FolderField(data: LibraryData, actions: LibraryActions, folderId: St
             },
             onCreateFolder = { name ->
                 picking = false
-                actions.vm.createFolder(name, null, DEFAULT_COVER_COLOR) { onPick(it.id) }
+                actions.vm.createFolder(name, folderId, DEFAULT_COVER_COLOR) { onPick(it.id) }
             },
             createLabel = R.string.action_create,
         )
@@ -191,7 +187,7 @@ private fun rememberOnce(action: () -> Unit): () -> Unit {
     }
 }
 
-/** "Neues Notizheft": title, cover colour, folder and paper; creates the notebook and opens it. */
+/** "Neues Heft": title, cover colour, folder and paper; creates the notebook and opens it. */
 @Composable
 fun NewNotebookSheet(
     data: LibraryData,
@@ -213,7 +209,7 @@ fun NewNotebookSheet(
         }
     }
     LibrarySheet(stringResource(R.string.library_new_notebook), onDismiss) {
-        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+        Column(Modifier.weight(1f, fill = false).sheetScroll()) {
             SuggestedNameField(title, { title = it }, suggestion, onDone = { create() })
             FieldLabel(stringResource(R.string.library_field_color))
             PaletteSwatches(cover, { cover = it })
@@ -226,10 +222,9 @@ fun NewNotebookSheet(
                 showSize = true,
                 contentPadding = 0.dp,
                 bleed = LibrarySheetPadding,
-                compactHeaders = true,
             )
         }
-        Spacer(Modifier.height(20.dp))
+        Spacer(Modifier.height(12.dp))
         Button(onClick = { create() }, shapes = ButtonDefaults.shapes(), modifier = Modifier.align(Alignment.End)) {
             Text(stringResource(R.string.action_create))
         }
@@ -251,7 +246,6 @@ fun NewWhiteboardSheet(
     var template by remember { mutableStateOf(PaperTemplate.DOTTED) }
     var paper by remember { mutableIntStateOf(PaperColors.WHITE) }
     var folderId by remember { mutableStateOf(initialFolderId) }
-    val haptics = rememberHaptics()
     val create = rememberOnce {
         actions.vm.createWhiteboard(title.text.ifBlank { suggestion }, folderId, template, paper, DEFAULT_COVER_COLOR) {
             onDismiss()
@@ -259,7 +253,7 @@ fun NewWhiteboardSheet(
         }
     }
     LibrarySheet(stringResource(R.string.library_new_whiteboard), onDismiss) {
-        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+        Column(Modifier.weight(1f, fill = false).sheetScroll()) {
             SuggestedNameField(title, { title = it }, suggestion, onDone = { create() })
             FieldLabel(stringResource(R.string.library_field_folder))
             FolderField(data, actions, folderId) { folderId = it }
@@ -274,24 +268,9 @@ fun NewWhiteboardSheet(
                 onSelect = { template = it },
             )
             FieldLabel(stringResource(R.string.library_field_paper_color))
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                PaperColors.all.forEach { argb ->
-                    ColorSwatch(
-                        color = argb,
-                        selected = paper == argb,
-                        onClick = {
-                            haptics.tick()
-                            paper = argb
-                        },
-                        label = stringResource(R.string.editor_color_value, colorToHex(argb)),
-                        dotSize = 30.dp,
-                        width = 48.dp,
-                        height = 48.dp,
-                    )
-                }
-            }
+            PaperColorRow(paper, { paper = it })
         }
-        Spacer(Modifier.height(20.dp))
+        Spacer(Modifier.height(12.dp))
         Button(onClick = { create() }, shapes = ButtonDefaults.shapes(), modifier = Modifier.align(Alignment.End)) {
             Text(stringResource(R.string.action_create))
         }

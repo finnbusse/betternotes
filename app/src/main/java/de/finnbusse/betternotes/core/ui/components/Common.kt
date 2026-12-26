@@ -27,11 +27,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.offset
+import de.finnbusse.betternotes.core.ui.layoutBy
 import de.finnbusse.betternotes.core.ui.theme.BnDimens
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
 import kotlinx.coroutines.delay
@@ -81,7 +86,7 @@ fun EmptyState(
         Spacer(Modifier.height(20.dp))
         Text(title, style = titleStyle, color = MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.Center)
         Spacer(Modifier.height(8.dp))
-        Text(message, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+        Text(message, style = MaterialTheme.typography.bodyLarge.copy(lineBreak = LineBreak.Heading), color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
         if (action != null) {
             Spacer(Modifier.height(24.dp))
             action()
@@ -102,10 +107,43 @@ fun DelayedLoading(modifier: Modifier = Modifier) {
     }
 }
 
-/** The app's snackbar: soft 20dp corners, action in the inverse ink colour. */
+/**
+ * The short messages of the app, soft 20dp corners. In the dark they are a floating surface like the
+ * bars of the editor, with the action in the colour actions have there; in the light they are dark.
+ */
 @Composable
 fun BnSnackbarHost(state: SnackbarHostState, modifier: Modifier = Modifier) {
     SnackbarHost(state, modifier) { data ->
-        Snackbar(data, Modifier.coversCanvas(8.dp), shape = RoundedCornerShape(20.dp), actionColor = MaterialTheme.colorScheme.inversePrimary)
+        val scheme = MaterialTheme.colorScheme
+        if (!BnTheme.isDark) {
+            Snackbar(data, Modifier.coversCanvas(8.dp), shape = MessageShape, actionColor = scheme.inversePrimary)
+            return@SnackbarHost
+        }
+        BnFloatingSurface(Modifier.padding(MessageMargin), shape = MessageShape) {
+            Snackbar(
+                data,
+                Modifier.insideHairline(),
+                shape = RectangleShape,
+                containerColor = BnTheme.floating,
+                contentColor = scheme.onSurface,
+                actionColor = scheme.primary,
+                dismissActionContentColor = scheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+private val MessageShape = RoundedCornerShape(20.dp)
+
+/** What a [Snackbar] keeps free around itself. */
+private val MessageMargin = 12.dp
+
+/** Margin, corners and shadow are those of the surface around it: what is in that ends at its hairline. */
+private fun Modifier.insideHairline(): Modifier {
+    val hairline = 1.dp
+    return padding(hairline).clip(RoundedCornerShape(20.dp - hairline)).layoutBy("insideHairline") { measurable, constraints ->
+        val margin = MessageMargin.roundToPx() + hairline.roundToPx()
+        val message = measurable.measure(constraints.offset(margin * 2, margin * 2))
+        layout(message.width - margin * 2, message.height - margin * 2) { message.place(-margin, -margin) }
     }
 }

@@ -43,8 +43,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MaterialTheme
@@ -74,7 +72,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
@@ -125,7 +122,6 @@ import de.finnbusse.betternotes.core.data.db.DocumentEntity
 import de.finnbusse.betternotes.core.data.db.PageEntity
 import de.finnbusse.betternotes.core.model.DocumentType
 import de.finnbusse.betternotes.core.model.PageSpec
-import de.finnbusse.betternotes.core.model.PaperColors
 import de.finnbusse.betternotes.core.model.PaperSize
 import de.finnbusse.betternotes.core.ui.PageThumbnail
 import de.finnbusse.betternotes.core.ui.SheetHost
@@ -137,9 +133,12 @@ import de.finnbusse.betternotes.core.ui.components.BnListGroup
 import de.finnbusse.betternotes.core.ui.components.BnListRow
 import de.finnbusse.betternotes.core.ui.components.BnSnackbarHost
 import de.finnbusse.betternotes.core.ui.components.EmptyState
+import de.finnbusse.betternotes.core.ui.components.serifCentred
 import de.finnbusse.betternotes.core.ui.moving
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
 import de.finnbusse.betternotes.feature.editor.canvas.SharedPages
+import de.finnbusse.betternotes.feature.library.components.LibraryMenu
+import de.finnbusse.betternotes.feature.library.components.LibraryMenuItem
 import de.finnbusse.betternotes.feature.library.components.chosen
 import de.finnbusse.betternotes.feature.library.components.rememberChosen
 import de.finnbusse.betternotes.feature.pdf.ImportFailure
@@ -320,7 +319,7 @@ internal fun PageOverviewSheet(
     onExport: (List<String>) -> Unit,
     onTransferred: (PageTransfer, String) -> Unit = { _, _ -> },
 ) {
-    EditorSheet(onDismiss) {
+    EditorSheet(onDismiss, glides = false) {
         PageOverviewContent(docId, pages, currentIndex, onJump, onExport, onTransferred = onTransferred)
     }
 }
@@ -407,6 +406,8 @@ private fun NotebookOverview(
     val panel = layout as? OverviewLayout.Panel
     /** What takes the whole panel instead of the pages; its title is on the line of theirs. */
     val inPanel = if (panel != null) Modifier.atTargetWidth(panel.place).padding(top = 4.dp) else Modifier
+    // In the panel the room above the label of the first choice is enough.
+    val paperFoot = if (panel != null) 0.dp else SheetHeaderFoot
     var mode by remember { mutableStateOf<OverviewMode>(if (initialContents) OverviewMode.Contents else OverviewMode.Grid) }
     val toc by produceState(contents.orEmpty(), docId, pages, contents) {
         if (contents != null) {
@@ -513,6 +514,8 @@ private fun NotebookOverview(
     // What is about the selection keeps showing it while it goes.
     val selected = rememberLastNonNull(selection).orEmpty()
     val allBookmarked = selected.isNotEmpty() && pages.filter { it.id in selected }.all { it.bookmarked }
+    // The one page of a whiteboard goes on for ever: there is nothing to add, to choose or to put in order.
+    val board = pages.firstOrNull()?.isInfinite == true
     val canTransfer = documentType != null && documentType != DocumentType.WHITEBOARD
     val single = pages.singleOrNull { it.id in selected }
     val hasStates = hasEarlierStates(single)
@@ -556,7 +559,8 @@ private fun NotebookOverview(
 
     val all = remember { PagesView() }
     val marked = remember { PagesView() }
-    val shape = animateFloatAsState(remember(pages) { pictureShape(pages) }, MaterialTheme.motionScheme.fastSpatialSpec(), label = "card shape")
+    // The first pages come as they are: what a panel that opens with its notebook shows before is no shape to change from.
+    val shape = key(pages.isEmpty()) { animateFloatAsState(remember(pages) { pictureShape(pages) }, MaterialTheme.motionScheme.fastSpatialSpec(), label = "card shape") }
     // The pill lies over the end of the list, which goes on for as much as that takes; messages rise
     // above it. A sheet is as high as its list and has that room from the start.
     val pillShare = animateFloatAsState(if (selection != null) 1f else 0f, MaterialTheme.motionScheme.defaultSpatialSpec(), label = "pill")
@@ -584,16 +588,17 @@ private fun NotebookOverview(
                     OverviewHead(
                         selected = if (selecting) selected.size else null,
                         panel = panel,
-                        tools = if (inHead && panel?.expanded != false) (if (toc.isEmpty()) 3 else 4) else 0,
+                        tools = if (!board && inHead && panel?.expanded != false) (if (toc.isEmpty()) 3 else 4) else 0,
+                        switches = !board || panel?.expanded == true,
                         name = name,
                     ) { tools(true) }
                     // Where neither form has room for them in the head, both have the same row of tools, and it stands still.
-                    if (panel != null && !inHead) Box(Modifier.atTargetWidth(panel.place).padding(horizontal = 12.dp)) { tools(false) }
+                    if (panel != null && !inHead && !board) Box(Modifier.atTargetWidth(panel.place).padding(horizontal = 12.dp)) { tools(false) }
                     // Strip and grid: one goes, the other comes, each with its own columns.
                     StepContent(panel?.expanded == true, if (panel != null) Modifier.weight(1f) else Modifier) { expanded ->
                         Box(Modifier.atWidthAs(expanded, panel?.place).then(if (panel != null) Modifier.fillMaxHeight() else Modifier)) {
                             Column {
-                                if (panel != null && inHead && !expanded) Box(Modifier.padding(horizontal = 12.dp)) { tools(false) }
+                                if (panel != null && inHead && !expanded && !board) Box(Modifier.padding(horizontal = 12.dp)) { tools(false) }
                                 // What scrolls ends a little below the tools.
                                 if (panel != null) Spacer(Modifier.height(4.dp))
                                 val messagePadding = Modifier.padding(horizontal = if (panel != null) 22.dp else 24.dp, vertical = 8.dp)
@@ -615,12 +620,12 @@ private fun NotebookOverview(
                                 StepContent(PagesShown(bookmarksOnly, none)) { shown ->
                                     if (shown.none) {
                                         NoBookmarks()
-                                    } else {
+                                    } else if (pages.isNotEmpty()) {
                                         PageGrid(
                                             pages = if (shown.bookmarksOnly) pages.filter { it.bookmarked } else pages,
                                             currentPageId = pages.getOrNull(currentIndex)?.id,
                                             selection = selection,
-                                            reorderEnabled = !bookmarksOnly && selection == null,
+                                            reorderEnabled = !bookmarksOnly && selection == null && !board,
                                             filtered = shown.bookmarksOnly,
                                             view = if (shown.bookmarksOnly) marked else all,
                                             smallestCell = if (panel == null) SheetCell else if (expanded) PagePanelDefaults.GridCell else PagePanelDefaults.NarrowCell,
@@ -638,7 +643,7 @@ private fun NotebookOverview(
                                                 }
                                             },
                                             onMove = { id, to -> change { actions.move(id, to) } },
-                                            onHold = { id -> selection = setOf(id) },
+                                            onHold = { id -> if (!board) selection = setOf(id) },
                                         )
                                     }
                                 }
@@ -667,6 +672,7 @@ private fun NotebookOverview(
                     currentIndex = currentIndex,
                     onBack = { mode = OverviewMode.Grid },
                     onJump = onJump,
+                    foot = if (panel != null) 8.dp else SheetHeaderFoot,
                     modifier = inPanel,
                 )
             }
@@ -686,6 +692,7 @@ private fun NotebookOverview(
                         }
                     },
                     modifier = inPanel,
+                    foot = paperFoot,
                 )
             }
             is OverviewMode.EarlierStates -> {
@@ -722,6 +729,7 @@ private fun NotebookOverview(
                         }
                     },
                     modifier = inPanel,
+                    foot = paperFoot,
                 )
             }
         }
@@ -842,11 +850,11 @@ private fun PanelName(name: String?) = StepContent(name.orEmpty(), sized = true)
 /**
  * What stands above the pages: the title or, while pages are chosen, how many ([selected]); in a
  * [panel] below it whose pages these are ([name]); at the end the [content], which is so many [tools] (none: they stand elsewhere), and in a [panel] the
- * switch between strip and grid. That one and the title stand still whatever else changes. While the
+ * switch between strip and grid if it [switches]. That one and the title stand still whatever else changes. While the
  * panel widens the tools come out from behind the title and never lie on it.
  */
 @Composable
-private fun OverviewHead(selected: Int?, panel: OverviewLayout.Panel?, tools: Int, name: @Composable () -> Unit, content: @Composable () -> Unit) {
+private fun OverviewHead(selected: Int?, panel: OverviewLayout.Panel?, tools: Int, switches: Boolean, name: @Composable () -> Unit, content: @Composable () -> Unit) {
     val count = rememberLastNonNull(selected) ?: 0
     // As high as the title at any size of the font: the pages below stay where they are.
     val line = with(LocalDensity.current) { BnTheme.type.headlineSerif.lineHeight.toDp() }.coerceAtLeast(ChromeDefaults.ButtonSize)
@@ -861,14 +869,16 @@ private fun OverviewHead(selected: Int?, panel: OverviewLayout.Panel?, tools: In
                             style = if (counts) MaterialTheme.typography.titleMediumEmphasized else BnTheme.type.headlineSerif,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.semantics { if (counts) liveRegion = LiveRegionMode.Polite else heading() },
+                            modifier = Modifier
+                                .then(if (counts) Modifier else Modifier.serifCentred(BnTheme.type.headlineSerif.fontSize))
+                                .semantics { if (counts) liveRegion = LiveRegionMode.Polite else heading() },
                         )
                     }
                 }
             },
             { StepContent(tools > 0, Modifier.cutAtStart()) { if (it) content() } },
             {
-                if (panel != null) {
+                if (panel != null && switches) {
                     BnIconButton(
                         if (panel.expanded) R.drawable.ms_view_agenda else R.drawable.ms_grid_view,
                         stringResource(if (panel.expanded) R.string.editor_pages_panel_strip else R.string.editor_pages_panel_grid),
@@ -879,12 +889,13 @@ private fun OverviewHead(selected: Int?, panel: OverviewLayout.Panel?, tools: In
             { if (panel != null) name() },
         ),
         // In the panel its buttons stand on the line of the pill with the actions beside it.
-        modifier = Modifier.fillMaxWidth().padding(top = if (panel != null) ChromeDefaults.PillPadding else 2.dp, bottom = 2.dp),
+        modifier = Modifier.fillMaxWidth().padding(top = if (panel != null) ChromeDefaults.PillPadding else 0.dp, bottom = 2.dp),
     ) { (titles, toolRows, switches, names), constraints ->
         val start = (if (panel != null) HeadStart else 24.dp).roundToPx()
         val loose = Constraints(maxWidth = constraints.maxWidth, maxHeight = constraints.maxHeight)
         val switch = switches.firstOrNull()?.measure(loose)
-        val ends = constraints.maxWidth - (if (panel != null) HeadEnd else 16.dp).roundToPx() - (switch?.width ?: 0)
+        // In a sheet the last icon, not the room around it, ends with the cards.
+        val ends = constraints.maxWidth - (if (panel != null) HeadEnd else 13.dp).roundToPx() - (switch?.width ?: 0)
         // The title has the room it is going to have; the tools have what is there just now.
         val wider = panel?.place?.let { maxOf(it.targetWidth, it.width).roundToPx() - constraints.maxWidth }?.coerceAtLeast(0) ?: 0
         val title = titles.first().measure(loose.copy(maxWidth = (ends + wider - start - (ChromeDefaults.ButtonSize * tools).roundToPx()).coerceAtLeast(0)))
@@ -934,9 +945,7 @@ private fun OverviewTools(
         add()
         // Neutral when they are on, like the buttons of the pill beside the panel: the ink belongs to the active tool.
         val switch = Modifier.semantics { role = Role.Checkbox }
-        // What cannot be used has one grey here: that of the plus. A quiet button alone is a little darker.
-        val grey = if (selecting) Modifier.alpha(0.3f / 0.38f) else Modifier
-        QuietToggleButton(R.drawable.ms_bookmark, stringResource(R.string.editor_pages_bookmarks), bookmarksOnly, onBookmarks, switch.then(grey), R.drawable.ms_bookmark_fill, enabled = !selecting)
+        QuietToggleButton(R.drawable.ms_bookmark, stringResource(R.string.editor_pages_bookmarks), bookmarksOnly, onBookmarks, switch, R.drawable.ms_bookmark_fill, enabled = !selecting)
         QuietToggleButton(R.drawable.ms_checklist, stringResource(R.string.editor_pages_select), selecting, onSelect, switch, R.drawable.ms_checklist_fill)
         if (!atEnd) contents()
     }
@@ -961,38 +970,16 @@ private fun AddPageMenuButton(onAddBlank: () -> Unit, onPickPaper: () -> Unit, o
     var menuOpen by remember { mutableStateOf(false) }
     Box {
         BnIconButton(R.drawable.ms_add, stringResource(R.string.editor_pages_add), { menuOpen = true }, enabled = enabled)
-        DropdownMenu(
-            expanded = menuOpen,
-            onDismissRequest = { menuOpen = false },
-            shape = RoundedCornerShape(20.dp),
-            containerColor = BnTheme.floating,
-        ) {
-            MenuItem(R.drawable.ms_add, stringResource(R.string.editor_pages_blank)) {
+        LibraryMenu(menuOpen, { menuOpen = false }) {
+            fun pick(action: () -> Unit) = {
                 menuOpen = false
-                onAddBlank()
+                action()
             }
-            MenuItem(R.drawable.ms_description, stringResource(R.string.editor_pages_add_paper)) {
-                menuOpen = false
-                onPickPaper()
-            }
-            MenuItem(R.drawable.ms_picture_as_pdf, stringResource(R.string.editor_pages_add_pdf)) {
-                menuOpen = false
-                onImportPdf()
-            }
+            LibraryMenuItem(stringResource(R.string.editor_pages_blank), R.drawable.ms_add, pick(onAddBlank))
+            LibraryMenuItem(stringResource(R.string.editor_pages_add_paper), R.drawable.ms_description, pick(onPickPaper))
+            LibraryMenuItem(stringResource(R.string.editor_pages_add_pdf), R.drawable.ms_picture_as_pdf, pick(onImportPdf))
         }
     }
-}
-
-@Composable
-private fun MenuItem(@DrawableRes icon: Int, label: String, destructive: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    val dim = if (enabled) 1f else 0.38f
-    DropdownMenuItem(
-        text = { Text(label, color = (if (destructive) scheme.error else scheme.onSurface).copy(alpha = dim)) },
-        onClick = onClick,
-        enabled = enabled,
-        leadingIcon = { BnIcon(icon, null, Modifier.size(22.dp), (if (destructive) scheme.error else scheme.onSurfaceVariant).copy(alpha = dim)) },
-    )
 }
 
 /** [actions] as icon buttons in [slots] places; the rest are offered in the menu of a "more" button. */
@@ -1004,17 +991,18 @@ private fun SelectionActionButtons(actions: List<SelectionAction>, slots: Int, e
         var open by remember { mutableStateOf(false) }
         Box {
             BnIconButton(R.drawable.ms_more_vert, stringResource(R.string.action_more), { open = true }, enabled = enabled)
-            DropdownMenu(
-                expanded = open && enabled,
-                onDismissRequest = { open = false },
-                shape = RoundedCornerShape(20.dp),
-                containerColor = BnTheme.floating,
-            ) {
+            LibraryMenu(open && enabled, { open = false }) {
                 rest.forEach { action ->
-                    MenuItem(action.icon, action.label, action.destructive, action.enabled) {
-                        open = false
-                        action.onClick()
-                    }
+                    LibraryMenuItem(
+                        action.label,
+                        action.icon,
+                        onClick = {
+                            open = false
+                            action.onClick()
+                        },
+                        destructive = action.destructive,
+                        enabled = action.enabled,
+                    )
                 }
             }
         }
@@ -1026,7 +1014,7 @@ private fun SelectionActionButtons(actions: List<SelectionAction>, slots: Int, e
  * page marked; a tap jumps to the section's page.
  */
 @Composable
-private fun ContentsPanel(entries: List<TocEntry>, currentIndex: Int, onBack: () -> Unit, onJump: (Int) -> Unit, modifier: Modifier) {
+private fun ContentsPanel(entries: List<TocEntry>, currentIndex: Int, onBack: () -> Unit, onJump: (Int) -> Unit, foot: Dp, modifier: Modifier) {
     val current = currentTocEntry(entries, currentIndex)
     val listState = rememberLazyListState()
     LaunchedEffect(Unit) {
@@ -1036,8 +1024,7 @@ private fun ContentsPanel(entries: List<TocEntry>, currentIndex: Int, onBack: ()
         if (current > 0 && !shown) listState.scrollToItem((current - 2).coerceAtLeast(0))
     }
     Column(modifier) {
-        SheetHeader(stringResource(R.string.editor_contents), onBack = onBack)
-        Spacer(Modifier.height(8.dp))
+        SheetHeader(stringResource(R.string.editor_contents), onBack = onBack, foot = foot)
         LazyColumn(
             state = listState,
             modifier = Modifier
@@ -1094,11 +1081,12 @@ internal fun PaperPanel(
     onBack: (() -> Unit)?,
     onConfirm: (PageSpec) -> Unit,
     modifier: Modifier = Modifier,
+    foot: Dp = SheetHeaderFoot,
     header: @Composable () -> Unit = {},
 ) {
     var spec by remember { mutableStateOf(initial) }
     Column(modifier) {
-        SheetHeader(title, onBack = onBack)
+        SheetHeader(title, onBack = onBack, foot = foot)
         // The choices scroll; the button that ends them is always in sight.
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
             header()
@@ -1396,9 +1384,8 @@ private fun PageCell(
  */
 @Composable
 internal fun PageMark(chosen: Boolean, paper: Int) {
-    val scheme = MaterialTheme.colorScheme
     val ground = Color(paper)
-    val ink = if (PaperColors.isDark(paper) == BnTheme.isDark) scheme.primary else scheme.inversePrimary
+    val ink = BnTheme.paperInk(paper)
     val state = rememberChosen(chosen)
     Box(
         Modifier.size(25.dp).drawBehind {

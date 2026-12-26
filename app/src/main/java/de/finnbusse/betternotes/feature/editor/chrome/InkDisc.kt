@@ -49,6 +49,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -193,7 +194,7 @@ internal fun Modifier.inkDisc(disc: InkDisc): Modifier {
     return onPlaced(disc::onPill).drawBehind { with(disc) { drawDisc(ink, angular.toPx(size, this@drawBehind)) } }
 }
 
-/** Button of [tool] in a pill with one [disc] for all of them; else like `BnIconButton`. */
+/** Button of [tool] in a pill with one [disc] for all of them; else like `BnIconButton`. [selected] is what a screen reader hears of the disc. */
 @Composable
 internal fun ToolButton(
     tool: Tool,
@@ -204,6 +205,7 @@ internal fun ToolButton(
     onClick: () -> Unit,
     size: Dp,
     modifier: Modifier = Modifier,
+    selected: Boolean = false,
 ) {
     val scheme = MaterialTheme.colorScheme
     val interaction = remember { MutableInteractionSource() }
@@ -219,7 +221,7 @@ internal fun ToolButton(
         IconButton(
             onClick = onClick,
             shapes = IconButtonDefaults.shapes(),
-            modifier = modifier.size(size).onPlaced { disc.onButton(tool, it, seen) },
+            modifier = modifier.size(size).semantics { this.selected = selected }.onPlaced { disc.onButton(tool, it, seen) },
             interactionSource = interaction,
         ) {
             val outlined = painterResource(icon)

@@ -194,7 +194,8 @@ class LibraryViewModelTest {
         val uni = app.library.createFolder("Uni")
         val mathe = app.library.createFolder("Mathe")
         val vm = LibraryViewModel(app)
-        vm.moveFolder(mathe.id, null)
+        // Two moves at once would run side by side, and the last one to be done would count.
+        vm.moveFolder(mathe.id, null).join()
         vm.moveFolder(mathe.id, uni.id)
         // Moving it to where it is already says nothing.
         assertEquals(LibraryEvent.FolderMoved(mathe.id, "Mathe", "Uni", from = null), vm.nextEvent())

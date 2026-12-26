@@ -1,5 +1,6 @@
 package de.finnbusse.betternotes.feature.editor.chrome
 
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.layout.layout
@@ -50,8 +51,8 @@ import de.finnbusse.betternotes.core.model.PaperColors
 import de.finnbusse.betternotes.core.model.PaperSize
 import de.finnbusse.betternotes.core.model.PaperTemplate
 import de.finnbusse.betternotes.core.ui.components.BnChip
-import de.finnbusse.betternotes.core.ui.components.BnSectionHeader
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
+import de.finnbusse.betternotes.feature.library.components.FieldLabel
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -110,8 +111,7 @@ private fun sizeLabel(size: PaperSize): Int = when (size) {
  *
  * Built for an edge-to-edge sheet: sections are inset by [contentPadding]. Inside a sheet that
  * already pads its content (library sheets), pass `contentPadding = 0.dp` and that padding as
- * [bleed], so the template row still runs to the sheet edges, and `compactHeaders = true` so the
- * section titles match the sheet's field labels.
+ * [bleed], so the template row still runs to the sheet edges.
  */
 @Composable
 fun PaperPicker(
@@ -121,25 +121,12 @@ fun PaperPicker(
     showSize: Boolean = true,
     contentPadding: Dp = 24.dp,
     bleed: Dp = 0.dp,
-    compactHeaders: Boolean = false,
 ) {
     val haptics = rememberChromeHaptics()
-    val header: @Composable (String, Modifier) -> Unit = { text, headerModifier ->
-        if (compactHeaders) {
-            Text(
-                text,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = headerModifier.padding(top = 16.dp, bottom = 6.dp),
-            )
-        } else {
-            BnSectionHeader(text, headerModifier)
-        }
-    }
     val inset = Modifier.padding(horizontal = contentPadding)
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(if (compactHeaders) 0.dp else 16.dp)) {
+    Column(modifier) {
         Column {
-            header(stringResource(R.string.editor_paper_template), inset)
+            FieldLabel(stringResource(R.string.editor_paper_template), inset)
             LazyRow(
                 // Starts where the chosen template can be seen, with the one before it.
                 state = rememberLazyListState((PaperTemplate.entries.indexOf(spec.template) - 1).coerceAtLeast(0)),
@@ -161,28 +148,13 @@ fun PaperPicker(
             }
         }
         Column(inset) {
-            header(stringResource(R.string.editor_paper_color), Modifier)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                PaperColors.all.forEach { color ->
-                    ColorSwatch(
-                        color = color,
-                        selected = color == spec.paperColor,
-                        onClick = {
-                            haptics.tick()
-                            onSpecChange(spec.copy(paperColor = color))
-                        },
-                        label = stringResource(R.string.editor_color_value, colorToHex(color)),
-                        dotSize = 30.dp,
-                        width = 48.dp,
-                        height = 48.dp,
-                    )
-                }
-            }
+            FieldLabel(stringResource(R.string.editor_paper_color))
+            PaperColorRow(spec.paperColor, { onSpecChange(spec.copy(paperColor = it)) })
         }
         val presets = remember(spec.template) { spacingPresets(spec.template) }
         if (presets.isNotEmpty()) {
             Column(inset) {
-                header(stringResource(R.string.editor_paper_spacing), Modifier)
+                FieldLabel(stringResource(R.string.editor_paper_spacing))
                 val nearest = presets.minByOrNull { abs(it - spec.spacing) } ?: presets.first()
                 ConnectedChoice(
                     choices = presets.map { Choice(it, stringResource(R.string.editor_paper_mm, spacingMillimetres(it))) },
@@ -194,7 +166,7 @@ fun PaperPicker(
         }
         if (showSize) {
             Column(inset) {
-                header(stringResource(R.string.editor_paper_format), Modifier)
+                FieldLabel(stringResource(R.string.editor_paper_format))
                 val current = paperSizeOf(spec)
                 val landscape = spec.width > spec.height
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -207,11 +179,12 @@ fun PaperPicker(
                                 val (w, h) = if (landscape && size != PaperSize.SQUARE) size.landscape() else size.width to size.height
                                 onSpecChange(spec.copy(width = w, height = h))
                             },
+                            neutral = true,
                         )
                     }
                 }
                 if (current != PaperSize.SQUARE) {
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(8.dp))
                     ConnectedChoice(
                         choices = listOf(
                             Choice(false, stringResource(R.string.editor_paper_portrait)),
@@ -229,8 +202,51 @@ fun PaperPicker(
     }
 }
 
+/** The colours of paper as a row of [ColorSwatch]es, the first of them on the edge of its label. */
+@Composable
+internal fun PaperColorRow(selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
+    val haptics = rememberChromeHaptics()
+    FlowRow(
+        modifier.offset(x = -swatchInset(PaperDot, 48.dp)),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        PaperColors.all.forEach { color ->
+            ColorSwatch(
+                color = color,
+                selected = color == selected,
+                onClick = {
+                    haptics.tick()
+                    onSelect(color)
+                },
+                label = stringResource(paperColorLabel(color)),
+                dotSize = PaperDot,
+                width = 48.dp,
+                height = 48.dp,
+            )
+        }
+    }
+}
+
+/** Paper is lighter than ink: its dots are larger. */
+private val PaperDot = 30.dp
+
+/** What a colour of [PaperColors.all] is called. */
+@StringRes
+internal fun paperColorLabel(color: Int): Int = when (color) {
+    PaperColors.WHITE -> R.string.editor_paper_white
+    PaperColors.IVORY -> R.string.editor_paper_ivory
+    PaperColors.SAND -> R.string.editor_paper_sand
+    PaperColors.MINT -> R.string.editor_paper_mint
+    PaperColors.SKY -> R.string.editor_paper_sky
+    PaperColors.ROSE -> R.string.editor_paper_rose
+    PaperColors.MIST -> R.string.editor_paper_mist
+    PaperColors.SLATE -> R.string.editor_paper_slate
+    else -> R.string.editor_paper_ink
+}
+
 /** Widens the element by [amount] on both sides, so it runs under the parent's padding to its edges. */
-private fun Modifier.bleed(amount: Dp): Modifier = if (amount <= 0.dp) this else layout { measurable, constraints ->
+internal fun Modifier.bleed(amount: Dp): Modifier = if (amount <= 0.dp) this else layout { measurable, constraints ->
     if (!constraints.hasBoundedWidth) return@layout measurable.measure(constraints).let { layout(it.width, it.height) { it.place(0, 0) } }
     val extra = amount.roundToPx() * 2
     val placeable = measurable.measure(constraints.copy(minWidth = constraints.minWidth + extra, maxWidth = constraints.maxWidth + extra))
@@ -266,14 +282,14 @@ private fun TemplateCard(template: PaperTemplate, spec: PageSpec, selected: Bool
     }
     Column(
         Modifier
-            .width(116.dp)
+            .width(104.dp)
             .clip(RoundedCornerShape(20.dp))
             .background(if (selected) BnTheme.cardSelected else BnTheme.card)
             .clickable(role = Role.RadioButton, onClick = onClick)
             .padding(10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(Modifier.fillMaxWidth().height(124.dp), Alignment.Center) {
+        Box(Modifier.fillMaxWidth().height(110.dp), Alignment.Center) {
             Box(
                 Modifier
                     .aspectRatio((width / height).coerceIn(0.5f, 2f))

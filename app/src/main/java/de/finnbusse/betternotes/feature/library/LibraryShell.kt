@@ -8,8 +8,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
@@ -46,7 +48,9 @@ import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -70,6 +74,7 @@ import de.finnbusse.betternotes.feature.library.components.LocalShellChrome
 import de.finnbusse.betternotes.feature.library.components.ShellChrome
 import de.finnbusse.betternotes.feature.library.components.laidOutAhead
 import de.finnbusse.betternotes.feature.library.components.rememberHaptics
+import de.finnbusse.betternotes.feature.library.components.rememberNameOrder
 import de.finnbusse.betternotes.feature.library.create.PdfImportSheet
 import de.finnbusse.betternotes.feature.library.goodnotes.GoodNotesImport
 import de.finnbusse.betternotes.feature.library.goodnotes.GoodNotesImportSheet
@@ -131,7 +136,10 @@ internal fun LibraryShell(
 ) {
     val app = LocalAppContainer.current
     val vm: LibraryViewModel = viewModel(factory = LibraryViewModel.factory(app))
-    val data by vm.data.collectAsStateWithLifecycle()
+    val library by vm.data.collectAsStateWithLifecycle()
+    val nameOrder = rememberNameOrder()
+    // Everywhere the tags stand in the order of the folders and the notebooks.
+    val data = remember(library, nameOrder) { library.copy(tags = library.tags.sortedWith(compareBy(nameOrder) { it.name })) }
     var overlay by remember { mutableStateOf<Overlay?>(null) }
     val snackbar = remember { SnackbarHostState() }
     // What the start-up check found, failing saves and low storage. Notices about one page wait
@@ -312,14 +320,15 @@ internal fun LibraryShell(
                             }
                         }
                     }
-                    // In narrow panes a message would cover the + button of the notes: it sits above it there.
+                    // In narrow panes a message would cover the + button of the notes: it sits above it there,
+                    // elsewhere its middle is as high as that of the button.
                     val aboveButton = nav.section == LibrarySection.NOTES && widthClass != WidthClass.EXPANDED
                     BnSnackbarHost(
                         snackbar,
                         Modifier
                             .align(Alignment.BottomCenter)
                             .offset { IntOffset(chrome.paneAhead() / 2, 0) }
-                            .padding(bottom = if (aboveButton) 92.dp else 12.dp),
+                            .padding(bottom = if (aboveButton) 92.dp else 32.dp),
                     )
                 }
             }
@@ -356,14 +365,18 @@ internal fun LibraryShell(
                         }
                     },
                 ) {
+                    val density = LocalDensity.current
+                    var barHeight by remember { mutableStateOf(0.dp) }
                     Column(Modifier.fillMaxSize()) {
                         pane(
                             Modifier
                                 .weight(1f)
+                                // The keyboard covers the bar first: what is above it makes room only for the rest.
+                                .consumeWindowInsets(PaddingValues(bottom = barHeight))
                                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
                                 .padding(start = 8.dp, top = 8.dp, end = 8.dp),
                         )
-                        CompactNavBar(nav)
+                        CompactNavBar(nav, Modifier.onSizeChanged { barHeight = with(density) { it.height.toDp() } })
                     }
                 }
             } else {
@@ -386,7 +399,7 @@ internal fun LibraryShell(
 
 private fun LibraryEvent.message(resources: android.content.res.Resources): String = when (this) {
     is LibraryEvent.Trashed -> resources.getQuantityString(R.plurals.library_msg_trashed, ids.size, ids.size)
-    is LibraryEvent.Restored -> resources.getQuantityString(R.plurals.library_msg_restored, count, count)
+    is LibraryEvent.Restored -> resources.getQuantityString(R.plurals.library_msg_restored, count, count, title)
     is LibraryEvent.DeletedForever -> resources.getQuantityString(if (inCopy) R.plurals.trash_msg_in_copy else R.plurals.library_msg_deleted, count, count)
     is LibraryEvent.ItemsRestored -> when {
         failed -> resources.getString(R.string.trash_msg_restore_failed)
@@ -411,8 +424,7 @@ private fun LibraryEvent.message(resources: android.content.res.Resources): Stri
     } else {
         resources.getString(R.string.library_msg_folder_deleted, name)
     }
-    LibraryEvent.ExportFailed -> resources.getString(R.string.library_export_failed)
-    LibraryEvent.ExportSaved -> resources.getString(R.string.library_export_saved)
+    LibraryEvent.ExportSaved -> resources.getString(R.string.editor_export_saved)
 }
 
 private val IntegrityEvent.showsInLibrary: Boolean

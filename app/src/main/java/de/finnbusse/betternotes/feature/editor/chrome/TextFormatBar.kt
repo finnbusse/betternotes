@@ -76,7 +76,8 @@ internal val TextColors = listOf(0xFF1F1F1F.toInt(), 0xFF5F6368.toInt(), 0xFFFFF
 
 /**
  * Formatting bar shown while a text box is edited: style toggles as a connected button group,
- * size stepper, colour, marker, alignment, list, font, note colour and "done".
+ * size stepper, colour, marker, alignment, list, font, note colour and "done". In a [compact]
+ * window the first ones are so much narrower that half of the next one is seen: the bar goes on.
  */
 @Composable
 internal fun TextFormatBar(
@@ -85,13 +86,14 @@ internal fun TextFormatBar(
     onMenu: (TextMenuKind, Rect) -> Unit,
     onDone: () -> Unit,
     modifier: Modifier = Modifier,
+    compact: Boolean = false,
 ) {
     val haptics = rememberChromeHaptics()
     BnFloatingSurface(modifier) {
         Row(Modifier.padding(ChromeDefaults.PillPadding), verticalAlignment = Alignment.CenterVertically) {
             val scroll = rememberScrollState()
-            Row(Modifier.weight(1f, fill = false).fadingEdges(scroll).horizontalScroll(scroll), verticalAlignment = Alignment.CenterVertically) {
-                StyleToggles(info, onFormat)
+            Row(Modifier.weight(1f, fill = false).fadingEdges(scroll, if (compact) CompactFade else FadeEdge).horizontalScroll(scroll), verticalAlignment = Alignment.CenterVertically) {
+                StyleToggles(info, onFormat, if (compact) 40.dp else 44.dp)
                 Hairline()
                 BnIconButton(
                     R.drawable.ms_text_decrease,
@@ -100,6 +102,7 @@ internal fun TextFormatBar(
                         haptics.tick()
                         onFormat(TextFormat.Size(stepTextSize(info.fontSize, up = false)))
                     },
+                    Modifier.stepWidth(compact),
                     size = 40.dp,
                 )
                 Text(
@@ -115,6 +118,7 @@ internal fun TextFormatBar(
                         haptics.tick()
                         onFormat(TextFormat.Size(stepTextSize(info.fontSize, up = true)))
                     },
+                    Modifier.stepWidth(compact),
                     size = 40.dp,
                 )
                 Hairline()
@@ -153,6 +157,12 @@ internal fun TextFormatBar(
         }
     }
 }
+
+/** The fade of the bar in a compact window: the button it falls on is still seen. */
+private val CompactFade = 16.dp
+
+/** Both steps of the size stand a little closer to it in a [compact] window. */
+private fun Modifier.stepWidth(compact: Boolean): Modifier = if (compact) width(36.dp) else this
 
 @DrawableRes
 private fun alignIcon(align: Int): Int = when (align) {
@@ -196,7 +206,7 @@ private fun MenuButton(
  * active styles are shown neutrally; the ink colour is left to "done".
  */
 @Composable
-private fun StyleToggles(info: TextEditInfo, onFormat: (TextFormat) -> Unit) {
+private fun StyleToggles(info: TextEditInfo, onFormat: (TextFormat) -> Unit, width: Dp) {
     val haptics = rememberChromeHaptics()
     val scheme = MaterialTheme.colorScheme
     val colors = ToggleButtonDefaults.colors(
@@ -229,7 +239,7 @@ private fun StyleToggles(info: TextEditInfo, onFormat: (TextFormat) -> Unit) {
                         tooltip = { PlainTooltip { Text(style.label) } },
                         state = rememberTooltipState(),
                         // The width animation must sit on the direct child of the group.
-                        modifier = Modifier.width(44.dp).animateWidth(interactionSource),
+                        modifier = Modifier.width(width).animateWidth(interactionSource),
                     ) {
                         ToggleButton(
                             checked = style.checked,
@@ -301,6 +311,8 @@ internal fun TextMenu(
                 onFormat(TextFormat.Highlight(null))
                 onDismiss()
             },
+            width = 244.dp,
+            perRow = 5,
         )
         TextMenuKind.NOTE -> SwatchMenu(
             colors = StickyColors,
@@ -314,6 +326,8 @@ internal fun TextMenu(
                 onFormat(TextFormat.Background(0))
                 onDismiss()
             },
+            width = 288.dp,
+            perRow = 6,
         )
         TextMenuKind.LIST -> PopoverMenu(width = 240.dp) {
             BnListGroup {
@@ -369,15 +383,16 @@ internal fun TextMenu(
     }
 }
 
+/** Colours [perRow] in a row, 44dp each, in a popover so [width] that they fit. */
 @Composable
 private fun SwatchMenu(
     colors: List<Int>,
     selected: Int?,
     onPick: (Int) -> Unit,
+    width: Dp,
+    perRow: Int,
     noneLabel: String? = null,
     onNone: () -> Unit = {},
-    width: Dp = 232.dp,
-    perRow: Int = 5,
     below: (@Composable () -> Unit)? = null,
 ) {
     PopoverMenu(width = width) {

@@ -32,9 +32,9 @@
     <string name="settings_haptics">Haptisches Feedback</string>
     <string name="settings_haptics_text">Leichtes Ticken beim Umschalten und Einrasten</string>
     <string name="settings_keep_on">Bildschirm anlassen</string>
-    <string name="settings_keep_on_text">Das Display bleibt an, solange ein Dokument geöffnet ist</string>
+    <string name="settings_keep_on_text">Das Display bleibt an, solange ein Heft geöffnet ist</string>
     <string name="settings_paper">Standardpapier</string>
-    <string name="settings_paper_default">Papier für neue Notizhefte</string>
+    <string name="settings_paper_default">Papier für neue Hefte</string>
     <string name="settings_paper_portrait">Hochformat</string>
     <string name="settings_paper_landscape">Querformat</string>
     <string name="settings_size_a4">A4</string>
@@ -67,23 +67,23 @@
     <string name="settings_backup_import">Backup wiederherstellen</string>
     <string name="settings_backup_import_text">Ersetzt die aktuelle Bibliothek durch ein Backup</string>
     <string name="settings_backup_exporting">Backup wird erstellt</string>
-    <string name="settings_backup_exporting_text">Alle Dokumente, Aufnahmen und Einstellungen werden verpackt. Bitte lass die App geöffnet.</string>
+    <string name="settings_backup_exporting_text">Alle Hefte, Aufnahmen und Einstellungen werden verpackt. Bitte lass die App geöffnet.</string>
     <string name="settings_backup_restoring">Backup wird wiederhergestellt</string>
     <string name="settings_backup_restoring_text">Das Backup wird zuerst geprüft; deine Bibliothek wird erst ersetzt, wenn alles vollständig ist.</string>
     <string name="settings_backup_done_title">Backup gespeichert</string>
-    <string name="settings_goodnotes_text">Übernimm deine Notizhefte als PDFs, samt Ordnern</string>
+    <string name="settings_goodnotes_text">Übernimm deine Hefte als PDFs, samt Ordnern</string>
     <string name="settings_backup_done_text">Bewahre die Datei an einem sicheren Ort auf, zum Beispiel in deinem Cloud-Speicher.</string>
     <string name="settings_backup_done_unsaved_text">Bewahre die Datei an einem sicheren Ort auf. Deine letzten Änderungen auf einigen Seiten konnten noch nicht gespeichert werden, deshalb enthält das Backup diese Seiten im zuletzt gespeicherten Stand.</string>
     <string name="settings_backup_done_incomplete">Teile von %1$s ließen sich nicht lesen. Sie fehlen im Backup oder sind in einem früheren Stand enthalten.</string>
     <string name="settings_backup_title_quoted">„%1$s“</string>
     <plurals name="settings_backup_titles_more">
-        <item quantity="one">%1$d weiteren Notizheft</item>
-        <item quantity="other">%1$d weiteren Notizheften</item>
+        <item quantity="one">%1$d weiteren Heft</item>
+        <item quantity="other">%1$d weiteren Heften</item>
     </plurals>
     <string name="settings_backup_failed_title">Backup fehlgeschlagen</string>
     <string name="settings_backup_failed_text">Die Datei konnte nicht geschrieben werden. Prüfe den freien Speicher am gewählten Ort.</string>
     <string name="settings_restore_confirm_title">Bibliothek ersetzen?</string>
-    <string name="settings_restore_confirm_text">Das Backup vom %1$s mit %2$s ersetzt alles, was gerade in BetterNotes ist.</string>
+    <string name="settings_restore_confirm_text">Das Backup vom %1$s %2$s ersetzt alles, was gerade in BetterNotes ist.</string>
     <string name="settings_restore_confirm_action">Ersetzen</string>
     <string name="settings_restore_done_title">Backup wiederhergestellt</string>
     <string name="settings_restore_done_text">BetterNotes startet jetzt neu, damit alles frisch geladen wird.</string>
@@ -106,7 +106,6 @@
     <string name="settings_accent_text">Färbt die Hauptschaltfläche, Schalter und das aktive Werkzeug</string>
     <string name="settings_accent_dynamic_text">Kommt vom Hintergrundbild, solange dynamische Farben an sind</string>
     <string name="settings_auto_backup">Automatisches Backup</string>
-    <string name="settings_auto_backup_off">Täglich in einen Ordner deiner Wahl, drei bleiben</string>
     <string name="settings_auto_backup_running">Backup läuft …</string>
     <string name="settings_auto_backup_folder_gone">Der Ordner ist nicht mehr erreichbar. Wähle ihn neu.</string>
     <string name="settings_auto_backup_failed">Der Versuch am %s ist fehlgeschlagen und wird wiederholt</string>
@@ -116,13 +115,12 @@
     <string name="settings_auto_backup_folder">Backup-Ordner</string>
     <string name="settings_auto_backup_folder_none">Kein Ordner gewählt</string>
     <!-- Backup destinations (1.2) -->
-    <string name="settings_folder_backup">Automatisch in einen Ordner</string>
+    <string name="settings_folder_backup">Backup in einen Ordner</string>
     <string name="settings_folder_backup_text">Einmal am Tag, wenn sich die Bibliothek geändert hat, landet ein vollständiges Backup in einem Ordner deiner Wahl. Die neuesten drei bleiben.</string>
-    <string name="settings_server_backup">Automatisch auf einen Server</string>
-    <string name="settings_server_backup_text">Sichert geänderte Notizhefte auf deinem Schulserver (IServ) oder einem anderen WebDAV-Server wie Nextcloud. Hochgeladen wird nur, was sich geändert hat, und die Version davor bleibt auf dem Server.</string>
+    <string name="settings_server_backup">Backup auf einen Server</string>
+    <string name="settings_server_backup_text">Sichert geänderte Hefte auf deinem Schulserver (IServ) oder einem anderen WebDAV-Server wie Nextcloud. Hochgeladen wird nur, was sich geändert hat, und die Version davor bleibt auf dem Server.</string>
     <string name="settings_backup_off">Aus</string>
-    <string name="settings_server_off">Aus. Möglich sind zum Beispiel IServ oder Nextcloud.</string>
-    <string name="settings_server_running">Backup läuft … %d %%</string>
+    <string name="settings_server_running">Backup läuft … %d\u00A0%%</string>
     <string name="settings_server_running_plain">Backup läuft …</string>
     <string name="settings_server_last">Letztes Backup: %s</string>
     <string name="settings_server_pending">Das erste Backup entsteht, sobald du die App verlässt</string>
@@ -131,7 +129,7 @@
     <string name="settings_server_wifi_text">Hochgeladen wird erst, wenn ein WLAN verfügbar ist</string>
     <string name="settings_server_account">Server</string>
     <string name="settings_server_restore">Vom Server wiederherstellen</string>
-    <string name="settings_server_restore_text">Alles oder einzelne Notizhefte als Kopie</string>
+    <string name="settings_server_restore_text">Alles oder einzelne Hefte als Kopie</string>
     <string name="settings_server_now">Jetzt sichern</string>
     <string name="settings_server_take_over">Von diesem Gerät aus weiter sichern</string>
     <string name="settings_server_summary">%1$s · %2$s</string>
@@ -139,20 +137,21 @@
     <string name="settings_server_problem_password">Gib dein Passwort noch einmal ein</string>
     <string name="settings_server_problem_wrong_password">Benutzername oder Passwort stimmen nicht</string>
     <string name="settings_server_problem_address">Die Serveradresse wurde nicht gefunden</string>
-    <string name="settings_server_problem_connection">Keine Verbindung zum Server. Es wird erneut versucht.</string>
+    <string name="settings_server_problem_connection">Keine Verbindung zum Server</string>
+    <string name="settings_server_again">%s. Es wird erneut versucht.</string>
     <string name="settings_server_problem_certificate">Dem Zertifikat des Servers wird nicht vertraut</string>
     <string name="settings_server_problem_insecure">Nur verschlüsselte Adressen (https://) sind erlaubt</string>
     <string name="settings_server_problem_webdav">Unter dieser Adresse gibt es keinen WebDAV-Zugang</string>
     <string name="settings_server_problem_permission">Du darfst in diesen Ordner nicht schreiben</string>
     <string name="settings_server_problem_quota">Dein Speicher auf dem Server ist voll</string>
-    <string name="settings_server_problem_locked">Der Ordner ist auf dem Server gesperrt. Es wird erneut versucht.</string>
-    <string name="settings_server_problem_other_device">Ein anderes Gerät sichert in diesen Ordner. Es wurde nichts überschrieben. Wenn dieses Gerät weitermacht, bleiben die Notizhefte des anderen Geräts auf dem Server. Unterscheidet sich ein Notizheft, gilt die neuere Version, und die andere bleibt 30 Tage erhalten.</string>
+    <string name="settings_server_problem_locked">Der Ordner ist auf dem Server gesperrt</string>
+    <string name="settings_server_problem_other_device">Ein anderes Gerät sichert in diesen Ordner. Es wurde nichts überschrieben. Wenn dieses Gerät weitermacht, bleiben die Hefte des anderen Geräts auf dem Server. Unterscheidet sich ein Heft, gilt die neuere Version, und die andere bleibt 30\u00A0Tage erhalten.</string>
     <string name="settings_server_problem_empty">Deine Bibliothek ist leer, deshalb blieb das Backup auf dem Server, wie es ist</string>
-    <string name="settings_server_problem_index_lost">Die Liste der Notizhefte auf dem Server fehlt oder ist nicht lesbar, deshalb wurde dort nichts geändert. Sie lässt sich aus den Notizheften im Ordner neu aufbauen; gelöscht wird keines.</string>
+    <string name="settings_server_problem_index_lost">Die Liste der Hefte auf dem Server fehlt oder ist nicht lesbar, deshalb wurde dort nichts geändert. Sie lässt sich aus den Heften im Ordner neu aufbauen; gelöscht wird keines.</string>
     <string name="settings_server_rebuild_index">Liste neu aufbauen</string>
     <plurals name="settings_server_missing">
-        <item quantity="one">%d Notizheft vom Server fehlt hier. Alles andere ist gesichert. Wenn du es gelöscht hast, bestätige das: Es bleibt noch 30 Tage wiederherstellbar.</item>
-        <item quantity="other">%d Notizhefte vom Server fehlen hier. Alles andere ist gesichert. Wenn du sie gelöscht hast, bestätige das: Sie bleiben noch 30 Tage wiederherstellbar.</item>
+        <item quantity="one">%d Heft vom Server fehlt hier. Alles andere ist gesichert. Wenn du es gelöscht hast, bestätige das: Es bleibt noch 30\u00A0Tage wiederherstellbar.</item>
+        <item quantity="other">%d Hefte vom Server fehlen hier. Alles andere ist gesichert. Wenn du sie gelöscht hast, bestätige das: Sie bleiben noch 30\u00A0Tage wiederherstellbar.</item>
     </plurals>
     <string name="settings_server_confirm_missing">Löschen bestätigen</string>
     <string name="settings_server_waiting">Von %s ist noch nicht alles gesichert. Es wird erneut versucht.</string>
@@ -165,7 +164,7 @@
     <string name="settings_server_problem_storage">Die Bibliothek konnte nicht gelesen werden, oder der Speicher dieses Geräts ist voll</string>
     <string name="settings_server_problem_no_backup">In diesem Ordner gibt es noch kein Backup</string>
     <string name="settings_server_problem_damaged">Das Backup auf dem Server ist unvollständig oder stammt aus einer neueren App-Version</string>
-    <string name="settings_server_problem_server">Der Server hat einen Fehler gemeldet. Es wird erneut versucht.</string>
+    <string name="settings_server_problem_server">Der Server hat einen Fehler gemeldet</string>
 
     <string name="settings_server_kind_iserv">IServ</string>
     <string name="settings_server_kind_webdav">WebDAV</string>
@@ -186,12 +185,12 @@
 
     <string name="settings_server_restore_loading">Der Server wird abgefragt …</string>
     <plurals name="settings_server_notebook_count">
-        <item quantity="one">%1$d\u00A0Notizheft</item>
-        <item quantity="other">%1$d\u00A0Notizhefte</item>
+        <item quantity="one">%1$d\u00A0Heft</item>
+        <item quantity="other">%1$d\u00A0Hefte</item>
     </plurals>
     <string name="settings_server_restore_summary">Backup vom %1$s · %2$s · %3$s</string>
     <string name="settings_server_restore_all">Alles wiederherstellen</string>
-    <string name="settings_server_restore_notebooks">Notizhefte</string>
+    <string name="settings_server_restore_notebooks">Hefte</string>
     <string name="settings_server_trashed">Im\u00A0Papierkorb</string>
     <string name="settings_server_deleted">Gelöscht</string>
     <string name="settings_server_deleted_until">Gelöscht, noch bis %s</string>
@@ -201,8 +200,8 @@
     <string name="settings_server_copy_current">Aktuelle Version</string>
     <string name="settings_server_copy_previous">Vorherige Version</string>
     <string name="settings_server_copy_kept">Weitere Version</string>
-    <string name="settings_server_copy_text">Das Notizheft kommt als Kopie in deine Bibliothek; es wird nichts ersetzt.</string>
+    <string name="settings_server_copy_text">Das Heft kommt als Kopie in deine Bibliothek; es wird nichts ersetzt.</string>
     <string name="settings_server_copy_done">„%s“ ist jetzt in deiner Bibliothek</string>
-    <string name="settings_server_copy_failed">Das Notizheft konnte nicht wiederhergestellt werden</string>
+    <string name="settings_server_copy_failed">Das Heft konnte nicht wiederhergestellt werden. %s</string>
     <string name="settings_server_restore_failed">Es wurde nichts geändert. %s</string>
 </resources>

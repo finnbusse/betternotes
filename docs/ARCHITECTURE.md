@@ -38,6 +38,15 @@ Kotlin + Jetpack Compose (Material 3 Expressive) on top of a native Rust ink eng
 - Tests with Compose use the rules of `androidx.compose.ui.test.(junit4.)v2` (coroutines of the
   composition stay on the main thread, as in the app) and wait with `compose.waitFor`.
   **Look at the PNGs** (Read tool) and iterate on the design; see `docs/DESIGN.md`.
+- What the app looks like as a whole is a test as well: the classes in `app/src/test/.../feature/window/`
+  start the real app with a full library and walk through it by touch, in five windows (`Windows`: the
+  tablet the app is made for, the same in English with large text, a phone, a smaller tablet upright and
+  lying). Every state they rest in is a picture in `app/build/outputs/roborazzi/window/<window>/<area>/`,
+  with a table of all places and sizes beside it (`.tsv`) and the way there (`way.tsv`). Each picture is
+  held against `WindowRule`: nothing outside, no text cut off, nothing on top of each other, everything
+  large enough to touch, everything with a name. What is known not to be so stands in
+  `app/src/test/resources/window/known.txt`; whoever corrects something takes its line out there, and
+  a new line needs a reason. For a new state, add a step to the walk of its area.
 - What the app may cost is a test: `SchoolDayTest` (`app/src/test/.../day/`) plays half a lesson of
   writing, a word with each tool, a worksheet that is marked, ten idle minutes in every state (a
   recording among them) and a whole school day with the whole app, and compares counts with budgets
@@ -111,7 +120,8 @@ feature-specific persistence (recordings) uses its DAO directly.
   Deleted pages and recordings (`trash/`), earlier states of pages (`earlier/`) and libraries that a
   restore replaced (`replaced/`) lie outside `docs/`.
 - Settings: `SettingsRepository.settings` (`AppSettings`) and `.toolState` (`ToolState`) are hot
-  `StateFlow`s persisted in DataStore.
+  `StateFlow`s persisted in DataStore. They hold the defaults until the file has been read (`isRead`);
+  the app reads it as it starts, and `LibraryGate` shows nothing before.
 
 ### Database schema changes
 
@@ -732,7 +742,8 @@ Other additions in 1.2 (all additive, with defaults):
 - Page panel (`feature/editor/chrome/PagePanel.kt`): the page overview as a side panel on
   windows of 600 dp and wider; EditorScreen only needs `rememberPagePanelLayout(open,
   windowWidth).space` (added to the canvas end padding and the chrome box) and
-  `PageOverviewPanel(…)`. `AppSettings.pagePanelExpanded`, `ChromeState.pagePanelOpen`.
+  `PageOverviewPanel(…)`. `AppSettings.pagePanelExpanded` and `.pagePanelOpen` (how it was left),
+  `ChromeState.pagePanelOpen` (how it is in this editor).
 - Pages to another notebook: `PageRepository.transferPages` / `undoTransfer` (files copied first,
   one transaction, source files deleted last; refuses pages whose latest ink cannot be saved; both
   run to their end when the caller is cancelled), `NotebookPicker`

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -32,13 +33,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
+import kotlin.math.roundToInt
 
 /**
  * Surface for chrome that hovers above content (toolbars, pills, popovers, menus): paper-white
@@ -53,12 +56,7 @@ fun BnFloatingSurface(
 ) {
     val dark = BnTheme.isDark
     Surface(
-        modifier = modifier.coversCanvas(SHADOW_REACH).shadow(
-            elevation = if (dark) 16.dp else 14.dp,
-            shape = shape,
-            ambientColor = Color.Black.copy(alpha = if (dark) 0.5f else 0.14f),
-            spotColor = Color.Black.copy(alpha = if (dark) 0.6f else 0.22f),
-        ),
+        modifier = modifier.coversCanvas(FloatingShadowReach).floatingShadow(shape, dark),
         shape = shape,
         color = BnTheme.floating,
         contentColor = MaterialTheme.colorScheme.onSurface,
@@ -67,8 +65,14 @@ fun BnFloatingSurface(
     )
 }
 
-/** How far the shadow of a floating surface is seen around it. */
-private val SHADOW_REACH = 40.dp
+/** How much is seen of a control that cannot be used at the moment but keeps its place; everywhere the same. */
+const val DisabledAlpha = 0.38f
+
+/**
+ * For a serif title in one row with icons. A row centres the line, and in that the letters of the
+ * serif stand high: by this much lower the middle of its capitals is where the icons have theirs.
+ */
+fun Modifier.serifCentred(fontSize: TextUnit): Modifier = offset { IntOffset(0, (fontSize.toPx() * 0.11f).roundToInt()) }
 
 /**
  * The standard icon button: Material Symbols icon, expressive press shape-morph, and a tooltip +
@@ -105,7 +109,7 @@ fun BnIconButton(
             } else {
                 IconButtonDefaults.iconButtonColors(
                     contentColor = if (tint != Color.Unspecified) tint else scheme.onSurface,
-                    disabledContentColor = scheme.onSurface.copy(alpha = 0.3f),
+                    disabledContentColor = scheme.onSurface.copy(alpha = DisabledAlpha),
                 )
             },
         ) {
@@ -116,7 +120,7 @@ fun BnIconButton(
 
 /**
  * Borderless filter/choice chip. Unselected chips are quiet card-toned pills; the selected chip
- * takes the ink colour.
+ * takes the ink colour, or where it is one of several equal options ([neutral]) their darker tone.
  */
 @Composable
 fun BnChip(
@@ -125,8 +129,10 @@ fun BnChip(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     @DrawableRes icon: Int? = null,
+    neutral: Boolean = false,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val onSelected = if (neutral) scheme.onSurface else scheme.onPrimary
     FilterChip(
         selected = selected,
         onClick = onClick,
@@ -143,9 +149,9 @@ fun BnChip(
             containerColor = BnTheme.card,
             labelColor = scheme.onSurface,
             iconColor = scheme.onSurfaceVariant,
-            selectedContainerColor = scheme.primary,
-            selectedLabelColor = scheme.onPrimary,
-            selectedLeadingIconColor = scheme.onPrimary,
+            selectedContainerColor = if (neutral) BnTheme.chosen else scheme.primary,
+            selectedLabelColor = onSelected,
+            selectedLeadingIconColor = onSelected,
         ),
     )
 }
@@ -201,6 +207,8 @@ fun BnListRow(
     /** Lines of [headline] and of [supporting] before they are cut; what must be read whole passes more. */
     headlineMaxLines: Int = 1,
     supportingMaxLines: Int = 2,
+    /** Without an icon in a group where others have one: the words begin where theirs do. */
+    keepsIconPlace: Boolean = false,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -218,6 +226,8 @@ fun BnListRow(
         if (shownIcon != null) {
             BnIcon(shownIcon, null, Modifier.size(22.dp), if (selected) scheme.onSurface else scheme.onSurfaceVariant)
             Spacer(Modifier.width(16.dp))
+        } else if (keepsIconPlace) {
+            Spacer(Modifier.width(22.dp + 16.dp))
         }
         Column(Modifier.weight(1f)) {
             Text(

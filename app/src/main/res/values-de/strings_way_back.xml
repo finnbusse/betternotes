@@ -7,12 +7,12 @@
     </plurals>
     <string name="trash_bring_back">Zurückholen</string>
     <plurals name="trash_forever_in_copy">
-        <item quantity="one">Eine Kopie bleibt noch 30 Tage auf diesem Tablet. So lange kannst du das Heft zurückholen.</item>
-        <item quantity="other">Eine Kopie bleibt noch 30 Tage auf diesem Tablet. So lange kannst du die Hefte zurückholen.</item>
+        <item quantity="one">Eine Kopie bleibt noch 30\u00A0Tage auf diesem Gerät. So lange kannst du das Heft zurückholen.</item>
+        <item quantity="other">Eine Kopie bleibt noch 30\u00A0Tage auf diesem Gerät. So lange kannst du die Hefte zurückholen.</item>
     </plurals>
     <plurals name="trash_empty_in_copy">
-        <item quantity="one">Ein Heft wird gelöscht. Eine Kopie bleibt noch 30 Tage auf diesem Tablet. So lange kannst du es zurückholen.</item>
-        <item quantity="other">%1$d Hefte werden gelöscht. Eine Kopie bleibt noch 30 Tage auf diesem Tablet. So lange kannst du sie zurückholen.</item>
+        <item quantity="one">Ein Heft wird gelöscht. Eine Kopie bleibt noch 30\u00A0Tage auf diesem Gerät. So lange kannst du es zurückholen.</item>
+        <item quantity="other">%1$d Hefte werden gelöscht. Eine Kopie bleibt noch 30\u00A0Tage auf diesem Gerät. So lange kannst du sie zurückholen.</item>
     </plurals>
-    <string name="trash_empty_all_in_copy">Alles, was hier liegt, wird endgültig gelöscht. Nur von ganzen Heften bleibt noch 30 Tage eine Kopie auf diesem Tablet.</string>
+    <string name="trash_empty_all_in_copy">Alles, was hier liegt, wird endgültig gelöscht. Nur von ganzen Heften bleibt noch 30\u00A0Tage eine Kopie auf diesem Gerät.</string>
 </resources>

@@ -13,7 +13,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -98,20 +97,20 @@ internal class InsertActions(
  */
 @Composable
 internal fun InsertMenu(actions: InsertActions, paged: Boolean, modifier: Modifier = Modifier) {
-    Column(modifier.padding(12.dp).width(InsertGridWidth), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(modifier.padding(12.dp).width(InsertGridWidth.withLetters()), verticalArrangement = Arrangement.spacedBy(TileGap)) {
+        TileRow {
             MenuTile(R.drawable.ms_image, stringResource(R.string.editor_insert_photo), actions.onPhoto)
             MenuTile(R.drawable.ms_photo_camera, stringResource(R.string.editor_insert_camera), actions.onCamera)
             if (paged) actions.onScan?.let { MenuTile(R.drawable.ms_document_scanner, stringResource(R.string.canvas_insert_scan), it) }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TileRow {
             MenuTile(R.drawable.ms_text_fields, stringResource(R.string.editor_insert_text), actions.onText)
             if (paged) MenuTile(R.drawable.ms_article, stringResource(R.string.editor_insert_page_text), actions.onPageText)
             MenuTile(R.drawable.ms_sticky_note_2, stringResource(R.string.editor_insert_sticky), actions.onSticky)
             if (!paged) MenuTile(R.drawable.ms_add_reaction, stringResource(R.string.editor_insert_sticker), actions.onSticker)
         }
         if (paged) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TileRow {
                 MenuTile(R.drawable.ms_add_reaction, stringResource(R.string.editor_insert_sticker), actions.onSticker)
                 MenuTile(R.drawable.ms_picture_as_pdf, stringResource(R.string.editor_insert_pdf), actions.onPdf)
                 MenuTile(R.drawable.ms_note_add, stringResource(R.string.editor_insert_page), actions.onNewPage)
@@ -121,7 +120,7 @@ internal fun InsertMenu(actions: InsertActions, paged: Boolean, modifier: Modifi
 }
 
 /** Three 84 dp tiles and their two gaps. */
-private val InsertGridWidth = 84.dp * 3 + 8.dp * 2
+private val InsertGridWidth = 84.dp * 3 + TileGap * 2
 
 /** Long-press menu on the canvas: paste and quick inserts at the touched position. */
 @Composable

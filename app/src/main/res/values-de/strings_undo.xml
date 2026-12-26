@@ -12,7 +12,7 @@
 
     <!-- Frühere Stände einer Seite -->
     <string name="undo_states">Frühere Stände</string>
-    <string name="undo_states_text">So sah die Seite vorher aus. Frühere Stände bleiben bis zu 30 Tage.</string>
+    <string name="undo_states_text">So sah die Seite vorher aus. Frühere Stände bleiben bis zu 30\u00A0Tage.</string>
     <string name="undo_states_none_title">Keine früheren Stände</string>
     <string name="undo_states_none_text">Wenn du weiterschreibst, merkt sich BetterNotes, wie die Seite vorher aussah.</string>
     <string name="undo_state_today">Heute, %1$s</string>

@@ -24,6 +24,7 @@ import de.finnbusse.betternotes.core.model.AppSettings
 import de.finnbusse.betternotes.core.model.DocumentType
 import de.finnbusse.betternotes.core.model.ElementJson
 import de.finnbusse.betternotes.core.model.ImagePayload
+import de.finnbusse.betternotes.core.model.PaperColors
 import de.finnbusse.betternotes.core.model.ScrollMode
 import de.finnbusse.betternotes.core.model.StylusButtonAction
 import de.finnbusse.betternotes.core.model.TextPayload
@@ -68,18 +69,24 @@ import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
 
-/** Persisted view state (`DocumentEntity.viewState`): page, page-local centre (pt), zoom. */
+/**
+ * Persisted view state (`DocumentEntity.viewState`): page, page-local centre (pt), zoom.
+ *
+ * @property m [y] lies in the middle of the canvas, the height at which a page stays where it is while
+ *   the room beside it changes ([RoomPlace]); without it, in the middle of what the chrome left free.
+ * @property t how far (dp) the beginning of the first page was from its place at the top, while that was in sight
+ */
 @Serializable
-internal data class ViewStateJson(val p: Int, val x: Float, val y: Float, val z: Float)
+internal data class ViewStateJson(val p: Int, val x: Float, val y: Float, val z: Float, val m: Boolean = false, val t: Float? = null)
 
 /** Theme colours used by the canvas (never hard-coded: passed in from the Compose theme). */
 data class CanvasColors(
     val backdrop: Int,
     val pageShadow: Int,
-    /** Selection chrome, lasso, cursors (theme `primary`). */
+    /** What is not on a page: the pull for a new one, the eraser beside it (theme `primary`). */
     val ink: Int,
-    /** Fill of selection handles. */
-    val handleFill: Int,
+    /** Fill of selection handles on dark paper. */
+    val handleOnDark: Int,
     /** Search flash highlight. */
     val flash: Int,
     /** Placeholder for images that are still loading. */
@@ -92,7 +99,16 @@ data class CanvasColors(
     val onInk: Int = 0xFFFFFFFF.toInt(),
     /** Outline of black paper on a dark backdrop, where no shadow shows its edge; 0 = none. */
     val pageEdge: Int = 0,
-)
+    /** Ink of what lies on the page and belongs to it for a moment: frame and handles of a selection, lasso, cursors ([inkOn]). */
+    val inkOnLight: Int = ink,
+    val inkOnDark: Int = ink,
+    val handleOnLight: Int = PaperColors.WHITE,
+) {
+    /** The ink that is seen on [paper], whatever the theme. */
+    fun inkOn(paper: Int): Int = if (PaperColors.isDark(paper)) inkOnDark else inkOnLight
+
+    fun handleOn(paper: Int): Int = if (PaperColors.isDark(paper)) handleOnDark else handleOnLight
+}
 
 /**
  * The real [EditorController]: owns the engine pages of one document, the viewport, tile cache,
@@ -611,9 +627,10 @@ class CanvasEditorController internal constructor(
             }
             state != null && state.p in 0 until l.count -> {
                 val s = (vp.baseScale * state.z).coerceIn(vp.minScale, vp.maxScale)
-                vp.place(s, l.left(state.p) + state.x, l.top(state.p) + state.y, vp.focusX, vp.focusY)
+                vp.place(s, l.left(state.p) + state.x, l.top(state.p) + state.y, vp.focusX, if (state.m) vp.height / 2f else vp.focusY)
+                vp.stayWithin(state.t?.times(density))
             }
-            l.infinite -> vp.place(vp.baseScale, 0f, 0f, vp.width / 2f, vp.height / 3f)
+            l.infinite -> vp.place(vp.baseScale, 0f, 0f, vp.focusX, vp.height / 3f)
             else -> {
                 vp.pageTarget(doc.lastPageIndex.coerceIn(0, l.count - 1), target)
                 vp.place(target[0], target[1], target[2], vp.focusX, vp.focusY)
@@ -1076,11 +1093,15 @@ class CanvasEditorController internal constructor(
             return ps.index to ElementJson.encodeToString(ViewStateJson.serializer(), state)
         }
         val i = vp.centerPage().coerceIn(0, vp.layout.count - 1)
-        val json = ElementJson.encodeToString(
-            ViewStateJson.serializer(),
-            ViewStateJson(i, vp.docX(vp.focusX) - vp.layout.left(i), vp.docY(vp.focusY) - vp.layout.top(i), vp.zoom),
+        val state = ViewStateJson(
+            p = i,
+            x = vp.docX(vp.focusX) - vp.layout.left(i),
+            y = vp.docY(vp.height / 2f) - vp.layout.top(i),
+            z = vp.zoom,
+            m = true,
+            t = if (!vp.layout.infinite && vp.isAtTop()) vp.fromTop() / density else null,
         )
-        return i to json
+        return i to ElementJson.encodeToString(ViewStateJson.serializer(), state)
     }
 
     /** The place this controller wrote last. */

@@ -119,11 +119,11 @@ class SharePicturesTest : ShareTestBase() {
     }
 
     @Test
-    fun withoutNotebooksOnATablet() = sheet("share_no_notebooks_tablet", worksheet(), waitFor = "Neues Notizheft")
+    fun withoutNotebooksOnATablet() = sheet("share_no_notebooks_tablet", worksheet(), waitFor = "Neues Heft")
 
     @Test
     @Config(qualifiers = PHONE)
-    fun withoutNotebooksOnAPhone() = sheet("share_no_notebooks_phone", worksheet(), night = true, waitFor = "Neues Notizheft")
+    fun withoutNotebooksOnAPhone() = sheet("share_no_notebooks_phone", worksheet(), night = true, waitFor = "Neues Heft")
 
     @Test
     @Config(qualifiers = "de-w360dp-h640dp-port-xhdpi")

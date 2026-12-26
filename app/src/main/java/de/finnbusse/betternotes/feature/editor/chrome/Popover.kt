@@ -158,6 +158,7 @@ internal class PopoverSlots {
  * Must be placed in a box that fills the editor. [anchor] and [avoid] are in root coordinates and
  * read while laying out: a button that moves takes its popover along.
  * The popover grows out of the anchor with the spatial spring and fades with the effects spec.
+ * Beside what it avoids it is at most as wide as the room there: a tool can be changed under it.
  * Dismissal is driven from outside (see `EditorChromeState.onRootPress`).
  *
  * @param onBounds reports the popover's bounds in root coordinates while it is shown, else null
@@ -221,8 +222,9 @@ internal fun AnchoredPopover(
                 return@layout
             }
             // here, because its height depends on where the layer lies
+            val beside = if (side == PopoverSide.START || side == PopoverSide.END) clear.width + gapPx else 0
             hold.room = Constraints(
-                maxWidth = (width - 2 * marginPx).coerceAtLeast(0),
+                maxWidth = (width - 2 * marginPx - beside).coerceAtLeast(0),
                 maxHeight = highestPopover(clear, height, side, marginPx, gapPx, topMarginPx).coerceAtLeast(0),
             )
             val placeable = measurables.first().measure(hold.room)

@@ -8,9 +8,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -47,6 +45,7 @@ import de.finnbusse.betternotes.feature.editor.chrome.NotebookThumbnail
 import de.finnbusse.betternotes.feature.editor.chrome.PickerRow
 import de.finnbusse.betternotes.feature.editor.chrome.ProgressLine
 import de.finnbusse.betternotes.feature.library.components.LibrarySheet
+import de.finnbusse.betternotes.feature.library.components.sheetScroll
 import de.finnbusse.betternotes.feature.pdf.ImportFailure
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -150,7 +149,7 @@ private fun ColumnScope.Places(share: IncomingShare, library: Library, onOther: 
     )
     Spacer(Modifier.height(16.dp))
     val likely = remember(library, share.pictures) { SharePlace.likely(library.documents, share.pictures, library.pages) }
-    BnListGroup(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+    BnListGroup(Modifier.weight(1f, fill = false).sheetScroll()) {
         likely.forEach { place ->
             val choose = { share.choose(place) }
             when (place) {
