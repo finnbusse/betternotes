@@ -359,6 +359,8 @@ internal class SetSquare(
         see()
         if (!isHit(x, y) && !isCross(x, y)) return false
         onCross = isCross(x, y)
+        // the paper may be another one than when it was laid down
+        state.grid = ps.printedLines.forEngine()
         state.dragBegin(x, y)
         changed(moved = false)
         return true

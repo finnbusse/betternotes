@@ -10,7 +10,6 @@ import de.finnbusse.betternotes.feature.editor.canvas.CanvasEditorController
 import de.finnbusse.betternotes.feature.editor.canvas.PageSlot
 import de.finnbusse.betternotes.feature.editor.canvas.SharedPages
 import de.finnbusse.betternotes.feature.editor.canvas.Tick
-import de.finnbusse.betternotes.feature.editor.canvas.printedLines
 import de.finnbusse.betternotes.feature.editor.render.InkContrast
 import kotlin.math.floor
 import kotlin.math.max
@@ -75,7 +74,7 @@ internal class FinishedGraphs(private val c: CanvasEditorController, private val
         fun sessionOf(ink: GraphInk) = ink.session(NativePlotEngine, c.tools.penPalette, InkContrast.paperOf(ps.entity), c.tools.adaptInk)
         val ink = GraphInk.read(text) ?: return null
         val onPage = InkOnPage(c, ps.id, text, x, y, reach) { now -> GraphInk.read(now)?.let { PlotSheet.of(sessionOf(it), exact = it.exact) } }
-        return OpenGraph(sessionOf(ink), ControllerPlotCanvas(c, ps.id, isPhone()), ps.printedLines, exact = ink.exact, ink = onPage)
+        return OpenGraph(sessionOf(ink), ControllerPlotCanvas(c, ps.id, isPhone()), exact = ink.exact, ink = onPage)
     }
 
     /** Opens the graph at ([KnobValue.x], [KnobValue.y]) with the cursor in the line of the value of its letter. False when it cannot be opened now. */
@@ -224,7 +223,7 @@ internal class FinishedGraphs(private val c: CanvasEditorController, private val
                 NativePlotEngine, json.getInt(PEN), json.getDouble(WIDTH).toFloat(), c.tools.penPalette, InkContrast.paperOf(ps.entity), GraphDesk.decimalSign(),
                 json.getBoolean(ADAPTS), drawn = if (drawn == null) null else json.getInt(FUNCTIONS), tickX = tickX, tickY = tickY,
             )
-            OpenGraph(session, ControllerPlotCanvas(c, ps.id, isPhone()), ps.printedLines, drawn, json.getBoolean(EXACT))
+            OpenGraph(session, ControllerPlotCanvas(c, ps.id, isPhone()), drawn, json.getBoolean(EXACT))
         }
         return graph.takeIf { it.session.restore(json.getString(SESSION)) }
     }

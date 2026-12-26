@@ -32,7 +32,7 @@ class PlotCommitTest {
     private var refused = 0
     private val engine = CountingOutlines()
     private val builder = GraphBuilder(scope, guests, pill, discarded::add, { refused++ }) { g ->
-        PlotGuest(g.session, g.canvas, pill, g.grid, g.drawn, g.exact, AtOnce, AtOnce, engine)
+        PlotGuest(g.session, g.canvas, pill, g.drawn, g.exact, AtOnce, AtOnce, engine)
     }
 
     @Before
@@ -43,7 +43,7 @@ class PlotCommitTest {
 
     private fun start(typed: String): GraphSession {
         val session = testSession()
-        builder.start(session, page, PLAIN)
+        builder.start(session, page)
         session.press(typed)
         Snapshot.sendApplyNotifications()
         page.frames(guests)

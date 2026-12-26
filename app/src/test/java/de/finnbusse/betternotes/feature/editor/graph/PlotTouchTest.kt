@@ -29,17 +29,16 @@ private const val CM = GraphSession.CENTIMETRE
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class PlotTouchTest {
-    private val page = TestPlotCanvas()
     private val pill = MeasurePillState()
     private val guests = PageGuests({ false }, { page.redraws++ })
     private val engine = CountingOutlines()
     private val picture by lazy { Bitmap.createBitmap(2400, 3000, Bitmap.Config.ARGB_8888) }
-    private val squares = PrintedGrid.of(PaperTemplate.GRID, CM / 2, 595f, 842f)
+    private val page = TestPlotCanvas().also { it.grid = PrintedGrid.of(PaperTemplate.GRID, CM / 2, 595f, 842f) }
 
     @Before
     fun setUp() = warmUpNativeGraphics()
 
-    private fun guest(session: GraphSession) = PlotGuest(session, page, pill, squares, background = AtOnce, main = AtOnce, engine = engine).also {
+    private fun guest(session: GraphSession) = PlotGuest(session, page, pill, background = AtOnce, main = AtOnce, engine = engine).also {
         guests.add(it)
         it.sync()
         page.wait(guests, 1_000)
@@ -183,7 +182,7 @@ class PlotTouchTest {
         val x = session.originX + s.place!!.x
         val y = session.originY + s.place!!.y
         assertTrue("right of the axes: $x", x + s.line.from * CM > session.originX + 3 * CM + 14f)
-        assertEquals("on a printed line", 0f, ((y - squares.y0) / squares.dy).let { abs(it - Math.round(it)) }, 0.01f)
+        assertEquals("on a printed line", 0f, ((y - page.grid.y0) / page.grid.dy).let { abs(it - Math.round(it)) }, 0.01f)
         assertTrue("its place is no step of undo", session.undo(page = false) == Turn.GRAPH && session.sliders.isEmpty())
         g.sync()
         page.wait(guests, 500)
@@ -375,7 +374,7 @@ class PlotTouchTest {
         assertEquals("from 0 to its value", "0" to "1", values.first() to values.last())
         // √ is no curve that bends: one fades into the other, and the knob stands
         val root = testSession(range = GraphRange(-3, 3, -3, 3)).press("√ x")
-        val other = PlotGuest(root, page, pill, squares, background = AtOnce, main = AtOnce, engine = engine)
+        val other = PlotGuest(root, page, pill, background = AtOnce, main = AtOnce, engine = engine)
         guests.add(other)
         other.sync()
         page.wait(guests, 1_000)

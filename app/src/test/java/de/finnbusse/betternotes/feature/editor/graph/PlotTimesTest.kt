@@ -37,7 +37,7 @@ class PlotTimesTest {
     private fun glide(first: String, more: String, less: String, rounds: Int): Pair<List<Double>, List<Double>> {
         val session = testSession().press(first)
         assertNotNull("$first can be drawn", (session.lines.first() as GraphLine.Function).term)
-        val g = PlotGuest(session, page, MeasurePillState(), PLAIN, background = timed, main = AtOnce)
+        val g = PlotGuest(session, page, MeasurePillState(), background = timed, main = AtOnce)
         guests.add(g)
         g.sync()
         page.frames(guests)

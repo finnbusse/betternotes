@@ -43,7 +43,7 @@ class PlotGuestTest {
     private val squares = PrintedGrid.of(PaperTemplate.GRID, TICK / 2, 400f, 600f)
 
     private fun guest(session: GraphSession, grid: PrintedGrid = squares, background: Executor = AtOnce, main: Executor = AtOnce) =
-        PlotGuest(session, page, pill, grid, background = background, main = main, engine = engine).also {
+        PlotGuest(session, page.also { it.grid = grid }, pill, background = background, main = main, engine = engine).also {
             guests.add(it)
             it.sync()
             page.frames(guests)
@@ -77,7 +77,7 @@ class PlotGuestTest {
     @Test
     fun itComesOnceAndThenNothingMoves() {
         val session = testSession().press("x² − 3")
-        val g = PlotGuest(session, page, pill, PLAIN, background = AtOnce, main = AtOnce, engine = engine)
+        val g = PlotGuest(session, page, pill, background = AtOnce, main = AtOnce, engine = engine)
         guests.add(g)
         g.sync()
         val frames = page.frames(guests)
@@ -99,7 +99,7 @@ class PlotGuestTest {
     fun newAxesComeWhenTheMenuHasGone() {
         fun firstSeen(was: PlotSheet?): Int {
             val session = testSession().press("x² − 3")
-            val g = PlotGuest(session, page, pill, PLAIN, background = AtOnce, main = AtOnce, engine = engine, was = was)
+            val g = PlotGuest(session, page, pill, background = AtOnce, main = AtOnce, engine = engine, was = was)
             guests.add(g)
             g.sync()
             var first = -1
@@ -493,7 +493,7 @@ class PlotGuestTest {
     @Test
     fun functionsForAxesThatAreInkHaveNoHandles() {
         val session = testSession(drawn = 1).press("x² − 3")
-        val g = PlotGuest(session, page, pill, PLAIN, PlotArea.of(200f, 300f, TICK, TICK, GraphRange()), background = AtOnce, main = AtOnce, engine = engine)
+        val g = PlotGuest(session, page, pill, PlotArea.of(200f, 300f, TICK, TICK, GraphRange()), background = AtOnce, main = AtOnce, engine = engine)
         guests.add(g)
         g.sync()
         page.frames(guests)

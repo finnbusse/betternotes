@@ -9,10 +9,12 @@ import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import de.finnbusse.betternotes.core.model.PaperTemplate
 import de.finnbusse.betternotes.core.model.Tool
 import de.finnbusse.betternotes.feature.editor.canvas.CanvasEditorController
 import de.finnbusse.betternotes.feature.editor.canvas.SetSquare
 import de.finnbusse.betternotes.feature.editor.canvas.SetSquareShape
+import de.finnbusse.betternotes.feature.editor.canvas.printedLines
 import de.finnbusse.betternotes.feature.editor.graph.AxisEnd
 import de.finnbusse.betternotes.feature.editor.graph.GraphRange
 import de.finnbusse.betternotes.feature.editor.graph.PlotArea
@@ -24,6 +26,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -283,5 +286,69 @@ internal class WiredPlacesE2ETest : WiredEditorBase() {
         goOn.countDown()
         waitUntil(message = "the axes") { c.graphs.session != null }
         assertTrue(runBlocking { begun.await() })
+    }
+
+    // ---------------------------------------------------------------- paper that is changed
+
+    /** The heights (pt) at which what a finger pulls down by [way] px from ([x], [y]) stays for a moment, as [now] says it. */
+    private fun rests(c: CanvasEditorController, x: Float, y: Float, way: Int, now: () -> Float): List<Float> {
+        val stays = ArrayList<Float>()
+        var last = Float.NaN
+        var times = 0
+        hand.touch(c.host!!, 0, FINGER, x, y)
+        for (at in 1..way) {
+            hand.slide(c.host!!, 0 to (x to y + at))
+            val v = now()
+            if (v == last) times++ else {
+                if (times >= 3) stays += last
+                times = 0
+            }
+            last = v
+        }
+        hand.lift(0)
+        rest()
+        pause()
+        return stays
+    }
+
+    private fun assertOnLines(what: String, c: CanvasEditorController, stays: List<Float>) {
+        val lines = c.slots[0].printedLines
+        assertTrue("$what rests on lines: $stays", stays.size >= 2)
+        for (v in stays) assertEquals("$what at $v of $stays", 0f, (v - lines.y0) / lines.dy - ((v - lines.y0) / lines.dy).roundToInt(), 0.01f)
+    }
+
+    private fun squared(c: CanvasEditorController) {
+        runBlocking { app.pages.updatePaper(listOf(c.slots[0].id), template = PaperTemplate.GRID, spacing = 14.1732f) }
+        waitUntil(message = "the paper") { compose.waitForIdle(); c.slots[0].entity.template == PaperTemplate.GRID }
+        rest()
+    }
+
+    /** What lies on a page is caught by the lines one sees there, also when they are other ones than when it was laid down. */
+    @Test
+    fun theGlassKnowsThePaperThatIsThere() {
+        val (c, _) = openWritten(which = listOf(1))
+        laySetSquare(c)
+        fun pull(what: String) {
+            val (x, y) = c.onGlass(0f, 12f)
+            assertOnLines(what, c, rests(c, x, y, 180) { c.setSquare.square!!.pose[1] })
+        }
+        pull("on ruled paper")
+        squared(c)
+        pull("on paper that is squared now")
+    }
+
+    @Test
+    fun theGraphKnowsThePaperThatIsThere() {
+        val (c, _) = openWritten(which = listOf(1))
+        openGraph(c, "0,5x")
+        fun pull(what: String) {
+            val s = c.graphs.session!!
+            val x = c.toScreenX(c.slots[0], s.originX + 2.5f * s.tickX)
+            val y = c.toScreenY(c.slots[0], s.originY + 2.5f * s.tickY)
+            assertOnLines(what, c, rests(c, x, y, 180) { s.originY })
+        }
+        pull("on ruled paper")
+        squared(c)
+        pull("on paper that is squared now")
     }
 }

@@ -10,7 +10,7 @@ import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.feature.editor.canvas.CanvasEditorController
 import de.finnbusse.betternotes.feature.editor.canvas.PageSlot
 import de.finnbusse.betternotes.feature.editor.canvas.PageView
-import de.finnbusse.betternotes.feature.editor.canvas.printedLines
+import de.finnbusse.betternotes.feature.editor.canvas.SharedPages
 import de.finnbusse.betternotes.feature.editor.graph.GraphSession.Companion.CENTIMETRE
 import de.finnbusse.betternotes.feature.editor.render.InkContrast
 import java.text.DecimalFormatSymbols
@@ -160,7 +160,7 @@ internal class GraphDesk(private val c: CanvasEditorController, val graphs: Grap
             tickX = axes?.tickX ?: CENTIMETRE, tickY = axes?.tickY ?: CENTIMETRE, range = range,
             unitX = if (axes == null) TickUnit.ONE else axes.unitX, unitY = if (axes == null) TickUnit.ONE else axes.unitY,
         )
-        graphs.start(session, ControllerPlotCanvas(c, ps.id, isNarrow), ps.printedLines, axes, exact = !tools.adaptInk)
+        graphs.start(session, ControllerPlotCanvas(c, ps.id, isNarrow), axes, exact = !tools.adaptInk)
         return session
     }
 

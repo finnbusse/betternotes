@@ -27,6 +27,7 @@ internal class TestPlotCanvas(
     override var fitScale = 3.38f
     override var pageWidth = 595f
     override var pageHeight = 842f
+    override var grid = PLAIN
     override var ground = InkGround(PaperColors.WHITE, null, true)
     override var isWriting = false
 

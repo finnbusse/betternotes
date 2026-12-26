@@ -17,7 +17,6 @@ import de.finnbusse.betternotes.feature.editor.canvas.PageGuest
 import de.finnbusse.betternotes.feature.editor.canvas.PageHandle
 import de.finnbusse.betternotes.feature.editor.canvas.PageSlot
 import de.finnbusse.betternotes.feature.editor.canvas.PointerKind
-import de.finnbusse.betternotes.feature.editor.canvas.PrintedGrid
 import de.finnbusse.betternotes.feature.editor.canvas.Tick
 import de.finnbusse.betternotes.feature.editor.chrome.MeasurePillState
 import de.finnbusse.betternotes.feature.editor.chrome.PILL_FROM_HANDLE_DP
@@ -55,7 +54,6 @@ import kotlinx.coroutines.asExecutor
  * **Ink that is open again.** With [ink] the first picture is what the ink looks like, and nothing else is
  * shown before no picture of the pages has the ink any more: nothing is there twice, and nothing is missing.
  *
- * @param grid the lines the origin falls onto when the graph is moved
  * @param drawn the ends of axes that are ink already, when functions are added to them
  * @param exact the pen writes ink that keeps its colour on every ground
  * @param background where the engine draws; one [Runnable] at a time
@@ -67,7 +65,6 @@ internal class PlotGuest(
     val session: GraphSession,
     private val canvas: PlotCanvas,
     private val pill: MeasurePillState,
-    private val grid: PrintedGrid,
     private val drawn: PlotArea? = null,
     private val exact: Boolean = false,
     background: Executor = Dispatchers.Default.limitedParallelism(1).asExecutor(),
@@ -211,9 +208,10 @@ internal class PlotGuest(
     /** It has set or removed a cross. */
     private var hasSet = false
 
-    /** Distances of the lines it can fall into; 0 where nothing is printed. */
-    private val columns = if (grid.printedX) grid.dx else 0f
-    private val rows = if (grid.printedY) grid.dy else 0f
+    /** The lines of the paper it can fall into, as they are when a finger comes, and their distances; 0 where nothing is printed. */
+    private var grid = canvas.grid
+    private val columns get() = if (grid.printedX) grid.dx else 0f
+    private val rows get() = if (grid.printedY) grid.dy else 0f
 
     /** What it has fallen into last: a crossing, or a tick for a tangent. NaN: nothing. */
     private var caughtX = Float.NaN
@@ -759,6 +757,7 @@ internal class PlotGuest(
         ask() // the last picture of the glide, before anything is held
         if (spoken?.isLike(target) == false) hidePill()
         aboveGraph.begin()
+        grid = canvas.grid
         hold = target
         when (target) {
             is Hold.End -> {

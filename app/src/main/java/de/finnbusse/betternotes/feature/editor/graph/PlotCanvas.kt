@@ -2,6 +2,7 @@ package de.finnbusse.betternotes.feature.editor.graph
 
 import android.graphics.Canvas
 import android.graphics.Rect
+import de.finnbusse.betternotes.feature.editor.canvas.PrintedGrid
 import de.finnbusse.betternotes.feature.editor.canvas.Tick
 import de.finnbusse.betternotes.feature.editor.render.InkGround
 
@@ -28,6 +29,9 @@ internal interface PlotCanvas {
     /** The size of the page; 0 for a board without an end. */
     val pageWidth: Float
     val pageHeight: Float
+
+    /** The lines printed on it now: its paper can be changed while a graph is open. */
+    val grid: PrintedGrid
 
     /** What its ink is seen on. */
     val ground: InkGround

@@ -88,6 +88,7 @@ internal class ControllerPlotCanvas(
     override val fitScale get() = c.viewport.baseScale
     override val pageWidth get() = slot?.clipW ?: 0f
     override val pageHeight get() = slot?.clipH ?: 0f
+    override val grid get() = slot?.printedLines ?: NO_LINES
     override val ground get() = slot?.ground ?: InkGround.NONE
     override val isWriting get() = c.isDrawing.value
 
@@ -106,8 +107,8 @@ internal class ControllerPlotCanvas(
         return { job.cancel() }
     }
 
-    override var sliderPage = SliderPage(pageWidth, pageHeight, slot?.printedLines ?: PrintedGrid.of(PaperTemplate.BLANK, 0f, 0f, 0f)) { 0f }
-        private set
+    private var inkAround = PageInk { 0f }
+    override val sliderPage get() = SliderPage(pageWidth, pageHeight, grid, inkAround)
 
     override fun lookAround(x: Float, y: Float) {
         val ps = slot ?: return
@@ -121,9 +122,7 @@ internal class ControllerPlotCanvas(
         looking?.cancel()
         looking = c.scope.launch {
             val map = c.inkInView(ps, view = PageView(scale, 0f, 0f), area = area, flags = NativeEngine.RENDER_SKIP_LIFTED)
-            sliderPage = SliderPage(ps.clipW, ps.clipH, ps.printedLines) { r ->
-                map.under(androidx.compose.ui.geometry.Rect(r.left * scale, r.top * scale, r.right * scale, r.bottom * scale))
-            }
+            inkAround = PageInk { r -> map.under(androidx.compose.ui.geometry.Rect(r.left * scale, r.top * scale, r.right * scale, r.bottom * scale)) }
         }
     }
 
@@ -189,6 +188,9 @@ internal class ControllerPlotCanvas(
     }
 
     private companion object {
+        /** A page that is not there has none. */
+        val NO_LINES = PrintedGrid.of(PaperTemplate.BLANK, 0f, 0f, 0f)
+
         /** A window that is narrower has no room for a slider beside a graph. */
         const val NARROW_DP = 600
 

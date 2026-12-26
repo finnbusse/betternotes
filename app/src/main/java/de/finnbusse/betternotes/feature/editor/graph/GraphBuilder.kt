@@ -6,7 +6,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.feature.editor.canvas.PageGuests
-import de.finnbusse.betternotes.feature.editor.canvas.PrintedGrid
 import de.finnbusse.betternotes.feature.editor.chrome.MeasurePillState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -15,13 +14,12 @@ import kotlinx.coroutines.launch
 /**
  * A graph as it is shown on a page.
  *
- * @param grid the printed lines of the page
  * @param drawn the axes the functions are added to, when they are ink already
  * @param exact its ink keeps its colours on every ground
  * @param ink what it is on the page; null for a graph that was never inserted
  */
 internal class OpenGraph(
-    val session: GraphSession, val canvas: PlotCanvas, val grid: PrintedGrid,
+    val session: GraphSession, val canvas: PlotCanvas,
     val drawn: PlotArea? = null, val exact: Boolean = false, val ink: OpenInk? = null,
 ) {
     /** What the ink looks like when [session] is something else already. */
@@ -55,7 +53,7 @@ internal class GraphBuilder(
     private val onDiscarded: (OpenGraph) -> Unit,
     private val onRefused: (Boolean) -> Unit,
     private val onSteps: () -> Unit = {},
-    private val makeGuest: (OpenGraph) -> PlotGuest = { g -> PlotGuest(g.session, g.canvas, pill, g.grid, g.drawn, g.exact, ink = g.ink, was = g.was) },
+    private val makeGuest: (OpenGraph) -> PlotGuest = { g -> PlotGuest(g.session, g.canvas, pill, g.drawn, g.exact, ink = g.ink, was = g.was) },
 ) {
     /** A finished graph that was tapped: its handles are there. */
     private class Asked(val graph: OpenGraph, val guest: PlotGuest, val instead: GraphBuilder?) {
@@ -91,9 +89,9 @@ internal class GraphBuilder(
     var onShow: (String) -> Unit = {}
 
     /** Shows the new graph [session] on the page of [canvas]. One that is there already goes as with [cancel]. */
-    fun start(session: GraphSession, canvas: PlotCanvas, grid: PrintedGrid, drawn: DrawnAxes? = null, exact: Boolean = false) {
+    fun start(session: GraphSession, canvas: PlotCanvas, drawn: DrawnAxes? = null, exact: Boolean = false) {
         cancel()
-        show(OpenGraph(session, canvas, grid, drawn?.area, exact))
+        show(OpenGraph(session, canvas, drawn?.area, exact))
     }
 
     // --------------------------------------------------------------------------- one that is ink
@@ -276,7 +274,7 @@ internal class GraphBuilder(
             null, FoundInk.AS_IT_WAS -> show(graph)
             // what is on the page now makes way for what he has made of it
             FoundInk.CHANGED -> show(graph.also { it.was = graph.ink.sheet() })
-            FoundInk.GONE -> show(OpenGraph(graph.session, graph.canvas, graph.grid, graph.drawn, graph.exact))
+            FoundInk.GONE -> show(OpenGraph(graph.session, graph.canvas, graph.drawn, graph.exact))
         }
     }
 

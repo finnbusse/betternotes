@@ -112,7 +112,7 @@ internal class PlotPageTest : BackdropCanvas() {
     )
 
     private fun guest(session: GraphSession, main: Executor = AtOnce, background: Executor = AtOnce) =
-        PlotGuest(session, page, pill, grid, background = background, main = main).also {
+        PlotGuest(session, page, pill, background = background, main = main).also {
             guests.add(it)
             it.sync()
             settle()
@@ -201,9 +201,9 @@ internal class PlotPageTest : BackdropCanvas() {
         for ((paper, name) in listOf(PaperColors.WHITE to "plot_10_done", PaperColors.INK to "plot_10_done_dark")) {
             open(paper)
             write("notes_head")
-            val builder = GraphBuilder(scope, guests, pill, {}, {}) { g -> PlotGuest(g.session, g.canvas, pill, g.grid, g.drawn, g.exact, AtOnce, AtOnce) }
+            val builder = GraphBuilder(scope, guests, pill, {}, {}) { g -> PlotGuest(g.session, g.canvas, pill, g.drawn, g.exact, AtOnce, AtOnce) }
             val session = session(paper)
-            builder.start(session, page, grid)
+            builder.start(session, page)
             session.two()
             builder.guest!!.sync()
             settle()
@@ -332,7 +332,7 @@ internal class PlotPageTest : BackdropCanvas() {
     fun theCanvasRestsWhenTheGraphDoes() {
         open(PaperColors.WHITE)
         val session = session().press("x² − 3")
-        val g = PlotGuest(session, page, pill, PLAIN)
+        val g = PlotGuest(session, page, pill)
         guests.add(g)
         g.sync()
         waitUntil(message = "the first picture") { guests.covers(page.screenX(100f), page.screenY(200f), page.screenX(110f), page.screenY(210f)) }
@@ -350,7 +350,7 @@ internal class PlotPageTest : BackdropCanvas() {
     // --------------------------------------------------------------------- the place
 
     private val discarded = ArrayList<OpenGraph>()
-    private val graphs = GraphBuilder(scope, guests, pill, discarded::add, {}) { g -> PlotGuest(g.session, g.canvas, pill, g.grid, g.drawn, g.exact, AtOnce, AtOnce) }
+    private val graphs = GraphBuilder(scope, guests, pill, discarded::add, {}) { g -> PlotGuest(g.session, g.canvas, pill, g.drawn, g.exact, AtOnce, AtOnce) }
     private val desk by lazy { GraphDesk(h.controller, graphs) }
 
     /** What is free of the window of a phone of 412 x 915 dp whose keyboard begins at [bottom] dp. */
@@ -506,7 +506,7 @@ internal class PlotPageTest : BackdropCanvas() {
             c.history.dropPage(h.slot().id)
             var refused = 0
             val builder = GraphBuilder(scope, guests, pill, {}, { refused++ })
-            builder.start(session().press("x² − 3 x"), page, PLAIN)
+            builder.start(session().press("x² − 3 x"), page)
             val before = NativeEngine.pageElementCount(h.handle, NativeEngine.KIND_ALL)
             c.scrollToPage(to, animate = false)
             h.idle()

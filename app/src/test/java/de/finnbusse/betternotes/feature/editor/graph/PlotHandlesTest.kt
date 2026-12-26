@@ -37,7 +37,7 @@ class PlotHandlesTest {
     private val page = TestPlotCanvas()
     private val guests = PageGuests({ false }, { page.requestFrame() })
     private val session = testSession().press("x² − 3")
-    private val guest = PlotGuest(session, page, MeasurePillState(), PLAIN, background = AtOnce, main = AtOnce)
+    private val guest = PlotGuest(session, page, MeasurePillState(), background = AtOnce, main = AtOnce)
 
     @Before
     fun setUp() = warmUpNativeGraphics()
@@ -86,7 +86,7 @@ class PlotHandlesTest {
     @Test
     fun aCurveIsReadFromPlaceToPlaceAndHasCrossesThere() = runAndroidComposeUiTest<ComponentActivity> {
         val session = testSession().press("− 3 x + x xⁿ 3")
-        val guest = PlotGuest(session, page, MeasurePillState(), PLAIN, background = AtOnce, main = AtOnce)
+        val guest = PlotGuest(session, page, MeasurePillState(), background = AtOnce, main = AtOnce)
         guests.add(guest)
         guest.sync()
         page.frames(guests)
@@ -133,7 +133,7 @@ class PlotHandlesTest {
     @Test
     fun theSliderOfAnOpenGraphIsCountedAndTyped() = runAndroidComposeUiTest<ComponentActivity> {
         val session = testSession().press("a x")
-        val guest = PlotGuest(session, page, MeasurePillState(), PLAIN, background = AtOnce, main = AtOnce)
+        val guest = PlotGuest(session, page, MeasurePillState(), background = AtOnce, main = AtOnce)
         guests.add(guest)
         guest.sync()
         page.frames(guests)
