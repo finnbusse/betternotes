@@ -86,11 +86,16 @@ internal class EdgeScroll(density: Float) {
         else -> 0f
     }
 
+    /** The finger is at no edge: at the next one it is waited again. */
+    fun leave() {
+        held = 0f
+    }
+
     /** How fast the pages go (px/s, on in the document positive) after another [dt] seconds. */
     fun speed(start: Float, end: Float, dt: Float): Float {
         val depth = depth(start, end)
         if (depth == 0f) {
-            held = 0f
+            leave()
             return 0f
         }
         held += dt
@@ -486,7 +491,7 @@ internal class SelectionTravel(private val c: CanvasEditorController) {
         look()
         edge.move(along(over))
         follow(live)
-        if (size.value != size.target || edge.depth(start(over), end(over)) != 0f) c.requestFrame()
+        if (size.value != size.target || goesOn()) c.requestFrame()
     }
 
     private fun follow(live: FloatArray) {
@@ -580,6 +585,18 @@ internal class SelectionTravel(private val c: CanvasEditorController) {
     private fun end(canvas: CanvasEditorController): Float =
         canvas.viewport.let { if (isSideways) min(it.width.toFloat(), it.width - it.padRight + PAD_GAP_DP * c.density) else min(it.height.toFloat(), it.height - it.padBottom + PAD_GAP_DP * c.density) }
 
+    /** Whether the finger is at an edge where there are more pages: at the end of them it can rest without a frame. */
+    private fun goesOn(): Boolean {
+        val vp = over.viewport
+        val depth = edge.depth(start(over), end(over))
+        if (depth == 0f) edge.leave()
+        if (depth == 0f || vp.layout.infinite) return false
+        val sideways = isSideways
+        if (sideways) vp.txRange(vp.scale, range) else vp.tyRange(vp.scale, range)
+        val at = if (sideways) vp.tx else vp.ty
+        return if (depth > 0f) at > range[0] else at < range[1]
+    }
+
     /** Moves the pages of [over] on by [by] px. False at their end. */
     private fun scroll(by: Float): Boolean {
         val vp = over.viewport
@@ -608,7 +625,7 @@ internal class SelectionTravel(private val c: CanvasEditorController) {
             val a = start(over)
             val b = end(over)
             if (scroll(edge.speed(a, b, dt) * dt)) moved = true
-            if (edge.depth(a, b) != 0f && !over.viewport.layout.infinite) again = true
+            if (goesOn()) again = true
             if (home.value != home.target || home.velocity != 0f) {
                 home.step(dt, 0.004f, 0.05f)
                 c.host?.invalidateOverlay()
