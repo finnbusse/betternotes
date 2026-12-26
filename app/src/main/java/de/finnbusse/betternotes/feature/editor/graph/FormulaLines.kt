@@ -33,6 +33,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.drawBehind
@@ -318,7 +319,6 @@ internal fun FormulaLines(
     val touched by rememberUpdatedState(onTouched)
     // whatever changes in a line while a finger is down, the finger goes on
     val stand = rememberUpdatedState(LinesStand(form, most, with(density) { places.pitch.toPx() }))
-    val resources = LocalResources.current
     Box(
         modifier
             .absoluteOffset(form.linesLeft, form.padding)
@@ -352,17 +352,6 @@ internal fun FormulaLines(
                 LineView(session, line, line.place, !line.goes, form, stage, type, rollY, blink, ground, colors, spatial)
             }
         }
-        // what stands in front of the cursor now: said after every key
-        val spoken = remember(session, resources) {
-            derivedStateOf { session.current.typed?.takeIf { !it.isEmpty }?.spokenEnd(resources, session.decimal).orEmpty() }
-        }
-        Spacer(
-            Modifier.size(1.dp).semantics {
-                contentDescription = spoken.value
-                liveRegion = LiveRegionMode.Polite
-                if (spoken.value.isEmpty()) hideFromAccessibility()
-            },
-        )
         val askedNow by rememberUpdatedState(asksForFocus)
         LaunchedEffect(session, places) {
             // Whoever hears the screen is where the writing goes on. It also keeps the focus from getting
@@ -404,6 +393,22 @@ private fun CurrentField(
         Modifier.fillMaxSize().drawBehind {
             val h = high.value
             drawRoundRect(colors.field, Offset(0f, middle.value - h / 2 - rollY.value), Size(size.width, h), CornerRadius(min(corner.toPx(), h / 2)))
+        },
+    )
+}
+
+/** What stands in front of the cursor of [line] now: said after every key. It is the last thing in its line, so whoever goes through the keyboard hears the line first. */
+@Composable
+private fun SpokenEnd(session: GraphSession, line: GraphLine, modifier: Modifier) {
+    val resources = LocalResources.current
+    val spoken = remember(session, line, resources) {
+        derivedStateOf { if (session.current === line) line.typed?.takeIf { !it.isEmpty }?.spokenEnd(resources, session.decimal).orEmpty() else "" }
+    }
+    Spacer(
+        modifier.size(1.dp).semantics {
+            contentDescription = spoken.value
+            liveRegion = LiveRegionMode.Polite
+            if (spoken.value.isEmpty()) hideFromAccessibility()
         },
     )
 }
@@ -462,6 +467,7 @@ private fun LineView(
                 },
             ),
     ) {
+        if (line != null && isThere) SpokenEnd(session, line, Modifier.align(Alignment.BottomEnd))
         if (line is GraphLine.Axis) AxisLabel(line, form, place, colors) else LineSign(session, shown, place, form, colors, isThere)
         val start = Bleed
         Box(
