@@ -8,7 +8,9 @@ import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.core.model.PaperTemplate
 import de.finnbusse.betternotes.core.model.Tool
 import de.finnbusse.betternotes.testing.Devices
+import java.io.File
 import kotlin.math.abs
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -379,4 +381,57 @@ internal class ShapeHandlesE2ETest : SelectionPages() {
         undo()
         assertEquals(listOf(1, 0), counts())
     }
+
+    // ------------------------------------------------------------------ what earlier versions wrote
+
+    @Test
+    fun shapesOfVersion10() = earlier("1.0")
+
+    @Test
+    fun shapesOfVersion11() = earlier("1.1")
+
+    @Test
+    fun shapesOfVersion12() = earlier("1.2")
+
+    @Test
+    fun shapesOfVersion13() = earlier("1.3.0")
+
+    /** The page of the library of [version] with the most shapes that have corners: each of these is pulled at one, and that is taken back. */
+    private fun earlier(version: String) {
+        warmUpNativeGraphics()
+        val page = File("src/test/resources/golden/$version/files/docs").walkTopDown().filter { it.extension == "bnp" }.maxByOrNull { file ->
+            val handle = NativeEngine.pageOpen(file.copyTo(File(app.files.docDir("golden"), file.name), overwrite = true).path)
+            cornered(handle).size.also { NativeEngine.pageClose(handle) }
+        }!!
+        open(1) {
+            val id = runBlocking { app.pages.getFirstPage(docId)!!.id }
+            app.files.pageFile(docId, id).also { it.parentFile!!.mkdirs() }.writeBytes(page.readBytes())
+        }
+        lasso()
+        h.advance(20_000)
+        val shapes = cornered(h.handle)
+        assertTrue("shapes of $version", shapes.isNotEmpty())
+        for (id in shapes) {
+            val before = points(id)
+            val color = NativeEngine.shapeColor(h.handle, id)
+            val time = NativeEngine.elementTime(h.handle, id)
+            c.viewport.place(1f, before[0], before[1], c.viewport.width / 2f, c.viewport.height / 2f)
+            c.onViewportChanged()
+            select(id)
+            assertTrue("$version: dots", sel.corners.isOn)
+            assertArrayEquals("$version: where its corners are", before, sel.corners.places, 0f)
+            pullFrom(before[0], before[1], before[0] + 31f, before[1] + 47f)
+            h.lift()
+            rest()
+            val after = points(id)
+            assertTrue("$version: pulled", kotlin.math.hypot(after[0] - before[0] - 31f, after[1] - before[1] - 47f) < 8f)
+            assertArrayEquals("$version: only that corner", before.copyOfRange(2, before.size), after.copyOfRange(2, after.size), 0.01f)
+            assertEquals("$version: its colour", color, NativeEngine.shapeColor(h.handle, id))
+            assertEquals("$version: its time", time, NativeEngine.elementTime(h.handle, id))
+            undo()
+            assertArrayEquals("$version: taken back", before, points(id), 0.01f)
+        }
+    }
+
+    private fun cornered(page: Long) = NativeEngine.elementIds(page).filter { NativeEngine.shapePoints(page, it) != null }
 }
