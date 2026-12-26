@@ -53,12 +53,13 @@ internal fun EditorSheet(onDismiss: () -> Unit, content: @Composable ColumnScope
 
 /**
  * Serif headline of a sheet (the one serif line of the view) with optional actions at the end and
- * the way [onBack] to the level above it. What follows starts under the title, at 24dp.
+ * the way [onBack] to the level above it. What follows starts under the title, at 24dp, and ends with
+ * the last of the actions, 24dp before the other edge.
  */
 @Composable
 internal fun SheetHeader(title: String, modifier: Modifier = Modifier, onBack: (() -> Unit)? = null, actions: @Composable RowScope.() -> Unit = {}) {
     Row(
-        modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = if (onBack != null) 8.dp else 24.dp, end = 16.dp),
+        modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = if (onBack != null) 8.dp else 24.dp, end = 24.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {

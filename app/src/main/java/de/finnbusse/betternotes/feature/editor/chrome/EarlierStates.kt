@@ -160,7 +160,7 @@ internal fun EarlierStatesContent(
                         LazyVerticalGrid(
                             columns = GridCells.Adaptive(168.dp),
                             state = list,
-                            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 24.dp),
+                            contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 24.dp),
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
