@@ -20,7 +20,8 @@ import androidx.compose.ui.unit.toSize
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.core.data.db.OpenTab
 import de.finnbusse.betternotes.core.model.DocumentType
-import de.finnbusse.betternotes.core.ui.theme.BetterNotesTheme
+import de.finnbusse.betternotes.testing.TestApp
+import de.finnbusse.betternotes.testing.testContainer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -46,9 +47,11 @@ class TabStripTest {
 
     private var onlyActive by mutableStateOf(false)
 
+    private val app by lazy { testContainer() }
+
     private fun show() {
         compose.setContent {
-            BetterNotesTheme {
+            TestApp(app) {
                 Box(Modifier.requiredWidth(width).testTag("strip")) {
                     TabStrip(
                         title = active,

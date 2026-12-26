@@ -18,6 +18,7 @@ import de.finnbusse.betternotes.core.ui.theme.BetterNotesTheme
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
 import de.finnbusse.betternotes.feature.editor.TextFormat
 import de.finnbusse.betternotes.testing.Devices
+import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -59,7 +60,10 @@ internal class MarksOnPaperE2ETest : BackdropCanvas() {
         h.controller.colors = h.controller.colors.copy(ink = 0xFFFF00FF.toInt(), handleOnDark = 0xFF224422.toInt(), inkOnLight = dark, inkOnDark = light)
     }
 
-    private fun Bitmap.count(argb: Int) = h.countPixels(this, 0f, 0f, 595f, 842f) { it == argb }
+    /** The pixels in [argb], those too that a line covers in part: a frame seldom lies on whole ones. */
+    private fun Bitmap.count(argb: Int) = h.countPixels(this, 0f, 0f, 595f, 842f) { seen ->
+        seen ushr 24 > 0x40 && listOf(16, 8, 0).all { abs((seen shr it and 0xFF) - (argb shr it and 0xFF)) <= 6 }
+    }
 
     @Test
     fun frameHandlesAndLassoFollowThePaper() {

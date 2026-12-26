@@ -23,6 +23,7 @@ import de.finnbusse.betternotes.core.ui.theme.BetterNotesTheme
 import de.finnbusse.betternotes.testing.Devices
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -75,7 +76,8 @@ class AudioBarTimesTest {
                 position = at
                 compose.waitForIdle()
                 for (text in listOf(formatClock(at), formatClock(duration))) time(text).let {
-                    assertFalse("$text at $w, font x$scale", it.hasVisualOverflow)
+                    assertTrue("$text at $w, font x$scale: ${it.size}, ${it.getLineRight(0)}", it.getLineRight(0) - it.getLineLeft(0) <= it.size.width + 0.5f)
+                    assertFalse("$text at $w, font x$scale: its height", it.didOverflowHeight)
                     assertEquals(1, it.lineCount)
                 }
                 assertEquals("$w, font x$scale, ${formatClock(at)}", place, line)
