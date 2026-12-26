@@ -130,7 +130,7 @@ internal object SliderSpots {
     /**
      * The place on the page with the least under it, [apart] from the other sliders of the graph; of those with the
      * same, the one nearest to the graph and to one of these sliders, level with that or right below it, and of those
-     * the one that begins where the x axis does.
+     * the one that begins where the x axis does. Where no lines are printed the others say which places are level.
      */
     private fun leastInk(line: SliderLine, area: PlotArea, others: List<Rect>, page: SliderPage, apart: Float): Offset? {
         if (page.width <= 0f) return null
@@ -140,8 +140,8 @@ internal object SliderSpots {
         var least = Float.MAX_VALUE
         var nearest = Float.MAX_VALUE
         var beside = Float.MAX_VALUE
-        var y = g.y0
-        while (y < page.height) {
+        val rows = List(((page.height - g.y0) / g.dy).toInt() + 1) { g.y0 + it * g.dy } + if (g.printedY) emptyList() else others.map { it.top + UP }
+        for (y in rows) {
             var x = g.x0
             while (x < page.width) {
                 val box = box(line, x, y)
@@ -158,7 +158,6 @@ internal object SliderSpots {
                 }
                 x += g.dx
             }
-            y += g.dy
         }
         return best
     }

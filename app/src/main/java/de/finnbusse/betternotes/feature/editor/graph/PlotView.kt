@@ -134,7 +134,7 @@ internal object PlotView {
         val least = min(alone, if (stage.isNarrow) FOR_SLIDERS_NARROW else FOR_SLIDERS)
         // when not all sliders fit, the one that counts most comes first
         val all = need(scene, scene.sliders, stage.isNarrow)
-        val fits = scaleOf(stage, all) >= least
+        val fits = scaleOf(stage, all) >= least || (all.bottom - all.top) * least <= tight(stage).height && (all.right - all.left) * least <= free(stage, all).width
         val need = if (fits) all else need(scene, listOfNotNull(scene.first), stage.isNarrow)
         val most = scaleOf(stage, need).coerceAtLeast(least)
 
@@ -158,7 +158,9 @@ internal object PlotView {
     private fun places(stage: PlotStage, scene: PlotScene, need: Need, scale: Float): List<Float> {
         val page = if (stage.pageWidth > 0f) stage.barBottom + PAGE_BELOW_BAR else Float.MAX_VALUE
         val high = min(top(stage) + ABOVE - need.top * scale, page)
-        val low = max(high, min(stage.bottom - GAP - BELOW - need.bottom * scale, page))
+        val low = min(stage.bottom - GAP - BELOW - need.bottom * scale, page)
+        // a slider is seen down to its numbers rather than that a pill has room above the graph
+        if (low < high) return tight(stage).let { listOf(min(high, max(it.top - need.top * scale, it.bottom - need.bottom * scale))) }
         return List(PLACES + 1) { low + (high - low) * it / PLACES }
     }
 
@@ -175,6 +177,9 @@ internal object PlotView {
     } ?: 0f
 
     private fun isAnySeen(stage: PlotStage, scene: PlotScene, scale: Float, top: Float, clear: Float) = scene.rows.any { top + it.top * scale >= stage.barBottom + clear }
+
+    /** What is left between the pills and the keyboard when it has to be enough for more than it holds well: with room for the upper handle, and none for a pill or a finger. */
+    private fun tight(stage: PlotStage) = Rect(stage.left, stage.barBottom + HANDLE, stage.right, stage.bottom - GAP)
 
     /** The left edge of the page: the page in the middle as always, but nothing of what is needed beyond an edge. */
     private fun across(stage: PlotStage, scene: PlotScene, need: Need, scale: Float): Float {

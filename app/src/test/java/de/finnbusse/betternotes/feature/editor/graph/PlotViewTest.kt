@@ -71,6 +71,21 @@ class PlotViewTest {
         assertEquals(1.98f, PlotView.near(stage(1366, 1024), dense).scale, 0.01f)
     }
 
+    /** Two sliders at the foot of a page: at the smallest scale they allow the graph and both of them just have room. */
+    @Test
+    fun slidersBelowTheGraphAreSeenDownToTheirNumbers() {
+        val stage = stage(1707, 971, right = 1465f)
+        val y = 645f
+        val below = listOf(Rect(120f, 779f, 302f, 814f), Rect(312f, 779f, 494f, 814f))
+        val rows = listOf(InkRow(450f, 451f), InkRow(480f, 481f))
+        for (sliders in listOf(below.take(1), below)) {
+            val view = PlotView.near(stage, PlotScene(graph(200f, y), sliders, sliders.last(), rows))
+            assertTrue("${view.centimetre}", view.centimetre >= 43.99)
+            assertTrue("the numbers of a slider are seen", view.top + 814f * view.scale <= stage.bottom - 12f + 0.01f)
+            assertTrue("and the upper handle", view.top + (graph(200f, y).top - 11.22f) * view.scale >= stage.barBottom + 23f - 0.01f)
+        }
+    }
+
     /** Hardly a gap is between two lines, and there is no room for a whole one more: the pills hide all but the tails of one. */
     @Test
     fun ofLinesThatTouchTheLeastIsCut() {
@@ -231,6 +246,17 @@ class PlotViewTest {
         val full = { area: Rect -> if (area.bottom < 700f) 5f else if (area.right < 300f) 1f else 3f }
         val least = SliderSpots.find(SliderLine(-3, 3), 400f, line(9), wide, emptyList(), page(full), isNarrow = false)
         assertTrue("$least", least.box().bottom >= 700f && least.box().right < 300f)
+    }
+
+    /** A sheet with a printed task has no lines of its own: the first slider says where they are level. */
+    @Test
+    fun atTheFootOfASheetWithoutLinesTheyAreLevelToo() {
+        val area = graph(230f, 645.3f)
+        val sheet = page(grid = PrintedGrid.of(PaperTemplate.BLANK, 14.17f, 595f, 842f))
+        val a = SliderSpots.find(SliderLine(-3, 3), 230f, 645.3f, area, emptyList(), sheet, isNarrow = false)
+        val b = SliderSpots.find(SliderLine(-3, 3), 230f, 645.3f, area, listOf(a.box()), sheet, isNarrow = false)
+        assertEquals("$a $b", a.y, b.y, 0.01f)
+        assertTrue("${a.box()} ${b.box()}", b.box().left > a.box().right)
     }
 
     @Test
