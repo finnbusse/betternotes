@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.roundToIntRect
 import de.finnbusse.betternotes.core.ui.components.BnFloatingSurface
+import kotlin.math.roundToInt
 
 /** Side of the anchor on which a popover opens. */
 internal enum class PopoverSide { ABOVE, BELOW, START, END }
@@ -141,6 +142,7 @@ internal class PopoverSlots {
  * Must be placed in a box that fills the editor. [anchor] and [avoid] are in root coordinates and
  * read while laying out: a button that moves takes its popover along.
  * The popover grows out of the anchor with the spatial spring and fades with the effects spec.
+ * Beside what it avoids it is at most as wide as the room there: a tool can be changed under it.
  * Dismissal is driven from outside (see `EditorChromeState.onRootPress`).
  *
  * @param onBounds reports the popover's bounds in root coordinates while it is shown, else null
@@ -189,9 +191,11 @@ internal fun AnchoredPopover(
     ) { measurables, constraints ->
         val width = constraints.maxWidth
         val height = constraints.maxHeight
+        if (visible) hold.avoid = avoid()
+        val beside = if (side == PopoverSide.START || side == PopoverSide.END) hold.avoid.width.roundToInt() + gapPx else 0
         val placeable = measurables.first().measure(
             Constraints(
-                maxWidth = (width - 2 * marginPx).coerceAtLeast(0),
+                maxWidth = (width - 2 * marginPx - beside).coerceAtLeast(0),
                 maxHeight = (height - marginPx - topMarginPx).coerceAtLeast(0),
             ),
         )
