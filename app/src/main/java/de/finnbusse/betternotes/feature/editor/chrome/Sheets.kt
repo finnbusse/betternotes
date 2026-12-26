@@ -2,6 +2,7 @@ package de.finnbusse.betternotes.feature.editor.chrome
 
 import de.finnbusse.betternotes.core.ui.LeavingSheetLetsTouchesThrough
 import de.finnbusse.betternotes.core.ui.LocalSheetLeave
+import de.finnbusse.betternotes.core.ui.SheetHandle
 import de.finnbusse.betternotes.core.ui.SheetHost
 import de.finnbusse.betternotes.core.ui.components.BnConfirmDialog
 import de.finnbusse.betternotes.core.ui.components.BnIconButton
@@ -53,6 +54,7 @@ internal fun EditorSheet(onDismiss: () -> Unit, glides: Boolean = true, content:
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         containerColor = BnTheme.pane,
         contentColor = MaterialTheme.colorScheme.onSurface,
+        dragHandle = { SheetHandle() },
     ) {
         LeavingSheetLetsTouchesThrough()
         Column(Modifier.intoHandleFoot().then(if (glides) Modifier.animateContentSize(MaterialTheme.motionScheme.slowEffectsSpec()) else Modifier), content = content)

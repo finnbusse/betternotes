@@ -120,6 +120,7 @@ import de.finnbusse.betternotes.core.model.DocumentType
 import de.finnbusse.betternotes.core.ui.HandleFootReach
 import de.finnbusse.betternotes.core.ui.LeavingSheetLetsTouchesThrough
 import de.finnbusse.betternotes.core.ui.LocalSheetLeave
+import de.finnbusse.betternotes.core.ui.SheetHandle
 import de.finnbusse.betternotes.core.ui.StepContent
 import de.finnbusse.betternotes.core.ui.components.BnConfirmDialog
 import de.finnbusse.betternotes.core.ui.components.BnIcon
@@ -676,6 +677,7 @@ fun LibrarySheet(
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         containerColor = BnTheme.pane,
         contentColor = MaterialTheme.colorScheme.onSurface,
+        dragHandle = { SheetHandle() },
         contentWindowInsets = { WindowInsets(0) },
     ) {
         LeavingSheetLetsTouchesThrough()

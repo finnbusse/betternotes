@@ -12,6 +12,7 @@ import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.grid.LazyGridItemScope
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
@@ -271,16 +272,29 @@ fun Modifier.heldSheet(): Modifier {
     }
 }
 
-/** How far the content of a sheet reaches up into the foot of its handle, see [intoHandleFoot]. */
+/** How far the content of a sheet reaches up into the foot Material gives the handle, see [intoHandleFoot]. */
 val HandleFootReach = 12.dp
 
+/** What is taken from that foot: a filled button in the header of the sheet begins below the handle, not on it. */
+private val HandleCut = 8.dp
+
+/** The handle of a sheet whose content goes [intoHandleFoot]. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SheetHandle() = BottomSheetDefaults.DragHandle(
+    Modifier.layout { measurable, constraints ->
+        val handle = measurable.measure(constraints)
+        layout(handle.width, handle.height - HandleCut.roundToPx()) { handle.place(0, 0) }
+    },
+)
+
 /**
- * Lets the content of a sheet begin [HandleFootReach] higher, in the free foot of the handle. The first line
- * is lower than the round behind a button in it, and what changes its size is cut at its edges: so
- * the round has its room and the line stands no lower for it.
+ * Lets the content of a sheet with a [SheetHandle] begin [HandleFootReach] higher, in the free foot of the
+ * handle. The first line is lower than the round behind a button in it, and what changes its size is cut at
+ * its edges: so the round has its room and the line stands no lower for it.
  */
 fun Modifier.intoHandleFoot(): Modifier = layout { measurable, constraints ->
-    val reach = HandleFootReach.roundToPx()
+    val reach = (HandleFootReach - HandleCut).roundToPx()
     val content = measurable.measure(constraints.offset(vertical = reach))
     layout(content.width, content.height - reach) { content.place(0, -reach) }
 }
