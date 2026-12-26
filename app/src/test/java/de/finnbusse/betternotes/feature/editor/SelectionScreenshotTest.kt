@@ -7,6 +7,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.core.engine.NativeEngine
+import de.finnbusse.betternotes.core.model.DocumentType
 import de.finnbusse.betternotes.core.model.PageSpec
 import de.finnbusse.betternotes.core.model.PaperColors
 import de.finnbusse.betternotes.core.model.PaperTemplate
@@ -162,6 +163,19 @@ internal class SelectionScreenshotTest : SplitPictures() {
         save("selection_other_half" + tone(dark))
     }
 
+    /** What was black on white paper is light over a dark board, and at its own place it is as ever. */
+    private fun ontoADarkBoard(dark: Boolean) {
+        window(dark, panel = false)
+        val board = runBlocking { app.library.createDocument(DocumentType.WHITEBOARD, "Tafel", spec = PageSpec(595f, 842f, PaperTemplate.DOTTED, 0xFF1B1B1B.toInt())) }.id
+        act { open(board) }
+        rest()
+        val (l, r) = canvases()
+        l.controller.look(0, 600f, 1.7f)
+        l.controller.select(slope, *block.toLongArray())
+        take(point(l, 180f, 700f), placeOf(r).center + Offset(-120f, 60f))
+        save("selection_dark_board" + tone(dark))
+    }
+
     private fun corners(dark: Boolean) {
         val c = window(dark)
         c.look(0, 640f, 2.6f)
@@ -193,6 +207,12 @@ internal class SelectionScreenshotTest : SplitPictures() {
 
     @Test
     fun otherHalfLight() = intoTheOtherHalf(false)
+
+    @Test
+    fun darkBoardDark() = ontoADarkBoard(true)
+
+    @Test
+    fun darkBoardLight() = ontoADarkBoard(false)
 
     @Test
     fun cornersDark() = corners(true)

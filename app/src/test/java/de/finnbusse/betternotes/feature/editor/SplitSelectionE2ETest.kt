@@ -2,6 +2,7 @@ package de.finnbusse.betternotes.feature.editor
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Color
 import android.os.Looper
 import android.view.MotionEvent
 import android.view.View
@@ -24,6 +25,7 @@ import de.finnbusse.betternotes.core.model.PaperTemplate
 import de.finnbusse.betternotes.feature.editor.canvas.Affine
 import de.finnbusse.betternotes.feature.editor.canvas.CanvasEditorController
 import de.finnbusse.betternotes.feature.editor.canvas.CanvasHostView
+import de.finnbusse.betternotes.feature.editor.canvas.saveForInspection
 import de.finnbusse.betternotes.feature.pdf.DefaultDocumentExporter
 import de.finnbusse.betternotes.feature.pdf.ExportFormat
 import de.finnbusse.betternotes.feature.pdf.ExportRequest
@@ -34,6 +36,7 @@ import de.finnbusse.betternotes.testing.Devices
 import de.finnbusse.betternotes.testing.RealInk
 import java.time.Duration
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
@@ -66,8 +69,8 @@ internal class SplitSelectionE2ETest : SplitMotionBase() {
 
     private val CanvasEditorController.sel get() = selectionState
 
-    private fun two(second: () -> String = { b.id }, more: () -> Unit = {}) {
-        open(SplitViewState()) { fill(); more() }
+    private fun two(second: () -> String = { b.id }, dark: Boolean = false, more: () -> Unit = {}) {
+        open(SplitViewState(), dark = dark) { fill(); more() }
         act { open(second()) }
         rest()
     }
@@ -133,6 +136,8 @@ internal class SplitSelectionE2ETest : SplitMotionBase() {
         framesUntil("it has arrived") { canvases().none { it.controller.travel.isSeen || it.controller.makeRoom.isBusy } }
         frames(40)
         ShadowChoreographer.setPaused(false)
+        // a frame that was asked for before comes only with the time, and nothing rests until then
+        frames(2)
         rest()
     }
 
@@ -393,7 +398,158 @@ internal class SplitSelectionE2ETest : SplitMotionBase() {
         assertTrue("inside of the page: ${there.toList()}", there[2] <= 595.5f && there[2] > 590f)
     }
 
+    /** How much of the line is seen on [paper] when the middle of what was selected on "Mechanik" is at [at] in the window of [view]'s half. */
+    private fun line(bmp: Bitmap, view: CanvasHostView, at: Offset, paper: Int): Int {
+        val s = view.controller.viewport.scale
+        // the frame lies right below it
+        val y = at.y + 38.25f * s
+        var count = 0
+        for (yy in (y - 0.8f * s).roundToInt()..(y + 0.8f * s).roundToInt()) for (xx in (at.x - 45f * s).toInt()..(at.x + 45f * s).toInt()) {
+            if (abs(Color.red(bmp.getPixel(xx, yy)) - Color.red(paper)) > 100) count++
+        }
+        return count
+    }
+
+    /** Black ink from white paper would not be seen over a dark board. There it looks as it will look, and at its own place as ever. */
+    @Test
+    fun overADarkBoardItLooksAsItWillThere() {
+        two(second = { runBlocking { app.library.createDocument(DocumentType.WHITEBOARD, "Tafel", spec = PageSpec(595f, 842f, PaperTemplate.BLANK, BOARD)).id } }, dark = true)
+        val (left, right) = canvases()
+        val bare = photo()
+        val home = take(left)
+        val own = line(bare, left, home, PaperColors.WHITE)
+        assertTrue("$own px", own > 100)
+        pull(home + grip, steps = 2)
+        pull(Offset(placeOf(left).right + 6f, home.y))
+        pull(placeOf(right).center + grip)
+        frames(20)
+        val at = placeOf(right).center
+        val hand = photo()
+        saveForInspection(hand, "split_dark_board")
+        assertTrue("the original is seen", line(hand, left, home, PaperColors.WHITE) > own * 0.9f)
+        letGo()
+        arrived()
+        assertEquals(listOf(listOf(2), listOf(2)), counts())
+        compose.runOnUiThread { right.controller.clearSelection() }
+        rest()
+        val laid = line(photo(), right, at, BOARD)
+        assertTrue("$laid px", laid > 100)
+        assertEquals("on the finger as where it lies", laid.toFloat(), line(hand, right, at, BOARD).toFloat(), laid * 0.1f)
+    }
+
+    private fun onDisk(doc: String): Int = runBlocking {
+        app.pageStore.flushAll()
+        app.pages.getPages(doc).sumOf { page -> app.pageStore.withPage(doc, page.id) { NativeEngine.pageElementCount(it.handle, NativeEngine.KIND_ALL) } }
+    }
+
+    /** The finger goes, and in the same moment the half goes it was let go in. */
+    @Test
+    fun theHalfIsClosedAsItIsLetGo() {
+        two()
+        pull(take(left()) + grip, steps = 2)
+        pull(point(right(), 300f, 300f))
+        letGo()
+        act { close() }
+        arrived()
+        assertEquals(1, canvases().size)
+        assertEquals("the original stays, and the copy is a whole one or none", 2, onDisk(a.id))
+        assertTrue(onDisk(b.id) in listOf(0, 2))
+    }
+
+    @Test
+    fun theHalfOfTheSameNotebookIsClosedAsItIsLetGo() {
+        two(second = { a.id }) { runBlocking { app.pages.addPage(a.id) } }
+        val (left, right) = canvases()
+        compose.runOnUiThread { right.controller.scrollToPage(1, animate = false) }
+        rest()
+        pull(take(left) + grip, steps = 2)
+        pull(point(right, 300f, 300f, 1))
+        letGo()
+        act { close() }
+        arrived()
+        assertEquals(2, counts().single().sum())
+        assertEquals("once", 2, onDisk(a.id))
+    }
+
+    /** What the other half shows goes while something hangs over it: another notebook, none, or the page is deleted. */
+    @Test
+    fun theOtherHalfShowsAnotherNotebookMeanwhile() {
+        two()
+        pull(take(left()) + grip, steps = 2)
+        pull(point(right(), 300f, 300f))
+        val third = notebook("Drittes", PaperTemplate.BLANK)
+        act { open(third.id) }
+        frames(30)
+        letGo()
+        arrived()
+        assertEquals(2, onDisk(a.id))
+        assertEquals("nothing came to the one that has gone", 0, onDisk(b.id))
+        assertTrue(onDisk(third.id) in listOf(0, 2))
+    }
+
+    @Test
+    fun thePageUnderItIsDeleted() {
+        two(second = { a.id }) { runBlocking { app.pages.addPage(a.id) } }
+        val (left, right) = canvases()
+        compose.runOnUiThread { right.controller.scrollToPage(1, animate = false) }
+        rest()
+        pull(take(left) + grip, steps = 2)
+        pull(point(right, 300f, 300f, 1))
+        runBlocking { app.pages.deletePages(a.id, listOf(right.controller.slots[1].id)) }
+        frames(30)
+        letGo()
+        arrived()
+        assertEquals(listOf(listOf(2), listOf(2)), counts())
+        assertEquals(2, onDisk(a.id))
+    }
+
+    /** Both halves show what the pages have, however often it goes to and fro: nothing old is left in a tile of one of them. */
+    @Test
+    fun toAndFroBothHalvesShowTheSame() {
+        two(second = { a.id }) { runBlocking { app.pages.addPage(a.id) } }
+        val (left, right) = canvases()
+        compose.runOnUiThread { right.controller.scrollToPage(1, animate = false) }
+        rest()
+        fun dark(): Int = photo().let { bmp -> (0 until bmp.height step 2).sumOf { y -> (0 until bmp.width step 2).count { x -> Color.red(bmp.getPixel(x, y)) < 100 } } }
+        fun assertHalves(message: String, vararg there: Int) {
+            assertEquals(message, listOf(there.toList(), there.toList()), counts())
+            compose.runOnUiThread { canvases().forEach { it.controller.clearSelection() } }
+            rest()
+            val was = dark()
+            compose.runOnUiThread {
+                for (c in canvases().map { it.controller }) {
+                    for (ps in c.slots) c.tiles.invalidate(ps.slot, -Float.MAX_VALUE, -Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE)
+                    c.host?.invalidatePages()
+                }
+            }
+            rest()
+            assertEquals("$message: what the tiles show", dark().toFloat(), was.toFloat(), 40f)
+        }
+        fun step(message: String, vararg there: Int, what: () -> Unit) {
+            compose.runOnUiThread(what)
+            arrived()
+            assertHalves(message, *there)
+        }
+        pull(take(left) + grip, steps = 2)
+        pull(point(right, 300f, 300f, 1))
+        letGo()
+        arrived()
+        assertHalves("there", 0, 2)
+        step("undone", 2, 0) { left.controller.undo() }
+        step("redone", 0, 2) { right.controller.redo() }
+        pull(take(right) + grip, steps = 2)
+        pull(point(left, 250f, 350f))
+        letGo()
+        arrived()
+        assertHalves("back", 2, 0)
+        step("back undone", 0, 2) { left.controller.undo() }
+        step("all undone", 2, 0) { left.controller.undo() }
+        step("redone twice at once", 2, 0) { right.controller.redo(); right.controller.redo() }
+        assertEquals(2, onDisk(a.id))
+    }
+
     private companion object {
         val GREEN = 0xFF00A050.toInt()
+        val BOARD = 0xFF1B1B1B.toInt()
     }
 }

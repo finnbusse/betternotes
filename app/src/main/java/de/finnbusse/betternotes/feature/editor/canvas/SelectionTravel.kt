@@ -23,6 +23,7 @@ import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 /**
  * What lies above both halves of a window. A selection that is pulled from one half into the other is
@@ -255,8 +256,9 @@ internal class LandingFrame(private val c: CanvasEditorController) {
 }
 
 /**
- * The paper under what is pulled, wherever no page lies under it: ink is made for paper, and on the
- * ground beside the pages nobody would see it. One per canvas; main thread, nothing is made per frame.
+ * The paper under what is pulled, wherever no page of the same tone lies under it: ink is made for paper of
+ * one tone, and on a page of another one, or on the ground beside the pages, nobody would see it. One per
+ * canvas; main thread, nothing is made per frame.
  */
 internal class PaperBelow(private val c: CanvasEditorController) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -269,8 +271,12 @@ internal class PaperBelow(private val c: CanvasEditorController) {
     private val here = IntArray(2)
     private val there = IntArray(2)
 
-    /** Draws paper of the tone [paper] under a frame whose [corners] are in px of this canvas. */
-    fun draw(canvas: Canvas, corners: FloatArray, paper: Int) {
+    /** The colour of the paper that is being drawn: pages of its tone have it. */
+    private var tone = 0
+
+    /** Draws [paper] under a frame whose [corners] are in px of this canvas; less than all of it is seen when [alpha] is below 1. */
+    fun draw(canvas: Canvas, corners: FloatArray, paper: Int, alpha: Float = 1f) {
+        tone = paper
         val margin = MARGIN_DP * c.density
         val l = min(min(corners[0], corners[2]), min(corners[4], corners[6])) - margin
         val t = min(min(corners[1], corners[3]), min(corners[5], corners[7])) - margin
@@ -279,6 +285,7 @@ internal class PaperBelow(private val c: CanvasEditorController) {
         canvas.save()
         if (!clipPages(canvas, c, 0f, 0f, l, t, r, b) && !clipOthers(canvas, l, t, r, b)) {
             paint.color = paper
+            paint.alpha = (255 * alpha).roundToInt()
             paint.strokeWidth = 2 * margin
             path.rewind()
             path.moveTo(corners[0], corners[1])
@@ -301,13 +308,14 @@ internal class PaperBelow(private val c: CanvasEditorController) {
         return false
     }
 
-    /** Leaves out the pages seen on [of], which lies ([dx], [dy]) px from this canvas. True when one of them is under all of [l] to [b]. */
+    /** Leaves out the pages of that tone seen on [of], which lies ([dx], [dy]) px from this canvas. True when one of them is under all of [l] to [b]. */
     private fun clipPages(canvas: Canvas, of: CanvasEditorController, dx: Float, dy: Float, l: Float, t: Float, r: Float, b: Float): Boolean {
         val vp = of.viewport
         vp.visibleDocRect(seen)
         vp.layout.visibleRange(seen[0], seen[1], seen[2], seen[3], range)
         for (i in range[0]..range[1]) {
             val ps = of.slots.getOrNull(i) ?: continue
+            if (!SelectionLooks.isAlike(ps.ground.overall, tone)) continue
             // a page ends at the edge of its view, and the paper reaches under it by a part of a pixel
             val pl = dx + if (ps.infinite) 0f else ceil(max(0f, of.toScreenX(ps, 0f)))
             val pt = dy + if (ps.infinite) 0f else ceil(max(0f, of.toScreenY(ps, 0f)))
@@ -335,6 +343,8 @@ internal class SelectionPicture(
     val sprite: LiftedInk?,
     private val boxes: List<BoxItem>,
     private val ground: InkGround,
+    /** How it looks on the page it was let go over; null when it looks there as on its own one. */
+    val look: SelectionLook?,
     /** Its frame, see [SelectionState.frame]. */
     val frame: FloatArray,
     val frameM: FloatArray,
@@ -365,12 +375,13 @@ internal class SelectionPicture(
             corners[2 * i] = x + corners[2 * i] * s
             corners[2 * i + 1] = y + corners[2 * i + 1] * s
         }
+        val ground = look?.ground ?: ground
         to.travel.paper.draw(canvas, corners, ground.overall)
         canvas.save()
         canvas.translate(x, y)
         canvas.scale(s, s)
         concat(canvas, m)
-        sprite?.let {
+        (look?.ink ?: sprite)?.let {
             canvas.save()
             concat(canvas, it.place)
             it.highlight?.let { picture -> canvas.drawBitmap(picture, null, it.rect, ink) }
@@ -406,7 +417,7 @@ internal class SelectionPicture(
  * The page it would come to is the one under its middle, or the nearest; that page has a fine line
  * around it ([LandingFrame]). At an edge of the view the pages begin to move ([EdgeScroll]). In the
  * other half it has the size it will have there, and when that shows another notebook the original is seen at its
- * place again: what comes there is a copy.
+ * place again: what comes there is a copy. Over paper of another tone it looks as it will there ([SelectionLooks]).
  *
  * [drop] says where it comes to lie. It goes to another page of the notebook with [MakeRoom.carry], so
  * at every moment it is on one of the two pages on the disk, or on both; until it is there
@@ -579,6 +590,7 @@ internal class SelectionTravel(private val c: CanvasEditorController) {
         val at = over.slots.getOrNull(vp.layout.nearest(vp.docX(sx), over.makeRoom.inLayout(vp.docY(sy))))?.takeUnless(over.makeRoom::isClosed)
         if (at !== target && at != null) over.requestPage(at)
         target = at
+        sel.isOver(at)
         over.travel.frame.show(at?.takeIf { (over !== c || it !== ps) && it.engine?.readOnly != true })
     }
 
@@ -760,9 +772,6 @@ internal class SelectionTravel(private val c: CanvasEditorController) {
         back[5] = SelectionLanding.into(box[1], box[3], 0f, h)
         return back
     }
-
-    /** What the frame of the selection of [ps] is seen on: the paper it is over. */
-    fun paperUnder(ps: PageSlot): Int = (target?.takeIf { isOn } ?: ps).ground.overall
 
     /** To another page of this notebook. */
     private fun carry(arrival: SelectionArrival) {
@@ -973,7 +982,7 @@ internal class SelectionArrival(
         }
         val off = floatArrayOf(k, 0f, 0f, k, (dx + to.toScreenX(target, 0f) - c.toScreenX(from, 0f)) / s, (dy + to.toScreenY(target, 0f) - c.toScreenY(from, 0f)) / s)
         val way = Glide().apply { begin(Affine.concat(off, shown), s, c.motionAllowed()) }
-        c.selectionState.take(from, picture.ids, picture, Affine.identity(), way, picture.since)
+        c.selectionState.take(from, picture.ids, picture, Affine.identity(), way, picture.since, isBack = true)
     }
 
     /** Its picture goes. */
