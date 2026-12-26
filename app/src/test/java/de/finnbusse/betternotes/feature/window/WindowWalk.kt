@@ -319,9 +319,13 @@ internal abstract class WindowWalk {
 
     protected fun named(name: String, what: SemanticsMatcher) = SemanticsMatcher(name) { what.matches(it) }
 
-    /** The closed drawer of the phone waits beside the window with everything in it. */
+    /**
+     * The closed drawer of the phone waits beside the window with everything in it, and a list makes the
+     * next one of its things before it has a place: no finger finds either.
+     */
     private val here = SemanticsMatcher("in the window") { node ->
-        node.positionInRoot.x + node.size.width > 0 || generateSequence(node.parent) { it.parent }.any { SemanticsProperties.HorizontalScrollAxisRange in it.config }
+        node.layoutInfo.isPlaced &&
+            (node.positionInRoot.x + node.size.width > 0 || generateSequence(node.parent) { it.parent }.any { SemanticsProperties.HorizontalScrollAxisRange in it.config })
     }
 
     private fun all(what: SemanticsMatcher) = compose.onAllNodes(what and here)

@@ -202,6 +202,21 @@ class TabStripTest {
     }
 
     @Test
+    fun whoScrollsAsSoonAsTheTabsAreThereStaysThere() {
+        for (dp in listOf(640, 901, 1100)) {
+            isKnown = false
+            width = dp.dp
+            if (dp == 640) show() else compose.waitForIdle()
+            isKnown = true
+            compose.waitForIdle()
+            assertInSight("Physik LK", "at $dp dp")
+            scrollToTheStart()
+            compose.waitForIdle()
+            assertInSight(names.first(), "at $dp dp")
+        }
+    }
+
+    @Test
     fun aTabThatIsHeldForItsMenuStaysWhereItIs() {
         width = 640.dp
         show()
