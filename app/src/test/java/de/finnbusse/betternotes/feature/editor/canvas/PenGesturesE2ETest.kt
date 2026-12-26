@@ -19,6 +19,9 @@ import de.finnbusse.betternotes.feature.editor.EditorEvent
 import de.finnbusse.betternotes.testing.Devices
 import de.finnbusse.betternotes.testing.HandLettering
 import de.finnbusse.betternotes.testing.RealInk
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlin.math.abs
 import kotlin.math.cos
@@ -217,13 +220,35 @@ internal class PenGesturesE2ETest : PenGesturesBase() {
         return trace(*corners, step = 5f / glass)
     }
 
+    /** Whatever is decided beside the main thread waits until [act] is done. */
+    private fun beforeItIsDecided(act: () -> Unit) {
+        val gate = CountDownLatch(1)
+        val threads = maxOf(2, Runtime.getRuntime().availableProcessors())
+        val taken = CountDownLatch(threads)
+        repeat(threads) {
+            CoroutineScope(Dispatchers.Default).launch {
+                taken.countDown()
+                gate.await(20, TimeUnit.SECONDS)
+            }
+        }
+        assertTrue(taken.await(20, TimeUnit.SECONDS))
+        try {
+            act()
+        } finally {
+            gate.countDown()
+        }
+    }
+
     @Test
     fun moreInkThanCanBeLookedAtBetweenTwoFramesGoesAMomentLater() {
         open()
         val all = much()
         val ink = h.count()
         go(all)
-        lift(all.last())
+        beforeItIsDecided {
+            lift(all.last())
+            assertEquals("all of it stays until then", ink + 1, h.count())
+        }
         waitUntil(message = "it is decided") { h.advance(8); h.count() == 0 }
         assertEquals(1, events.count { it is EditorEvent.ScratchedOut })
         waitUntil(message = "it fades") { h.renderPages(); h.controller.isRenderIdle }
@@ -258,9 +283,11 @@ internal class PenGesturesE2ETest : PenGesturesBase() {
         val all = much()
         val ink = h.count()
         go(all)
-        h.pen(MotionEvent.ACTION_UP, all.last())
-        h.controller.undo()
-        assertEquals("the scribble is gone", ink, h.count())
+        beforeItIsDecided {
+            h.pen(MotionEvent.ACTION_UP, all.last())
+            h.controller.undo()
+            assertEquals("the scribble is gone", ink, h.count())
+        }
         waitUntil(message = "it is decided") { h.idle(); h.controller.gestures.isIdle }
         assertEquals(ink, h.count())
         assertTrue(h.controller.canRedo.value)
@@ -312,9 +339,11 @@ internal class PenGesturesE2ETest : PenGesturesBase() {
         open()
         val all = much()
         go(all)
-        h.pen(MotionEvent.ACTION_UP, all.last())
-        h.controller.selectAllOnCurrentPage()
-        assertTrue(h.controller.selectionState.count > 0)
+        beforeItIsDecided {
+            h.pen(MotionEvent.ACTION_UP, all.last())
+            h.controller.selectAllOnCurrentPage()
+            assertTrue(h.controller.selectionState.count > 0)
+        }
         waitUntil(message = "it is decided") { h.idle(); h.controller.gestures.isIdle }
         assertEquals(0, h.count())
         assertNull(h.controller.selectionState.slot)
