@@ -28,6 +28,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import de.finnbusse.betternotes.R
+import de.finnbusse.betternotes.core.ui.components.serifCentred
 import de.finnbusse.betternotes.core.ui.heldSheet
 import de.finnbusse.betternotes.core.ui.rememberLeavingSheetState
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
@@ -67,7 +68,7 @@ internal fun SheetHeader(title: String, modifier: Modifier = Modifier, onBack: (
             style = BnTheme.type.headlineSerif,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f).serifCentred(BnTheme.type.headlineSerif.fontSize),
         )
         actions()
     }

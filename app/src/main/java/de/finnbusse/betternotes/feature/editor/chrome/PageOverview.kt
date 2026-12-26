@@ -133,6 +133,7 @@ import de.finnbusse.betternotes.core.ui.components.BnListGroup
 import de.finnbusse.betternotes.core.ui.components.BnListRow
 import de.finnbusse.betternotes.core.ui.components.BnSnackbarHost
 import de.finnbusse.betternotes.core.ui.components.EmptyState
+import de.finnbusse.betternotes.core.ui.components.serifCentred
 import de.finnbusse.betternotes.core.ui.moving
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
 import de.finnbusse.betternotes.feature.editor.canvas.SharedPages
@@ -853,7 +854,9 @@ private fun OverviewHead(selected: Int?, panel: OverviewLayout.Panel?, tools: In
                             style = if (counts) MaterialTheme.typography.titleMediumEmphasized else BnTheme.type.headlineSerif,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.semantics { if (counts) liveRegion = LiveRegionMode.Polite else heading() },
+                            modifier = Modifier
+                                .then(if (counts) Modifier else Modifier.serifCentred(BnTheme.type.headlineSerif.fontSize))
+                                .semantics { if (counts) liveRegion = LiveRegionMode.Polite else heading() },
                         )
                     }
                 }

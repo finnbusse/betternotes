@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -37,8 +38,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
+import kotlin.math.roundToInt
 
 /**
  * Surface for chrome that hovers above content (toolbars, pills, popovers, menus): paper-white
@@ -72,6 +76,12 @@ const val DisabledAlpha = 0.38f
 
 /** How far the shadow of a floating surface is seen around it. */
 private val SHADOW_REACH = 40.dp
+
+/**
+ * For a serif title in one row with icons. A row centres the line, and in that the letters of the
+ * serif stand high: by this much lower the middle of its capitals is where the icons have theirs.
+ */
+fun Modifier.serifCentred(fontSize: TextUnit): Modifier = offset { IntOffset(0, (fontSize.toPx() * 0.11f).roundToInt()) }
 
 /**
  * The standard icon button: Material Symbols icon, expressive press shape-morph, and a tooltip +

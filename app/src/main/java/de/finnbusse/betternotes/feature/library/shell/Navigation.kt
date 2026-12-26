@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.dp
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.core.ui.components.BnIcon
 import de.finnbusse.betternotes.core.ui.components.BnIconButton
+import de.finnbusse.betternotes.core.ui.components.serifCentred
 import de.finnbusse.betternotes.core.ui.layoutBy
 import de.finnbusse.betternotes.core.ui.theme.BnPalette
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
@@ -142,7 +143,7 @@ internal fun NavColumn(
                     color = scheme.onSurface,
                     maxLines = 1,
                     softWrap = false,
-                    modifier = Modifier.padding(start = 16.dp),
+                    modifier = Modifier.padding(start = 16.dp).serifCentred(BnTheme.type.titleSerif.fontSize),
                 )
             }
             if (edge != null) {
