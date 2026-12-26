@@ -192,7 +192,7 @@ private suspend fun layDown(app: AppContainer, arrivals: ShareArrivals, arrival:
 
 /**
  * Lays [pictures] on the page [pageId], in rows where nothing is in view yet, else each of them
- * where it covers the least, and selects them all. Returns how many lie there. Each is taken out
+ * where it covers the least, and selects them all, unless somebody only reads. Returns how many lie there. Each is taken out
  * of the list once it was tried; the editor was closed when some are left.
  */
 private suspend fun CanvasEditorController.lay(pageId: String, pictures: ArrayDeque<File>): Int {
@@ -232,8 +232,10 @@ private suspend fun CanvasEditorController.lay(pageId: String, pictures: ArrayDe
         pictures.removeFirst()
         // The new one is what is selected.
         if (placed) laid += engineCall { NativeEngine.selectionIds(engine.handle) }?.singleOrNull() ?: 0L
+        // whoever reads has nothing in the hand: what is selected can be changed and deleted
+        if (readOnly) selectionState.clear()
     }
-    if (laid.size > 1) selectById(page, *laid.toLongArray())
+    if (laid.size > 1 && !readOnly) selectById(page, *laid.toLongArray())
     return laid.size
 }
 

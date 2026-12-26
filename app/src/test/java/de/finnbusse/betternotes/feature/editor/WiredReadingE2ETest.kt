@@ -3,20 +3,25 @@ package de.finnbusse.betternotes.feature.editor
 import android.graphics.Bitmap
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.core.data.IntegrityEvent
+import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.core.engine.PageHealth
 import de.finnbusse.betternotes.core.model.Tool
 import de.finnbusse.betternotes.feature.editor.canvas.CanvasEditorController
 import de.finnbusse.betternotes.feature.editor.canvas.differentPixels
 import de.finnbusse.betternotes.feature.editor.canvas.saveForInspection
+import de.finnbusse.betternotes.feature.share.Arrival
+import de.finnbusse.betternotes.feature.share.ShareArrivals
 import de.finnbusse.betternotes.testing.HandwrittenPage
 import de.finnbusse.betternotes.testing.HandwrittenPage.line
 import de.finnbusse.betternotes.testing.RealInk
+import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -118,6 +123,29 @@ internal class WiredReadingE2ETest : WiredEditorBase() {
         click("Beenden")
         waitUntil(message = "the reading ends") { !c.readOnly }
         assertSamePicture("afterwards", withGlass, seen(left(), area))
+    }
+
+    /** What another app has sent lies on the page and can be taken back; but nothing is selected, and nothing offers to delete it. */
+    @Test
+    fun whatArrivesWhileReadingIsOnlyLaidThere() {
+        val (c, _) = openWritten(which = listOf(1, 3, 4))
+        read(c)
+        fun images() = NativeEngine.pageElementCount(page(c).handle, NativeEngine.KIND_IMAGE)
+        for (count in 1..2) {
+            val before = images()
+            val dir = File(app.context.cacheDir, "sent-$count").apply { mkdirs() }
+            val pictures = List(count) { i ->
+                File(dir, "p$i.png").also { f -> f.outputStream().use { Bitmap.createBitmap(300, 200, Bitmap.Config.ARGB_8888).apply { eraseColor(-0x37e1e2) }.compress(Bitmap.CompressFormat.PNG, 100, it) } }
+            }
+            compose.runOnUiThread { ShareArrivals.of(app).announce(Arrival(dir.name, a.id, onPage = c.slots[0].id, pictures = pictures)) }
+            waitUntil(message = "the pictures") { compose.waitForIdle(); images() == before + count }
+            rest()
+            capture("reading_arrived_$count")
+            assertNull("$count: nothing is selected", c.selection.value)
+            assertEquals("$count: no bar", 0, compose.onAllNodes(hasContentDescription("Duplizieren")).fetchSemanticsNodes().size)
+            assertTrue("$count: one is still reading", c.readOnly)
+        }
+        assertTrue(c.history.canUndo)
     }
 
     @Test
