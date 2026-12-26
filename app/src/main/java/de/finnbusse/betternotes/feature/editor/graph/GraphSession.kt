@@ -1373,8 +1373,8 @@ internal class GraphSession(
         show(before)
     }
 
-    /** Whoever pulls the letter of a slider in a line gets back what he has rubbed out of it. */
-    private fun makeWhole(letter: Char) {
+    /** Whoever taps or pulls the letter of a slider in a line gets back what he has rubbed out of it. */
+    fun makeWhole(letter: Char) {
         left = left?.withWhole(letter)
     }
 

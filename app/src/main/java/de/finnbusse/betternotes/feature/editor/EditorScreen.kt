@@ -1016,7 +1016,9 @@ internal fun EditorScaffold(
         val pillRoom = roomForTheBar(audioRoom)
         val noticeRoom = roomForTheBar(if (chromeShown) audioRoom else 0.dp)
         // The canvas with the formula keyboard, what is free of it, and what gives way as long as that is there.
-        val graphRoom = pageTools.rememberRoom(IntSize(constraints.maxWidth, constraints.maxHeight), insets, pagePanel, margin, audioRoom, formulaKeyboard)
+        // The bar of a recording stays below the place of the toolbar, also while that is gone.
+        val barsRoom = if (audioRoom > 0.dp && anchor == ToolbarAnchor.TOP) toolbarDepth(twoRows) + ChromeDefaults.Gap + audioRoom else audioRoom
+        val graphRoom = pageTools.rememberRoom(IntSize(constraints.maxWidth, constraints.maxHeight), insets, pagePanel, margin, barsRoom, formulaKeyboard)
         val isBuilding = pageTools.graphing != null
         val givesWay = rememberGivesWay(isBuilding)
         val isBelow = isBuilding && split?.isStacked == true && panes.any { it.controller === pageTools.graphing && it.side == SplitSide.END }

@@ -14,6 +14,8 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import de.finnbusse.betternotes.core.model.PaperColors
+import de.finnbusse.betternotes.core.model.ToolState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -306,6 +308,26 @@ class FormulaKeyboardTest {
         rest()
         assertEquals("a·x{2}", line)
         assertEquals("a=0.7", session!!.values)
+    }
+
+    /** What was rubbed out of a slider comes back with a tap on its letter, and with one beside it nothing does. */
+    @Test
+    fun aTapOnALetterMakesItsSliderWholeAgain() {
+        val ink = PlotSheet.of(testSession().press("a x² − 3"))!!.inkText("").trimEnd() + "\nwithout a ring"
+        withKeyboard(GraphInk.read(ink)!!.session(NativePlotEngine, ToolState().penPalette, PaperColors.INK, adaptInk = true)) {
+            rest()
+            fun missing() = session!!.left!!.slider('a')!!.parts
+            val letter = bounds("a gleich 1, in f(x)").center
+            val number = bounds("−3, Zahl in f(x)").center
+            window { _ -> down(number); up() }
+            rest()
+            assertEquals("the number is no letter", listOf("without a ring"), missing())
+            window { _ -> down(letter); up() }
+            rest()
+            assertEquals(emptyList<String>(), missing())
+            assertEquals("a tap changes no value", "a=1", session!!.values)
+            assertTrue("and the cursor is there", session!!.f.formula.cursor <= 1)
+        }
     }
 
     @Test

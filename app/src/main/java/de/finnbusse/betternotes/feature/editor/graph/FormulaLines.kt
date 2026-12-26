@@ -887,7 +887,10 @@ private class LineHand(
                 haptics.tick()
                 session.openColors(line)
             }
-            else -> session.setCursor(line, if (line.typed == null) 0 else shown.set.value.gapAt(shown.formulaX(down.position.x), shown.above(down.position.y)))
+            else -> {
+                gripAt(shown, down.position.x, down.position.y)?.letter?.let(session::makeWhole)
+                session.setCursor(line, if (line.typed == null) 0 else shown.set.value.gapAt(shown.formulaX(down.position.x), shown.above(down.position.y)))
+            }
         }
     }
 
