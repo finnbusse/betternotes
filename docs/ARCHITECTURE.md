@@ -484,7 +484,7 @@ engine but drawn by Kotlin; payload formats are in `core/model/ElementPayloads.k
 - **Ink is the only file of a graph.** A tap on a finished curve, "Graph ändern" of a selection and a tap on the
   value of a slider read it back (`FinishedGraphs`, `NativeEngine.plotAt` into `GraphInk`): functions, colours, units, letters,
   sliders, crosses, and what has been rubbed out of it (`InkLeft`), which goes back as it was unless that curve or
-  axis was changed. While it is open its ink stays on the page (`InkOnPage`, `plotLift`): only the tiles
+  axis was changed. A slider is whole again once its letter was pulled in the line, also with the value it had. While it is open its ink stays on the page (`InkOnPage`, `plotLift`): only the tiles
   of this canvas are drawn without it, one by one, and the overlay clips out where a tile still has it (`PlotInTiles`, as
   for a pull). `replace` puts all changes back in one step of undo; what is unchanged is written nowhere.
 - **Undo while a graph is open** is one row: the steps of the graph and the ink written meanwhile, in the order
