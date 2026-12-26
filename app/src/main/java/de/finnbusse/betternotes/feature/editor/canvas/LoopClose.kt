@@ -46,8 +46,11 @@ internal class LoopClose(private val c: CanvasEditorController, private val ink:
         if (selection.slot !== ps) return
         val inkLeft = 1f - t / INK_SHARE
         if (inkLeft > 0f) {
+            // it is whole again when undo brings it back
+            val argb = ink.argb
             ink.argb = (opacity * inkLeft + 0.5f).toInt() shl 24 or rgb
             painter.draw(canvas, ink)
+            ink.argb = argb
         }
         val left = 1f - t
         val near = 1f - left * left * left

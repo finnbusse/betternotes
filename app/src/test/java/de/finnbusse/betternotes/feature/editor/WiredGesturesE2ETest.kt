@@ -1,6 +1,5 @@
 package de.finnbusse.betternotes.feature.editor
 
-import android.view.MotionEvent
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -8,14 +7,12 @@ import de.finnbusse.betternotes.core.model.Tool
 import de.finnbusse.betternotes.feature.editor.canvas.CanvasEditorController
 import de.finnbusse.betternotes.feature.editor.canvas.CanvasHostView
 import de.finnbusse.betternotes.feature.editor.canvas.PenHand
-import de.finnbusse.betternotes.feature.editor.canvas.Pt
 import de.finnbusse.betternotes.feature.editor.canvas.SharedPages
 import de.finnbusse.betternotes.feature.editor.canvas.glassMmPerPt
 import de.finnbusse.betternotes.feature.editor.canvas.trace
 import de.finnbusse.betternotes.feature.editor.graph.GraphSession.Companion.CENTIMETRE
 import de.finnbusse.betternotes.testing.HandLettering
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -135,6 +132,60 @@ internal class WiredGesturesE2ETest : WiredEditorBase() {
         assertEquals("the pen stays in the hand", Tool.PEN, two.tools.active)
     }
 
+    /** The steps of a notebook are one row, and the line that has selected something is the last of them, wherever one asks for it. */
+    @Test
+    fun theLineThatHasSelectedSomethingComesBackFromEitherHalf() {
+        setUp()
+        show(SplitViewState(a.id))
+        rest()
+        val (one, two) = canvases().map { it.controller }
+        put(one)
+        pause()
+        encircle(right())
+        assertEquals(letters, everything(one))
+        assertTrue(one.canUndo.value)
+        compose.runOnUiThread { one.undo() }
+        rest()
+        assertEquals("the word stays, and the line is back", letters + 1, everything(two))
+        assertNull(two.selection.value)
+        compose.runOnUiThread { two.undo() }
+        rest()
+        assertEquals(letters, everything(one))
+        // a stroke in the other half is the later step
+        pause()
+        encircle(right())
+        write(left(), trace(300f, 300f, 360f, 300f))
+        rest()
+        compose.runOnUiThread { two.undo() }
+        rest()
+        assertEquals(letters, everything(one))
+        compose.runOnUiThread { two.undo() }
+        rest()
+        assertTrue("and then the word goes: there is no line any more", everything(one) < letters)
+    }
+
+    @Test
+    fun whatIsScribbledOutHereIsNoGhostThere() {
+        setUp()
+        show(SplitViewState(a.id))
+        rest()
+        val (one, two) = canvases().map { it.controller }
+        put(one)
+        pause()
+        encircle(right())
+        assertEquals(letters, two.selection.value?.count)
+        pause()
+        write(left(), one.scratch())
+        // while it fades here, the other half goes back and forth
+        compose.runOnUiThread { two.undo(); two.undo(); two.redo(); two.redo() }
+        rest()
+        assertEquals(0, everything(one))
+        assertNull(two.selection.value)
+        compose.runOnUiThread { one.undo() }
+        rest()
+        assertEquals(letters + 1, everything(two))
+    }
+
     // ---------------------------------------------------------------- a graph
 
     @Test
@@ -181,6 +232,40 @@ internal class WiredGesturesE2ETest : WiredEditorBase() {
         assertNull("nothing of it is selected", c.selection.value)
         assertNotNull("and it stays open", c.graphs.session)
         assertEquals("a clean circle", before + 1, strokes(c))
+    }
+
+    /** Beside a graph that is being built its steps and the line round a word are taken back in their order. */
+    @Test
+    fun theLineRoundAWordAndTheStepsOfAGraphAreOneRow() {
+        val c = open()
+        put(c)
+        openGraph(c, "0,5x")
+        compose.runOnUiThread { c.graphs.session!!.moveOrigin(300f, 400f) }
+        rest()
+        val before = strokes(c)
+        val graph = c.graphs.session!!
+        val steps = graph.steps
+        encircle(left())
+        assertEquals(letters, c.selection.value?.count)
+        compose.runOnUiThread { c.undo() }
+        rest()
+        assertEquals("the line is back", before + 1, strokes(c))
+        assertEquals("and the graph is as it was", steps, graph.steps)
+        compose.runOnUiThread { c.undo() }
+        rest()
+        assertEquals(before, strokes(c))
+        assertEquals(steps, graph.steps)
+        pause()
+
+        encircle(left())
+        type("2")
+        rest()
+        val typed = graph.steps
+        assertTrue(typed > steps)
+        compose.runOnUiThread { c.undo() }
+        rest()
+        assertEquals("what was typed since is the later step", typed - 1, graph.steps)
+        assertEquals("no line comes", before, strokes(c))
     }
 
     // ---------------------------------------------------------------- the set square

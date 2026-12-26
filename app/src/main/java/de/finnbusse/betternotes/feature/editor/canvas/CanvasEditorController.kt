@@ -149,7 +149,7 @@ class CanvasEditorController internal constructor(
             graphs.session?.inkWritten()
         }
         pagesStale = true // a page that was kept open for undo may go
-        updateHistoryFlags()
+        onStepsChanged()
     }
     internal val selectionState = SelectionState(this)
     internal val textEditor = TextEditor(this)
@@ -386,7 +386,13 @@ class CanvasEditorController internal constructor(
 
     /** What the pages can take back, or do again. */
     private fun hasPageStep(undo: Boolean) =
-        if (undo) history.canUndo || pageText.canUndoInSession || makeRoom.isWriting else history.canRedo || pageText.canRedoInSession
+        if (undo) history.canUndo || pageText.canUndoInSession || makeRoom.isWriting || SharedPages.holdsLoop(docId) else history.canRedo || pageText.canRedoInSession
+
+    /** A step was done, taken back or brought back, on a page of the document or in an open graph, in whichever window. */
+    internal fun onStepsChanged() {
+        input.dropLoop()
+        updateHistoryFlags()
+    }
 
     /** The steps of an open graph and the ink that was written meanwhile are one row. */
     internal fun updateHistoryFlags() {
@@ -397,6 +403,9 @@ class CanvasEditorController internal constructor(
 
     /** The graph whose steps undo and redo go here: that of this canvas, or of the other half when it shows the same notebook. */
     private fun openGraph(): GraphSession? = SharedPages.inWindow(this).firstOrNull { it.docId == docId && it.graphs.session != null }?.graphs?.session
+
+    /** Another number after every step of the graph that is open, 0 without one. */
+    internal val graphSteps: Int get() = openGraph()?.steps ?: 0
 
     internal fun refreshBoxes(ps: PageSlot, force: Boolean = false) {
         val ep = ps.engine ?: return
@@ -475,6 +484,7 @@ class CanvasEditorController internal constructor(
             if (value) {
                 textEditor.finish()
                 if (selectionState.slot != null) selectionState.clear()
+                input.dropLoop()
             }
             guests.onReadOnlyChanged()
             print.look()
@@ -870,6 +880,7 @@ class CanvasEditorController internal constructor(
 
     private fun releasePage(ps: PageSlot) {
         knobs.onClosing(ps)
+        input.dropLoop(ps)
         pagesStale = true
         ps.closing = true
         val ep = ps.engine
@@ -1308,6 +1319,11 @@ class CanvasEditorController internal constructor(
         // what the pen erases just now in another window is a step like any other
         SharedPages.partErase(docId, pageId = null)
         if (undo && requests.takeBack()) return
+        if (undo && SharedPages.holdsLoop(docId) && !pageText.canUndoInSession) {
+            // what was typed since is a step, and a later one
+            textEditor.finish()
+            if (SharedPages.returnLoop(docId)) return
+        }
         if (looked == null) when (openGraph()?.let { if (undo) it.undo(hasPageStep(true)) else it.redo(hasPageStep(false)) }) {
             null, Turn.PAGE -> Unit
             Turn.GRAPH, Turn.NOTHING -> return updateHistoryFlags()
@@ -1315,6 +1331,13 @@ class CanvasEditorController internal constructor(
         stepPages(undo, looked)
         // its own ink may have been what was taken back
         SharedPages.lookAtGraphs(docId)
+    }
+
+    /** The line that has selected something was the last thing the pen did: it is ink again, and nothing older is taken back. */
+    internal fun returnLoop(): Boolean {
+        val line = input.returnLoop() ?: return false
+        show(line.slot, line.dirty)
+        return true
     }
 
     /** The last step of the pages, or of what is typed on them. */
@@ -1375,15 +1398,20 @@ class CanvasEditorController internal constructor(
         updateHistoryFlags()
         invalidate()
         if (isDirty(union)) {
-            val changed = RectF(union[0] - 1f, union[1] - 1f, union[2] + 1f, union[3] + 1f)
-            // a hand on the page keeps it where it is
-            if (input.isGesturing || isNoticed(ps, changed)) return
-            reveal(ps, changed)
-            flashes.removeAll { it.quiet }
-            light(Flash(ps.id, listOf(changed), quiet = true))
+            show(ps, union)
         } else if (!input.isGesturing && !isPageVisible(ps)) {
             scrollToPage(ps.index, animate = true)
         }
+    }
+
+    /** What undo or redo has changed on [ps] in the area [d] comes into view, unless one sees it anyway. */
+    private fun show(ps: PageSlot, d: FloatArray) {
+        val changed = RectF(d[0] - 1f, d[1] - 1f, d[2] + 1f, d[3] + 1f)
+        // a hand on the page keeps it where it is
+        if (input.isGesturing || isNoticed(ps, changed)) return
+        reveal(ps, changed)
+        flashes.removeAll { it.quiet }
+        light(Flash(ps.id, listOf(changed), quiet = true))
     }
 
     /** Runs [steps] engine undo (or redo) steps on [ps] with all bookkeeping (page text undo). */

@@ -85,6 +85,16 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
     private var glideY = 0f
 
     private val committed = ArrayList<WetStroke>()
+
+    /** A line that has selected something: its handle in the engine, what it looks like, and the steps an open graph had gone by then. */
+    private class Loop(val stroke: Long, val ink: WetStroke, val graphSteps: Int)
+
+    /**
+     * That line is neither ink nor a step, but the last thing the pen did. Until something else is done to
+     * the pages, undo makes ink of it ([returnLoop]).
+     */
+    private var loop: Loop? = null
+    val holdsLoop: Boolean get() = loop.let { it != null && it.graphSteps == c.graphSteps }
     private var shapeFixed = 0
     private var shapeSet = false
     private var autoShape = false
@@ -945,8 +955,6 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
     /** [cutOff]: see [LiveStroke.cutOff]. */
     private fun endStroke(cutOff: Boolean = false) {
         val w = wet ?: return
-        val ps = w.slot
-        val ep = ps.engine
         glides = false
         if (c.assists.lifted()) wetBehind = true
         if (autoShape && !c.assists.isGuided) {
@@ -955,23 +963,28 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         }
         // What stays on screen until the tiles are there is what was drawn: all of it, and no tip ahead of the pen.
         if (wetBehind || wetAhead) fetchWetInk(w, 0)
-        val id = c.engineCall { NativeEngine.strokeEnd(stroke, d) } ?: 0L
+        val handle = stroke
         stroke = 0L
         wet = null
-        if (id != 0L && ep != null) {
-            w.committed = true
-            w.commitRevision = c.engineCall { NativeEngine.pageRevision(ep.handle) } ?: 0L
-            d.copyInto(w.dirty)
-            w.level = c.renderLevel
-            committed += w
-            c.applied(ps, d, 1, layer = w.layer)
-            c.assists.stroke.cutOff = cutOff
-            c.assists.ended(id)
-            checkCommittedWet()
-        } else {
-            c.assists.cancelled()
-        }
+        val id = commit(handle, w)
+        c.assists.stroke.cutOff = cutOff
+        if (id != 0L) c.assists.ended(id) else c.assists.cancelled()
+        checkCommittedWet()
         c.host?.ink?.onInkChanged()
+    }
+
+    /** The stroke [handle], which looks like [w], is ink from now on: its id, 0 when there is nothing of it. */
+    private fun commit(handle: Long, w: WetStroke): Long {
+        val id = c.engineCall { NativeEngine.strokeEnd(handle, d) } ?: 0L
+        val ep = w.slot.engine
+        if (id == 0L || ep == null) return 0L
+        w.committed = true
+        w.commitRevision = c.engineCall { NativeEngine.pageRevision(ep.handle) } ?: 0L
+        d.copyInto(w.dirty)
+        w.level = c.renderLevel
+        committed += w
+        c.applied(w.slot, d, 1, layer = w.layer)
+        return id
     }
 
     private fun cancelStroke() {
@@ -983,6 +996,28 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         wet = null
         glides = false
         c.host?.ink?.onInkChanged()
+    }
+
+    /**
+     * Undo right after a line has selected something: whoever wanted the line has it as ink, and nothing is
+     * selected. Returns it, or null when nothing was selected like that, or something was done since.
+     */
+    fun returnLoop(): WetStroke? {
+        val l = loop?.takeIf { holdsLoop } ?: return null
+        loop = null
+        c.selectionState.clear()
+        val id = commit(l.stroke, l.ink)
+        c.host?.ink?.onInkChanged()
+        return if (id != 0L) l.ink else null
+    }
+
+    /** Something else was done, on the page [ps] or (null) anywhere: the line of the last catch cannot come back any more. */
+    fun dropLoop(ps: PageSlot? = null) {
+        val l = loop ?: return
+        if (ps != null && l.ink.slot !== ps) return
+        loop = null
+        c.engineCall { NativeEngine.strokeCancel(l.stroke) }
+        SharedPages.loopChanged(c.docId)
     }
 
     private fun finishLasso(ps: PageSlot, x: Float, y: Float, tap: Boolean) {
@@ -1018,10 +1053,10 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
 
     /**
      * The pen has drawn a line around something and rests: selects what lies within [line] (page pt,
-     * [count] points), and the stroke leaves neither ink nor a step. From then on the pen holds the
-     * selection without having been lifted. Returns the ink as it was seen last, or null when nothing
-     * lies within the line and the stroke goes on. That is also so when it marks something on a graph
-     * that is being worked on.
+     * [count] points), and the stroke leaves neither ink nor a step; only undo can still bring it
+     * back ([returnLoop]). From then on the pen holds the selection without having been lifted.
+     * Returns the ink as it was seen last, or null when nothing lies within the line and the stroke
+     * goes on. That is also so when it marks something on a graph that is being worked on.
      */
     fun encircle(line: FloatArray, count: Int): WetStroke? {
         val w = wet ?: return null
@@ -1035,7 +1070,13 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         if (c.selectionState.slot !== ps) return null
         glides = false
         fetchWetInk(w, 0)
-        cancelStroke()
+        dropLoop()
+        loop = Loop(stroke, w, c.graphSteps)
+        stroke = 0L
+        wet = null
+        c.assists.cancelled()
+        c.host?.ink?.onInkChanged()
+        SharedPages.loopChanged(c.docId)
         op = Op.CATCH
         claimMoved = false
         claimSlop = hold.radius
