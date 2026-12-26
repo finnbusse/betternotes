@@ -6,8 +6,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
 /**
- * Where the graphs lie that somebody was building when they went to another tab or to the library, or
- * when the system ended the app. Each belongs to its notebook, and that closes with all that is in it;
+ * Where the graphs lie that somebody was building, or had just thrown away, when they went to another
+ * tab or to the library, or that were open when the system ended the app. Each belongs to its notebook, and that closes with all that is in it;
  * this lives as long as the way through the app does. Main thread.
  */
 @Stable
@@ -27,8 +27,13 @@ internal class GraphShelf {
 
     /** The notebook of [desk] goes, and nobody has said "Fertig". */
     fun leave(desk: GraphDesk) {
-        if (desk.graphs.session?.isWorthKeeping != true) return
-        left += desk.kept() ?: return
+        val graph = desk.graphs.graph ?: return
+        if (graph.session.isWorthKeeping) leave(desk, graph)
+    }
+
+    /** The notebook of [desk] goes, and [graph], thrown away there, is still offered. */
+    fun leave(desk: GraphDesk, graph: OpenGraph) {
+        left += desk.kept(graph)
     }
 
     /** Somebody has gone to the library. */

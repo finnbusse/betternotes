@@ -148,7 +148,10 @@ internal class GraphDesk(private val c: CanvasEditorController, val graphs: Grap
     }
 
     /** What has to be kept of the graph that is open so that [FinishedGraphs.resume] can bring it back; null without one. */
-    fun kept(): KeptGraph? = finished.saved()?.let { KeptGraph(c.docId, it, isChange = graphs.session?.isReopened == true) }
+    fun kept(): KeptGraph? = graphs.graph?.let(::kept)
+
+    /** The same of [graph], one of this canvas. */
+    fun kept(graph: OpenGraph) = KeptGraph(c.docId, finished.saved(graph), isChange = graph.ink != null)
 
     private fun canDraw(ps: PageSlot): Boolean {
         val page = ps.engine

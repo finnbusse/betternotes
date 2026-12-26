@@ -132,6 +132,7 @@ import de.finnbusse.betternotes.core.ui.components.BnIconButton
 import de.finnbusse.betternotes.core.ui.components.BnListGroup
 import de.finnbusse.betternotes.core.ui.components.BnListRow
 import de.finnbusse.betternotes.core.ui.components.BnSnackbarHost
+import de.finnbusse.betternotes.core.ui.components.makeWay
 import de.finnbusse.betternotes.core.ui.components.EmptyState
 import de.finnbusse.betternotes.core.ui.components.serifCentred
 import de.finnbusse.betternotes.core.ui.moving
@@ -231,7 +232,7 @@ internal suspend fun offerTransferUndo(
     undoLabel: String,
     failedMessage: String,
 ) {
-    snackbar.currentSnackbarData?.dismiss()
+    snackbar.makeWay()
     val result = snackbar.showSnackbar(message, actionLabel = undoLabel, duration = SnackbarDuration.Long)
     if (result != SnackbarResult.ActionPerformed) return
     try {

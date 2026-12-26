@@ -174,18 +174,43 @@ internal class WiredTabsE2ETest : WiredEditorBase() {
         compose.onNodeWithText("Graph verworfen").assertDoesNotExist()
     }
 
-    /** It was thrown away, and the snackbar is still there when the tab is chosen: the other one has nothing to bring back. */
+    /** It was thrown away, and another tab is chosen while that can still be taken back: the offer goes along and leads back. */
     @Test
-    fun theOfferToBringAGraphBackStaysBehindToo() {
+    fun theOfferToBringAGraphBackGoesAlong() {
+        setUp()
+        val c = host()
+        openGraph(c, "0,5x")
+        val kept = c.graphDesk.kept()!!.toList()
+        tapKey("Abbrechen")
+        awaitNode(hasText("Graph verworfen"))
+        val other = tab("Vokabeln", b.id)
+        awaitNode(hasText("Graph verworfen"))
+        assertNull(other.graphs.session)
+        assertTrue(written().all { it.isEmpty() })
+
+        compose.onNodeWithText("Rückgängig").performClick()
+        val again = arrivedAt(a.id)
+        waitUntil(message = "the graph is back") { again.graphs.session != null }
+        rest()
+        assertEquals("the same lines at the same place", kept, again.graphDesk.kept()!!.toList())
+        compose.onNodeWithText("Graph verworfen").assertDoesNotExist()
+        assertTrue(written().all { it.isEmpty() })
+    }
+
+    /** The offer had its time before the other tab was chosen: it does not come again. */
+    @Test
+    fun anOfferThatIsOverStaysBehind() {
         setUp()
         val c = host()
         openGraph(c, "0,5x")
         tapKey("Abbrechen")
         awaitNode(hasText("Graph verworfen"))
-        val other = tab("Vokabeln", b.id)
+        compose.mainClock.advanceTimeBy(10_000)
+        rest()
+        tab("Vokabeln", b.id)
         compose.onNodeWithText("Graph verworfen").assertDoesNotExist()
-        assertNull(other.graphs.session)
-        assertTrue(written().all { it.isEmpty() })
+        tab("Mechanik", a.id)
+        compose.onNodeWithText("Graph verworfen").assertDoesNotExist()
     }
 
     /** Two lines more fit on the page. */

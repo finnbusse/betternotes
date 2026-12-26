@@ -2,9 +2,7 @@ package de.finnbusse.betternotes.feature.editor
 
 import android.os.SystemClock
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -27,6 +25,7 @@ import androidx.compose.ui.unit.toIntRect
 import androidx.compose.ui.unit.toRect
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.core.model.Tool
+import de.finnbusse.betternotes.core.ui.components.offer
 import de.finnbusse.betternotes.feature.editor.canvas.CanvasEditorController
 import de.finnbusse.betternotes.feature.editor.canvas.MakeRoom
 import de.finnbusse.betternotes.feature.editor.canvas.StylusPresence
@@ -273,12 +272,27 @@ internal class GraphWords(private val discarded: String, private val changeDisca
     fun of(isChange: Boolean): String = if (isChange) changeDiscarded else discarded
 }
 
-/** Says that [graph] on [controller] was thrown away and brings it back when asked to: this one, whatever was begun and thrown away since. */
-internal suspend fun offerDiscardedGraph(controller: EditorController, chrome: EditorChromeState, snackbar: SnackbarHostState, words: GraphWords, graph: OpenGraph) {
-    val canvas = controller as? CanvasEditorController ?: return
-    if (snackbar.showSnackbar(words.of(isChange = graph.ink != null), words.undo, duration = SnackbarDuration.Short) != SnackbarResult.ActionPerformed) return
-    canvas.stopReading(chrome)
-    canvas.graphDesk.finished.bringBack(graph)
+/** The graphs that were thrown away on [controller] and can still be had again. Main thread. */
+internal class DiscardedGraphs(private val controller: EditorController) {
+    private val offered = ArrayList<OpenGraph>()
+
+    /** Says that [graph] was thrown away and brings it back when asked to: this one, whatever was begun and thrown away since. */
+    suspend fun offer(graph: OpenGraph, chrome: EditorChromeState, snackbar: SnackbarHostState, words: GraphWords) {
+        val canvas = controller as? CanvasEditorController ?: return
+        offered += graph
+        val isWanted = snackbar.offer(words.of(isChange = graph.ink != null), words.undo)
+        // not when the notebook goes meanwhile: then it is still to be had
+        offered -= graph
+        if (!isWanted) return
+        canvas.stopReading(chrome)
+        canvas.graphDesk.finished.bringBack(graph)
+    }
+
+    /** The notebook goes. Whatever had not its time yet is offered from the [shelf]. */
+    fun leave(shelf: GraphShelf) {
+        val canvas = controller as? CanvasEditorController ?: return
+        for (graph in offered) shelf.leave(canvas.graphDesk, graph)
+    }
 }
 
 /** A graph is wanted back, perhaps one that was thrown away for reading: that is over then. */
@@ -291,8 +305,8 @@ private fun CanvasEditorController.stopReading(chrome: EditorChromeState) {
 }
 
 /**
- * A graph whose notebook was left is offered there where one is now, and comes back with it when it is
- * wanted. One that was open when the system ended the app is there again without a word.
+ * A graph whose notebook was left, while it was built or still offered, is offered there where one is now, and
+ * comes back with it when it is wanted. One that was open when the system ended the app is there again without a word.
  *
  * @param show opens the notebook of it
  */
@@ -318,7 +332,7 @@ internal fun BringBackGraphs(
     val left = shelf.offer(panes.map { it.docId })
     LaunchedEffect(left) {
         if (left == null) return@LaunchedEffect
-        if (snackbar.showSnackbar(words.of(left.isChange), words.undo, duration = SnackbarDuration.Short) != SnackbarResult.ActionPerformed) return@LaunchedEffect shelf.forget(left)
+        if (!snackbar.offer(words.of(left.isChange), words.undo)) return@LaunchedEffect shelf.forget(left)
         shelf.want(left)
         showNow(left.docId)
     }

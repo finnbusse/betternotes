@@ -615,12 +615,14 @@ internal fun EditorScaffold(
     // One for each notebook, and it goes on when the one beside it changes: whatever is said or offered in between is not lost.
     for (pane in panes) key(pane.controller) {
         val paneNow by rememberUpdatedState(pane)
+        val discarded = remember { DiscardedGraphs(pane.controller) }
+        DisposableEffect(Unit) { onDispose { discarded.leave(shelf) } }
         LaunchedEffect(Unit) {
             pane.controller.events.collect { event ->
                 when (event) {
                     is EditorEvent.OpenUri -> if (!openLink(context, event.uri)) message(linkFailed)
                     is EditorEvent.Message -> message(event.text, event.show)
-                    is EditorEvent.GraphDiscarded -> launch { offerDiscardedGraph(pane.controller, chrome, snackbar, graphWords, event.graph) }
+                    is EditorEvent.GraphDiscarded -> launch { discarded.offer(event.graph, chrome, snackbar, graphWords) }
                     is EditorEvent.ContextMenu -> {
                         val room = pane.controller.roomBelow(event)
                         // The long press may have made this pane the active one just now: the menu

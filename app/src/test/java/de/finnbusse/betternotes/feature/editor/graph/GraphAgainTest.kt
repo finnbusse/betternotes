@@ -451,7 +451,7 @@ internal class GraphAgainTest : KnobPage() {
         openGraph()
         session.press("+ 1 0 +")
         val signs = seen(session.current.typed!!)
-        val saved = h.controller.graphDesk.finished.saved()!!
+        val saved = h.controller.graphDesk.run { finished.saved(graphs.graph!!) }
         assertTrue("${saved.length} characters", saved.length < 4_000)
         reopen()
         assertNull(graphs.session)
