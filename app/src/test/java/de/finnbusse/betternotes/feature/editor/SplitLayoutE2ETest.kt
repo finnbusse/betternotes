@@ -237,6 +237,17 @@ internal class SplitLayoutE2ETest : SplitViewTestBase() {
         assertEquals(1280, canvases().single().height)
     }
 
+    @Test
+    fun theHandleStandsInTheMiddleOfThePagesWhateverIsBesideThem() {
+        setUp()
+        runBlocking { app.settings.update { it.copy(pagePanelOpen = true) } }
+        open(SplitViewState(b.id), upright)
+        fun handle() = compose.onNodeWithTag(SPLIT_DIVIDER_TAG).fetchSemanticsNode().boundsInWindow.center.x
+        waitUntil(message = "the panel is there") { compose.waitForIdle(); of(a.id).controller.viewport.padRight > 200f }
+        compose.waitForIdle()
+        for (id in listOf(a.id, b.id)) of(id).controller.viewport.run { assertEquals((width + padLeft - padRight) / 2f, handle(), 1f) }
+    }
+
     /** Every half says its page at its own corner, clear of the tools. */
     @Test
     fun thePageNumbersOfTheHalves() {

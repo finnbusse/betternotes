@@ -1409,6 +1409,8 @@ internal fun EditorScaffold(
                     ToolbarAnchor.START -> PopoverSide.END
                     ToolbarAnchor.END -> PopoverSide.START
                 }
+                // Below the line between notebooks that lie one above the other: over it is the bar of the upper one.
+                shown is ChromePopover.Divider && split?.isStacked == true -> PopoverSide.BELOW
                 shown is ChromePopover.SelectionMore || shown is ChromePopover.TextMenu || shown is ChromePopover.Divider -> PopoverSide.ABOVE
                 else -> PopoverSide.BELOW
             }

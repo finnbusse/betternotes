@@ -104,8 +104,11 @@ internal class SplitMenusE2ETest : SplitTouchBase() {
     @Config(qualifiers = "de-w800dp-h1280dp-port-mdpi")
     fun uprightItSpeaksOfAboveAndBelow() {
         two()
+        val handle = handle().y
         openMenu()
         assertTrue(isThere("Nur das obere Heft zeigen") && isThere("Nur das untere Heft zeigen"))
+        val first = compose.onNode(entry("Hefte tauschen")).fetchSemanticsNode().boundsInWindow
+        assertTrue("it hangs below the line, the bar of the upper notebook stays in sight: $first, $handle", first.top > handle)
         choose("Nur das untere Heft zeigen")
         assertEquals(listOf(b.id), shown())
         assertEquals(1280, canvases().single().height)
