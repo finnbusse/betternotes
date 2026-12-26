@@ -145,6 +145,8 @@ data class ToolState(
     val eraserMode: EraserMode = EraserMode.STROKE,
     val eraserRadius: Float = 9f,
     val eraserHighlighterOnly: Boolean = false,
+    /** What a pen scribbles through goes, and the scribble with it. */
+    val scratchToErase: Boolean = true,
     val lassoMode: LassoMode = LassoMode.FREEFORM,
     val shapeKind: ShapeKind = ShapeKind.AUTO,
     /** Hold the pen still at the end of a stroke to turn it into a clean shape. */
@@ -212,6 +214,8 @@ data class AppSettings(
     val fingerChosen: Boolean = false,
     /** Set once any stylus event was received; until then fingers draw, unless [fingerChosen]. */
     val stylusSeen: Boolean = false,
+    /** It was said once that scribbling through ink erases it, and where to turn that off. */
+    val scratchExplained: Boolean = false,
     val palmRejection: Boolean = true,
     val stylusButtonAction: StylusButtonAction = StylusButtonAction.ERASER,
     /** 0 = pressure ignored, 1 = full pressure response. */

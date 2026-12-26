@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Options of the eraser: a pen that scribbles through ink erases it -->
+    <string name="gestures_scratch">Scribbling out erases</string>
+
+    <!-- The first time that happens, with "Undo" -->
+    <string name="gestures_scratched">Scribbled out and erased. You can turn this off in the eraser.</string>
+
+    <!-- TalkBack -->
+    <string name="gestures_scratched_spoken">Scribbled out and erased</string>
+</resources>

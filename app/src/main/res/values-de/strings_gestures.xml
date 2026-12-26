@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Optionen des Radierers: ein Stift, der Tinte durchkritzelt, löscht sie -->
+    <string name="gestures_scratch">Durchkritzeln löscht</string>
+
+    <!-- Beim ersten Mal, mit „Rückgängig“ -->
+    <string name="gestures_scratched">Durchgekritzelt und gelöscht. Abschalten kannst du das beim Radierer.</string>
+
+    <!-- TalkBack -->
+    <string name="gestures_scratched_spoken">Durchgekritzelt und gelöscht</string>
+</resources>
