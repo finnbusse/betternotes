@@ -9,7 +9,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.longClick
@@ -208,6 +211,22 @@ class TabStripTest {
             assertTrue("at $dp dp it has all of it: $at in $strip", at.width >= minOf(strip.width, with(compose.density) { 220.dp.toPx() }) - 2f)
         }
     }
+
+    @Test
+    fun theOnlyNameIsReadWhereThereIsNoRoomForItsCross() {
+        onlyActive = true
+        width = 122.dp
+        show()
+        val cross = compose.onNode(hasContentDescription("Tab schließen"))
+        cross.assertIsDisplayed()
+        val beside = nameWidth()
+        width = 100.dp
+        compose.waitForIdle()
+        cross.assertIsNotDisplayed()
+        assertTrue("${nameWidth()} after $beside", nameWidth() > beside)
+    }
+
+    private fun nameWidth(): Float = compose.onNode(hasText(active) and hasClickAction().not(), useUnmergedTree = true).fetchSemanticsNode().size.width.toFloat()
 
     @Test
     fun theWayIsKnownBeforeTheTabIsLaidOut() {

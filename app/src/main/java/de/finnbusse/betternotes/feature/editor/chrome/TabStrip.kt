@@ -92,7 +92,8 @@ private class TabEntry(val key: String, val docId: String, val coverColor: Int, 
  * one is opened or closed. Two notebooks that are on screen at once come first and hang together as
  * one capsule, in the order in which they lie.
  *
- * @param onlyActive there is room for one name: that has all of it, and is never cut by the end of the strip
+ * @param onlyActive there is room for one name: that has all of it, and is never cut by the end of the strip.
+ * Where it could not be read beside its cross, the notebook is closed by the menu.
  * @param lift takes a tab out of the strip; null where a long press only opens its menu
  */
 @Composable
@@ -205,9 +206,10 @@ internal fun TabStrip(
                 width = { cross ->
                     if (shares != null && at < 2) shares.at(stripWidth, at).let { LabelWidth(it, it, shares.hasCross(stripWidth)) }
                     else {
-                        val most = if (onlyActive) stripWidth - (LabelEdge + if (cross) CrossEdge else LabelEdge).roundToPx() else TabMaxWidth.roundToPx()
+                        val hasCross = cross && (!onlyActive || stripWidth >= (LabelEdge + CrossEdge + TabMinWidth).roundToPx())
+                        val most = if (onlyActive) stripWidth - (LabelEdge + if (hasCross) CrossEdge else LabelEdge).roundToPx() else TabMaxWidth.roundToPx()
                         val least = leastWidth(label(entry)).roundToPx()
-                        LabelWidth(least, most.coerceIn(least, TabMaxWidth.roundToPx()), cross)
+                        LabelWidth(least, most.coerceIn(least, TabMaxWidth.roundToPx()), hasCross)
                     }
                 },
                 stateText = if (pair != null && entry.side != null) stringResource(entry.side.named(actions.stacked, SideName)) else null,
