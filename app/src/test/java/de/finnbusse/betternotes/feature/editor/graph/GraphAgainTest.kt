@@ -453,7 +453,9 @@ internal class GraphAgainTest : KnobPage() {
         val saved = h.controller.graphDesk.finished.saved()!!
         assertTrue("${saved.length} characters", saved.length < 4_000)
         ShadowChoreographer.setPaused(false)
+        val page = h.slot().id
         h.close()
+        waitUntil(message = "the page is closed") { h.advance(16); !app.pageStore.isOpen(page) }
         harness = null
         harness = CanvasHarness(app, docId, waitForPage = false)
         ShadowChoreographer.setPaused(true)

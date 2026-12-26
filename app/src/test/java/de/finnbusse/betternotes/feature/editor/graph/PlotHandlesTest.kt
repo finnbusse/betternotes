@@ -1,5 +1,6 @@
 package de.finnbusse.betternotes.feature.editor.graph
 
+import android.view.accessibility.AccessibilityManager
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,9 +20,11 @@ import de.finnbusse.betternotes.feature.editor.canvas.PointerKind
 import de.finnbusse.betternotes.feature.editor.canvas.warmUpNativeGraphics
 import de.finnbusse.betternotes.feature.editor.chrome.MeasurePillState
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -78,6 +81,74 @@ class PlotHandlesTest {
         page.frames(guests)
         waitForIdle()
         onAllNodes(hasContentDescription("Achse", substring = true)).assertCountEquals(0)
+    }
+
+    @Test
+    fun aCurveIsReadFromPlaceToPlaceAndHasCrossesThere() = runAndroidComposeUiTest<ComponentActivity> {
+        val session = testSession().press("− 3 x + x xⁿ 3")
+        val guest = PlotGuest(session, page, MeasurePillState(), PLAIN, background = AtOnce, main = AtOnce)
+        guests.add(guest)
+        guest.sync()
+        page.frames(guests)
+        setContent { Box(Modifier.fillMaxSize()) { PlotHandles(guest) } }
+        waitForIdle()
+        onAllNodes(hasContentDescription("Kurve", substring = true)).assertCountEquals(0)
+        shadowOf(activity!!.getSystemService(AccessibilityManager::class.java)).setEnabled(true)
+        waitForIdle()
+
+        fun curve() = onNodeWithContentDescription("Kurve f, 5 Stellen")
+        fun state() = curve().fetchSemanticsNode().config[SemanticsProperties.StateDescription]
+        fun turn(label: String) {
+            val action = curve().fetchSemanticsNode().config[SemanticsActions.CustomActions].single()
+            assertEquals(label, action.label)
+            runOnUiThread { action.action() }
+            page.frames(guests)
+            waitForIdle()
+        }
+        val said = ArrayList(listOf(state()))
+        for (i in 1..4) {
+            curve().performSemanticsAction(SemanticsActions.SetProgress) { it(i.toFloat()) }
+            waitForIdle()
+            said += state()
+        }
+        assertEquals(
+            listOf("Nullstelle, ungefähr −1,73, 0", "Hochpunkt, −1, 2", "Wendepunkt, Nullstelle und Schnittpunkt mit der y-Achse, 0, 0", "Tiefpunkt, 1, −2", "Nullstelle, ungefähr 1,73, 0"), said,
+        )
+        curve().performSemanticsAction(SemanticsActions.SetProgress) { it(3f) }
+        waitForIdle()
+        val at = guest.curves.single().at
+        assertEquals("it lies on the place", at, curve().fetchSemanticsNode().boundsInRoot.center.rounded(at))
+        turn("Kreuz setzen")
+        assertEquals(1.0, session.crosses.single().x, 0.0)
+        assertEquals("Tiefpunkt, 1, −2", state())
+        turn("Kreuz entfernen")
+        assertEquals(emptyList<GraphCross>(), session.crosses)
+        turn("Kreuz setzen")
+        session.undo()
+        guest.sync()
+        page.frames(guests)
+        assertEquals("one step of undo", emptyList<GraphCross>(), session.crosses)
+    }
+
+    @Test
+    fun theSliderOfAnOpenGraphIsCountedAndTyped() = runAndroidComposeUiTest<ComponentActivity> {
+        val session = testSession().press("a x")
+        val guest = PlotGuest(session, page, MeasurePillState(), PLAIN, background = AtOnce, main = AtOnce)
+        guests.add(guest)
+        guest.sync()
+        page.frames(guests)
+        setContent { Box(Modifier.fillMaxSize()) { PlotHandles(guest) } }
+        shadowOf(activity!!.getSystemService(AccessibilityManager::class.java)).setEnabled(true)
+        waitForIdle()
+        onNodeWithContentDescription("Regler a, 1, von −3 bis 3").performSemanticsAction(SemanticsActions.SetProgress) { it(11f) }
+        page.frames(guests)
+        waitForIdle()
+        val slider = onNodeWithContentDescription("Regler a, 1,1, von −3 bis 3").fetchSemanticsNode()
+        assertEquals(guest.sliderNodes.single().at, slider.boundsInRoot.center.rounded(guest.sliderNodes.single().at))
+        val enter = slider.config[SemanticsActions.CustomActions].single()
+        assertEquals("Wert eingeben", enter.label)
+        runOnUiThread { enter.action() }
+        assertTrue(session.current is GraphLine.Value)
     }
 
     /** [near] when this is less than a px from it: they are placed on whole ones. */
