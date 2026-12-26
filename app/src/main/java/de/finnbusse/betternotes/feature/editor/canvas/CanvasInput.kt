@@ -202,35 +202,29 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
     override val claimTapCounts: Boolean get() = keepsClaim && c.guests.tapCounts
     override val claimsPerhaps: Boolean get() = keepsClaim && c.guests.isUndecided
 
-    /** What a pointer did while it perhaps held something, if it draws otherwise: copies of its events, in their order. */
-    private val kept = ArrayList<MotionEvent>()
-
-    private fun forgetKept() {
-        for (i in kept.indices) kept[i].recycle()
-        kept.clear()
-    }
+    /** What a pointer did while it perhaps held something, if it draws otherwise. */
+    private val kept = KeptEvents()
 
     override fun onClaimKeep() {
-        event?.let { kept += MotionEvent.obtain(it) }
+        event?.let(kept::add)
     }
 
-    override fun onClaimAsk(x: Float, y: Float): Boolean = c.guests.decide(x, y).also { if (it) forgetKept() }
+    override fun onClaimAsk(x: Float, y: Float): Boolean = c.guests.decide(x, y).also { if (it) kept.clear() }
 
     override fun onDrawKept(pointerId: Int, kind: PointerKind) {
         val now = event
-        for (i in kept.indices) {
-            val e = kept[i]
-            val at = e.findPointerIndex(pointerId)
-            if (at < 0) continue
+        var isFirst = true
+        kept.forEach { e, at ->
             event = e
-            if (i == 0) onDrawBegin(pointerId, kind, e.getX(at), e.getY(at), e.eventTime) else onDrawMove(pointerId, e.getX(at), e.getY(at), e.eventTime)
+            if (isFirst) onDrawBegin(pointerId, kind, e.getX(at), e.getY(at), e.eventTime) else onDrawMove(pointerId, e.getX(at), e.getY(at), e.eventTime)
+            isFirst = false
         }
         event = now
-        forgetKept()
+        kept.clear()
     }
 
     override fun onClaim(x: Float, y: Float, kind: PointerKind): Boolean {
-        forgetKept()
+        kept.clear()
         if (c.readOnly) return false
         val stylus = kind != PointerKind.FINGER
         keepsClaim = c.guests.claim(x, y, if (stylus && c.toolFor(kind, stylusButton) == Tool.ERASER) PointerKind.ERASER else kind)
