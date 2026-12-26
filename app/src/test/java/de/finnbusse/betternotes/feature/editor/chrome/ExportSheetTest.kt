@@ -35,9 +35,11 @@ import java.io.File
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.zip.ZipFile
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -65,9 +67,13 @@ class ExportSheetTest {
     /** What was asked of the exporter. `PdfDocument` has no implementation on the JVM, so a PDF is only a name here. */
     private val requests = mutableListOf<ExportRequest>()
 
+    /** What the exporter does instead of its work. */
+    private var instead: (suspend ((Float) -> Unit) -> ExportResult)? = null
+
     private inner class Exporter(private val real: DocumentExporter = DefaultDocumentExporter(app)) : DocumentExporter by real {
         override suspend fun export(request: ExportRequest, onProgress: (Float) -> Unit): ExportResult {
             requests += request
+            instead?.let { return it(onProgress) }
             if (request.format == ExportFormat.PNG) return real.export(request, onProgress)
             return ExportResult.Success(File(app.files.exportsDir, ExportSupport.fileName(request.name!!, "pdf")).apply { writeText("x") }, "application/pdf")
         }
@@ -95,9 +101,10 @@ class ExportSheetTest {
         RealInk.fill(app, docId, ids()[page]) { RealInk.scribble(it, NativeEngine.BRUSH_FOUNTAIN, -0x1000000, 1.5f, 60f, 300f, 100f) }
     }
 
-    private fun open(selection: List<String>? = null) {
+    private fun open(selection: List<String>? = null, fromLibrary: Boolean = false) {
+        val current = ids().first().takeUnless { fromLibrary }
         compose.setContent {
-            TestApp(app) { ExportSheet(docId, "Analysis II", ids().first(), 5, selection, onDismiss = { isClosed = true }, onSaved = {}) }
+            TestApp(app) { ExportSheet(docId, "Analysis II", current, 5, selection, onDismiss = { isClosed = true }, onSaved = {}, fromLibrary = fromLibrary) }
         }
         compose.waitFor("the sheet") { compose.onAllNodesWithText("Teilen").fetchSemanticsNodes().size == 2 }
     }
@@ -138,6 +145,53 @@ class ExportSheetTest {
         share()
         assertEquals("Analysis II.pdf", shared().name)
         assertEquals(null, requests.single().pageIds)
+    }
+
+    /** A notebook that is not open has no page of its own to offer: the sheet says which one is meant. */
+    @Test
+    fun fromTheLibraryItIsTheWholeNotebook() {
+        write(1)
+        open(fromLibrary = true)
+        compose.waitForIdle()
+        compose.onNodeWithText("Analysis II").assertExists()
+        for (range in listOf("Seiten", "Alle (5)", "Diese Seite", "Heute (1)")) compose.onAllNodesWithText(range).assertCountEquals(0)
+        share()
+        assertEquals("Analysis II.pdf", shared().name)
+        assertEquals(null, requests.single().pageIds)
+    }
+
+    @Test
+    fun theWorkSaysHowFarItIsAndCanBeStopped() {
+        var isStopped = false
+        instead = { onProgress ->
+            onProgress(0.4f)
+            try {
+                awaitCancellation()
+            } finally {
+                isStopped = true
+            }
+        }
+        open()
+        share()
+        compose.waitFor("how far it is") { compose.onAllNodesWithText("40", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Abbrechen").performClick()
+        compose.waitFor("the choices") { compose.onAllNodesWithText("Teilen").fetchSemanticsNodes().size == 2 }
+        assertTrue(isStopped)
+        assertFalse(isClosed)
+        // and it can begin again
+        instead = null
+        share()
+        assertEquals("Analysis II.pdf", shared().name)
+    }
+
+    @Test
+    fun whatWentWrongIsSaidWithItsReason() {
+        instead = { ExportResult.Failed("Der Speicher ist voll.") }
+        open()
+        share()
+        compose.waitFor("the reason") { compose.onAllNodesWithText("Der Speicher ist voll.").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Erneut versuchen").performClick()
+        compose.waitFor("the choices") { compose.onAllNodesWithText("Teilen").fetchSemanticsNodes().size == 2 }
     }
 
     @Test

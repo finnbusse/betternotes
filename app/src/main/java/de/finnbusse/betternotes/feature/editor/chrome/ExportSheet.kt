@@ -20,6 +20,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -46,7 +47,6 @@ import de.finnbusse.betternotes.feature.pdf.printPdf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /** What happens with the exported file. */
@@ -154,6 +154,7 @@ internal fun ExportSheet(
     }
 
     var work by remember { mutableStateOf<Job?>(null) }
+    var progress by remember { mutableFloatStateOf(0f) }
     fun stop() {
         work?.cancel()
         toSave = null
@@ -162,11 +163,12 @@ internal fun ExportSheet(
 
     fun export(target: ExportTarget) {
         work = scope.launch {
+            progress = 0f
             stage = ExportStage.Running(0f)
             // Printing always goes through a PDF, whatever format is chosen for sharing.
             val request = ExportRequest(docId, exportPageIds(range, currentPageId, selection, today), if (target == ExportTarget.PRINT) ExportFormat.PDF else format, includePaper, name)
             val result = try {
-                app.exporter.export(request) { if (isActive) stage = ExportStage.Running(it) }
+                app.exporter.export(request) { progress = it }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -192,7 +194,7 @@ internal fun ExportSheet(
     // Sent away while it works, the sheet has nothing to share any more.
     EditorSheet({ work?.cancel(); onDismiss() }) {
         ExportContent(
-            stage = stage,
+            stage = if (stage is ExportStage.Running) ExportStage.Running(progress) else stage,
             format = format,
             onFormat = { format = it },
             range = range,
