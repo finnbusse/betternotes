@@ -721,10 +721,17 @@ internal class SelectionTravel(private val c: CanvasEditorController) {
         return Affine.concat(floatArrayOf(k, 0f, 0f, k, x, y), placed)
     }
 
-    /** [m] takes the selection to the page [slot]: corrects it so that all of it lies there that has room; what [stays] on its page may reach over the edge as far as before. */
+    /**
+     * [m] takes the selection to the page [slot]: corrects it so that all of it lies there that has room.
+     * What [stays] on its page lies where it is let go, over the edge as well; only when its middle is not
+     * on the page any more it comes back as far as it reached over the edge before.
+     */
     private fun settle(m: FloatArray, slot: PageSlot, stays: Boolean) {
         if (slot.infinite) return
         val b = sel.bounds
+        val x = (b[0] + b[2]) / 2f + m[4]
+        val y = (b[1] + b[3]) / 2f + m[5]
+        if (stays && x in 0f..slot.entity.width && y in 0f..slot.entity.height) return
         val l = if (stays) min(0f, b[0]) else 0f
         val t = if (stays) min(0f, b[1]) else 0f
         val r = if (stays) max(slot.entity.width, b[2]) else slot.entity.width

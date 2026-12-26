@@ -21,6 +21,7 @@ import de.finnbusse.betternotes.core.model.Tool
 import de.finnbusse.betternotes.feature.editor.EditorEvent
 import de.finnbusse.betternotes.testing.Backdrops
 import de.finnbusse.betternotes.testing.Devices
+import de.finnbusse.betternotes.testing.HandwrittenPage
 import de.finnbusse.betternotes.testing.RealInk
 import java.io.File
 import kotlin.math.abs
@@ -203,7 +204,7 @@ internal class SelectionToPageE2ETest : SelectionPages() {
         assertSame(h.slot(0), sel.slot)
         assertEquals(595f, place()[2], 0.2f)
         assertEquals(listOf(1, 0), counts())
-        // on its own page the same holds
+        // and beside its own page
         take()
         pull(h.view.width - 10f, y)
         drop()
@@ -211,26 +212,44 @@ internal class SelectionToPageE2ETest : SelectionPages() {
         assertEquals(595f, place()[2], 0.2f)
     }
 
-    /** What hung over the edge of its page already may hang there on, and no farther. */
+    /** On its own page it stays where the finger leaves it, also half beside the page, as long as its middle is on it. */
     @Test
-    fun whatReachedOverTheEdgeBeforeMayDoSoAgain() {
+    fun onItsOwnPageItMayReachOverTheEdge() {
         open()
         lookBetween()
-        val id = NativeEngine.elementAdd(h.handle, NativeEngine.KIND_IMAGE, floatArrayOf(1f, 0f, 0f, 1f, -40f, 600f), 200f, 100f, ElementJson.encodeToString(ImagePayload.serializer(), ImagePayload(asset = "none.png")), 1L)
-        c.applied(h.slot(), floatArrayOf(-40f, 600f, 160f, 700f), 1)
+        val id = NativeEngine.elementAdd(h.handle, NativeEngine.KIND_IMAGE, floatArrayOf(1f, 0f, 0f, 1f, 20f, 600f), 200f, 100f, ElementJson.encodeToString(ImagePayload.serializer(), ImagePayload(asset = "none.png")), 1L)
+        c.applied(h.slot(), floatArrayOf(20f, 600f, 220f, 700f), 1)
         select(id)
+        take()
+        pull(x - 60f, y)
+        h.lift()
+        val lifted = place()
+        rest()
+        assertPlace("where it was let go", -40f, 600f, 160f, 700f, 0.5f)
+        assertPlace("at once: nothing glides", lifted[0], lifted[1], lifted[2], lifted[3])
         take()
         pull(x - 100f, y)
         drop()
-        assertPlace("as far as before", -40f, 600f, 160f, 700f)
-        take()
-        pull(x + 20f, y)
-        drop()
-        assertPlace("moved a little", -20f, 600f, 180f, 700f, 0.5f)
+        assertPlace("as far as before, when its middle is not on the page any more", -40f, 600f, 160f, 700f, 0.5f)
         take()
         pullTo(1, 60f, 200f)
         drop()
         assertPlace("another page has it inside", 0f, 150f, 200f, 250f, 0.5f)
+    }
+
+    /** A page full of writing has no room beside it, and can be moved down a little all the same. */
+    @Test
+    fun aWholePageIsMovedAsFarAsThePullGoes() {
+        open()
+        lookBetween()
+        HandwrittenPage.write(h.handle)
+        c.applied(h.slot(), floatArrayOf(0f, 0f, 595f, 842f), 1)
+        select()
+        val before = place()
+        take()
+        pull(x, y + 120f)
+        drop()
+        assertPlace("no less", before[0], before[1] + 120f, before[2], before[3] + 120f, 0.5f)
     }
 
     /** The end of the notebook: there a finger that pulls the pages adds one. */
