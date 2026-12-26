@@ -3,6 +3,7 @@ package de.finnbusse.betternotes.feature.library.create
 import androidx.compose.runtime.rememberUpdatedState
 import de.finnbusse.betternotes.core.ui.SheetHost
 import de.finnbusse.betternotes.feature.editor.chrome.ChromeDefaults
+import de.finnbusse.betternotes.feature.editor.chrome.PaperColorRow
 import de.finnbusse.betternotes.feature.library.components.LibrarySheetPadding
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
