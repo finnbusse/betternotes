@@ -98,12 +98,14 @@ class UpgradeTest {
     @Test fun theLibraryOfVersion121IsCompleteInTheCurrentApp() = upgradeInPlace("1.2.1")
     @Test fun theLibraryOfVersion122IsCompleteInTheCurrentApp() = upgradeInPlace("1.2.2")
     @Test fun theLibraryOfVersion123IsCompleteInTheCurrentApp() = upgradeInPlace("1.2.3")
+    @Test fun theLibraryOfVersion130IsCompleteInTheCurrentApp() = upgradeInPlace("1.3.0")
     @Test fun theBackupOfVersion10RestoresTheSameLibrary() = restoreBackup("1.0")
     @Test fun theBackupOfVersion11RestoresTheSameLibrary() = restoreBackup("1.1")
     @Test fun theBackupOfVersion12RestoresTheSameLibrary() = restoreBackup("1.2")
     @Test fun theBackupOfVersion121RestoresTheSameLibrary() = restoreBackup("1.2.1")
     @Test fun theBackupOfVersion122RestoresTheSameLibrary() = restoreBackup("1.2.2")
     @Test fun theBackupOfVersion123RestoresTheSameLibrary() = restoreBackup("1.2.3")
+    @Test fun theBackupOfVersion130RestoresTheSameLibrary() = restoreBackup("1.3.0")
 
     /** The widgets on the home screen do not ask again what they should show after an update. */
     @Test
@@ -225,6 +227,7 @@ class UpgradeTest {
         assertEquals("opening and reading the library changes no file", untouched - finished, libraryFiles() - finished)
 
         assertEveryPageRenders(app, expected)
+        assertGraphsAreAlive(app, expected)
         assertPagesCanBeWrittenAndReopened(app, expected, loggedPage)
         assertEarlierStatesAreThere(app, expected)
         assertTrashComesBack(app, expected)
@@ -244,6 +247,7 @@ class UpgradeTest {
             assertSameLibrary(expected, app, app.settings.loaded(), tools)
             assertFalse(app.libraryCheck.run().hasProblems)
             assertEveryPageRenders(app, expected)
+            assertGraphsAreAlive(app, expected)
             // A backup holds the trash, and the strokes of a page log in the page file. It does not hold
             // the earlier states of the pages (docs/DATA-SAFETY.md, section 16), so nothing is asked of them.
             assertTrashComesBack(app, expected)
@@ -481,6 +485,21 @@ class UpgradeTest {
         }
     }
 
+    /** Every slider can still be pulled, where it was and with its value, and still finds the graph it belongs to (recorded since 1.3). */
+    private suspend fun assertGraphsAreAlive(app: AppContainer, expected: JsonObject) {
+        val graphs = expected["graphs"]?.jsonObject ?: return
+        val sliders = graphs["sliders"]!!.jsonArray
+        assertTrue(sliders.size >= 4)
+        app.pageStore.withPage(graphs.text("docId"), graphs.text("pageId")) { ep ->
+            val knobs = NativeEngine.plotKnobs(ep.handle).toList().chunked(11)
+            assertEquals(sliders.map { it.jsonObject["knob"] }, knobs.map { knob -> JsonArray(knob.map { JsonPrimitive(it.toString()) }) })
+            for ((knob, slider) in knobs.zip(sliders)) {
+                assertEquals("the slider can be pulled", 1f, knob[10])
+                assertEquals(slider.jsonObject.text("graph"), NativeEngine.plotAt(ep.handle, knob[2], knob[3], 0f, FloatArray(11)))
+            }
+        }
+    }
+
     /** The earlier states of a page outlive the start of the app, are listed, can be read, and the page goes back to the oldest. */
     private suspend fun assertEarlierStatesAreThere(app: AppContainer, expected: JsonObject) {
         val pages = expected["earlierStates"]?.jsonArray?.map { it.jsonObject } ?: return
@@ -595,7 +614,7 @@ class UpgradeTest {
 
     private companion object {
         /** The versions with a golden library; each has its two tests above. */
-        val TESTED_VERSIONS = listOf("1.0", "1.1", "1.2", "1.2.1", "1.2.2", "1.2.3")
+        val TESTED_VERSIONS = listOf("1.0", "1.1", "1.2", "1.2.1", "1.2.2", "1.2.3", "1.3.0")
 
         /** The versions without a page trash, earlier states, page logs and `.aac` recordings. */
         val BEFORE_THE_WAYS_BACK = setOf("1.0", "1.1", "1.2")

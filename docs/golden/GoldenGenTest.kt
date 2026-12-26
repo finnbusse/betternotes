@@ -61,7 +61,8 @@ import kotlin.coroutines.coroutineContext
  * `expected.json` are written by that release's own repositories, engine, importer and backup.
  * Output: `app/build/golden/` of that worktree.
  *
- * This is the generator as it ran for 1.2.2 (for 1.2.1 the widgets were left out, for 1.2 also the
+ * This is the generator as it ran for 1.3.0 (for 1.2.2 and 1.2.3 the notebook "Funktionen" with a
+ * graph and its sliders was left out, for 1.2.1 also the widgets, for 1.2 also the
  * notebook "Chemie" with the ways back and
  * the `.aac` recordings were left out, for 1.1 also the dark notebook, the ink and text that keep
  * their colour and the moved pages, for 1.0 also the pencil strokes and the page text document).
@@ -90,6 +91,33 @@ class GoldenGenTest {
     }
 
     private fun pen(page: Long, y: Float, seed: Float = 0f) = RealInk.scribble(page, NativeEngine.BRUSH_BALLPOINT, 0xFF1F1F1F.toInt(), 1.4f, 60f, 360f, y, seed = seed)
+
+    /** f(x) = a·x² − 2 and g(x) = b·x with their sliders right of the axes, as the formula keyboard writes them. */
+    private fun graph(x: Float, y: Float, a: String) = """
+        origin $x $y
+        ticks 28.3465 28.3465
+        units 1 1
+        area ${x - 90.04f} ${y - 99.04f} ${x + 99.04f} ${y + 90.04f}
+        let a $a
+        let b -1
+        axes ff1f1f1f 0.95
+        graph ff1b4fd8 1.9 solid a*x^(2)-2
+        graph ffc62828 1.9 solid b*x
+        name ff1b4fd8 f a*x^(2)-2
+        name ffc62828 g b*x
+        slider ff1f1f1f 1.9 a -3 3 1 ${x + 220f} ${y - 60f}
+        slider ff1f1f1f 1.9 b -3 3 1 ${x + 220f} ${y - 16f}
+    """.trimIndent() + "\n"
+
+    /** Every slider on a page and the graph it belongs to: `UpgradeTest.describeGraphs`. */
+    private suspend fun describeGraphs(app: AppContainer, docId: String, pageId: String): JsonArray = app.pageStore.withPage(docId, pageId) { ep ->
+        JsonArray(NativeEngine.plotKnobs(ep.handle).toList().chunked(11).map { knob ->
+            buildJsonObject {
+                put("knob", JsonArray(knob.map { JsonPrimitive(it.toString()) }))
+                put("graph", NativeEngine.plotAt(ep.handle, knob[2], knob[3], 0f, FloatArray(11)))
+            }
+        })
+    }
 
     private fun image(page: Long, asset: String, x: Float, y: Float) = NativeEngine.elementAdd(
         page, NativeEngine.KIND_IMAGE, floatArrayOf(1f, 0f, 0f, 1f, x, y), 120f, 90f,
@@ -351,6 +379,22 @@ class GoldenGenTest {
         app.pages.transferPages(source.id, listOf(s1.id), night.id, move = false)
         app.pages.transferPages(source.id, listOf(s2.id), night.id, move = true)
 
+        // ---- a graph with two sliders, and one whose slider was pulled after it was ink (since 1.3)
+        val graphs = app.library.createDocument(DocumentType.NOTEBOOK, "Funktionen", mathe.id, coverColor = 3)
+        val g1 = app.pages.getFirstPage(graphs.id)!!
+        RealInk.fill(app, graphs.id, g1.id) { page ->
+            RealInk.text(page, 60f, 60f, 300f, 30f, TextPayload(text = "Parabel und Gerade", fontSize = 16f))
+            check(NativeEngine.plotCommit(page, graph(200f, 260f, "1.5"), System.currentTimeMillis(), FloatArray(4)) > 0)
+            check(NativeEngine.plotCommit(page, graph(200f, 560f, "0.5"), System.currentTimeMillis(), FloatArray(4)) > 0)
+        }
+        RealInk.fill(app, graphs.id, g1.id) { page ->
+            val knob = NativeEngine.plotKnobs(page).toList().chunked(11).last { it[0].toInt().toChar() == 'a' }
+            val text = NativeEngine.plotAt(page, knob[2], knob[3], 0f, FloatArray(11))!!
+            check(NativeEngine.plotLift(page, knob[2], knob[3], 0f, FloatArray(4)))
+            val pulled = text.lines().joinToString("\n") { if (it.startsWith("let a ")) "let a -2" else it }
+            check(NativeEngine.plotReplace(page, pulled, System.currentTimeMillis(), FloatArray(4)) > 0)
+        }
+
         // ---- a sticker
         File(app.files.stickersDir, "stern.png").writeBytes(png)
 
@@ -537,6 +581,7 @@ class GoldenGenTest {
                     })
                 })
             })
+            put("graphs", buildJsonObject { put("docId", graphs.id); put("pageId", g1.id); put("sliders", describeGraphs(next, graphs.id, g1.id)) })
             put("widgets", buildJsonArray {
                 add(buildJsonObject { put("id", 41); put("notebook", chemie.id) })
                 add(buildJsonObject { put("id", 42); put("shows", "recent") })
