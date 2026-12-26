@@ -32,7 +32,7 @@ import de.finnbusse.betternotes.testing.TestApp
 import de.finnbusse.betternotes.testing.testContainer
 import de.finnbusse.betternotes.testing.waitFor
 import java.io.File
-import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.zip.ZipFile
 import kotlinx.coroutines.runBlocking
@@ -57,7 +57,9 @@ class ExportSheetTest {
 
     private lateinit var app: AppContainer
     private lateinit var docId: String
-    private val today = LocalDate.now().format(DateTimeFormatter.ofPattern("dd.MM."))
+
+    /** Until four in the morning it is still the day before. */
+    private val today = LocalDateTime.now().minusHours(4).format(DateTimeFormatter.ofPattern("dd.MM."))
     private var isClosed = false
 
     /** What was asked of the exporter. `PdfDocument` has no implementation on the JVM, so a PDF is only a name here. */
