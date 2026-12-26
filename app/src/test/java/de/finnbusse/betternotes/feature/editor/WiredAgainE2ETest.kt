@@ -1,5 +1,7 @@
 package de.finnbusse.betternotes.feature.editor
 
+import android.graphics.Color
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasContentDescription
@@ -8,6 +10,8 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import de.finnbusse.betternotes.core.data.EarlierState
+import de.finnbusse.betternotes.core.data.StateRestored
 import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.feature.editor.canvas.CanvasEditorController
 import de.finnbusse.betternotes.feature.editor.graph.GraphLine
@@ -17,11 +21,14 @@ import de.finnbusse.betternotes.feature.editor.graph.PlotArea
 import de.finnbusse.betternotes.feature.editor.graph.PlotSheet
 import de.finnbusse.betternotes.feature.editor.graph.press
 import de.finnbusse.betternotes.feature.editor.graph.seen
+import java.io.File
 import kotlin.math.abs
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -161,6 +168,58 @@ internal class WiredAgainE2ETest : WiredEditorBase() {
         tapKey("Rückgängig")
         rest()
         assertFalse("one step back", knob().isPullable)
+    }
+
+    /**
+     * The page becomes what it was some time ago while the graph is open, and has the same graph there, made of other
+     * strokes: they are not seen below the open one, and are what "Fertig" changes.
+     */
+    @Test
+    fun anEarlierStateBelowAnOpenGraphIsNotSeenBesideIt() {
+        val c = open()
+        put(c, "x² − 3", 200f, 420f)
+        val pageId = c.slots[0].id
+        runBlocking { assertTrue(app.pageStore.flushAll()) }
+        val old = app.files.pageFile(a.id, pageId).copyTo(File(app.context.cacheDir, "old-${System.nanoTime()}.bnp"))
+        // a finger taps it at (1 | [y])
+        fun change(y: Int, typed: String) {
+            c.view(0, 200f)
+            tap(c, 200f + CENTIMETRE, 420f - y * CENTIMETRE)
+            wait("it is open") { c.graphs.session != null }
+            compose.runOnUiThread { c.graphs.session!!.press(typed) }
+            rest()
+        }
+        fun fertig() {
+            tapKey("Fertig")
+            rest()
+            pause()
+            assertNull(c.graphs.session)
+        }
+        // there and back: it says the same, and its strokes are new ones
+        change(-2, "⌫ 2")
+        fertig()
+        change(-1, "⌫ 3")
+        fertig()
+        val strokes = strokes(c)
+        change(-2, "⌫ 1")
+        val session = c.graphs.session
+        val done = runBlocking { app.pageHistory.restore(EarlierState(a.id, pageId, 0L, 0L, old)) }
+        assertTrue("$done", done is StateRestored.Done)
+        rest()
+        capture("earlier_state_below_a_graph")
+        assertSame("what was typed is still there", session, c.graphs.session)
+        assertEquals("x{2}−1", first(c))
+        // the old curve crosses the y axis at -3, and a little beside that there is nothing of the new one
+        val (x, y) = c.toScreenX(c.slots[0], 200f + .35f * CENTIMETRE) to c.toScreenY(c.slots[0], 420f + 2.88f * CENTIMETRE)
+        val here = seen(left(), Rect(x - 14, y - 14, x + 14, y + 14))
+        val coloured = (0 until here.width).sumOf { i -> (0 until here.height).count { j -> here.getPixel(i, j).let { abs(Color.blue(it) - Color.red(it)) > 60 || Color.green(it) < 100 } } }
+        assertEquals("the old curve is not seen", 0, coloured)
+        fertig()
+        assertEquals("and it is not there twice", strokes, strokes(c))
+        c.view(0, 200f)
+        tap(c, 200f + 2 * CENTIMETRE, 420f - 3 * CENTIMETRE)
+        wait("it is open once more") { c.graphs.session != null }
+        assertEquals("x{2}−1", first(c))
     }
 
     /** The keyboard stays where it is, the page goes to the other one, and in the end back to where it was. */

@@ -39,7 +39,7 @@ internal interface OpenInk {
     /** Takes out of what is drawn next on [canvas] (screen) where the pages show it themselves. */
     fun clipOut(canvas: Canvas)
 
-    /** The page has another graph in its place by now, or none. */
+    /** The page has another graph in its place by now, or none. The same one made of other strokes is none, and is open from here on. */
     fun hasChanged(): Boolean
 
     /** What it looks like; null when it cannot be read. */
@@ -124,8 +124,16 @@ internal class InkOnPage(
     }
 
     override fun hasChanged(): Boolean {
-        val page = tiles?.takeIf { it.isOpen }?.ps?.engine ?: return false
-        return read(page) != text
+        val ps = tiles?.takeIf { it.isOpen && it.isLifted }?.ps ?: return false
+        val page = ps.engine ?: return false
+        if (read(page) != text) return true
+        // On a page that went back to an earlier state the same graph can be made of other strokes: they are left out like the first ones.
+        val d = FloatArray(4)
+        if (c.engineCall { NativeEngine.plotLift(page.handle, x, y, reach, d) } == true && !d[0].isNaN()) {
+            area.union(d[0], d[1], d[2], d[3])
+            redraw(ps)
+        }
+        return false
     }
 
     override fun sheet(): PlotSheet? = sheetOf(text)
