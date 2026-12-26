@@ -1,5 +1,14 @@
 package de.finnbusse.betternotes.feature.editor.chrome
 
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
+import de.finnbusse.betternotes.core.ui.StepContent
 import de.finnbusse.betternotes.core.ui.components.DelayedLoading
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -8,12 +17,10 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,7 +31,6 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -57,12 +63,13 @@ import de.finnbusse.betternotes.core.ui.components.BnSnackbarHost
 import de.finnbusse.betternotes.core.ui.components.EmptyState
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
-/** A built-in vector sticker; [id] is what `ImagePayload.asset` stores after `sticker:`. */
-internal data class Sticker(val id: String, @DrawableRes val drawable: Int)
+/** A built-in vector sticker; [id] is what `ImagePayload.asset` stores after `sticker:`, [title] what it is called. */
+internal data class Sticker(val id: String, @DrawableRes val drawable: Int, @StringRes val title: Int)
 
 internal data class StickerCategory(@StringRes val title: Int, val stickers: List<Sticker>)
 
@@ -72,62 +79,62 @@ internal object StickerCatalog {
         StickerCategory(
             R.string.editor_stickers_marks,
             listOf(
-                Sticker("check", R.drawable.sticker_check),
-                Sticker("cross", R.drawable.sticker_cross),
-                Sticker("star", R.drawable.sticker_star),
-                Sticker("heart", R.drawable.sticker_heart),
-                Sticker("exclamation", R.drawable.sticker_exclamation),
-                Sticker("question", R.drawable.sticker_question),
-                Sticker("bulb", R.drawable.sticker_bulb),
-                Sticker("pin", R.drawable.sticker_pin),
-                Sticker("flag", R.drawable.sticker_flag),
-                Sticker("important", R.drawable.sticker_important),
-                Sticker("todo", R.drawable.sticker_todo),
-                Sticker("sparkle", R.drawable.sticker_sparkle),
-                Sticker("target", R.drawable.sticker_target),
-                Sticker("clock", R.drawable.sticker_clock),
+                Sticker("check", R.drawable.sticker_check, R.string.editor_sticker_name_check),
+                Sticker("cross", R.drawable.sticker_cross, R.string.editor_sticker_name_cross),
+                Sticker("star", R.drawable.sticker_star, R.string.editor_sticker_name_star),
+                Sticker("heart", R.drawable.sticker_heart, R.string.editor_sticker_name_heart),
+                Sticker("exclamation", R.drawable.sticker_exclamation, R.string.editor_sticker_name_exclamation),
+                Sticker("question", R.drawable.sticker_question, R.string.editor_sticker_name_question),
+                Sticker("bulb", R.drawable.sticker_bulb, R.string.editor_sticker_name_bulb),
+                Sticker("pin", R.drawable.sticker_pin, R.string.editor_sticker_name_pin),
+                Sticker("flag", R.drawable.sticker_flag, R.string.editor_sticker_name_flag),
+                Sticker("important", R.drawable.sticker_important, R.string.editor_sticker_name_important),
+                Sticker("todo", R.drawable.sticker_todo, R.string.editor_sticker_name_todo),
+                Sticker("sparkle", R.drawable.sticker_sparkle, R.string.editor_sticker_name_sparkle),
+                Sticker("target", R.drawable.sticker_target, R.string.editor_sticker_name_target),
+                Sticker("clock", R.drawable.sticker_clock, R.string.editor_sticker_name_clock),
             ),
         ),
         StickerCategory(
             R.string.editor_stickers_arrows,
             listOf(
-                Sticker("arrow_right", R.drawable.sticker_arrow_right),
-                Sticker("arrow_left", R.drawable.sticker_arrow_left),
-                Sticker("arrow_up", R.drawable.sticker_arrow_up),
-                Sticker("arrow_down", R.drawable.sticker_arrow_down),
-                Sticker("arrow_curve", R.drawable.sticker_arrow_curve),
-                Sticker("arrow_double", R.drawable.sticker_arrow_double),
+                Sticker("arrow_right", R.drawable.sticker_arrow_right, R.string.editor_sticker_name_arrow_right),
+                Sticker("arrow_left", R.drawable.sticker_arrow_left, R.string.editor_sticker_name_arrow_left),
+                Sticker("arrow_up", R.drawable.sticker_arrow_up, R.string.editor_sticker_name_arrow_up),
+                Sticker("arrow_down", R.drawable.sticker_arrow_down, R.string.editor_sticker_name_arrow_down),
+                Sticker("arrow_curve", R.drawable.sticker_arrow_curve, R.string.editor_sticker_name_arrow_curve),
+                Sticker("arrow_double", R.drawable.sticker_arrow_double, R.string.editor_sticker_name_arrow_double),
             ),
         ),
         StickerCategory(
             R.string.editor_stickers_numbers,
             listOf(
-                Sticker("num_1", R.drawable.sticker_num_1),
-                Sticker("num_2", R.drawable.sticker_num_2),
-                Sticker("num_3", R.drawable.sticker_num_3),
-                Sticker("num_4", R.drawable.sticker_num_4),
-                Sticker("num_5", R.drawable.sticker_num_5),
+                Sticker("num_1", R.drawable.sticker_num_1, R.string.editor_sticker_name_num_1),
+                Sticker("num_2", R.drawable.sticker_num_2, R.string.editor_sticker_name_num_2),
+                Sticker("num_3", R.drawable.sticker_num_3, R.string.editor_sticker_name_num_3),
+                Sticker("num_4", R.drawable.sticker_num_4, R.string.editor_sticker_name_num_4),
+                Sticker("num_5", R.drawable.sticker_num_5, R.string.editor_sticker_name_num_5),
             ),
         ),
         StickerCategory(
             R.string.editor_stickers_tapes,
             listOf(
-                Sticker("tape_yellow", R.drawable.sticker_tape_yellow),
-                Sticker("tape_mint", R.drawable.sticker_tape_mint),
-                Sticker("tape_rose", R.drawable.sticker_tape_rose),
-                Sticker("banner_blue", R.drawable.sticker_banner_blue),
-                Sticker("banner_red", R.drawable.sticker_banner_red),
-                Sticker("label", R.drawable.sticker_label),
+                Sticker("tape_yellow", R.drawable.sticker_tape_yellow, R.string.editor_sticker_name_tape_yellow),
+                Sticker("tape_mint", R.drawable.sticker_tape_mint, R.string.editor_sticker_name_tape_mint),
+                Sticker("tape_rose", R.drawable.sticker_tape_rose, R.string.editor_sticker_name_tape_rose),
+                Sticker("banner_blue", R.drawable.sticker_banner_blue, R.string.editor_sticker_name_banner_blue),
+                Sticker("banner_red", R.drawable.sticker_banner_red, R.string.editor_sticker_name_banner_red),
+                Sticker("label", R.drawable.sticker_label, R.string.editor_sticker_name_label),
             ),
         ),
         StickerCategory(
             R.string.editor_stickers_faces,
             listOf(
-                Sticker("smile", R.drawable.sticker_smile),
-                Sticker("laugh", R.drawable.sticker_laugh),
-                Sticker("love", R.drawable.sticker_love),
-                Sticker("think", R.drawable.sticker_think),
-                Sticker("sad", R.drawable.sticker_sad),
+                Sticker("smile", R.drawable.sticker_smile, R.string.editor_sticker_name_smile),
+                Sticker("laugh", R.drawable.sticker_laugh, R.string.editor_sticker_name_laugh),
+                Sticker("love", R.drawable.sticker_love, R.string.editor_sticker_name_love),
+                Sticker("think", R.drawable.sticker_think, R.string.editor_sticker_name_think),
+                Sticker("sad", R.drawable.sticker_sad, R.string.editor_sticker_name_sad),
             ),
         ),
     )
@@ -255,33 +262,28 @@ private fun StickerSheetBody(
                 BnChip(stringResource(R.string.editor_stickers_edit), selected = editing, onClick = { onEditing(!editing) })
             }
         }
-        Row(
-            Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            StickerCatalog.categories.forEachIndexed { index, item ->
-                BnChip(stringResource(item.title), selected = category == index, onClick = { onCategory(index) })
+        val groups = remember(onEmoji != null) {
+            buildList {
+                StickerCatalog.categories.forEachIndexed { index, item -> add(index to item.title) }
+                if (onEmoji != null) add(EmojiTab to R.string.editor_insert_emoji)
+                add(ownIndex to R.string.editor_stickers_own)
             }
-            if (onEmoji != null) {
-                BnChip(stringResource(R.string.editor_insert_emoji), selected = category == EmojiTab, onClick = { onCategory(EmojiTab) })
-            }
-            BnChip(stringResource(R.string.editor_stickers_own), selected = category == ownIndex, onClick = { onCategory(ownIndex) })
         }
-        if (category == EmojiTab && onEmoji != null) {
-            EmojiPicker(onEmoji, Modifier.padding(top = 8.dp, bottom = 16.dp))
-        } else if (category < ownIndex) {
-            val stickers = StickerCatalog.categories[category].stickers
-            StickerGrid {
-                items(stickers, key = { it.id }) { sticker ->
-                    StickerTile(onClick = { onInsert(StickerCatalog.asset(sticker)) }) {
-                        Image(painterResource(sticker.drawable), sticker.id.replace('_', ' '), Modifier.fillMaxSize())
+        StickerGroups(groups, category, onCategory)
+        // One height for all groups: nothing jumps while they are looked through.
+        val window = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
+        StepContent(category, Modifier.fillMaxWidth().height(minOf(440.dp, window * 0.55f))) { shown ->
+            when {
+                shown == EmojiTab && onEmoji != null -> EmojiPicker(onEmoji, Modifier.fillMaxSize().padding(top = 8.dp))
+                shown < ownIndex -> StickerGrid {
+                    items(StickerCatalog.categories[shown].stickers, key = { it.id }) { sticker ->
+                        StickerTile(onClick = { onInsert(StickerCatalog.asset(sticker)) }) {
+                            Image(painterResource(sticker.drawable), stringResource(sticker.title), Modifier.fillMaxSize())
+                        }
                     }
                 }
-            }
-        } else {
-            when {
-                own == null -> DelayedLoading(Modifier.fillMaxWidth().height(240.dp))
-                own.isEmpty() -> Box(Modifier.fillMaxWidth().height(280.dp), Alignment.Center) {
+                own == null -> DelayedLoading(Modifier.fillMaxSize())
+                own.isEmpty() -> Box(Modifier.fillMaxSize(), Alignment.Center) {
                     EmptyState(
                         icon = R.drawable.ms_add_reaction,
                         title = stringResource(R.string.editor_stickers_own_empty_title),
@@ -290,17 +292,45 @@ private fun StickerSheetBody(
                     )
                 }
                 else -> StickerGrid {
-                    items(own, key = { it.name }) { file ->
+                    itemsIndexed(own, key = { _, it -> it.name }) { index, file ->
                         val bitmap by produceState<Bitmap?>(null, file) { value = store.load(file) }
                         StickerTile(
                             onClick = { if (editing) onDelete(file) else onInsert(file.absolutePath) },
                             badge = editing,
                         ) {
-                            bitmap?.let { Image(remember(it) { it.asImageBitmap() }, null, Modifier.fillMaxSize()) }
+                            val name = stringResource(R.string.editor_sticker_name_own, index + 1)
+                            bitmap?.let { Image(remember(it) { it.asImageBitmap() }, name, Modifier.fillMaxSize()) }
                         }
                     }
                 }
             }
+        }
+    }
+}
+
+/** The [groups] of stickers (index to title) as chips; the chosen one is brought in where the row is cut. */
+@Composable
+private fun StickerGroups(groups: List<Pair<Int, Int>>, category: Int, onCategory: (Int) -> Unit) {
+    val at = groups.indexOfFirst { it.first == category }.coerceAtLeast(0)
+    val row = rememberLazyListState((at - 1).coerceAtLeast(0))
+    LaunchedEffect(at) {
+        val seen = snapshotFlow { row.layoutInfo }.first { it.totalItemsCount > 0 }
+        val chip = seen.visibleItemsInfo.firstOrNull { it.index == at }
+        val beyond = chip?.let { it.offset + it.size - (seen.viewportEndOffset - seen.afterContentPadding) } ?: 0
+        when {
+            chip == null -> row.animateScrollToItem(at)
+            chip.offset < 0 -> row.animateScrollBy(chip.offset.toFloat())
+            beyond > 0 -> row.animateScrollBy(beyond.toFloat())
+        }
+    }
+    LazyRow(
+        Modifier.fillMaxWidth().fadingEdges(row),
+        state = row,
+        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        items(groups, key = { it.first }) { (index, title) ->
+            BnChip(stringResource(title), selected = category == index, onClick = { onCategory(index) })
         }
     }
 }
