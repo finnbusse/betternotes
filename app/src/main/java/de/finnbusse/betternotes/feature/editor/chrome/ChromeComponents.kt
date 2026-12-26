@@ -73,6 +73,7 @@ import androidx.compose.ui.unit.sp
 import de.finnbusse.betternotes.app.LocalAppContainer
 import de.finnbusse.betternotes.core.ui.components.BnIcon
 import de.finnbusse.betternotes.core.ui.components.DisabledAlpha
+import de.finnbusse.betternotes.core.ui.components.FloatingShadowReach
 import de.finnbusse.betternotes.core.ui.components.coversCanvas
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
 import kotlinx.coroutines.coroutineScope
@@ -394,9 +395,6 @@ internal fun Modifier.repeatOnHold(enabled: Boolean, onRepeat: () -> Unit): Modi
 private const val RepeatInitialDelayMs = 420L
 private const val RepeatIntervalMs = 110L
 
-/** How far around a floating surface its layer reaches: as far as its shadow is seen. */
-private val ShadowRoom = 40.dp
-
 /** Farther (px) than any window reaches. */
 private const val OutOfReach = 10_000
 
@@ -405,7 +403,7 @@ private const val OutOfReach = 10_000
  * away from now on, it is only drawn where it was.
  */
 internal fun Modifier.outOfReach(): Modifier = this
-    .coversCanvas(ShadowRoom)
+    .coversCanvas(FloatingShadowReach)
     .drawWithContent { translate(left = -OutOfReach.toFloat()) { this@drawWithContent.drawContent() } }
     .layout { measurable, constraints ->
         val leaving = measurable.measure(constraints)
@@ -420,7 +418,7 @@ internal fun Modifier.outOfReach(): Modifier = this
  */
 internal fun Modifier.floatingLayer(origin: () -> TransformOrigin, alpha: () -> Float, scale: () -> Float): Modifier = this
     .layout { measurable, constraints ->
-        val room = ShadowRoom.roundToPx()
+        val room = FloatingShadowReach.roundToPx()
         val large = measurable.measure(constraints.offset(room * 2, room * 2))
         val width = large.width - room * 2
         val height = large.height - room * 2
@@ -434,7 +432,7 @@ internal fun Modifier.floatingLayer(origin: () -> TransformOrigin, alpha: () -> 
             }
         }
     }
-    .padding(ShadowRoom)
+    .padding(FloatingShadowReach)
 
 /** Whether a [FloatingVisibility] is there: two that have the same place look at each other's. */
 @Composable

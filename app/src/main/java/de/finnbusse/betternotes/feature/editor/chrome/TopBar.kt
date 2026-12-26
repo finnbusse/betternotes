@@ -42,6 +42,7 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.boundsInRoot
@@ -505,7 +506,7 @@ internal fun FocusRestoreHandle(onClick: () -> Unit, modifier: Modifier = Modifi
     val color = animateColorAsState(if (recording == false) scheme.onSurfaceVariant else scheme.tertiary, MaterialTheme.motionScheme.fastEffectsSpec(), label = "recordingDotColor")
     val state = if (recording == null) null else stringResource(if (recording) R.string.editor_focus_recording else R.string.editor_focus_recording_paused)
     Box(modifier) {
-        BnFloatingSurface(Modifier.graphicsLayer { alpha = strength() }) {
+        BnFloatingSurface(Modifier.floatingLayer(origin = { TransformOrigin.Center }, alpha = strength, scale = { 1f })) {
             BnIconButton(
                 R.drawable.ms_fullscreen_exit,
                 stringResource(R.string.editor_focus_exit),

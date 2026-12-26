@@ -33,7 +33,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.text.style.TextOverflow
@@ -57,12 +56,7 @@ fun BnFloatingSurface(
 ) {
     val dark = BnTheme.isDark
     Surface(
-        modifier = modifier.coversCanvas(SHADOW_REACH).shadow(
-            elevation = if (dark) 16.dp else 14.dp,
-            shape = shape,
-            ambientColor = Color.Black.copy(alpha = if (dark) 0.5f else 0.14f),
-            spotColor = Color.Black.copy(alpha = if (dark) 0.6f else 0.22f),
-        ),
+        modifier = modifier.coversCanvas(FloatingShadowReach).floatingShadow(shape, dark),
         shape = shape,
         color = BnTheme.floating,
         contentColor = MaterialTheme.colorScheme.onSurface,
@@ -73,9 +67,6 @@ fun BnFloatingSurface(
 
 /** How much is seen of a control that cannot be used at the moment but keeps its place; everywhere the same. */
 const val DisabledAlpha = 0.38f
-
-/** How far the shadow of a floating surface is seen around it. */
-private val SHADOW_REACH = 40.dp
 
 /**
  * For a serif title in one row with icons. A row centres the line, and in that the letters of the
