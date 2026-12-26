@@ -243,7 +243,7 @@ private fun Modifier.widened(reach: Reach, chrome: ShellChrome, max: Dp = Dp.Inf
 // Words
 // ---------------------------------------------------------------------------------------------
 
-/** "vor 5 Min.", "Gestern", "12. Nov." – [then] relative to the shell's clock. */
+/** "Vor 5 Min.", "Gestern", "12. Nov.", as a line begins with it – [then] relative to the shell's clock. */
 @Composable
 fun relativeTime(then: Long): String {
     val now = LocalNow.current

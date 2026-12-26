@@ -81,7 +81,7 @@ enum class DocumentAction { SELECT, PIN, RENAME, TAGS, COLOR, MOVE, DUPLICATE, H
 
 enum class FolderAction { RENAME, COLOR, MOVE, HOME_SCREEN, DELETE }
 
-/** "vor 5 Min. · 12 Seiten", "Gestern · PDF · 86 Seiten", "Sa. · Whiteboard" (+ folder when given). */
+/** "Vor 5 Min. · 12 Seiten", "Gestern · PDF · 86 Seiten", "Sa. · Whiteboard" (+ folder when given). */
 @Composable
 fun documentMeta(doc: DocumentEntity, folderName: String? = null): String {
     val parts = ArrayList<String>(4)

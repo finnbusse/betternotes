@@ -119,8 +119,8 @@
     <string name="library_trash_retention">Was du löschst, bleibt %1$d Tage hier. Danach wird es endgültig entfernt.</string>
     <string name="library_trash_meta">%1$s · %2$s</string>
     <string name="library_time_now">Gerade eben</string>
-    <string name="library_time_minutes">vor %1$d Min.</string>
-    <string name="library_time_hours">vor %1$d Std.</string>
+    <string name="library_time_minutes">Vor %1$d Min.</string>
+    <string name="library_time_hours">Vor %1$d Std.</string>
     <string name="library_time_yesterday">Gestern</string>
     <plurals name="library_document_count">
         <item quantity="one">%1$d Heft</item>
@@ -137,8 +137,8 @@
         <item quantity="other">%1$d ausgewählt</item>
     </plurals>
     <plurals name="library_time_days">
-        <item quantity="one">vor %1$d Tag</item>
-        <item quantity="other">vor %1$d Tagen</item>
+        <item quantity="one">Vor %1$d Tag</item>
+        <item quantity="other">Vor %1$d Tagen</item>
     </plurals>
     <plurals name="library_trash_days_left">
         <item quantity="one">noch %1$d Tag</item>
