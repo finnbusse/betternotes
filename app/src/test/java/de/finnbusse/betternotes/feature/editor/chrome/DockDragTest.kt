@@ -323,6 +323,26 @@ class DockDragTest : EditorMotionBase() {
         assertEquals(size, placeOf(R.string.editor_tool_eraser).width, 0.1f)
     }
 
+    /** The settings of the pen are a little longer than the room that is kept for the longest ones: nobody sees that. */
+    @Test
+    @Config(qualifiers = "de-w1707dp-h971dp-land-hdpi")
+    fun theToolsStandStillWhateverToolIsInTheHand() {
+        show(ToolbarAnchor.TOP)
+        for (anchor in ToolbarAnchor.entries) {
+            dock.anchor = anchor
+            controller.selectTool(Tool.PEN)
+            settle()
+            val place = placeOf(R.string.editor_tool_pen).topLeft
+            for (tool in Tool.entries) {
+                controller.selectTool(tool)
+                repeat(12) {
+                    frame()
+                    assertTrue("$anchor, $tool, frame $it", (placeOf(R.string.editor_tool_pen).topLeft - place).getDistance() < 0.5f)
+                }
+            }
+        }
+    }
+
     /** Folded by a tap and back it has its middle where it had it all the time. */
     private fun staysInTheMiddle() {
         show()

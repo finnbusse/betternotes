@@ -101,8 +101,8 @@ private const val SIDE_ZONE = 0.14f
 
 /**
  * Top-left corner of a toolbar of [size] resting at [anchor] inside [container]. Along its edge it
- * is centred as if it were [length] long, whatever tool makes it shorter just now: so its first
- * button stays where it is.
+ * is centred as if it were [length] long, whatever tool makes it a little shorter or longer just now:
+ * so its first button stays where it is. Without a [length] it is centred as it is.
  */
 internal fun restingOffset(
     anchor: ToolbarAnchor,
@@ -114,10 +114,11 @@ internal fun restingOffset(
     rtl: Boolean = false,
     length: Int = 0,
 ): IntOffset {
-    val edge = (container.width - maxOf(length, size.width)) / 2
+    fun along(seen: Int) = if (length > 0) length else seen
+    val edge = ((container.width - along(size.width)) / 2).coerceAtLeast(margin)
     val centredX = if (rtl) container.width - edge - size.width else edge
     val band = container.height - bottomReserved - topReserved
-    val centredY = (topReserved + (band - maxOf(length, size.height)) / 2).coerceAtLeast(margin)
+    val centredY = (topReserved + (band - along(size.height)) / 2).coerceAtLeast(margin)
     val leftX = margin
     val rightX = container.width - size.width - margin
     return when (anchor) {
@@ -438,7 +439,7 @@ internal fun ToolbarDock(
                 }
             }
         val docked = Docked(anchor, availableWidth, roomHeight(anchor), folds, folding) { length ->
-            if (turns || state.isDragging) length else maxOf(length, placedNow(anchor))
+            if (turns || state.isDragging) length else placedNow(anchor)
         }
         Layout({ Box(toolbar) { content(docked) } }) { measurables, constraints ->
             val hanging = measurables.first().measure(constraints.copy(minWidth = 0, minHeight = 0))
