@@ -93,7 +93,7 @@ internal class WindowContents(texts: List<SemanticsNode>, taps: List<SemanticsNo
     }
 
     /** The menus: narrow surfaces with one line of words below the other. Bars have pictures and stand in one line. */
-    private val menus: Set<Int> = this.taps.flatMap { tap -> tap.ancestors.filter { it.isSurface() && it.size.width / density <= MENU }.map { it.id to tap } }
+    private val menus: Set<Int> = this.taps.flatMap { tap -> tap.ancestors.filter { it.isSurface() && it.size.width / density <= MENU * it.layoutInfo.density.fontScale.coerceIn(1f, 1.3f) }.map { it.id to tap } }
         .groupBy({ it.first }, { it.second }).filterValues { inside -> inside.filter { it.hasWords }.distinctBy { it.place.top }.size >= 2 }.keys
 
     /** Everything that is wrong, for fingers that need [least] dp. */
@@ -212,8 +212,8 @@ internal class WindowContents(texts: List<SemanticsNode>, taps: List<SemanticsNo
         /** What is written closer above something is its heading. */
         const val LINE = 24f
 
-        /** No menu is wider. */
-        const val MENU = 330f
+        /** No menu is wider; with larger letters it is as much wider as they are. */
+        const val MENU = 344f
 
         fun SemanticsNode.isSurface(): Boolean = config.getOrNull(SemanticsProperties.IsTraversalGroup) == true
 

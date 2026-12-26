@@ -39,10 +39,12 @@ REACH 48 Auswählen
 REACH 48 Automatisch
 REACH 48 Dreieck
 REACH 48 Duplizieren
+REACH 48 Durchgestrichen
 REACH 48 Dünner
 REACH 48 Ellipse
 REACH 48 Farbe
 REACH 48 Farbe #
+REACH 48 Fett
 REACH 48 Formen
 REACH 48 Freihand
 REACH 48 Ganzer Strich
@@ -62,6 +64,7 @@ REACH 48 Liste
 REACH 48 Löschen
 REACH 48 Markieren
 REACH 48 Mehr
+REACH 48 Neue Aufnahme
 REACH 48 Neuer Ordner
 REACH 48 Nicht mehr anpinnen
 REACH 48 Notizzettel

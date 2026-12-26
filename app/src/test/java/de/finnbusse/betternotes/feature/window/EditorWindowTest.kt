@@ -591,7 +591,7 @@ internal class EditorWindowTest : WindowWalk() {
     }
 
     private fun recordings() {
-        if (isPhone) {
+        if (!isThere(R.string.editor_audio)) {
             tap(R.string.action_more)
             tap(R.string.audio_recordings)
         } else {
