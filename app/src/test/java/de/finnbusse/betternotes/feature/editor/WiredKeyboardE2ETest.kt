@@ -121,18 +121,27 @@ internal class WiredKeyboardE2ETest : WiredEditorBase() {
     }
 
     @Test
-    fun undoIsMeantForThePageAndLeavesTheCard() {
+    fun undoTakesBackWhatWasDoneLastInTheCardOrOnThePage() {
         val c = open()
         line(c)
         openGraph(c)
         write("2x")
         key(KeyEvent.KEYCODE_Z, 0, ctrl)
         rest()
-        assertEquals("the line of the pen is taken back", 0, strokes(c))
-        assertEquals("2x", formula(c))
-        key(KeyEvent.KEYCODE_Z, 0, ctrl or shift)
+        assertEquals("the last sign first", "2", formula(c))
+        key(KeyEvent.KEYCODE_Z, 0, ctrl)
         rest()
+        assertEquals("", formula(c))
         assertEquals(1, strokes(c))
+        key(KeyEvent.KEYCODE_Z, 0, ctrl)
+        rest()
+        assertEquals("then the line of the pen", 0, strokes(c))
+        assertTrue("and the graph is still there", c.graphs.session != null)
+        repeat(3) {
+            key(KeyEvent.KEYCODE_Z, 0, ctrl or shift)
+            rest()
+        }
+        assertEquals("it all comes back", 1, strokes(c))
         assertEquals("2x", formula(c))
         write("+1")
         assertEquals("and it goes on", "2x+1", formula(c))
