@@ -90,7 +90,7 @@ internal fun hasEarlierStates(page: PageEntity?): Boolean {
 /** The earlier states of one page as a sheet of their own. */
 @Composable
 internal fun EarlierStatesSheet(page: PageEntity, onDismiss: () -> Unit, onRestored: (before: EarlierState?, message: String) -> Unit) {
-    EditorSheet(onDismiss) { EarlierStatesContent(page, onBack = null, onRestored) }
+    EditorSheet(onDismiss, glides = false) { EarlierStatesContent(page, onBack = null, onRestored) }
 }
 
 /**

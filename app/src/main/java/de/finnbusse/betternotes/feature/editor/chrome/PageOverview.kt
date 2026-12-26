@@ -319,7 +319,7 @@ internal fun PageOverviewSheet(
     onExport: (List<String>) -> Unit,
     onTransferred: (PageTransfer, String) -> Unit = { _, _ -> },
 ) {
-    EditorSheet(onDismiss) {
+    EditorSheet(onDismiss, glides = false) {
         PageOverviewContent(docId, pages, currentIndex, onJump, onExport, onTransferred = onTransferred)
     }
 }

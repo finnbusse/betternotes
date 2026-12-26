@@ -6,7 +6,9 @@ import de.finnbusse.betternotes.core.ui.SheetHost
 import de.finnbusse.betternotes.core.ui.components.BnConfirmDialog
 import de.finnbusse.betternotes.core.ui.components.BnIconButton
 import de.finnbusse.betternotes.core.ui.components.BnTextInputDialog
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -33,9 +35,13 @@ import de.finnbusse.betternotes.core.ui.heldSheet
 import de.finnbusse.betternotes.core.ui.rememberLeavingSheetState
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
 
-/** The editor's bottom sheet: neutral pane fill, 28dp top corners, always fully expanded. In a [SheetHost] it slides out by itself. */
+/**
+ * The editor's bottom sheet: neutral pane fill, 28dp top corners, always fully expanded. In a
+ * [SheetHost] it slides out by itself. When there is more or less in it its height [glides];
+ * content that brings a movement for that itself says no.
+ */
 @Composable
-internal fun EditorSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+internal fun EditorSheet(onDismiss: () -> Unit, glides: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
     val leave = LocalSheetLeave.current
     ModalBottomSheet(
         // Material says so once the sheet is gone; in a host it was closed when it started to go.
@@ -47,7 +53,7 @@ internal fun EditorSheet(onDismiss: () -> Unit, content: @Composable ColumnScope
         contentColor = MaterialTheme.colorScheme.onSurface,
     ) {
         LeavingSheetLetsTouchesThrough()
-        content()
+        Column(if (glides) Modifier.animateContentSize(MaterialTheme.motionScheme.slowEffectsSpec()) else Modifier, content = content)
     }
 }
 

@@ -192,7 +192,7 @@ internal fun FindPanelContent(
     val scheme = MaterialTheme.colorScheme
     if (autoFocus) LaunchedEffect(Unit) { focus.requestFocus() }
     BnFloatingSurface(modifier.widthIn(max = 380.dp).fillMaxWidth(), shape = RoundedCornerShape(28.dp)) {
-        Column(Modifier.animateContentSize(MaterialTheme.motionScheme.fastSpatialSpec())) {
+        Column(Modifier.animateContentSize(MaterialTheme.motionScheme.slowEffectsSpec())) {
             Row(Modifier.height(56.dp).padding(start = 18.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 BnIcon(R.drawable.ms_search, null, Modifier.size(22.dp), scheme.onSurfaceVariant)
                 Spacer(Modifier.width(12.dp))
@@ -276,9 +276,9 @@ private fun HitRow(hit: SearchHit, onClick: () -> Unit) {
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             Text(
-                snippetText(hit.snippet, scheme.outlineVariant),
+                snippetText(hit.snippet, scheme.onSurface),
                 style = MaterialTheme.typography.bodyMedium,
-                color = scheme.onSurface,
+                color = scheme.onSurfaceVariant,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -287,14 +287,14 @@ private fun HitRow(hit: SearchHit, onClick: () -> Unit) {
     }
 }
 
-/** The snippet with its hits set off by a neutral marker tone and semibold weight. */
-internal fun snippetText(snippet: String, marker: Color): AnnotatedString {
+/** The snippet with its hits in [ink] and semibold, as in the search of the library; the rest stays quiet. */
+internal fun snippetText(snippet: String, ink: Color): AnnotatedString {
     val parsed = parseSnippet(snippet)
     return buildAnnotatedString {
         var cursor = 0
         parsed.hits.forEach { range ->
             if (range.first > cursor) append(parsed.text.substring(cursor, range.first))
-            withStyle(SpanStyle(background = marker, fontWeight = FontWeight.SemiBold)) {
+            withStyle(SpanStyle(color = ink, fontWeight = FontWeight.SemiBold)) {
                 append(parsed.text.substring(range.first, range.last + 1))
             }
             cursor = range.last + 1
