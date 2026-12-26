@@ -35,6 +35,7 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.unit.dp
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
@@ -146,7 +147,7 @@ fun BnConfirmDialog(
         containerColor = BnTheme.pane,
         tonalElevation = 0.dp,
         title = { Text(title, style = BnTheme.type.headlineSerif) },
-        text = message?.let { { Text(it, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant) } },
+        text = message?.let { { Text(it, style = MaterialTheme.typography.bodyMedium.copy(lineBreak = LineBreak.Heading), color = scheme.onSurfaceVariant) } },
         confirmButton = {
             Button(
                 onClick = onConfirm,
