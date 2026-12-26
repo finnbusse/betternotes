@@ -131,7 +131,7 @@ internal fun NavColumn(
             // It ends where the button begins, which glides over its place.
             androidx.compose.animation.AnimatedVisibility(
                 visible = expanded,
-                modifier = Modifier.align(Alignment.CenterStart).then(
+                modifier = Modifier.align(Alignment.CenterStart).serifCentred(BnTheme.type.titleSerif.fontSize).then(
                     if (edge == null) Modifier else Modifier.uncovered(edge, before = ToggleSize),
                 ),
                 enter = fadeIn(fast),
@@ -143,7 +143,7 @@ internal fun NavColumn(
                     color = scheme.onSurface,
                     maxLines = 1,
                     softWrap = false,
-                    modifier = Modifier.padding(start = 16.dp).serifCentred(BnTheme.type.titleSerif.fontSize),
+                    modifier = Modifier.padding(start = 16.dp),
                 )
             }
             if (edge != null) {
