@@ -300,6 +300,8 @@ class CanvasEditorController internal constructor(
      * that has just been finished: the only layer of tiles it can have changed.
      */
     internal fun applied(ps: PageSlot, d: FloatArray, steps: Int, groupWithLast: Boolean = false, record: Boolean = true, layer: Int? = null) {
+        // the engine has it behind what an eraser has done by now, and gives what that does next a step of its own
+        if (steps > 0) SharedPages.partErase(docId, ps.id)
         if (isDirty(d)) invalidateInk(ps, d, layer)
         refreshBoxes(ps)
         if (steps > 0) {
@@ -1255,6 +1257,8 @@ class CanvasEditorController internal constructor(
         // What the pen is writing right now is the latest there is: this step takes it back, and redo returns it.
         if (undo && input.takeBack()) return
         if (input.isBusy) input.cancelActive()
+        // what the pen erases just now in another window is a step like any other
+        SharedPages.partErase(docId, pageId = null)
         if (undo && requests.takeBack()) return
         if (looked == null) when (openGraph()?.let { if (undo) it.undo(hasPageStep(true)) else it.redo(hasPageStep(false)) }) {
             null, Turn.PAGE -> Unit

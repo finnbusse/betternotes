@@ -435,6 +435,8 @@ internal class KnobGuest(
     /** The graph becomes ink with its new value: one step of undo, or none when its ink is gone. */
     private fun become(p: Pull, rest: KnobRest) {
         val page = p.hold.page
+        // before it is a step of the page, which is at once: the canvas hears of it later
+        SharedPages.partErase(c.docId, p.hold.ps.id)
         look?.takeIf { p.isShown }?.becomesInk()
         errands.run({ replace(page, p.read.text.whole(rest)) }) { r ->
             closed(p, r?.until, r?.revision ?: 0L, r?.area)
@@ -514,6 +516,9 @@ internal class KnobGuest(
         forgetLook()
         come()
     }
+
+    /** What is on its way to a page is there when it returns. A finger that has a knob keeps it. */
+    fun finish() = errands.settle()
 
     private fun forgetLook() {
         shrinking?.cancel()

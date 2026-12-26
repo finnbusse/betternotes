@@ -92,6 +92,16 @@ internal object SharedPages {
         }
     }
 
+    /** What knobs of [docId] have been let go at is ink now, in whichever window, and no step comes from there later on. */
+    fun finishValues(docId: String) {
+        for (i in controllers.indices.reversed()) controllers.getOrNull(i)?.let { if (it.docId == docId) it.knobs.finish() }
+    }
+
+    /** See [CanvasInput.partErase]: of the erasers that are on their way in [docId], in whichever window. */
+    fun partErase(docId: String, pageId: String?) {
+        for (i in controllers.indices.reversed()) controllers.getOrNull(i)?.let { if (it.docId == docId) it.input.partErase(pageId) }
+    }
+
     /** The graph that is open in the window of [c], in whichever half of it: there is one at a time, as there is one keyboard. */
     fun graphIn(c: CanvasEditorController): GraphBuilder? = inWindow(c).firstOrNull { it.graphs.session != null }?.graphs
 

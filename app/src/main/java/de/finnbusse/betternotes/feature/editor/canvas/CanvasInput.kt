@@ -97,6 +97,9 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
     private var erase = 0L
     private val eraseDirty = floatArrayOf(Float.NaN, Float.NaN, Float.NaN, Float.NaN)
 
+    /** Where the eraser was last (pt). */
+    private val erasedAt = FloatArray(2)
+
     private val lasso = LassoLine(c)
 
     // gestures
@@ -387,7 +390,10 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         c.setDrawing(true)
     }
 
+    /** From here on what is erased is one step of undo, until [endErase]. */
     private fun startErase(page: Long): Boolean {
+        // the page is not to get a step of somebody else in the middle of that
+        SharedPages.finishValues(c.docId)
         val t = c.tools
         val mask = if (t.eraserHighlighterOnly) NativeEngine.KIND_HIGHLIGHT else NativeEngine.KIND_STROKE or NativeEngine.KIND_HIGHLIGHT
         val mode = if (t.eraserMode == EraserMode.PIXEL) NativeEngine.ERASE_PIXEL else NativeEngine.ERASE_STROKE
@@ -398,15 +404,20 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
 
     /**
      * The next [n] points of the eraser reach a graph that is open again: it closes first, and what is
-     * erased is the ink it has become. True when it did.
+     * erased is the ink it has become.
      */
-    private fun meetGraph(ps: PageSlot, n: Int): Boolean {
-        val graph = SharedPages.graphOn(c.docId, ps.id) ?: return false
-        if (c.tools.eraserHighlighterOnly || graph.guest?.touches(xy, n, c.tools.eraserRadius) != true) return false
-        // what was erased before is a step of its own, or the graph would be a part of it
-        if (erase != 0L) endErase(ps)
-        graph.makeWay()
-        return true
+    private fun meetGraph(ps: PageSlot, n: Int) {
+        val graph = SharedPages.graphOn(c.docId, ps.id) ?: return
+        if (!c.tools.eraserHighlighterOnly && graph.guest?.touches(xy, n, c.tools.eraserRadius) == true) graph.makeWay()
+    }
+
+    /**
+     * Something else has become a step of undo on the page [pageId] (null: on any), or is about to: what the
+     * eraser has done there so far is a step of its own, in front of that. With its next point it begins another one.
+     */
+    fun partErase(pageId: String?) {
+        val ps = opSlot ?: return
+        if (erase != 0L && (pageId == null || ps.id == pageId)) endErase(ps)
     }
 
     private fun endErase(ps: PageSlot?) {
@@ -834,14 +845,20 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
     }
 
     private fun eraseMove(ps: PageSlot, n: Int) {
-        if (meetGraph(ps, n)) ps.engine?.let { startErase(it.handle) }
-        val ok = c.engineCall { NativeEngine.eraseMove(erase, xy, n, d) } ?: false
-        if (ok && c.isDirty(d)) {
-            c.tiles.invalidate(ps.slot, d[0] - 1f, d[1] - 1f, d[2] + 1f, d[3] + 1f)
-            c.unionInto(eraseDirty, d)
-            c.host?.invalidatePages()
-        }
+        meetGraph(ps, n)
+        // after a step of somebody else it goes on from where it was, so that nothing on its way is left out
+        if (erase == 0L && ps.engine?.let { startErase(it.handle) } == true) eraseAlong(ps, erasedAt, 1)
+        eraseAlong(ps, xy, n)
+        xy.copyInto(erasedAt, 0, 2 * n - 2, 2 * n)
         c.host?.ink?.onInkChanged()
+    }
+
+    private fun eraseAlong(ps: PageSlot, points: FloatArray, n: Int) {
+        val ok = c.engineCall { NativeEngine.eraseMove(erase, points, n, d) } ?: false
+        if (!ok || !c.isDirty(d)) return
+        c.tiles.invalidate(ps.slot, d[0] - 1f, d[1] - 1f, d[2] + 1f, d[3] + 1f)
+        c.unionInto(eraseDirty, d)
+        c.host?.invalidatePages()
     }
 
     override fun onDrawEnd(pointerId: Int, x: Float, y: Float, timeMs: Long, tap: Boolean) {
