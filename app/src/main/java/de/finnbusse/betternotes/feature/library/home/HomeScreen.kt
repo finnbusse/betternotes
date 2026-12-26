@@ -47,6 +47,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.TextUnit
@@ -423,7 +424,7 @@ private fun FirstRun(name: String, actions: LibraryActions, modifier: Modifier =
             Spacer(Modifier.height(10.dp))
             Text(
                 stringResource(R.string.library_welcome_text),
-                style = MaterialTheme.typography.bodyLarge,
+                style = MaterialTheme.typography.bodyLarge.copy(lineBreak = LineBreak.Heading),
                 color = scheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
             )

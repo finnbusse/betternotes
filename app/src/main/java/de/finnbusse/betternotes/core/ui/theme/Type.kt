@@ -10,6 +10,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.unit.sp
 import de.finnbusse.betternotes.R
 
@@ -123,6 +124,7 @@ data class BnTypeExtras(
         fontSize = 44.sp,
         lineHeight = 50.sp,
         letterSpacing = (-0.6).sp,
+        lineBreak = LineBreak.Heading,
     ),
     /** Section openers and dialog headlines that want an editorial tone. */
     val headlineSerif: TextStyle = TextStyle(
@@ -131,6 +133,7 @@ data class BnTypeExtras(
         fontSize = 30.sp,
         lineHeight = 36.sp,
         letterSpacing = (-0.3).sp,
+        lineBreak = LineBreak.Heading,
     ),
     /** Document titles on covers and cards. */
     val titleSerif: TextStyle = TextStyle(
