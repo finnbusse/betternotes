@@ -15,7 +15,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -30,14 +32,23 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -52,6 +63,7 @@ import de.finnbusse.betternotes.core.ui.components.BnIcon
 import de.finnbusse.betternotes.core.ui.components.BnTextField
 import de.finnbusse.betternotes.core.ui.components.DelayedLoading
 import de.finnbusse.betternotes.core.ui.components.EmptyState
+import de.finnbusse.betternotes.core.ui.moving
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
 
 /** One row of the notebook picker. */
@@ -217,7 +229,8 @@ internal fun NotebookPicker(
 
 /**
  * The notebooks of the library with its folders, and a field to search them, [inset] from both sides:
- * the body of [NotebookPicker], also where there is no dialog around it.
+ * the body of [NotebookPicker], also where there is no dialog around it. The list keeps the largest
+ * height it has had: the field stands still under the fingers that type into it.
  */
 @Composable
 internal fun NotebookList(
@@ -244,10 +257,12 @@ internal fun NotebookList(
         val entries = remember(documents, folders, excludeDocId, query.text, folderId, openTabs, whiteboards) {
             documents?.let { notebookPickerEntries(it, folders, excludeDocId, query.text, folderId, recentLimit, openTabs, whiteboards) }
         }
-        Box(Modifier.weight(1f, fill = false)) {
+        val height = remember { TallestSoFar() }
+        val list = rememberLazyListState()
+        Box(Modifier.weight(1f, fill = false).atLeast(height).fadesBelow(list)) {
             when {
                 entries == null -> DelayedLoading(Modifier.fillMaxWidth().heightIn(min = 160.dp))
-                entries.isEmpty() -> Box(Modifier.fillMaxWidth().padding(vertical = 24.dp), Alignment.Center) {
+                entries.isEmpty() -> Box(Modifier.align(Alignment.Center).fillMaxWidth().padding(vertical = 24.dp), Alignment.Center) {
                     if (query.text.isBlank()) {
                         EmptyState(
                             icon = R.drawable.ms_docs,
@@ -265,6 +280,7 @@ internal fun NotebookList(
                 }
                 // the same inset as the search field and the section headers
                 else -> LazyColumn(
+                    state = list,
                     modifier = Modifier.padding(horizontal = inset),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                     contentPadding = contentPadding,
@@ -282,19 +298,21 @@ internal fun NotebookList(
                                 ),
                                 style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(top = 10.dp, bottom = 6.dp),
+                                modifier = moving().padding(top = 10.dp, bottom = 6.dp),
                             )
                             is PickerEntry.Up -> PickerRow(
                                 shape = shape,
                                 headline = entry.folder.name,
                                 supporting = null,
                                 onClick = { folderId = entry.folder.parentId },
+                                modifier = moving(),
                             ) { BnIcon(R.drawable.ms_arrow_back, stringResource(R.string.action_back), Modifier.size(22.dp)) }
                             is PickerEntry.Folder -> PickerRow(
                                 shape = shape,
                                 headline = entry.folder.name,
                                 supporting = pluralStringResource(R.plurals.editor_pages_picker_notebooks, entry.count, entry.count),
                                 onClick = { folderId = entry.folder.id },
+                                modifier = moving(),
                             ) { BnIcon(R.drawable.ms_folder, null, Modifier.size(22.dp), MaterialTheme.colorScheme.onSurfaceVariant) }
                             is PickerEntry.Notebook -> {
                                 val doc = entry.document
@@ -304,6 +322,7 @@ internal fun NotebookList(
                                     headline = doc.title.ifBlank { stringResource(R.string.editor_untitled) },
                                     supporting = entry.folderName?.let { "$it · $pages" } ?: pages,
                                     onClick = { onPick(doc) },
+                                    modifier = moving(),
                                 ) { NotebookThumbnail(doc) }
                             }
                         }
@@ -313,6 +332,34 @@ internal fun NotebookList(
         }
     }
 }
+
+/** The largest height something has had, see [atLeast]. */
+private class TallestSoFar {
+    var px = 0
+}
+
+/** As high as the content, but never lower than it was before while there is room for that. */
+private fun Modifier.atLeast(before: TallestSoFar): Modifier = layout { measurable, constraints ->
+    val content = measurable.measure(constraints.copy(minHeight = constraints.constrainHeight(before.px)))
+    before.px = maxOf(before.px, content.height)
+    layout(content.width, content.height) { content.place(0, 0) }
+}
+
+/** Lets the content go softly at its foot for as long as [list] has more of it. */
+private fun Modifier.fadesBelow(list: LazyListState): Modifier = this
+    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+    .drawWithContent {
+        drawContent()
+        if (list.canScrollForward) {
+            val fade = 24.dp.toPx().coerceAtMost(size.height)
+            drawRect(
+                Brush.verticalGradient(listOf(Color.Black, Color.Transparent), startY = size.height - fade, endY = size.height),
+                topLeft = Offset(0f, size.height - fade),
+                size = Size(size.width, fade),
+                blendMode = BlendMode.DstIn,
+            )
+        }
+    }
 
 /** What [document] looks like, at the start of a [PickerRow]. */
 @Composable
@@ -331,9 +378,9 @@ internal fun NotebookThumbnail(document: DocumentEntity) {
 
 /** A place something can go to: a notebook, a folder, or a way there. */
 @Composable
-internal fun PickerRow(shape: Shape, headline: String, supporting: String?, onClick: () -> Unit, leading: @Composable () -> Unit) {
+internal fun PickerRow(shape: Shape, headline: String, supporting: String?, onClick: () -> Unit, modifier: Modifier = Modifier, leading: @Composable () -> Unit) {
     Row(
-        Modifier
+        modifier
             .fillMaxWidth()
             .clip(shape)
             .background(BnTheme.card)
