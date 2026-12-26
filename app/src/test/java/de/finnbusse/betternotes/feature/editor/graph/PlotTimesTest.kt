@@ -49,6 +49,7 @@ class PlotTimesTest {
             g.sync()
             while (page.frameAsked) {
                 page.frameAsked = false
+                page.now += 16
                 away.clear()
                 val from = System.nanoTime()
                 if (guests.step(0.016f)) page.frameAsked = true
