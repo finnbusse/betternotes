@@ -379,8 +379,9 @@ Pressed states morph their shape (comes with the `shapes` parameters of the Mate
 - **The pen is enough.** It scribbles out, makes clean shapes and selects what it encircles, and stays the pen
   all the while: no tool changes and no button lights up. A rest makes the shape, resting on takes what is in it, and the
   same hand can pull it away. A loop that is no shape selects with the first rest; an empty one stays a line.
+  Whoever wanted the line and not the selection presses undo: the line is there, and nothing older is gone.
 - **In doubt ink stays.** A scribble that goes too little is drawn once more; a word that goes against the will is
-  a fright. Hatching, underlining and shading stay, and so does all of a graph or a slider.
+  a fright. Hatching, underlining and shading stay, also in a printed field, and so does all of a graph or a slider.
 - A gesture is explained once, when it has happened for the first time, with "Rückgängig" beside it and the place where it can
   be switched off. After that the fading says enough.
 - A highlighter along printed text lies on the line. Nothing else says so: no frame around the line,

@@ -1444,15 +1444,24 @@ dialog that says in plain words what will be gone.
 **Scribbling out** is the only gesture that takes ink away without an eraser in the hand, so it is
 held to more. The engine has to be sure of the stroke and of what lies below it (`bn-core/src/scratch.rs`), and in doubt
 both stay. It takes strokes only, never images, text, or what the app has drawn itself: graphs, axes, crosses and
-sliders stay whole. It does nothing on a page that is damaged or in read mode, with a graph open on the page, or
-for a stroke that a set square or a printed line has led. The scribble comes first, as ink and as a step of its
+sliders stay whole. It does nothing on a page that is damaged or in read mode, with a graph open on the page, for a
+stroke that a set square or a printed line has led, or for one the hand has not finished: when the system takes the pen
+away or calls the stroke a mistake, it stays as ink. On a worksheet the lines around a field are printed. They are looked
+for in a picture of the page, and where there is none nothing goes. The scribble comes first, as ink and as a step of its
 own; the second step takes it with what is below it. Both reach the disk in this order and like every other change, so an app
-that ends between the two has the word and the scribble. Over more than 100
-strokes it is decided beside the main thread and the ink stays until then. The switch is in the options of
+that ends between the two has the word and the scribble. Over much
+ink, or where the print has to be drawn first, it is decided beside the main thread and the ink stays until then. The switch is in the options of
 the eraser. *Tests:* `scratch/tests.rs` (`what_looks_most_like_a_scratch_stays`, `handwriting_never_erases`,
 `two_undo_steps_lead_back_over_the_scratch_as_ink`, `a_plan_takes_what_is_still_there`), `scratch/plot_tests.rs`,
+`scratch/sketches.rs` (`…shading_what_is_printed_leaves_the_ink_in_it`),
 `PenGesturesE2ETest` (`…itIsOnTheDiskWithoutAnythingElseHappening`, `…itStaysInkWhereItIsNotMeant`,
-`…whatWasTakenBackMeanwhileStays`), `WiredGesturesE2ETest`.
+`…whatWasTakenBackMeanwhileStays`, `…aScribbleTheSystemTakesAwayDeletesNothing`), `PenGesturesOnPrintE2ETest`, `PenGesturesTakenBackE2ETest`
+(`…everythingInEveryOrderComesBack`), `WiredGesturesE2ETest`.
+
+**Circling and holding** takes away only the line that has just been drawn, and selects what is in it. The
+line was the last thing done, so undo brings it back as ink and closes the selection, before anything older is
+taken back. From the next change on it is gone. *Tests:* `PenGesturesTakenBackE2ETest`
+(`…theFrameThatHasSelectedSomethingComesBackWithUndo`, `…whateverIsDoneAfterwardsEndsIt`).
 
 ## 17. A copy on this tablet, and the library before a restore
 

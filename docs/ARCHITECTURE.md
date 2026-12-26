@@ -227,7 +227,9 @@ Rules of single features:
   though nobody touched it with an eraser, so it has to be sure twice. The *shape* of the stroke keeps writing out
   (the runs of a scratch lie far closer together than the strokes of any "m"), the *ink below*
   keeps drawings out (hatching looks like a scratch, but it runs over lines or turns at an
-  outline or at the lines around a field; the letters of the words next to it are none). Steep
+  outline or at the lines around a field; the letters of the words next to it are none). What goes has
+  to fill the scribble: whoever scratches a word out does not go far beyond it, whoever shades a country or a
+  field with a label in it does. Steep
   runs as far apart as those of "www" count only when they are much taller than the letters
   below. Dots go with their letters. The price: a word that fills a cell of a table stays when
   the scratch ends before the lines on both sides, because shading the cell looks the same.
@@ -237,10 +239,17 @@ Rules of single features:
   The tests play over 90 kinds of counter examples at random sizes, speeds, sample rates and
   zooms, and none may erase anything. They are generated strokes, not recorded ones. Whoever
   changes a limit runs `confusion_table` in release mode with a new seed as well, and adds the
-  case that made the change necessary to `scratch/corpus.rs`.
+  case that made the change necessary to `scratch/corpus.rs`. Drawings whose words are as large as
+  the field around them (countries, cells, diagrams, leaves over branches) are in `scratch/sketches.rs`:
+  of them up to 3 in 100 may lose a word, and `sketches_at_length` counts them.
+- **A field may be printed**, on a PDF or an image, and the engine knows only ink. So `scratchPlan`
+  also takes a small picture of what lies under the scribble, and looks in it for long thin lines the pen
+  has turned at (`scratch/print.rs`). Printed words are no lines, and neither are the lines one writes on. 1.8 pixels per
+  millimetre on the glass are enough. The app takes them from the preview of the PDF page, and draws them where that is too coarse or
+  images lie there (`canvas/PrintBelow.kt`). A page that cannot be read says nothing, so ink stays.
 - **Scratching out is decided apart from being done**: `scratchNear` says in a microsecond that a
-  stroke is writing, and else how many strokes there are to look at. `scratchPlan` takes about
-  10 microseconds for each of them on a fast computer, changes nothing and works on a snapshot, so
+  stroke is writing, and else how many samples of ink there are to look at, and where. `scratchPlan` takes about
+  half a millisecond for 1,000 of them (30 letters) on a fast computer, changes nothing and works on a snapshot, so
   over a page full of ink it runs beside the main thread. `scratchErase` takes the strokes it is
   given, as far as they are still there, in a tenth of a millisecond.
 - **Lines of ink**: `ink_lines` in `bn-core/src/handwriting.rs` is the one answer to "which strokes
@@ -302,7 +311,7 @@ added pictures of what goes (`renderTaken`) and the line of a shape (`strokeShap
 | Functions | `bn-jni/src/` | Behaviour |
 |---|---|---|
 | `strokeMorph`, `strokeShapeLine` | `ext_gestures.rs` | `bn-core/src/shapes/morph.rs` (called by `StrokeSession::morph`) |
-| `scratchNear`, `scratchPlan`, `scratchErase` | `ext_gestures.rs` | `bn-core/src/scratch.rs` (`scratch/`: the runs, contours, dots) |
+| `scratchNear`, `scratchPlan`, `scratchErase` | `ext_gestures.rs` | `bn-core/src/scratch.rs` (`scratch/`: the runs, contours, print, dots) |
 | `renderTaken` | `ext_gestures.rs` | the strokes the latest step has removed (`Page::taken_away`), drawn like a selection |
 | `spreadPlan`, `spreadApply` | `ext_room.rs` | `bn-core/src/spread.rs` (`spread/`: lines, signs, drawings, order of writing, columns) |
 | `shapePoints`, `shapeSnap`, `shapeOutline`, `shapeSetPoints` | `ext_shapes.rs` | `bn-core/src/shapes/edit.rs` (catching: `snapping.rs`) |
@@ -450,7 +459,9 @@ engine but drawn by Kotlin; payload formats are in `core/model/ElementPayloads.k
   the stroke is finished as if the pen had been lifted, on a page that is still loading as well;
   only a touch of less than 100 ms and 3 mm is dropped. A finger the system takes back was a gesture
   or the hand and leaves nothing (`GestureListener.onDrawCancel(written)`). Undo under the pen
-  finishes the stroke and takes back that one step, so redo has it.
+  finishes the stroke and takes back that one step, so redo has it. Such a stroke is ink and no more:
+  nothing follows from it that the hand has not finished (`LiveStroke.cutOff`), so a scribble the
+  system calls a mistake deletes nothing.
 - Audio replay: the chrome forwards `AudioController.state` to `EditorController.setReplay`; the
   canvas dims later ink via `NativeEngine.replaySet` and emits `EditorEvent.ReplaySeek` on taps.
 - `PageRasterizer` (`feature/editor/render`) draws whole pages for thumbnails and
@@ -468,16 +479,24 @@ engine but drawn by Kotlin; payload formats are in `core/model/ElementPayloads.k
   stroke that one of them has led is neither a scribble nor a shape nor a loop. While the pen writes it keeps the
   way of the pen and nothing else (30 ns and no allocation per sample). `HoldDetector` tells it about two
   rests: after 450 ms the stroke becomes a shape, or a loop that is none selects; 600 ms later, the pen still
-  resting, a shape with something older inside selects that. `CanvasInput.encircle` then cancels
-  the stroke, so there is no ink and no step, and the same pen pulls the selection until it is lifted. The tool never
+  resting, a shape with something older inside selects that. `CanvasInput.encircle` then takes the stroke
+  away, so there is no ink and no step, and the same pen pulls the selection until it is lifted. The tool never
   changes: the next stroke beside the selection closes it and is written from its first point on.
   `PenGesturesE2ETest`, `WiredGesturesE2ETest`.
+- **A line that has selected something can still be had.** Whoever meant a frame or a cloud presses undo, and
+  that must not cost him an older word. So the stroke stays open in the engine, unseen (`CanvasInput.Loop`). Undo right
+  after it closes the selection and commits the line as ink, as one step (`returnLoop`); from there on undo and redo
+  are as everywhere. Every step on a page of the notebook or of an open graph, in whichever half, ends that
+  (`onStepsChanged`), and so do the next catch, read mode and the page going. It is no step of the `History`, but
+  `hasPageStep` counts it. `PenGesturesTakenBackE2ETest`.
 - **A scribble is a step of its own.** The stroke is committed like any other, then `scratchPlan` and
   `scratchErase` take it with what lies below: undone once, the word is back and the scribble lies on it as
   ink, undone twice, the scribble is gone too. It goes through `applied` like every change of a page, so log,
-  thumbnail, search and the other half need nothing of their own. Through more than 100 strokes it is decided
+  thumbnail, search and the other half need nothing of their own. Through more ink than 4,000 samples, or where a picture
+  of the print has to be drawn first, it is decided
   beside the main thread and carried out on it: with what is still there by then, and not when the scribble was
-  undone or the page closed meanwhile.
+  undone or the page closed meanwhile. What was selected in that moment is looked at again, so that no frame
+  stays around ink that is gone. `PenGesturesOnPrintE2ETest`.
 - **What fades, closes or glides by itself is an `OverlayEffect`** (`CanvasHooks.kt`): `ScratchFade`,
   a picture of what went, made by the engine from the step (`renderTaken`), and `LoopClose`. The canvas draws it
   in the overlay, asks for frames as long as it runs, and ends it when the pen comes back
