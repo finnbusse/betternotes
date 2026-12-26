@@ -220,4 +220,12 @@ class PlotGlideTest {
         assertEquals(seen + 1, g.curves.single().function.generation)
         assertEquals(1f, g.curves.single().alpha, 0f)
     }
+
+    @Test
+    fun aNumberThatRunsIsNotFollowedValueByValue() {
+        val haste = Haste()
+        assertEquals("every 26 ms is slow", List(12) { false }, List(12) { haste.step(1_000L + it * 26) })
+        assertEquals("the fifth within 100 ms", listOf(false, false, false, false, true, true), List(6) { haste.step(5_000L + it * 25) })
+        assertFalse("a moment later it glides again", haste.step(5_300))
+    }
 }

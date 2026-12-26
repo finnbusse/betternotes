@@ -236,7 +236,6 @@ class CanvasEditorController internal constructor(
             selectionState.onTileReady()
             makeRoom.onTileReady()
             knobs.onTileReady()
-            graphs.guest?.onTileReady()
             host?.invalidatePages()
         }
         mutableCanPaste.value = engineCall { NativeEngine.clipboardCount() > 0 } ?: false

@@ -4,19 +4,18 @@ import android.view.accessibility.AccessibilityManager
 import androidx.compose.runtime.Recomposer
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.feature.editor.canvas.CanvasEditorController
 import de.finnbusse.betternotes.feature.editor.canvas.PointerKind
+import de.finnbusse.betternotes.feature.editor.graph.GraphLine
 import de.finnbusse.betternotes.feature.editor.graph.KnobSpot
-import de.finnbusse.betternotes.feature.editor.graph.KnobValue
+import de.finnbusse.betternotes.testing.Compositions
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -98,9 +97,9 @@ internal class WiredSlidersE2ETest : WiredEditorBase() {
         pull(c, 0f)
         rest()
         val before = changes()
-        pull(c, -1f, lift = false)
+        val ran = Compositions.during { pull(c, -1f, lift = false) }
         assertTrue(c.knobs.isPulled)
-        assertEquals("compositions in a pull", 0L, changes() - before)
+        assertEquals("compositions in a pull: $ran", 0L, changes() - before)
         hand.lift(0)
         rest()
         assertEquals(0.5f, c.value(), 1e-6f)
@@ -133,8 +132,6 @@ internal class WiredSlidersE2ETest : WiredEditorBase() {
         val range = at.config[SemanticsProperties.ProgressBarRangeInfo]
         assertEquals("tenths", 15f, range.current, 0f)
         assertEquals(-30f..30f, range.range)
-        assertNull("nobody can type yet", at.config.getOrNull(SemanticsActions.CustomActions)?.firstOrNull())
-
         // one step up, as a swipe does
         awaitNode(hasContentDescription("Regler a, 1,5, von −3 bis 3")).performSemanticsAction(SemanticsActions.SetProgress) { it(16f) }
         rest()
@@ -145,14 +142,12 @@ internal class WiredSlidersE2ETest : WiredEditorBase() {
         assertEquals("one step of undo", 1.5f, c.value(), 0f)
         awaitNode(hasContentDescription("Regler a, 1,5, von −3 bis 3"))
 
-        var typed: KnobValue? = null
-        compose.runOnUiThread { c.knobs.onType = { typed = it } }
-        rest()
         val enter = awaitNode(hasContentDescription("Regler a, 1,5, von −3 bis 3")).fetchSemanticsNode().config[SemanticsActions.CustomActions].single()
         assertEquals("Wert eingeben", enter.label)
-        compose.runOnUiThread { enter.action() }
-        assertNotNull(typed)
-        assertEquals('a', typed!!.letter)
+        compose.runOnUiThread { assertTrue(enter.action()) }
+        waitUntil(message = "the graph is open") { c.graphs.session != null }
+        assertEquals("with the cursor in the value", 'a', (c.graphs.session!!.current as GraphLine.Value).slider.letter)
+        compose.runOnUiThread { c.graphs.cancel() }
     }
 
     @Test
@@ -170,6 +165,25 @@ internal class WiredSlidersE2ETest : WiredEditorBase() {
         assertEquals(1.5f, c.value(), 0f)
         compose.runOnUiThread { c.graphs.cancel() }
         awaitNode(slider)
+    }
+
+    @Test
+    fun aScreenReaderFindsAFinishedGraphAndChangesIt() {
+        val c = open()
+        c.graph(term = "a*x^(2)-3")
+        shadowOf(compose.activity.getSystemService(AccessibilityManager::class.java)).setEnabled(true)
+        val node = awaitNode(hasContentDescription("Graph von f(x) = a mal x Quadrat minus 3")).fetchSemanticsNode()
+        val slider = awaitNode(hasContentDescription("Regler a, 1,5, von −3 bis 3")).fetchSemanticsNode()
+        assertTrue("as large as its axes: ${node.boundsInWindow}", node.boundsInWindow.width > 200 && node.boundsInWindow.height > 200)
+        val change = node.config[SemanticsActions.OnClick]
+        assertEquals("Graph ändern", change.label)
+        compose.runOnUiThread { assertTrue(change.action!!()) }
+        rest()
+        assertNotNull(c.graphs.session)
+        assertEquals(slider.config[SemanticsProperties.ProgressBarRangeInfo].current, awaitNode(hasContentDescription("Regler a, 1,5, von −3 bis 3")).fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].current, 0f)
+        awaitNode(hasContentDescription("Kurve f, ", substring = true))
+        compose.runOnUiThread { c.graphs.cancel() }
+        awaitNode(hasContentDescription("Graph von f(x) = a mal x Quadrat minus 3"))
     }
 
     @Test

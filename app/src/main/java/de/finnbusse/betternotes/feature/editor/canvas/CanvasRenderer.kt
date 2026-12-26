@@ -70,6 +70,7 @@ internal class CanvasRenderer(private val c: CanvasEditorController) {
         c.selectionState.checkLeaving()
         c.makeRoom.checkLeaving()
         c.knobs.checkLeaving()
+        c.guests.onPagesDrawn()
         c.flight?.let { if (!it.isShown && isComplete()) c.host?.post { it.isShown = true } }
     }
 

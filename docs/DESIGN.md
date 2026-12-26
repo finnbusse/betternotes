@@ -182,6 +182,9 @@ Two exceptions:
 | A half asks for a notebook | the question comes in like a notebook; what is chosen fades in over it |
 | The name beside a page number | opens for two seconds and closes; the number does not move |
 | The knob of a slider on the page | grows and rises under the finger before it is known what the finger wants, hangs on it, and is small again 0.9 s after it. The curve is the real one in every frame and is never bent on the way |
+| The curve of an open graph | bends from one term into the next and never passes its goal; where one of them has gaps the old curve fades out before the new one comes. A number that is pulled fast is followed at once |
+| The point on a curve | grows under the finger and runs along the curve. At a zero, a peak or a crossing it holds, and the finger goes on underneath. Small points show where that will be |
+| A finished graph is tapped | the handles are there in the same frame, the keyboard comes when it was no double tap. The ink itself does not flicker |
 | The divider | both pages follow the finger, as in a pinch; let go it springs to a third, half or two thirds. A half that would close fades before one lets go |
 | Docked chrome moves to another edge | hangs on the finger; the page glides once, after release |
 | Page on the canvas | each axis by itself; every move ends at a place the page may rest at; far jumps show only the last screen |
@@ -273,6 +276,10 @@ Pressed states morph their shape (comes with the `shapes` parameters of the Mate
 - **What is ink looks like ink.** The slider of a finished graph is a number line with a dot on it and its
   value above, on the glass as on paper: no handle and no hint that it can be pulled. Knob, value and
   the room between them become large only under a finger, on a ground of paper, and what they would touch gives way.
+- **A curve answers.** A finger on the curve of an open graph has a point there, and the pill says which one it is: `T(1|−2)` with the
+  letters a pupil writes, and ≈ where the numbers are rounded. A tap leaves a small cross, another tap takes it
+  away. The words of the pill are those of the notebook, set in the mathematical face.
+- A graph is finished when it is ink, and can be taken up again at any time by a tap on its curve. Nothing on the page says so.
 - A finger that scrolls comes first. A knob takes it only when it goes clearly sideways, and rests before
   where the page itself moves sideways. The pen always writes, on a knob too.
 - The page moves only for something that would not be seen otherwise, and goes back when the keyboard it

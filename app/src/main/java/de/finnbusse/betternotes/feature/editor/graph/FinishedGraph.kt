@@ -1,5 +1,6 @@
 package de.finnbusse.betternotes.feature.editor.graph
 
+import android.graphics.RectF
 import android.os.SystemClock
 import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.core.model.Tool
@@ -9,6 +10,8 @@ import de.finnbusse.betternotes.feature.editor.canvas.SharedPages
 import de.finnbusse.betternotes.feature.editor.canvas.Tick
 import de.finnbusse.betternotes.feature.editor.canvas.printedLines
 import de.finnbusse.betternotes.feature.editor.render.InkContrast
+import kotlin.math.floor
+import kotlin.math.max
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -108,7 +111,27 @@ internal class FinishedGraphs(private val c: CanvasEditorController, private val
         return null
     }
 
-    /** "Graph ändern": what [selected] has found opens as with a tap. */
+    /**
+     * The graphs with a curve in [part] of [ps] (pt) that can be opened, from the top to the bottom: what a screen
+     * reader finds there. The engine finds one at a place only, so it is asked at many: for somebody who
+     * listens, and never otherwise. Any thread.
+     */
+    fun on(ps: PageSlot, part: RectF): List<OpenGraph> {
+        val found = LinkedHashMap<String, OpenGraph>()
+        val page = ps.engine?.takeIf { !it.readOnly } ?: return emptyList()
+        val axes = FloatArray(AXES)
+        val apart = max(LOOK_PT, max(part.width(), part.height()) / LOOKS)
+        // where the part begins says nothing about which place finds a graph
+        for (row in floor(part.top / apart).toInt()..floor(part.bottom / apart).toInt()) for (column in floor(part.left / apart).toInt()..floor(part.right / apart).toInt()) {
+            val x = (column + 0.5f) * apart
+            val y = (row + 0.5f) * apart
+            val text = c.engineCall { ps.engine?.let { NativeEngine.plotAt(page.handle, x, y, apart, axes) } }
+            if (text != null && text !in found) graphOf(ps, text, x, y, apart)?.let { found[text] = it }
+        }
+        return found.values.toList()
+    }
+
+    /** "Graph ändern": what [selected] or [on] has found opens as with a tap. */
     fun change(graph: OpenGraph): Boolean {
         c.selectionState.clear()
         return open(graph)
@@ -186,6 +209,10 @@ internal class FinishedGraphs(private val c: CanvasEditorController, private val
         /** So far from a curve a finger may tap it, and on a phone. */
         const val CURVE_DP = 14f
         const val CURVE_PHONE_DP = 16f
+
+        /** So far apart are the places at which a page is asked for its graphs, or as far that there are so many side by side. */
+        const val LOOK_PT = 60f
+        const val LOOKS = 16
 
         /** What the engine has found on a curve is there again. */
         const val NEAR_PT = 0.5f

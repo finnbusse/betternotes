@@ -125,6 +125,9 @@ internal interface PageGuest {
     /** The view rests again after a scroll or a zoom: what was only scaled can be drawn sharp. */
     fun onViewSettled() = Unit
 
+    /** The pages were drawn. Who waits for tiles looks here: they do not become others without that. In every frame that draws pages: no allocation. */
+    fun onPagesDrawn() = Unit
+
     /** The page was deleted, or the document is closing. */
     fun onPageGone(pageId: String) = Unit
 }
@@ -201,6 +204,11 @@ internal class PageGuests(private val readOnly: () -> Boolean, private val redra
         if (guests.isEmpty() || readOnly()) return true
         for (g in guests) if (!g.isInkFree(covered)) return false
         return true
+    }
+
+    /** See [PageGuest.onPagesDrawn]. */
+    fun onPagesDrawn() {
+        for (g in guests) g.onPagesDrawn()
     }
 
     fun drawUnderInk(canvas: Canvas, ps: PageSlot) {

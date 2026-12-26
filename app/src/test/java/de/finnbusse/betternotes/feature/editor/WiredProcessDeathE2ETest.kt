@@ -20,6 +20,7 @@ import de.finnbusse.betternotes.feature.editor.canvas.RoomCommit
 import de.finnbusse.betternotes.feature.editor.canvas.RoomStage
 import de.finnbusse.betternotes.feature.editor.graph.AxisEnd
 import de.finnbusse.betternotes.feature.editor.graph.GraphLine
+import de.finnbusse.betternotes.feature.editor.graph.KnobValue
 import de.finnbusse.betternotes.feature.editor.graph.press
 import de.finnbusse.betternotes.feature.editor.graph.seen
 import de.finnbusse.betternotes.testing.HandwrittenPage
@@ -413,6 +414,60 @@ internal class WiredProcessDeathE2ETest : WiredEditorBase() {
         for (i in before.indices) assertEquals("where it was before all of this, $before and $at", before[i], at[i], if (i == 0) 0.001f else 3f)
     }
 
+    @Test
+    fun restoredWhileAFinishedGraphWasOpenThePageHasItAsItWas() {
+        val (c, _) = begin(HandwrittenPage.rows.filter { it < 20 })
+        c.view(0, HandwrittenPage.line(10))
+        insert(c, "a x² + 1")
+        val was = picture(page(c).handle)
+        val spot = c.knobs.spotsOf(c.slots[0]).single()
+        compose.runOnUiThread { c.graphDesk.finished.open(KnobValue(c.slots[0].id, 'a', spot.askX, spot.askY)) }
+        waitUntil(message = "the graph is open") { c.graphs.session != null }
+        rest()
+        compose.runOnUiThread { c.graphs.session!!.press("2") }
+        rest()
+        val typed = c.graphs.session!!.saved()
+        val again = processEnds(c)
+        waitUntil(message = "the graph is open again") { again.graphs.session != null }
+        rest()
+        assertEquals("the page has nothing of the change", was, picture(page(again).handle))
+        assertEquals("the graph has all of it", typed, again.graphs.session!!.saved())
+        assertFalse("and nothing was a step", again.history.canUndo)
+        tapKey("Fertig")
+        rest()
+        assertEquals(2f, NativeEngine.plotKnobs(page(again).handle).also { assertEquals("it is there once", 11, it.size) }[1], 0f)
+    }
+
+    @Test
+    fun restoredWhileAKnobWasHeldItStandsWhereItStood() {
+        val (c, _) = begin(HandwrittenPage.rows.filter { it < 20 })
+        c.view(0, HandwrittenPage.line(10))
+        insert(c, "a x² + 1")
+        val spot = c.knobs.spotsOf(c.slots[0]).single()
+        c.view(0, spot.y - 60f)
+        rest()
+        // the hand that has written may still lie there
+        pause()
+        val was = picture(page(c).handle)
+        val x = c.toScreenX(c.slots[0], spot.x)
+        val y = c.toScreenY(c.slots[0], spot.y)
+        draw(c.host!!, List(24) { x - it * 4 * c.density to y } + List(10) { x - 92 * c.density to y }, FINGER, lift = false)
+        assertTrue(c.knobs.isPulled)
+        val again = restore(c)
+        assertEquals("what was not let go of was not moved", was, picture(page(again).handle))
+        assertEquals(1f, NativeEngine.plotKnobs(page(again).handle)[1], 0f)
+        assertTrue(app.integrity.pending.value.isEmpty())
+    }
+
+    /** Opens the axes, types a function and makes it ink. */
+    private fun insert(c: CanvasEditorController, typed: String) {
+        openGraph(c)
+        compose.runOnUiThread { c.graphs.session!!.press(typed) }
+        rest()
+        tapKey("Fertig")
+        rest()
+    }
+
     /** The system ends the process in the background and brings the notebook back. */
     private fun processEnds(c: CanvasEditorController): CanvasEditorController {
         // the place is noted a moment after the view has come to rest
@@ -431,9 +486,10 @@ internal class WiredProcessDeathE2ETest : WiredEditorBase() {
         val again = processEnds(c)
         assertFalse("no glass", again.setSquare.isOn)
         assertNull("nor one that goes", again.setSquare.square)
-        assertNull("no graph", again.graphs.session)
         assertFalse("no line", again.makeRoom.grip.isShown)
-        assertTrue("nothing lies on the page", again.guests.isEmpty)
+        assertNull("no graph", again.graphs.session)
+        // a page with sliders has somebody who waits for a finger
+        assertTrue("nothing lies on the page", again.guests.isEmpty || again.knobs.spotsOf(again.slots[0]).isNotEmpty() && !again.knobs.isHeld)
         assertEquals("no keyboard", 0, compose.onAllNodesWithContentDescription("Fertig").fetchSemanticsNodes().size)
         assertEquals("the page that was seen", index, again.viewport.centerPage())
         val at = again.viewport.run { listOf(scale, tx, ty) }

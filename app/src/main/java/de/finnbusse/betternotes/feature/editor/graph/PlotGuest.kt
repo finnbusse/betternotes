@@ -132,6 +132,7 @@ internal class PlotGuest(
     private var phase = Phase.WAITING
     private var sheet: PlotSheet? = null
     private val glide = PlotGlide(isEverywhere)
+    private val haste = Haste()
     private val painter = PlotPainter()
     private val drawer = PlotDrawer(background, main, engine, ::take)
 
@@ -223,6 +224,18 @@ internal class PlotGuest(
     var nodes: List<Offset> by mutableStateOf(emptyList())
         private set
 
+    /** The curves, and the sliders that are there, for a screen reader; empty as long as none listens. */
+    var curves: List<CurveNode> by mutableStateOf(emptyList())
+        private set
+    var sliderNodes: List<SliderNode> by mutableStateOf(emptyList())
+        private set
+    var isListenedTo = false
+        set(value) {
+            if (field == value) return
+            field = value
+            settleNodes()
+        }
+
     override val letsPinch: Boolean get() = hold.let { it != null && it !is Hold.End && it !is Hold.Tangent }
 
     /** With "Remove animations" everything is there at once, and while the pen writes nothing takes its time. */
@@ -283,7 +296,7 @@ internal class PlotGuest(
         }
         if (next == sheet) return
         sheet = next
-        glide.show(next, glides && painter.axes != null)
+        glide.show(next, !haste.step(canvas.now) && glides && painter.axes != null)
         sliders.show(next, glide)
         points.removeAll { p -> next.curves.none { it.line === p.line } }
         for (c in next.curves) if (c.line is GraphLine.Tangent && points.none { it.line === c.line }) points += Point(c.line)
@@ -294,11 +307,6 @@ internal class PlotGuest(
         canvas.requestFrame()
     }
 
-    /** A tile shows something new: that it is without the ink of this graph, perhaps. Nobody has to ask for that with every frame. */
-    fun onTileReady() {
-        if (waits) canvas.requestFrame()
-    }
-
     /** Lets the engine draw what is to be seen now. [rests]: a finger that holds something has rested, and the numbers of the axes give way to the curves. */
     private fun ask(rests: Boolean = false) {
         val h = hold
@@ -307,6 +315,11 @@ internal class PlotGuest(
             if (h is Hold.End) numbersOf else null, keepsAxes = keeps, fades = h == null || rests, painter.movedX, painter.movedY,
             sliders.frames(), if (keeps && h is Hold.Knob) curvesWith(h.letter) else emptyList(), steps(),
         )?.let(drawer::draw)
+    }
+
+    override fun onPagesDrawn() {
+        // without tiles that have its ink: what has changed meanwhile can be drawn
+        if (waits && first != null && ink?.isOut == true) canvas.requestFrame()
     }
 
     /** The lines a slider moves. */
@@ -359,6 +372,7 @@ internal class PlotGuest(
         val before = session.crosses
         session.crossesAre(picture.crosses)
         if (session.crosses !== before) sync()
+        if (this.glide.isResting && hold == null) settleHandles()
     }
 
     override fun step(dt: Float): Boolean {
@@ -1087,17 +1101,21 @@ internal class PlotGuest(
 
     /** Sets a cross where the point is. False where there is nothing to set it on. */
     private fun addCross(line: GraphLine): Boolean {
+        val place = run.point.place
+        if (place != null) return addCross(line, place)
         val sheet = sheet ?: return false
         val curve = sheet.curves.firstOrNull { it.line === line } ?: return false
         val question = sheet.placesOf(curve, steps()) ?: return false
-        val place = run.point.place
-        if (place == null) {
-            // at the pair one could read
-            val ux = session.unitX ?: return false
-            val x = if (run.point.tick.isNaN()) sheetX(question, ux) else run.point.x
-            if (!asks.value(question.term, x).isFinite() || places[line]?.places?.holes.orEmpty().any { abs(it - x) <= question.same }) return false
-            return session.addCross(GraphCross(Any(), line, x, PlaceText.of(x), on = question.on)) != null
-        }
+        // at the pair one could read
+        val ux = session.unitX ?: return false
+        val x = if (run.point.tick.isNaN()) sheetX(question, ux) else run.point.x
+        if (!asks.value(question.term, x).isFinite() || places[line]?.places?.holes.orEmpty().any { abs(it - x) <= question.same }) return false
+        return session.addCross(GraphCross(Any(), line, x, PlaceText.of(x), on = question.on)) != null
+    }
+
+    private fun addCross(line: GraphLine, place: CurvePlace): Boolean {
+        val sheet = sheet ?: return false
+        val question = places[line]?.question ?: return false
         val others = sheet.crossedBy(line)
         val crossed = if (place.kind == PlaceKind.CROSSING) others.indices.firstOrNull { place.isOn(it) } ?: return false else -1
         val all = places[line]?.places ?: return false
@@ -1235,6 +1253,64 @@ internal class PlotGuest(
                 Rect(x - half, y - half, x + half, y + half)
             },
         )
+        settleNodes()
+    }
+
+    /** The same for what else can be read and changed on the page. */
+    private fun settleNodes() {
+        val sheet = sheet?.takeIf { isListenedTo && phase == Phase.HERE && painter.axes != null }
+        val view = if (sheet == null) null else viewOf()
+        if (sheet == null || view == null) {
+            if (curves.isNotEmpty()) curves = emptyList()
+            if (sliderNodes.isNotEmpty()) sliderNodes = emptyList()
+            return
+        }
+        curves = sheet.curves.mapNotNull { nodeOf(it, sheet, view) }
+        sliderNodes = session.sliders.mapNotNull { s -> sliders.knob(s.letter)?.let { SliderNode(s, it) } }
+    }
+
+    private fun nodeOf(curve: PlotCurve, sheet: PlotSheet, view: CurveView): CurveNode? {
+        val own = curve.own ?: return null
+        val on = places[curve.line]?.places?.places.orEmpty().filter { view.has(it.y) }
+        val number = (curves.firstOrNull { it.line === curve.line }?.number ?: 0).coerceIn(0, max(0, on.lastIndex))
+        val place = on.getOrNull(number)
+        if (place != null) toScreen(place.x, place.y, at)
+        else if (!asks.nearest(own, view.array, (view.left + view.right) / 2, (view.low + view.high) / 2, Double.NaN, 0.0, said) || !toScreen(said[0], said[1], at)) return null
+        return CurveNode(curve.line, on, sheet.crossedBy(curve.line).map { it.line }, number, Offset(at[0], at[1]), place != null && crossOn(curve.line, place) != null)
+    }
+
+    private fun crossOn(line: GraphLine, place: CurvePlace): GraphCross? =
+        session.crosses.firstOrNull { it.line === line && it.isThere && abs(it.x - place.x) <= (places[line]?.question?.same ?: 0.0) }
+
+    /** Another place of [node] is read: number [number] from the left. */
+    fun readPlace(node: CurveNode, number: Int): Boolean {
+        val next = number.coerceIn(0, max(0, node.places.lastIndex))
+        if (next == node.number || curves.none { it === node }) return false
+        curves = curves.map { if (it === node) CurveNode(it.line, it.places, it.others, next, it.at, it.hasCross) else it }
+        settleNodes()
+        return true
+    }
+
+    /** Sets a cross on the place of [node] that is read, or takes away the one that is there. */
+    fun turnCross(node: CurveNode): Boolean {
+        val place = node.place?.takeIf { phase == Phase.HERE && hold == null } ?: return false
+        val old = crossOn(node.line, place)
+        if (old != null) session.removeCross(old.id) else if (!addCross(node.line, place)) return false
+        sync()
+        settleNodes()
+        return true
+    }
+
+    /** A curve with [letter] has values: it can be seen, or lies above or below the axes. */
+    fun hasCurve(letter: Char): Boolean =
+        session.lines.any { l -> l is GraphLine.Function && l.state != LineState.NoValues && l.drawn?.letters.orEmpty().contains(letter) }
+
+    /** The value of the slider of [letter] goes on by [steps] of its steps. */
+    fun count(letter: Char, steps: Int): Boolean {
+        if (phase != Phase.HERE || hold != null || !session.countSlider(letter, steps)) return false
+        sync()
+        settleNodes()
+        return true
     }
 
     /** What TalkBack says of the handle at [end]: the number its axis ends at. */

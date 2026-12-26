@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Was von den Kurven auf der Seite vorgelesen wird. -->
+<resources>
+    <plurals name="graph_spoken_curve">
+        <item quantity="one">Kurve %1$s, %2$d Stelle</item>
+        <item quantity="other">Kurve %1$s, %2$d Stellen</item>
+    </plurals>
+    <!-- die Ableitung von f: „f Strich“ -->
+    <string name="graph_spoken_prime">%1$s Strich</string>
+    <!-- was sie ist, x, y -->
+    <string name="graph_spoken_place">%1$s, %2$s, %3$s</string>
+    <string name="graph_spoken_about">ungefähr %1$s</string>
+    <string name="graph_place_high">Hochpunkt</string>
+    <string name="graph_place_low">Tiefpunkt</string>
+    <string name="graph_place_bend">Wendepunkt</string>
+    <string name="graph_place_saddle">Sattelpunkt</string>
+    <string name="graph_place_crossing">Schnittpunkt mit %1$s</string>
+    <string name="graph_place_zero">Nullstelle</string>
+    <string name="graph_place_y_axis">Schnittpunkt mit der y-Achse</string>
+    <string name="graph_cross_set">Kreuz setzen</string>
+    <string name="graph_cross_remove">Kreuz entfernen</string>
+    <!-- ein Graph, der Tinte ist, mit seinen Funktionen -->
+    <string name="graph_spoken_graph">Graph von %1$s</string>
+    <string name="graph_spoken_of_x">%1$s(x) = %2$s</string>
+</resources>

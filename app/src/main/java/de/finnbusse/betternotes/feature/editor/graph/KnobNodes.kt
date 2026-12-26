@@ -1,35 +1,33 @@
 package de.finnbusse.betternotes.feature.editor.graph
 
-import android.view.accessibility.AccessibilityManager
+import android.graphics.RectF
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
-import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
-import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Constraints
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.feature.editor.canvas.CanvasEditorController
 import de.finnbusse.betternotes.feature.editor.canvas.PageSlot
@@ -52,7 +50,15 @@ internal class KnobNode(
     val step: Int, val first: Int, val last: Int, val hasCurve: Boolean,
 )
 
-/** The sliders in view for screen readers. As long as none is there nobody asks for them, and nothing is done. */
+/**
+ * A finished graph as it is read to somebody.
+ *
+ * @property axes where its axes lie on the page of [ps], in pt
+ */
+@Immutable
+internal class GraphNode(val ps: PageSlot, val graph: OpenGraph, val axes: PlotArea)
+
+/** The graphs in view and their sliders for screen readers. As long as nobody listens nobody asks for them, and nothing is done. */
 internal class KnobNodes(private val c: CanvasEditorController, private val knobs: KnobGuest) {
     /** From the top of the page to its bottom, as they are read. */
     var all: List<KnobNode> by mutableStateOf(emptyList())
@@ -60,6 +66,12 @@ internal class KnobNodes(private val c: CanvasEditorController, private val knob
 
     /** The middle of each on the canvas (px). */
     var places: List<Offset> by mutableStateOf(emptyList())
+        private set
+
+    /** The graphs, and where the axes of each lie on the canvas (px). */
+    var graphs: List<GraphNode> by mutableStateOf(emptyList())
+        private set
+    var areas: List<Rect> by mutableStateOf(emptyList())
         private set
 
     /** Somebody listens. */
@@ -77,20 +89,29 @@ internal class KnobNodes(private val c: CanvasEditorController, private val knob
     fun look() {
         if (!isWanted) {
             if (all.isNotEmpty()) all = emptyList()
+            if (graphs.isNotEmpty()) graphs = emptyList()
             return
         }
         looking?.cancel()
         looking = c.scope.launch {
             val found = ArrayList<KnobNode>()
+            val plots = ArrayList<GraphNode>()
             for (ps in c.slots.toList()) {
                 val page = ps.engine
                 if (page == null || page.readOnly || !c.isPageVisible(ps)) continue
                 val spots = knobs.spotsOf(ps).filter { it.isPullable }.sortedBy { it.y }
-                if (spots.isEmpty()) continue
-                c.app.pageStore.withPage(c.docId, ps.id) { withContext(Dispatchers.Default) { spots.mapNotNull { node(ps, it) } } }?.let { found += it }
+                val part = seenOf(ps)
+                c.app.pageStore.withPage(c.docId, ps.id) {
+                    withContext(Dispatchers.Default) {
+                        found += spots.mapNotNull { node(ps, it) }
+                        plots += c.graphDesk.finished.on(ps, part).mapNotNull { node(ps, it) }
+                    }
+                }
             }
             places = found.map(::placeOf)
             all = found
+            areas = plots.map(::areaOf)
+            graphs = plots
         }
     }
 
@@ -107,6 +128,23 @@ internal class KnobNodes(private val c: CanvasEditorController, private val knob
             hasCurve = !read.first.curves.isEmpty,
         )
     }
+
+    /** Any thread. */
+    private fun node(ps: PageSlot, graph: OpenGraph): GraphNode? {
+        val axes = PlotSheet.of(graph.session, exact = graph.exact)?.area ?: return null
+        return GraphNode(ps, graph, axes)
+    }
+
+    /** What of [ps] is in the window, in pt of the page. */
+    private fun seenOf(ps: PageSlot): RectF {
+        val part = RectF(c.toPageX(ps, 0f), c.toPageY(ps, 0f), c.toPageX(ps, c.viewport.width.toFloat()), c.toPageY(ps, c.viewport.height.toFloat()))
+        if (!ps.infinite && !part.intersect(0f, 0f, ps.entity.width, ps.entity.height)) part.setEmpty()
+        return part
+    }
+
+    private fun areaOf(node: GraphNode) = node.axes.run { Rect(c.toScreenX(node.ps, left), c.toScreenY(node.ps, top), c.toScreenX(node.ps, right), c.toScreenY(node.ps, bottom)) }
+
+    fun change(node: GraphNode): Boolean = c.graphDesk.finished.change(node.graph)
 
     private fun placeOf(node: KnobNode) = Offset(c.toScreenX(node.ps, node.spot.x), c.toScreenY(node.ps, node.spot.y))
 
@@ -143,48 +181,48 @@ internal fun KnobBack(knobs: KnobGuest) {
 }
 
 /**
- * The sliders on the pages for screen readers: each says its value and is adjusted step by step. Nothing is
- * drawn here and nothing is touched: fingers take the knobs from the canvas. It lies on the canvas, as
- * large as that.
+ * The graphs on the pages for screen readers, and their sliders: a graph says its functions and can be
+ * changed, a slider says its value and is adjusted step by step. Nothing is drawn here and nothing is
+ * touched: fingers take all of it from the canvas. It lies on the canvas, as large as that.
  */
 @Composable
 internal fun KnobHandles(nodes: KnobNodes, modifier: Modifier = Modifier) {
-    val context = LocalContext.current
-    DisposableEffect(nodes, context) {
-        val manager = context.getSystemService(AccessibilityManager::class.java)
-        val listener = AccessibilityManager.AccessibilityStateChangeListener { nodes.isWanted = it }
-        nodes.isWanted = manager.isEnabled
-        manager.addAccessibilityStateChangeListener(listener)
-        onDispose {
-            manager.removeAccessibilityStateChangeListener(listener)
-            nodes.isWanted = false
-        }
-    }
-    if (nodes.all.isEmpty()) return
+    WhileSomebodyListens(nodes) { nodes.isWanted = it }
+    if (nodes.all.isEmpty() && nodes.graphs.isEmpty()) return
     val nothing = stringResource(R.string.graph_no_values)
     val enter = stringResource(R.string.graph_value_enter)
+    val change = stringResource(R.string.graph_change)
+    val resources = LocalContext.current.resources
     Box(modifier.fillMaxSize(), contentAlignment = AbsoluteAlignment.TopLeft) {
+        // below its slider, which lies in it sometimes
+        nodes.graphs.forEachIndexed { i, node ->
+            key(node.ps.id, node.axes) {
+                val spoken = remember(node, resources) { node.graph.session.spokenGraph(resources) }
+                Box(
+                    Modifier
+                        .layout { measurable, _ ->
+                            val at = nodes.areas.getOrNull(i) ?: Rect.Zero
+                            val placeable = measurable.measure(Constraints.fixed(at.width.roundToInt().coerceAtLeast(0), at.height.roundToInt().coerceAtLeast(0)))
+                            layout(placeable.width, placeable.height) { placeable.place(at.left.roundToInt(), at.top.roundToInt()) }
+                        }
+                        .semantics {
+                            contentDescription = spoken
+                            onClick(change) { nodes.change(node) }
+                        },
+                )
+            }
+        }
         nodes.all.forEachIndexed { i, node ->
             key(node.ps.id, node.spot.letter, node.spot.y) {
                 val slider = stringResource(R.string.graph_spoken_slider, node.spot.letter.toString(), node.value, node.low, node.high)
                 Box(
                     Modifier
-                        .layout { measurable, constraints ->
-                            val placeable = measurable.measure(constraints)
-                            layout(placeable.width, placeable.height) {
-                                // read here: a page that was moved places them anew and does nothing else
-                                val at = nodes.places.getOrNull(i) ?: return@layout
-                                placeable.place(at.x.roundToInt() - placeable.width / 2, at.y.roundToInt() - placeable.height / 2)
-                            }
-                        }
-                        .size(48.dp)
+                        .lying { nodes.places.getOrNull(i) }
                         .semantics {
                             contentDescription = if (node.hasCurve) slider else "$slider. $nothing"
                             // the value is said above, and no percentage beside it
                             stateDescription = ""
-                            progressBarRangeInfo =
-                                ProgressBarRangeInfo(node.step.toFloat(), node.first.toFloat()..node.last.toFloat(), (node.last - node.first - 1).coerceAtLeast(0))
-                            setProgress { target -> nodes.count(node, target.roundToInt() - node.step) }
+                            adjusted(node.step, node.first..node.last) { nodes.count(node, it - node.step) }
                             if (nodes.canType) customActions = listOf(CustomAccessibilityAction(enter) { nodes.type(node) })
                         },
                 )

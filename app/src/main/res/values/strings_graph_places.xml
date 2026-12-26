@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What a screen reader says of the curves on the page. -->
+<resources>
+    <plurals name="graph_spoken_curve">
+        <item quantity="one">Curve %1$s, %2$d place</item>
+        <item quantity="other">Curve %1$s, %2$d places</item>
+    </plurals>
+    <!-- the derivative of f: "f prime" -->
+    <string name="graph_spoken_prime">%1$s prime</string>
+    <!-- what it is, x, y -->
+    <string name="graph_spoken_place">%1$s, %2$s, %3$s</string>
+    <string name="graph_spoken_about">about %1$s</string>
+    <string name="graph_place_high">High point</string>
+    <string name="graph_place_low">Low point</string>
+    <string name="graph_place_bend">Inflection point</string>
+    <string name="graph_place_saddle">Saddle point</string>
+    <string name="graph_place_crossing">Crossing with %1$s</string>
+    <string name="graph_place_zero">Zero</string>
+    <string name="graph_place_y_axis">Crossing with the y-axis</string>
+    <string name="graph_cross_set">Set cross</string>
+    <string name="graph_cross_remove">Remove cross</string>
+    <!-- a graph that is ink, with its functions -->
+    <string name="graph_spoken_graph">Graph of %1$s</string>
+    <string name="graph_spoken_of_x">%1$s(x) = %2$s</string>
+</resources>

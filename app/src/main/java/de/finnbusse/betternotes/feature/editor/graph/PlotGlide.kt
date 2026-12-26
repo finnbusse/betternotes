@@ -218,6 +218,26 @@ internal class PlaceGlide(place: String, x0: Double) {
     }
 }
 
+/**
+ * Whether a number is pulled so fast that nobody could follow a curve on its way from one value to the
+ * next: then it is drawn at the last one, once per frame.
+ */
+internal class Haste {
+    private val steps = LongArray(STEPS)
+    private var count = 0
+
+    /** Something else is to be seen from [ms] on. */
+    fun step(ms: Long): Boolean {
+        steps[count++ % STEPS] = ms
+        return count >= STEPS && ms - steps[count % STEPS] <= WITHIN_MS
+    }
+
+    private companion object {
+        const val STEPS = 5
+        const val WITHIN_MS = 100L
+    }
+}
+
 /** A line of the graph on the page, from its coming to its going. */
 internal class MovingCurve(curve: PlotCurve, val function: TermGlide) {
     /** What it is to look like. */

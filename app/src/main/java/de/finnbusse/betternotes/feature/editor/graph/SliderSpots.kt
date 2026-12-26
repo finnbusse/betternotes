@@ -6,7 +6,9 @@ import de.finnbusse.betternotes.feature.editor.canvas.PrintedGrid
 import de.finnbusse.betternotes.feature.editor.graph.GraphSession.Companion.CENTIMETRE
 import kotlin.math.abs
 import kotlin.math.ceil
+import kotlin.math.hypot
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 /** How much ink there is in a part of the page (pt); 0 for none. What is printed on a page of a PDF counts too. */
@@ -73,7 +75,7 @@ internal object SliderSpots {
         for (places in if (isNarrow) listOf(below, beside) else listOf(beside, below)) {
             places.firstOrNull { isFree(box(line, it.x, it.y), others, page) }?.let { return it }
         }
-        return leastInk(line, area, others, page) ?: below.first()
+        return leastInk(line, area, others, page, AROUND) ?: leastInk(line, area, others, page, 0f) ?: below.first()
     }
 
     /** Nothing lies in [box] or near to it, and it ends before the edge of the page. */
@@ -125,25 +127,32 @@ internal object SliderSpots {
         return List(max(1, ((height - y) / g.dy).toInt())) { Offset(x, y + it * g.dy) }
     }
 
-    /** The place on the page with the least under it; of those with the same, the one nearest to the graph. */
-    private fun leastInk(line: SliderLine, area: PlotArea, others: List<Rect>, page: SliderPage): Offset? {
+    /**
+     * The place on the page with the least under it, [apart] from the other sliders of the graph; of those with the
+     * same, the one nearest to the graph and to one of these sliders, level with that or right below it, and of those
+     * the one that begins where the x axis does.
+     */
+    private fun leastInk(line: SliderLine, area: PlotArea, others: List<Rect>, page: SliderPage, apart: Float): Offset? {
         if (page.width <= 0f) return null
         val g = page.grid
-        val taken = others + Rect(area.left, area.top, area.right, area.bottom)
+        val graph = Rect(area.left, area.top, area.right, area.bottom)
         var best: Offset? = null
         var least = Float.MAX_VALUE
         var nearest = Float.MAX_VALUE
+        var beside = Float.MAX_VALUE
         var y = g.y0
         while (y < page.height) {
             var x = g.x0
             while (x < page.width) {
                 val box = box(line, x, y)
-                if (page.holds(box) && taken.none { it.overlaps(box) }) {
+                if (page.holds(box) && !graph.overlaps(box) && box.inflate(apart).let { around -> others.none { it.overlaps(around) } }) {
                     val ink = page.ink.under(box)
-                    val away = away(box, area)
-                    if (ink < least || ink == least && away < nearest) {
+                    val away = away(box, graph) + (others.minOfOrNull { away(box, it) + 2 * min(abs(box.left - it.left), abs(box.top - it.top)) } ?: 0f)
+                    val left = abs(x + line.from * CENTIMETRE - area.left - PlotArea.TAIL_PT)
+                    if (ink < least || ink == least && (away < nearest || away == nearest && left < beside)) {
                         least = ink
                         nearest = away
+                        beside = left
                         best = Offset(x, y)
                     }
                 }
@@ -154,12 +163,8 @@ internal object SliderSpots {
         return best
     }
 
-    /** How far apart two boxes are, squared. */
-    private fun away(box: Rect, area: PlotArea): Float {
-        val dx = max(0f, max(area.left - box.right, box.left - area.right))
-        val dy = max(0f, max(area.top - box.bottom, box.top - area.bottom))
-        return dx * dx + dy * dy
-    }
+    /** How far apart two boxes are. */
+    private fun away(a: Rect, b: Rect): Float = hypot(max(0f, max(b.left - a.right, a.left - b.right)), max(0f, max(b.top - a.bottom, a.top - b.bottom)))
 
     private fun nearest(at: Float, first: Float, step: Float) = first + ((at - first) / step).roundToInt() * step
 

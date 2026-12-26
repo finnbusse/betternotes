@@ -983,15 +983,32 @@ before and after it. A process that ends meanwhile loses the pull and nothing el
 
 Until "Fertig" nothing of a graph is on its page: a save, an export, a backup and the log do not know of it. What
 was typed is not lost for that. The state of the app that the system keeps has the graph as text
-(`GraphShelf`, `KeptGraph`): lines, cursor, values and places of the sliders, axes, colours, page. A finished graph that is
-open again is kept the same way: its ink stays on the page as it was, is only left out of the picture, and the text says
-what has become of it since ("Änderung verworfen" when that goes). When the system has ended the
+(`GraphShelf`, `KeptGraph`): lines, cursor, values and places of the sliders, axes, colours, page. When the system has ended the
 app, the notebook opens with the keyboard as it was, without a word. When somebody goes to
 another tab, closes its half, reads, or cancels, the graph goes, and if there was more on it than one types again without
-thinking, a snackbar offers it where one is then ("Graph verworfen", "Rückgängig"); that opens its
-notebook again if need be. An app that is ended by force or crashes loses it, like an open
+thinking, a snackbar offers it where one is then ("Graph verworfen", for a finished one that was open again "Änderung
+verworfen", and "Rückgängig"); that opens its notebook again if need be. An app that is ended by force or crashes loses it, like an open
 selection. "Fertig" is one change and one step of undo, in the log like any other. When the page does not take it, the
-keyboard stays with all that is in it. *Tests:* `WiredProcessDeathE2ETest`, `WiredTabsE2ETest`, `WiredAgainE2ETest`, `GraphAgainTest`, `GraphStepsTest`.
+keyboard stays with all that is in it. *Tests:* `WiredProcessDeathE2ETest`, `WiredTabsE2ETest`, `GraphStepsTest`.
+
+### A graph that is open again
+
+A finished graph that is opened stays ink on its page until "Fertig": whatever saves, exports or copies the page
+meanwhile has the graph as it was, in the log, on the server and in the PDF. "Fertig" replaces it in one change,
+which one undo takes back completely, with everything that had been rubbed out of it. "Abbrechen", and "Fertig" without
+a change, write nothing at all: not a byte of the page file is different and redo stays. What the open graph is goes the
+way of one that is being typed, so a process that ends meanwhile brings it back open, on the page as it was; when its ink is no longer
+there (another device, a restore) the graph is not opened, and nothing is lost but what was not yet put back. When the engine
+does not take the change, the graph stays open and says so. *Tests:* `GraphAgainTest`, `WiredAgainE2ETest`, `GraphInkTest`, `PdfSliderTest`,
+`WiredProcessDeathE2ETest` (the process ends while a graph is open, and while a knob is held).
+
+**Older versions** know nothing of graphs and sliders and need not: they are strokes. A page with them looks the same in
+version 1.2.3, can be written on and moved there, and is a graph with sliders again afterwards (`GraphOlderAppTest`, with files
+the engine of 1.2.3 has written; `docs/golden/graph` says how to make them again).
+
+**Two tablets** bring pages together as whole files: a slider is never there without its graph, and of two values that were
+set while neither knew of the other both are kept, one in the notebook and one as its earlier version on the server
+(`GraphOnTwoDevicesTest`).
 
 ### Text that is being typed
 
