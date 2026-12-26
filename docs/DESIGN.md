@@ -268,7 +268,8 @@ Pressed states morph their shape (comes with the `shapes` parameters of the Mate
 - Selection shows a contextual pill right above/below the selection bounds. A bar that does not fit
   fades out where it goes on, on both sides.
 - **The open tab is always in sight**, whatever makes the strip narrower, and a tab that is in sight does
-  not move when it is tapped. In a narrow window the only name has all the room there is.
+  not move when it is tapped. In a narrow window the only name has all the room there is, and
+  where it could not be read beside its cross, the notebook is closed by the menu.
 - When the pen touches down, secondary chrome dims; it returns on pen-up without jumping.
 - **Tools never move under the pen.** Where the toolbar lies and how big it is depends on the window
   only, never on the tool in use: the tool that is tapped stays under the finger, and the settings of
@@ -282,7 +283,7 @@ Pressed states morph their shape (comes with the `shapes` parameters of the Mate
   reaches up to it, it steps aside. The search, running work, the page number and the pill at a
   selection make room for the bar.
 - Beside a toolbar at the side a popover is as wide as the room that is left: it never lies on the tools.
-- What stands at the lower edge (page number, notices) stays 12dp from the edges of a narrow window
+- What stands at the lower edge (page number, notices) stays 8dp from the edges of a narrow window
   and makes room for the hits of a search above the keyboard.
 - The page panel opens as a strip and grows to a grid on demand. The strip has the title above its
   tools; the grid has room for both in one row, so its pages begin a row higher. While it grows, the
