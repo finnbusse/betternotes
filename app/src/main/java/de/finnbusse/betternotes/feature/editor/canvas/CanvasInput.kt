@@ -236,7 +236,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         if (sel.slot == null) return false
         val tool = if (stylus) c.toolFor(PointerKind.STYLUS, stylusButton) else c.tools.active
         if (stylus && tool == Tool.ERASER) return false
-        val h = sel.hit(x, y)
+        val h = sel.hit(x, y, stylus)
         if (h == SelectionGeometry.NONE) return false
         c.holdStill()
         claimMoved = false

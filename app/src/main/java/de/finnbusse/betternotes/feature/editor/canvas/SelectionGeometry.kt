@@ -24,6 +24,9 @@ object SelectionGeometry {
     const val LEFT = 7
     const val ROTATE = 8
     const val BODY = 9
+
+    /** The first corner of a shape ([ShapeCorners]); its others follow. */
+    const val SHAPE_CORNER = 10
     const val NONE = -1
 
     fun isCorner(h: Int) = h in TOP_LEFT..BOTTOM_LEFT

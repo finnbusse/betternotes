@@ -225,6 +225,10 @@ class NativeEngine13Test {
         val points = checkNotNull(NativeEngine.shapePoints(page, line))
         assertArrayEquals("the two ends", floatArrayOf(100f, 100f), points.copyOf(2), 0f)
         assertEquals(4, points.size)
+        assertEquals(NativeEngine.BRUSH_SHAPE, NativeEngine.shapeBrush(page, line))
+        assertEquals(0xFF102030.toInt(), NativeEngine.shapeColor(page, line))
+        assertEquals("nothing with this id", -1, NativeEngine.shapeBrush(page, 4711))
+        assertEquals(0, NativeEngine.shapeColor(page, 4711))
 
         // Its second end is dragged to a place where it is nearly horizontal.
         points[2] = 220f

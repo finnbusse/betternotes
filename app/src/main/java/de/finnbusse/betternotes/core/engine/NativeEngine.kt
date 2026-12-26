@@ -1162,6 +1162,16 @@ object NativeEngine {
      */
     @JvmStatic external fun shapePoints(page: Long, id: Long): FloatArray?
 
+    /** The brush (`BRUSH_*`) the shape [id] is drawn with, -1 for boxes and unknown ids. */
+    @JvmStatic external fun shapeBrush(page: Long, id: Long): Int
+
+    /**
+     * The stored ARGB colour of the shape [id], 0 for boxes and unknown ids. For [BRUSH_PENCIL] its
+     * alpha is the tone, as [strokeColor] gives it while a stroke is drawn: with it [shapeOutline]
+     * looks as the shape does in the tiles.
+     */
+    @JvmStatic external fun shapeColor(page: Long, id: Long): Int
+
     /**
      * Where a corner catches while it is dragged: lines and arrows at multiples of 15 degrees,
      * triangles and polygons at a right angle and at equal sides (each within 3 degrees), and

@@ -277,7 +277,7 @@ class WetStroke(val slot: PageSlot, argb: Int, val highlighter: Boolean, val pen
         if (delta[0] == 1f) {
             chunks.clear()
             chunkBounds.setEmpty()
-            current = Path().apply { fillType = Path.FillType.WINDING }
+            if (currentCount > 0) current = Path().apply { fillType = Path.FillType.WINDING }
             currentCount = 0
         }
         val frozen = delta[1].toInt()

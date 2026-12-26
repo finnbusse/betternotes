@@ -5,4 +5,15 @@
     <string name="selection_copied">Kopie in %1$s</string>
     <!-- Sagt TalkBack, nachdem eine Auswahl über einer anderen Seite losgelassen wurde. %1$d: die Nummer der Seite. -->
     <string name="selection_moved">Jetzt auf Seite %1$d</string>
+
+    <!-- Sagt TalkBack, wenn das Ende einer Linie gezogen wurde. %1$s: wie lang sie ist ("6,3 cm"), %2$d: ihr Winkel zu den Zeilen der Seite. -->
+    <plurals name="shape_end_spoken">
+        <item quantity="one">%1$s, %2$d Grad</item>
+        <item quantity="other">%1$s, %2$d Grad</item>
+    </plurals>
+    <!-- Dasselbe an der Ecke eines Dreiecks. %1$s und %2$s: die beiden Seiten dort ("6,3 cm"), %3$d: der Winkel dazwischen. -->
+    <plurals name="shape_corner_spoken">
+        <item quantity="one">%1$s und %2$s, %3$d Grad</item>
+        <item quantity="other">%1$s und %2$s, %3$d Grad</item>
+    </plurals>
 </resources>

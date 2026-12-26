@@ -27,8 +27,8 @@ internal abstract class SelectionPages : BackdropCanvas() {
     protected var y = 0f
     protected var grip = 0f
 
-    protected fun open(pages: Int = 2, mode: ScrollMode = ScrollMode.VERTICAL, type: DocumentType = DocumentType.NOTEBOOK, papers: List<Int> = List(pages) { PaperColors.WHITE }, wait: Boolean = true, before: () -> Unit = {}) {
-        fun spec(paper: Int) = PageSpec(595f, 842f, PaperTemplate.BLANK, paper)
+    protected fun open(pages: Int = 2, mode: ScrollMode = ScrollMode.VERTICAL, type: DocumentType = DocumentType.NOTEBOOK, papers: List<Int> = List(pages) { PaperColors.WHITE }, wait: Boolean = true, template: PaperTemplate = PaperTemplate.BLANK, before: () -> Unit = {}) {
+        fun spec(paper: Int) = PageSpec(595f, 842f, template, paper)
         docId = runBlocking { app.library.createDocument(type, "Test", spec = spec(papers[0]), scrollMode = mode) }.id
         runBlocking { for (i in 1 until pages) app.pages.addPage(docId, position = i, spec = spec(papers[i])) }
         before()

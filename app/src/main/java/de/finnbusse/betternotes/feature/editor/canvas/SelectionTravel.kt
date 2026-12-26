@@ -251,11 +251,14 @@ internal class SelectionPicture(
     /** Its frame, see [SelectionState.frame]. */
     val frame: FloatArray,
     val frameM: FloatArray,
+    /** The corners of a shape, which has dots there instead of the frame; empty for all others. */
+    private val dots: FloatArray,
     /** The first state of the page that has it selected, if its tiles have been drawn without it since then. */
     val since: Long?,
 ) {
     private val ink = Paint(Paint.FILTER_BITMAP_FLAG)
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val path = Path()
     private val matrix = Matrix()
     private val m9 = FloatArray(9)
@@ -286,13 +289,20 @@ internal class SelectionPicture(
             c.boxPainter.draw(canvas, c.docId, box, size, if (box.element.dim) SelectionState.DIM_ALPHA else 1f, blocking = false, placeholderColor = c.colors.placeholder, ground = ground)
         }
         canvas.restore()
+        val paper = on.ground.overall
+        for (i in 0 until dots.size / 2) {
+            val px = x + Affine.mapX(m, dots[2 * i], dots[2 * i + 1]) * s
+            val py = y + Affine.mapY(m, dots[2 * i], dots[2 * i + 1]) * s
+            SelectionState.drawDot(canvas, px, py, fill, line, to.colors, paper, c.density)
+        }
+        if (dots.isNotEmpty()) return
         Affine.concat(m, frameM, placed)
         Affine.mapCorners(placed, frame[0], frame[1], frame[2], frame[3], corners)
         for (i in 0 until 4) {
             corners[2 * i] = x + corners[2 * i] * s
             corners[2 * i + 1] = y + corners[2 * i + 1] * s
         }
-        SelectionState.drawFrame(canvas, corners, path, line, to.colors.inkOn(on.ground.overall), c.density)
+        SelectionState.drawFrame(canvas, corners, path, line, to.colors.inkOn(paper), c.density)
     }
 
     private fun concat(canvas: Canvas, m: FloatArray) {
@@ -367,7 +377,7 @@ internal class SelectionTravel(private val c: CanvasEditorController) {
     /** What is on its way from a page of this canvas, or to one. */
     private val arrivals = ArrayList<SelectionArrival>()
 
-    /** What TalkBack is to say about it. Snapshot state. */
+    /** What TalkBack is to say about the selection: where it came to, or what a corner of it was pulled to. Snapshot state. */
     var spoken by mutableStateOf("")
         private set
 
@@ -708,6 +718,11 @@ internal class SelectionTravel(private val c: CanvasEditorController) {
     fun say(text: String) {
         // the same words again are said again
         spoken = if (text == spoken) "$text " else text
+    }
+
+    /** What was said is not true any more. */
+    fun hush() {
+        spoken = ""
     }
 
     // ------------------------------------------------------------------ drawing
