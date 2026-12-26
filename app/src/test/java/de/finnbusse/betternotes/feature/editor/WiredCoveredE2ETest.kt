@@ -14,8 +14,11 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.core.model.Tool
 import de.finnbusse.betternotes.feature.editor.canvas.CanvasEditorController
 import de.finnbusse.betternotes.feature.editor.graph.GraphLine
+import de.finnbusse.betternotes.feature.editor.graph.PlotArea
 import de.finnbusse.betternotes.feature.editor.graph.seen
+import de.finnbusse.betternotes.testing.HandwrittenPage.line
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -145,5 +148,31 @@ internal class WiredCoveredE2ETest : WiredEditorBase() {
         key(KeyEvent.KEYCODE_2, '2')
         rest()
         assertEquals("0,5x2", formula(c))
+    }
+
+    /** The line of making room was opened last: it goes, and the notebook stays. Only then Back leaves that. */
+    @Test
+    fun theLineOfMakingRoomGoesBeforeTheNotebook() {
+        setUp()
+        writtenNotebook(2)
+        val c = host()
+        fun leaves() = !compose.activity.onBackPressedDispatcher.hasEnabledCallbacks()
+        for ((name, press) in listOf("Back" to { back() }, "Escape" to { key(KeyEvent.KEYCODE_ESCAPE); rest() })) {
+            assertTrue(leaves())
+            openRoom(c, line(4) + 7.8f)
+            assertFalse("$name: the line is there", leaves())
+            press()
+            assertFalse("$name: the line has gone", c.makeRoom.grip.isShown)
+            assertTrue("$name: and nothing else waits for it", leaves())
+        }
+        // below a graph there may be a line as well
+        openGraph(c, "0,5x")
+        val s = c.graphs.session!!
+        openRoom(c, PlotArea.of(s.originX, s.originY, s.tickX, s.tickY, s.range).bottom + 20f)
+        back()
+        assertFalse(c.makeRoom.grip.isShown)
+        assertEquals("the graph stays", "0,5x", formula(c))
+        back()
+        assertNull(c.graphs.session)
     }
 }

@@ -306,7 +306,8 @@ Pressed states morph their shape (comes with the `shapes` parameters of the Mate
   selection make room for the bar.
 - Beside a toolbar at the side a popover is as wide as the room that is left: it never lies on the tools.
 - What stands at the lower edge (page number, notices) stays 8dp from the edges of a narrow window
-  and makes room for the hits of a search above the keyboard.
+  and makes room for the hits of a search above the keyboard. The page number leaves its corner to the
+  line of making room while that lies there: its grip can be anywhere at the edge of the page.
 - The page panel opens as a strip and grows to a grid on demand. The strip has the title above its
   tools; the grid has room for both in one row, so its pages begin a row higher. While it grows, the
   title and the switch stand still and the tools come out from behind the title. Where the window is too

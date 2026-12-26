@@ -89,6 +89,14 @@ internal class MakeRoom(
     }
 
     private var state = State.AWAY
+        set(value) {
+            field = value
+            isOpen = value == State.OPEN
+        }
+
+    /** The line lies on the page and waits for a pull: it is what goes first with Back, and [close] takes it away. Snapshot state. */
+    var isOpen by mutableStateOf(false)
+        private set
     private val dp = c.density
     private val words = RoomWords(c.context.resources)
     private val rows = RoomRows(c.docId, c.app.pages, c.app.trash, c.app.integrity)

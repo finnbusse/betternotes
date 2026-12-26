@@ -469,7 +469,7 @@ engine but drawn by Kotlin; payload formats are in `core/model/ElementPayloads.k
   and `untilItGoes` wait for it, so the page begins to glide with the keyboard. New axes wait until the menu has
   faded they were chosen in. *Tests:* `WiredComingE2ETest`, frame by frame.
 - **Keys and Back.** Whatever was opened above the keyboard goes before it: a menu, the question for a second notebook, pages that
-  are chosen in the panel, a selection, a text. A real keyboard types into the formula (`FormulaKeyboardState.onKey`) unless a field
+  are chosen in the panel, a selection, the line of making room, a text. A real keyboard types into the formula (`FormulaKeyboardState.onKey`) unless a field
   of text has it: the search, a title, a text on the page. *Tests:* `WiredCoveredE2ETest`, `EditorKeysE2ETest`.
 - **The page beside it.** `GraphRoom` says what is free of the canvas (`PlotStage`), `PlotView` (pure) at which
   scale and place the graph, its sliders and a whole line above it are seen best, and `GraphDesk` takes

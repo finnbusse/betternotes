@@ -6,6 +6,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -286,6 +287,21 @@ internal class WiredPlacesE2ETest : WiredEditorBase() {
         goOn.countDown()
         waitUntil(message = "the axes") { c.graphs.session != null }
         assertTrue(runBlocking { begun.await() })
+    }
+
+    /** The number of the page stands where the grip can come to lie. */
+    @Test
+    fun nothingLiesOnTheGrip() {
+        val (c, _) = openWritten()
+        c.view(scale = 0.9f)
+        fun number() = compose.onAllNodes(hasText("1 / 3", substring = true)).fetchSemanticsNodes().map { it.boundsInWindow }
+        assertEquals("the number is there", 1, number().size)
+        openRoom(c, line(20) + 7.8f)
+        capture("grip_and_number")
+        assertEquals("the grip has the edge for itself", emptyList<Rect>(), number())
+        compose.runOnUiThread { c.makeRoom.close() }
+        rest()
+        assertEquals("and it is there again", 1, number().size)
     }
 
     // ---------------------------------------------------------------- paper that is changed

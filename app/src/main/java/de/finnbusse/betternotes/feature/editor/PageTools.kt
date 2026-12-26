@@ -217,6 +217,9 @@ internal fun rememberPageTools(controller: EditorController, panes: List<SplitPa
 internal fun EditorController.roomBelow(event: EditorEvent.ContextMenu): MakeRoom? =
     (this as? CanvasEditorController)?.makeRoom?.takeIf { !event.onSelection }?.also { it.look(event.position.x, event.position.y) }
 
+/** The line of making room that lies on this pane, if there is one. */
+internal val SplitPane.openRoom: MakeRoom? get() = (controller as? CanvasEditorController)?.makeRoom?.takeIf { it.isOpen }
+
 /**
  * The formula keyboard of the editor with what follows from it on the canvases of [panes]. While it is
  * there no slider of a finished graph can be pulled, and while a key is held nothing on the page.

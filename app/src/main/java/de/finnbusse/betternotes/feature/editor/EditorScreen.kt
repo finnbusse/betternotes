@@ -859,6 +859,10 @@ internal fun EditorScaffold(
                     controller.clearSelection()
                     true
                 }
+                panes.any { it.openRoom != null } -> {
+                    panes.forEach { it.openRoom?.close() }
+                    true
+                }
                 chrome.focusMode -> {
                     chrome.focusMode = false
                     true
@@ -915,7 +919,7 @@ internal fun EditorScaffold(
     }
 
     // What lies above the keyboard for formulas goes before that does, with Back as with Escape.
-    val isCovered = derived { split?.isInTheWay == true || chrome.popover != null || chrome.findOpen || textEdit != null || cropping || selection != null || chrome.pagesBack != null }
+    val isCovered = derived { split?.isInTheWay == true || chrome.popover != null || chrome.findOpen || textEdit != null || cropping || selection != null || chrome.pagesBack != null || panes.any { it.openRoom != null } }
     val escapes = isCovered || chrome.focusMode || chrome.readMode
     BackHandler(enabled = escapes) { shortcut(EditorShortcut.ESCAPE) }
 
@@ -1182,7 +1186,7 @@ internal fun EditorScaffold(
             val stacked = split?.axis == Orientation.Vertical
             // The keyboard is for the half that asks: what stands above it would only lie over what one looks for there.
             val typing = textEditing && imeVisible || searching || isBuilding
-            // Above the keyboard the hits reach to where the number stands.
+            // Above the keyboard the hits reach to where the number stands, and the grip of making room has its whole edge.
             val numbers = !typing && !(chrome.findOpen && imeVisible)
             for (side in SplitSide.entries) key(side) {
                 // Where it is seen: while the halves pass each other the numbers are gone, and change meanwhile.
@@ -1206,7 +1210,7 @@ internal fun EditorScaffold(
                     val corner = BiasAlignment(if (atStart) -1f else 1f, if (onTop) -1f else 1f)
                     val stands = here != null && chromeShown && hasRoom
                     FloatingVisibility(
-                        stands && numbers,
+                        stands && numbers && derived { here.openRoom == null },
                         when {
                             onTop -> Modifier.align(corner).padding(top = topRow, start = margin, end = margin).below(pillRoom)
                             upper -> Modifier.align(corner).padding(margin).above(pane, split, insets)
@@ -1243,7 +1247,7 @@ internal fun EditorScaffold(
             for (onTop in TopAndBottom) {
                 val stands = !isSplit && chromeShown && (if (onTop) numberOnTop && !chrome.findOpen else !indicatorOnTop) && pageCount > 0
                 FloatingVisibility(
-                    stands && numbers,
+                    stands && numbers && derived { panes.none { it.openRoom != null } },
                     if (onTop) Modifier.align(Alignment.TopEnd).padding(top = topRow, end = margin).below(pillRoom) else Modifier.align(Alignment.BottomEnd).padding(margin),
                     origin = if (onTop) Alignment.TopEnd else Alignment.BottomEnd,
                     waits = stands && isBuilding,
