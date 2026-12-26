@@ -10,6 +10,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.lifecycle.ProcessLifecycleOwner
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
 import com.github.takahirom.roborazzi.RoborazziComposeCaptureOption
 import com.github.takahirom.roborazzi.RoborazziComposeOptions
@@ -28,6 +30,7 @@ import de.finnbusse.betternotes.feature.editor.canvas.warmUpNativeGraphics
 import java.time.Duration
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.robolectric.Shadows.shadowOf
@@ -70,6 +73,14 @@ fun quietContext(): Context {
         }
     }
     return context
+}
+
+/**
+ * Ends the [models] of a test that has set Dispatchers.Main for them, and waits for what they still do:
+ * Main may be taken back only when none of them is on it any more.
+ */
+fun endAll(models: List<ViewModel>) = runBlocking {
+    withTimeout(20_000) { models.forEach { it.viewModelScope.coroutineContext.job.cancelAndJoin() } }
 }
 
 /** What a start-up provider does on a device: from now on the app knows whether it is in front. */
