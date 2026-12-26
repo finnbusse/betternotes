@@ -2,7 +2,6 @@ package de.finnbusse.betternotes.feature.editor.graph
 
 import androidx.compose.runtime.Immutable
 import de.finnbusse.betternotes.core.engine.NativeEngine
-import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
@@ -92,13 +91,6 @@ internal class InkLeft(
     }
 
     private fun placeOf(line: GraphLine): Double? = (line as? GraphLine.Tangent)?.x0
-
-    /** The slider of [letter] has nothing missing any more. */
-    fun withWhole(letter: Char): InkLeft {
-        val slider = sliders[letter]?.takeIf { it.parts.isNotEmpty() } ?: return this
-        val whole = SliderLeft(slider.argb, slider.width, slider.line, slider.stretchX, slider.stretchY, emptyList())
-        return InkLeft(stretchX, stretchY, stretch, axesWidth, curves, hidden, sliders + (letter to whole), unitX, unitY, range, hadNames)
-    }
 }
 
 /**
@@ -117,12 +109,7 @@ internal class GraphInk(
     val tickY: Float,
     val decimal: Char,
     val exact: Boolean,
-    val area: PlotArea,
 ) {
-    /** Whether [other] is the same graph at the same place, however it was described. */
-    fun isAt(other: PlotArea): Boolean =
-        abs(area.left - other.left) < SAME_PT && abs(area.top - other.top) < SAME_PT && abs(area.right - other.right) < SAME_PT && abs(area.bottom - other.bottom) < SAME_PT
-
     /** A session that begins with it. [palette], [paper] and [adaptInk] are those of the page now. */
     fun session(engine: PlotEngine, palette: List<Int>, paper: Int, adaptInk: Boolean): GraphSession = GraphSession(
         engine, pen, penWidth, palette, paper, decimal, adaptInk && !exact, isReopened = true,
@@ -132,7 +119,6 @@ internal class GraphInk(
     companion object {
         /** Takes the description [text] apart; null for one the app has never written. */
         fun read(text: String, asks: Asks = NativeAsks): GraphInk? = runCatching { Reader(text, asks).read() }.getOrNull()
-        private const val SAME_PT = 0.05f
 
         private const val WORD_OF_LINE = 1
         private const val HEX = 16
@@ -215,7 +201,6 @@ internal class GraphInk(
             return GraphInk(
                 memo, left, pen, curves.firstOrNull { it.line is GraphLine.Function }?.width ?: (2 * axesWidth),
                 ticks[0].toFloat(), ticks[1].toFloat(), if (head["decimal"]?.first() == ".") '.' else ',', "exact" in head,
-                PlotArea(area[0].toFloat(), area[1].toFloat(), area[2].toFloat(), area[3].toFloat()),
             )
         }
 

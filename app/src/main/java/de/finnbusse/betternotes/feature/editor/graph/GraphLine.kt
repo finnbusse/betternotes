@@ -206,5 +206,8 @@ internal class Slider internal constructor(val letter: Char) {
     /** Its value was pulled or typed. Before that it follows from where the letter stands in the term. */
     internal var isChosen = false
 
+    /** What was rubbed out of its ink counts no more: somebody has taken its letter in hand. */
+    internal var isWholeAgain by mutableStateOf(false)
+
     val step: Exact get() = line.step(isWhole)
 }

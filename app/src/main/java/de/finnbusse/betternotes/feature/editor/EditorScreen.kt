@@ -607,41 +607,43 @@ internal fun EditorScaffold(
             }
         }
     }
-    LaunchedEffect(panes) {
-      for (pane in panes) launch {
-        pane.controller.events.collect { event ->
-            when (event) {
-                is EditorEvent.OpenUri -> if (!openLink(context, event.uri)) message(linkFailed)
-                is EditorEvent.Message -> message(event.text, event.show)
-                is EditorEvent.GraphDiscarded -> launch { offerDiscardedGraph(pane.controller, chrome, snackbar, graphWords, event.graph) }
-                is EditorEvent.ContextMenu -> {
-                    val room = pane.controller.roomBelow(event)
-                    // The long press may have made this pane the active one just now: the menu
-                    // opens once the chrome acts on it.
-                    val active = withTimeoutOrNull(500) { snapshotFlow { currentController }.first { it === pane.controller } }
-                    room?.looked()
-                    if (active != null) {
-                        val at = event.position + originOf(pane)
-                        chrome.popover = if (event.onSelection) ChromePopover.SelectionMore(Rect(at, 1f)) else ChromePopover.Context(at, event.position, false)
+    // One for each notebook, and it goes on when the one beside it changes: whatever is said or offered in between is not lost.
+    for (pane in panes) key(pane.controller) {
+        val paneNow by rememberUpdatedState(pane)
+        LaunchedEffect(Unit) {
+            pane.controller.events.collect { event ->
+                when (event) {
+                    is EditorEvent.OpenUri -> if (!openLink(context, event.uri)) message(linkFailed)
+                    is EditorEvent.Message -> message(event.text, event.show)
+                    is EditorEvent.GraphDiscarded -> launch { offerDiscardedGraph(pane.controller, chrome, snackbar, graphWords, event.graph) }
+                    is EditorEvent.ContextMenu -> {
+                        val room = pane.controller.roomBelow(event)
+                        // The long press may have made this pane the active one just now: the menu
+                        // opens once the chrome acts on it.
+                        val active = withTimeoutOrNull(500) { snapshotFlow { currentController }.first { it === pane.controller } }
+                        room?.looked()
+                        if (active != null) {
+                            val at = event.position + originOf(paneNow)
+                            chrome.popover = if (event.onSelection) ChromePopover.SelectionMore(Rect(at, 1f)) else ChromePopover.Context(at, event.position, false)
+                        }
                     }
-                }
-                is EditorEvent.ReplaySeek -> {
-                    val playing = (app.audio.state.value as? AudioState.Playing)?.recording
-                    val target = replaySeekTarget(playing, event.timeMs, pane.docId) { app.audio.observeRecordings(pane.docId).first() }
-                    when {
-                        target == null -> Unit
-                        target.recording.id == playing?.id -> app.audio.seekTo(target.offsetMs)
-                        else -> app.audio.play(target.recording.id, target.offsetMs)
+                    is EditorEvent.ReplaySeek -> {
+                        val playing = (app.audio.state.value as? AudioState.Playing)?.recording
+                        val target = replaySeekTarget(playing, event.timeMs, pane.docId) { app.audio.observeRecordings(pane.docId).first() }
+                        when {
+                            target == null -> Unit
+                            target.recording.id == playing?.id -> app.audio.seekTo(target.offsetMs)
+                            else -> app.audio.play(target.recording.id, target.offsetMs)
+                        }
                     }
-                }
-                EditorEvent.StylusDetected -> if (!stylusKnownAtOpen && !chrome.stylusHintShown) {
-                    chrome.stylusHintShown = true
-                    chrome.stylusHint = true
-                    app.settings.update { it.copy(stylusSeen = true) }
+                    EditorEvent.StylusDetected -> if (!stylusKnownAtOpen && !chrome.stylusHintShown) {
+                        chrome.stylusHintShown = true
+                        chrome.stylusHint = true
+                        app.settings.update { it.copy(stylusSeen = true) }
+                    }
                 }
             }
         }
-      }
     }
     LaunchedEffect(chrome.stylusHint) {
         if (chrome.stylusHint) {

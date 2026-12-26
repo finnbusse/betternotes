@@ -472,7 +472,7 @@ engine but drawn by Kotlin; payload formats are in `core/model/ElementPayloads.k
   the page there with one glide and back again (`PageGlide`). `InkRows` reads the lines and their words off the ink above
   the graph. No line may be cut by the pills, and no word by a pill beside it (`GraphRoom.gaps`) or by the side of the window;
   what is higher than a line of writing, a picture or a printed grid, may go on behind the pills. For that the page moves a
-  little to the side and gets smaller, down to 45 dp a centimetre; on a phone it does not.
+  little to the side and gets smaller, down to 45 dp a centimetre, on a phone by a tenth at most.
   When an axis or a slider needs room later (`makeWay`), the page moves as little as it has to, unless that would cut what was whole. Whoever moves the page in between has
   decided where it lies. It never goes while a finger or the pen is down. Everything that gives the
   canvas another room goes through `CanvasEditorController.changeRoom`, which tells the desk before and
@@ -530,10 +530,10 @@ engine but drawn by Kotlin; payload formats are in `core/model/ElementPayloads.k
 - **Ink is the only file of a graph.** A tap on a finished curve, "Graph ändern" of a selection and a tap on the
   value of a slider read it back (`FinishedGraphs`, `NativeEngine.plotAt` into `GraphInk`): functions, colours, units, letters,
   sliders, crosses, and what has been rubbed out of it (`InkLeft`), which goes back as it was unless that curve or
-  axis was changed. A slider is whole again once its letter was tapped or pulled in the line, also with the value it had. While it
-  is open its ink stays on the page (`InkOnPage`, `plotLift`): only the tiles of this canvas are drawn without it, one by
-  one, the free places and the lines of writing leave it out, and the overlay clips out where a tile still has it (`PlotInTiles`, as
-  for a pull). `replace` puts all changes back in one step of undo; what is unchanged is written nowhere.
+  axis was changed. A slider is whole again, at its place and with its value, once its letter was tapped or pulled
+  in the line (`GraphSession.makeWhole`), and one undo takes that back. While the graph is open its ink stays on the
+  page (`InkOnPage`, `plotLift`): only the tiles of this canvas are drawn without it, one by one, the free places and
+  the lines of writing leave it out, and the overlay clips out where a tile still has it (`PlotInTiles`, as for a pull). `replace` puts all changes back in one step of undo; what is unchanged is written nowhere.
 - **Undo while a graph is open** is one row: the steps of the graph and the ink written meanwhile, in the order
   in which they were done (`GraphHistory`), and then what the page had before. `CanvasEditorController.step` asks the
   session first; that new ink has come it sees at `History.latest`. A step of the page that changes the

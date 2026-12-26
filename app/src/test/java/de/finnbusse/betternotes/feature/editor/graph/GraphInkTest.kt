@@ -114,7 +114,52 @@ class GraphInkTest {
         assertFalse("with another unit it is another number", "without" in ink(other) || "without" in at()!!)
     }
 
-    /** A knob that was rubbed out has this way back: his finger on the letter in the line. */
+    /** A knob that was rubbed out has this way back: his finger on the letter in the line. Undo takes it away again. */
+    @Test
+    fun aSliderIsWholeAgainWhenItsLetterWasTappedAndThatIsAStep() {
+        commit(ink(full()))
+        fun spot() = KnobSpot.read(NativeEngine.plotKnobs(page)).single()
+        val knob = spot()
+        open(at()!!).run {
+            makeWhole('a')
+            assertFalse("nothing was missing yet", canUndo() || isChanged)
+        }
+        rub(knob.x - 8f, knob.y, knob.x + 8f, knob.y, 6f)
+        val session = open(at()!!)
+        session.makeWhole('a')
+        session.makeWhole('a')
+        assertTrue(session.isChanged)
+        val text = session.saved()
+        session.undo()
+        assertFalse("one step, however often it is tapped", session.canUndo() || session.isChanged)
+        assertEquals(0, replace(ink(session)))
+        session.redo()
+        assertTrue(session.isChanged)
+        val later = open(at()!!)
+        assertTrue(later.restore(text))
+        assertTrue("the text for the system has it", later.isChanged)
+        assertEquals(ink(session), ink(later))
+        assertTrue(replace(ink(later)) > 0)
+        assertTrue(spot().isPullable)
+        assertEquals("its value is the old one", Exact.read("1.5"), open(at()!!).sliders.first { it.letter == 'a' }.value)
+    }
+
+    @Test
+    fun aSliderThatWasRubbedOutWhollyIsThereAgainToo() {
+        commit(ink(full()))
+        fun spots() = KnobSpot.read(NativeEngine.plotKnobs(page))
+        val knob = spots().single()
+        // all of it, and nothing of the graph beside it
+        rub(knob.x - 108f, knob.y, knob.x + 50f, knob.y, 30f)
+        assertTrue(at()!!, "without a slider" in at()!! && spots().none { it.isPullable })
+        val session = open(at()!!)
+        session.makeWhole('a')
+        assertTrue(session.isChanged)
+        assertTrue(replace(ink(session)) > 0)
+        assertEquals("where it was", knob.x, spots().single().x, .01f)
+        assertTrue(spots().single().isPullable)
+    }
+
     @Test
     fun aSliderIsWholeAgainWhenItsLetterWasPulledInTheLineAlsoWithItsOldValue() {
         commit(ink(full()))

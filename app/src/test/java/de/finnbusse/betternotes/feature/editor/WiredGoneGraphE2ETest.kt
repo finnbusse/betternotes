@@ -183,6 +183,27 @@ internal class WiredGoneGraphE2ETest : WiredEditorBase() {
         assertEquals("and there is still one", 1, open().filterNotNull().size)
     }
 
+    /** What was thrown away in one half is offered there for as long as that is open, whatever comes into the other one meanwhile. */
+    @Test
+    fun anOfferStaysWhenTheNotebookBesideItChanges() {
+        setUp()
+        host(b.id)
+        compose.runOnUiThread { split.secondActive = true }
+        compose.waitForIdle()
+        val right = right().controller
+        openGraph(right, "0,5x")
+        tapKey("Abbrechen")
+        val third = notebook("Physik", PaperTemplate.RULED)
+        compose.runOnUiThread { split.secondActive = false }
+        compose.waitForIdle()
+        compose.runOnUiThread { route = third.id }
+        waitUntil(message = "the third") { canvases().size == 2 && left().controller.docId == third.id }
+        compose.waitForIdle()
+        assertEquals(1, offers())
+        undoOffered("0,5x")
+        assertEquals("0,5x", formula(right))
+    }
+
     // ---------------------------------------------------------------- reading
 
     @Test

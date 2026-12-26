@@ -2,14 +2,19 @@ package de.finnbusse.betternotes.feature.editor
 
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.feature.editor.canvas.CanvasEditorController
 import de.finnbusse.betternotes.feature.editor.graph.GraphLine
 import de.finnbusse.betternotes.feature.editor.graph.GraphSession.Companion.CENTIMETRE
+import de.finnbusse.betternotes.feature.editor.graph.KnobSpot
 import de.finnbusse.betternotes.feature.editor.graph.PlotArea
+import de.finnbusse.betternotes.feature.editor.graph.PlotSheet
 import de.finnbusse.betternotes.feature.editor.graph.press
 import de.finnbusse.betternotes.feature.editor.graph.seen
 import kotlin.math.abs
@@ -125,6 +130,37 @@ internal class WiredAgainE2ETest : WiredEditorBase() {
         tapKey("Rückgängig")
         rest()
         assertEquals("one step back", ink, picture(page(c).handle))
+    }
+
+    /** A tap on its letter in the line brings the knob back, and "Fertig" makes it ink. */
+    @Test
+    fun aKnobThatWasRubbedOutComesBackWithATapOnItsLetter() {
+        val c = open()
+        put(c, "a x² − 3", 200f, 420f)
+        val handle = page(c).handle
+        fun knob() = KnobSpot.read(NativeEngine.plotKnobs(handle)).single()
+        val was = knob()
+        val rub = NativeEngine.eraseBegin(handle, NativeEngine.ERASE_PIXEL, 6f, NativeEngine.KIND_ALL)
+        NativeEngine.eraseMove(rub, FloatArray(2 * 20) { if (it % 2 == 0) was.x - 8f + it / 2 * .85f else was.y }, 20, FloatArray(4))
+        NativeEngine.eraseEnd(rub)
+        assertFalse(knob().isPullable)
+        c.view(0, 200f)
+        tap(c, 200f + CENTIMETRE, 420f + 2 * CENTIMETRE)
+        wait("it is open") { c.graphs.session != null }
+        val session = c.graphs.session!!
+        assertFalse(PlotSheet.of(session)!!.letters.single().parts.isEmpty())
+        awaitNode(hasContentDescription("a gleich 1", substring = true) and hasContentDescription("in f(x)", substring = true)).performClick()
+        rest()
+        assertTrue("it is whole", PlotSheet.of(session)!!.letters.single().parts.isEmpty())
+        assertEquals("the cursor goes where he has tapped", session.lines.first(), session.current)
+        tapKey("Fertig")
+        rest()
+        pause()
+        assertTrue(knob().isPullable)
+        assertEquals(was.x, knob().x, .01f)
+        tapKey("Rückgängig")
+        rest()
+        assertFalse("one step back", knob().isPullable)
     }
 
     /** The keyboard stays where it is, the page goes to the other one, and in the end back to where it was. */

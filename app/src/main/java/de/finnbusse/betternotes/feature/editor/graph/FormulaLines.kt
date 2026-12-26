@@ -888,7 +888,8 @@ private class LineHand(
                 session.openColors(line)
             }
             else -> {
-                gripAt(shown, down.position.x, down.position.y)?.letter?.let(session::makeWhole)
+                // the letter under the finger has its slider again, whatever was rubbed out of that
+                if (line is GraphLine.Function) gripAt(shown, down.position.x, down.position.y)?.letter?.let(session::makeWhole)
                 session.setCursor(line, if (line.typed == null) 0 else shown.set.value.gapAt(shown.formulaX(down.position.x), shown.above(down.position.y)))
             }
         }
