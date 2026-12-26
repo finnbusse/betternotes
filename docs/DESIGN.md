@@ -363,7 +363,7 @@ Pressed states morph their shape (comes with the `shapes` parameters of the Mate
 - A finger that scrolls comes first. A knob takes it only when it goes clearly sideways, and rests before
   where the page itself moves sideways. The pen always writes, on a knob too.
 - The page moves only for something that would not be seen otherwise, and goes back together with the keyboard it
-  made way for. It moves once and never under a hand, and whoever moves it himself has decided:
+  made way for, as far as what has just been made there stays in sight. It moves once and never under a hand, and whoever moves it himself has decided:
   then it stays.
 - What is written above a graph is read whole or not at all: no line half behind the pills, no word cut by one of them. The
   graph becomes a little smaller for it, never so small that it is hard to read. Where even that is not room enough, a line is cut

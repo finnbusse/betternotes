@@ -479,7 +479,7 @@ engine but drawn by Kotlin; payload formats are in `core/model/ElementPayloads.k
   little to the side and gets smaller, down to 45 dp a centimetre, on a phone by a tenth at most. For sliders that would
   not be seen otherwise it goes down to 28 dp.
   When an axis or a slider needs room later (`makeWay`), the page moves as little as it has to, unless that would cut what was whole. Whoever moves the page in between has
-  decided where it lies. It never goes while a finger or the pen is down. Everything that gives the
+  decided where it lies. After "Fertig" it goes back only so far that a new graph is still in view (`PlotView.back`). It never goes while a finger or the pen is down. Everything that gives the
   canvas another room goes through `CanvasEditorController.changeRoom`, which tells the desk before and
   after (`placing`, `placed`): a page nobody has moved is not moved by that. The place that is kept for a
   notebook is the one from before the keyboard (`viewBefore`).

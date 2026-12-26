@@ -116,6 +116,26 @@ class PlotViewTest {
         assertTrue("it ends at $end, the panel begins at ${stage.right}, a centimetre is ${view.centimetre}", end <= stage.right)
     }
 
+    /** The keyboard goes: the page lies where it was, unless the new graph would not be seen there. Then it goes on by no more than that takes. */
+    @Test
+    fun afterwardsTheNewGraphIsSeen() {
+        val free = Rect(0f, 100f, 1311f, 971f)
+        val scene = PlotScene(graph(200f, 300f), listOf(Rect(380f, 290f, 560f, 325f)))
+        val before = PageView(1.98f, 66f, 110f)
+        assertEquals("it is seen", before, PlotView.back(before, scene, free, 1f))
+        for ((top, end) in listOf(700f to "below", -900f to "above")) {
+            val from = before.copy(top = top)
+            val at = PlotView.back(from, scene, free, 1f)
+            assertEquals("as large as before", from.scale to from.left, at.scale to at.left)
+            val seen = at.top + (scene.graph.top - 11.22f) * at.scale to at.top + scene.graph.bottom * at.scale
+            assertTrue("$end: $seen", seen.first >= 112f - 0.01f && seen.second <= 959f + 0.01f)
+            assertEquals("$end: no farther than that", 0f, minOf(seen.first - 112f, 959f - seen.second), 0.01f)
+        }
+        // one that is too large for the window fills it
+        val large = PlotView.back(PageView(6f, -300f, 600f), scene, free, 1f)
+        assertEquals(112f, large.top + (scene.graph.top - 11.22f) * 6f, 0.01f)
+    }
+
     /** Hardly a gap is between two lines, and there is no room for a whole one more: the pills hide all but the tails of one. */
     @Test
     fun ofLinesThatTouchTheLeastIsCut() {

@@ -326,6 +326,24 @@ internal object PlotView {
      */
     private fun free(stage: PlotStage, need: Need) = Rect(stage.left + toEdge(stage), stage.barBottom + HANDLE, stage.right - need.toRight, stage.bottom - GAP - BELOW)
 
+    /**
+     * Where the page goes that lay at [view] before the keyboard came: there, or as little beside it as the new graph of
+     * [scene] needs to be seen as a whole in what is [free] then. In px, with [density] of them per dp.
+     */
+    fun back(view: PageView, scene: PlotScene, free: Rect, density: Float): PageView {
+        val all = need(scene, scene.sliders, isNarrow = false)
+        // of one that is larger than what is free as much is seen as there is room for
+        fun along(low: Float, high: Float, from: Float, to: Float): Float {
+            val a = from + GAP * density - low
+            val b = to - GAP * density - high
+            return 0f.coerceIn(min(a, b), max(a, b))
+        }
+        return view.copy(
+            left = view.left + along(view.left + all.left * view.scale, view.left + all.right * view.scale, free.left, free.right),
+            top = view.top + along(view.top + all.top * view.scale, view.top + all.bottom * view.scale, free.top, free.bottom),
+        )
+    }
+
     private fun fits(low: Float, high: Float, from: Float, to: Float) = high - low <= to - from + ROUNDING
     private fun shift(low: Float, high: Float, from: Float, to: Float) = if (low < from - ROUNDING) from - low else if (high > to + ROUNDING) to - high else 0f
 

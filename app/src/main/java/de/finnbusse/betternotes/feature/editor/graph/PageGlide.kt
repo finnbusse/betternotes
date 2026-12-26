@@ -1,5 +1,6 @@
 package de.finnbusse.betternotes.feature.editor.graph
 
+import androidx.compose.ui.geometry.Rect
 import de.finnbusse.betternotes.feature.editor.canvas.CanvasEditorController
 import de.finnbusse.betternotes.feature.editor.canvas.PageView
 import de.finnbusse.betternotes.feature.editor.canvas.takeTo
@@ -102,13 +103,20 @@ internal class PageGlide(private val c: CanvasEditorController, val pageId: Stri
         return range[1] + c.pageTop(ps) * scale
     }
 
-    /** The page glides back to where it was in the beginning. One that somebody has moved stays, and only comes back from beyond its place. */
-    fun back(animate: Boolean) {
+    /**
+     * The page glides back to where it was in the beginning, or only so far that the graph that was [made] there stays
+     * in view. One that somebody has moved stays, and only comes back from beyond its place.
+     */
+    fun back(animate: Boolean, made: PlotScene? = null) {
         if (isMoved) before = null
         c.viewport.holdBack()
+        if (made != null) before = before?.let { PlotView.back(it, made, free(), c.density) }
         val to = before
         if (to != null) there = c.slot(pageId)?.let { c.takeTo(it, to, animate) } else if (c.viewport.isOutOfBounds()) c.onViewportSettled()
     }
+
+    /** What is seen of the canvas once the keyboard has gone, px. */
+    private fun free() = c.viewport.run { Rect(padLeft, padTop, width - padRight, height - (padBottom - padKeyboard)) }
 
     private fun PageView.isNear(o: PageView) =
         abs(scale / o.scale - 1f) < SAME_SCALE && abs(left - o.left) < SAME_PX && abs(top - o.top) < SAME_PX

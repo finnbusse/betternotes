@@ -367,4 +367,31 @@ internal class WiredPlacesE2ETest : WiredEditorBase() {
         squared(c)
         pull("on paper that is squared now")
     }
+
+    // ---------------------------------------------------------------- "Fertig"
+
+    /** The page goes back with the keyboard, but not from what was just made; and one that was thrown away is nothing to look at. */
+    @Test
+    fun theNewGraphIsSeenAfterwards() {
+        val (c, _) = openWritten(which = HandwrittenPage.rows.filter { it <= 17 })
+        c.view()
+        val before = c.where()
+        openGraph(c, "0,5x")
+        assertNotEquals("the page has made way", before, c.where())
+        val area = c.axes()
+        tapKey("Abbrechen")
+        rest()
+        assertEquals("back where it was", before, c.where())
+        compose.mainClock.advanceTimeBy(6_000)
+        openGraph(c, "0,5x")
+        assertEquals(area, c.axes())
+        tapKey("Fertig")
+        rest()
+        capture("graph_is_seen")
+        assertNull(c.graphs.session)
+        val on = c.slots[0]
+        val (top, bottom) = c.toScreenY(on, area.top) to c.toScreenY(on, area.bottom)
+        assertTrue("from $top to $bottom of ${c.viewport.height}", top > 72 * c.density && bottom < c.viewport.height)
+        assertEquals("as large as before", before[0], c.where()[0], 0.001f)
+    }
 }

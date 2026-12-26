@@ -85,6 +85,9 @@ internal class GraphBuilder(
     /** Asked at each touch of the graph: while a key is held nothing of it answers. */
     var isBlocked: () -> Boolean = { false }
 
+    /** A new graph has become ink with "Fertig" and closes. */
+    var onMade: (GraphSession) -> Unit = {}
+
     /** A graph on the page with this id is about to be shown, also instead of another one. */
     var onShow: (String) -> Unit = {}
 
@@ -233,6 +236,7 @@ internal class GraphBuilder(
             onRefused(b.ink != null)
             return false
         }
+        if (b.ink == null) onMade(b.session)
         close()
         g.land(if (b.ink == null) written.ink else null)
         written.ink?.let(b.canvas::goTo)

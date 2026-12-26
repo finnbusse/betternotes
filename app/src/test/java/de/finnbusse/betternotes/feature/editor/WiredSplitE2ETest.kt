@@ -334,6 +334,7 @@ internal class WiredSplitE2ETest : WiredEditorBase() {
         // moved by hand it stays where it is
         openGraph(c, "x")
         pause()
+        rest()
         val view = canvases().single()
         // on the paper beside the axes, which lie below the first ones
         val session = c.graphs.session!!
@@ -341,16 +342,16 @@ internal class WiredSplitE2ETest : WiredEditorBase() {
         val lay = c.viewport.ty
         val x = c.toScreenX(c.slots[0], left)
         val y = c.toScreenY(c.slots[0], session.originY)
-        // upwards: the notebook lies at its beginning, as it did beside the other one
-        finger(view, x, y, x - 200f, y - 200f)
+        // downwards: it lies as far up as it goes
+        finger(view, x, y, x - 200f, y + 200f)
         rest()
         pause()
         val height = c.viewport.ty
-        assertTrue("the page was moved: from $lay to $height", lay - height > 100f)
+        assertTrue("the page was moved: from $lay to $height", height - lay > 100f)
         tapKey("Abbrechen")
         rest()
         val reach = FloatArray(2).also { c.viewport.tyRange(c.viewport.scale, it) }
-        assertEquals("as far up as the notebook goes without a keyboard", height.coerceAtLeast(reach[0]), c.viewport.ty, 1f)
+        assertEquals("it stays there, as far as the notebook goes without a keyboard", height.coerceIn(reach[0], reach[1]), c.viewport.ty, 1f)
         assertEquals(c.viewport.width / 2f, middle(c), 1f)
     }
 

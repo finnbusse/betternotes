@@ -63,8 +63,12 @@ internal class GraphDesk(private val c: CanvasEditorController, val graphs: Grap
     /** The graphs that are ink already. */
     val finished = FinishedGraphs(c, graphs, ::isPhoneWindow)
 
+    /** What is to be seen of the new graph that has just become ink; null for one that was thrown away or was ink before. */
+    private var made: PlotScene? = null
+
     init {
         graphs.onShow = ::showOther
+        graphs.onMade = { made = look(it) }
     }
 
     /** Everything can be hit from a little farther away there. */
@@ -327,18 +331,19 @@ internal class GraphDesk(private val c: CanvasEditorController, val graphs: Grap
 
     /**
      * The keyboard goes. The page glides back to where it was, unless somebody has moved it: it waits until
-     * the keyboard [goes], so that the two set off in the same frame.
+     * the keyboard [goes], so that the two set off in the same frame. Of a graph that has just been made all stays in view.
      */
     fun closed(animate: Boolean, goes: suspend () -> Unit = {}) {
         val glide = glide ?: waitingToGo()
         this.glide = null
+        val made = made
         forget()
         last = glide
         if (glide != null) {
-            if (!animate) glide.back(animate = false) else waiting = c.scope.launch {
+            if (!animate) glide.back(animate = false, made) else waiting = c.scope.launch {
                 withTimeoutOrNull(GOES_MS) { goes() }
                 while (c.input.needsStillPage) delay(SETTLE_MS)
-                glide.back(animate = true)
+                glide.back(animate = true, made)
             }
         }
         c.makeRoom.reposition()
@@ -351,6 +356,7 @@ internal class GraphDesk(private val c: CanvasEditorController, val graphs: Grap
         waiting?.cancel()
         stage = null
         seen = null
+        made = null
         boxes = emptyMap()
         latest = null
         rows = emptyList()
