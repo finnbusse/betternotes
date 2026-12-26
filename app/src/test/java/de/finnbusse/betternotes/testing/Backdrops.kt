@@ -129,8 +129,12 @@ object Backdrops {
     class FakePdf(private val outline: List<PdfOutlineItem> = emptyList(), private val draw: (asset: String, page: Int, canvas: Canvas) -> Unit) : PdfPageSource {
         @Volatile var renders = 0
 
+        /** Whether the file can be read. */
+        @Volatile var isReadable = true
+
         override suspend fun render(docId: String, asset: String, pageIndex: Int, region: RectF, dst: Bitmap): Boolean {
             renders++
+            if (!isReadable) return false
             dst.eraseColor(Color.WHITE)
             val c = Canvas(dst)
             c.scale(dst.width / region.width(), dst.height / region.height())

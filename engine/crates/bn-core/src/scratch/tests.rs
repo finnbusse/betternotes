@@ -796,8 +796,13 @@ fn scratching_from_two_threads_erases_once() {
 fn a_plan_takes_what_is_still_there() {
     let mut rng = Rng(17);
     let (page, word, scratch) = word_and_scratch(&mut rng);
-    assert_eq!(page.scratch_near(scratch, GLASS), word.len());
-    let plan = page.scratch_plan(scratch, GLASS);
+    let samples: usize =
+        page.view().elements.iter().filter_map(|e| e.as_stroke()).filter(|s| s.id != scratch).map(|s| s.samples.len()).sum();
+    let (work, area) = page.scratch_near(scratch, GLASS);
+    assert_eq!(work, samples);
+    let ink = page.view().stroke(scratch).expect("scratch").path_bounds();
+    assert_eq!(area.union(&ink.inflate(6.0 / GLASS)), area, "what is printed around it says what it is");
+    let plan = page.scratch_plan(scratch, GLASS, None);
     let mut sorted = word.clone();
     sorted.sort_unstable();
     assert_eq!(plan, sorted);
@@ -875,13 +880,14 @@ fn bench_scratch_erase() {
             0,
             &mut rng,
         );
-        let plan = page.scratch_plan(id, GLASS);
-        let near = time_ms(30, || assert!(page.scratch_near(id, GLASS) >= plan.len()));
-        let decide = time_ms(30, || assert_eq!(page.scratch_plan(id, GLASS).len(), plan.len()));
+        let plan = page.scratch_plan(id, GLASS, None);
+        let near = time_ms(30, || assert!(page.scratch_near(id, GLASS).0 >= plan.len()));
+        let decide = time_ms(30, || assert_eq!(page.scratch_plan(id, GLASS, None).len(), plan.len()));
         let both = time_ms(30, || assert!(page.scratch_erase(id, &plan).0 == plan.len() && page.undo().is_some()));
         println!(
-            "{} of {count} strokes in one place: scratchNear {near:.3} ms, scratchPlan {decide:.2} ms, scratchErase and undo {both:.2} ms",
-            plan.len()
+            "{} of {count} strokes in one place, {} samples: scratchNear {near:.3} ms, scratchPlan {decide:.2} ms, scratchErase and undo {both:.2} ms",
+            plan.len(),
+            page.scratch_near(id, GLASS).0
         );
     }
 }

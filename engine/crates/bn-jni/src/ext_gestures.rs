@@ -1,11 +1,12 @@
 //! `NativeEngine` entry points of the pen gestures: shapes that glide into place
 //! ([`bn_core::shapes::morph`]) and scratching ink out ([`bn_core::scratch`]).
 
-use jni::objects::{JByteBuffer, JFloatArray, JLongArray};
+use jni::objects::{JByteBuffer, JFloatArray, JIntArray, JLongArray};
 use jni::sys::{jfloat, jfloatArray, jint, jlong, jlongArray};
 
 use bn_core::geom::{vec2, Rect};
 use bn_core::render::{self, Viewport};
+use bn_core::scratch::Picture;
 
 use crate::engine::{tile_area, with_backdrop, with_tile};
 use crate::util::*;
@@ -20,12 +21,21 @@ native!(fn strokeShapeLine(env, stroke: jlong) -> jfloatArray = std::ptr::null_m
     float_array(env, &line)
 });
 
-native!(fn scratchNear(_env, handle: jlong, stroke_id: jlong, glass_mm_per_pt: jfloat) -> jint = 0; {
-    Ok(page(handle)?.scratch_near(stroke_id as u64, glass_mm_per_pt) as jint)
+native!(fn scratchNear(env, handle: jlong, stroke_id: jlong, glass_mm_per_pt: jfloat, out_area: JFloatArray<'l>) -> jint = 0; {
+    let (samples, area) = page(handle)?.scratch_near(stroke_id as u64, glass_mm_per_pt);
+    write_dirty(env, &out_area, area)?;
+    Ok(samples.min(jint::MAX as usize) as jint)
 });
 
-native!(fn scratchPlan(env, handle: jlong, stroke_id: jlong, glass_mm_per_pt: jfloat) -> jlongArray = std::ptr::null_mut(); {
-    let plan = page(handle)?.scratch_plan(stroke_id as u64, glass_mm_per_pt);
+native!(fn scratchPlan(env, handle: jlong, stroke_id: jlong, glass_mm_per_pt: jfloat, under: JIntArray<'l>, width: jint, height: jint, left: jfloat, top: jfloat, px_per_pt: jfloat) -> jlongArray = std::ptr::null_mut(); {
+    let page = page(handle)?;
+    let width = count(width, "width")?;
+    let pixels = match under.is_null() {
+        true => Vec::new(),
+        false => read_words(env, &under, width.saturating_mul(count(height, "height")?), "under")?,
+    };
+    let under = Picture { pixels: &pixels, width, origin: vec2(left, top), scale: px_per_pt };
+    let plan = page.scratch_plan(stroke_id as u64, glass_mm_per_pt, (!pixels.is_empty()).then_some(&under));
     id_array(env, &plan)
 });
 

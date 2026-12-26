@@ -12,7 +12,6 @@ import de.finnbusse.betternotes.core.model.LassoMode
 import de.finnbusse.betternotes.core.model.PageSpec
 import de.finnbusse.betternotes.core.model.PaperColors
 import de.finnbusse.betternotes.core.model.PaperTemplate
-import de.finnbusse.betternotes.core.model.PenConfig
 import de.finnbusse.betternotes.core.model.PenStyle
 import de.finnbusse.betternotes.core.model.ShapeKind
 import de.finnbusse.betternotes.core.model.Tool
@@ -20,7 +19,6 @@ import de.finnbusse.betternotes.feature.editor.EditorEvent
 import de.finnbusse.betternotes.testing.Devices
 import de.finnbusse.betternotes.testing.HandLettering
 import de.finnbusse.betternotes.testing.RealInk
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlin.math.abs
 import kotlin.math.cos
@@ -32,13 +30,11 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowChoreographer
 import com.sun.management.ThreadMXBean
 import java.lang.management.ManagementFactory
-import java.time.Duration
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
@@ -46,25 +42,7 @@ import java.util.concurrent.TimeUnit
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(qualifiers = Devices.TABLET)
-internal class PenGesturesE2ETest : BackdropCanvas() {
-    private val word = "Kraft"
-    private val letters by lazy { HandLettering.strokes(word, 100f, 220f, SIZE).size }
-    private val events = ArrayList<EditorEvent>()
-
-    private fun open(document: () -> Unit = { openNotebook(PaperColors.WHITE) }) {
-        document()
-        h.controller.scope.launch { h.controller.events.collect { events += it } }
-        tools { it.copy(active = Tool.PEN).withPen(PenConfig(black, 1.4f)) }
-        beat()
-        h.advance(100)
-    }
-
-    /** From now on the screen gives the beat. */
-    private fun beat() {
-        ShadowChoreographer.setPaused(true)
-        ShadowChoreographer.setFrameDelay(Duration.ofMillis(8))
-    }
-
+internal class PenGesturesE2ETest : PenGesturesBase() {
     /** The notebook is closed and opened again: what is there now has been read from its files. */
     private fun reopen() {
         ShadowChoreographer.setPaused(false)
@@ -100,38 +78,6 @@ internal class PenGesturesE2ETest : BackdropCanvas() {
     }
 
     private fun down(pts: List<Pt>, by: Float) = pts.map { it.copy(y = it.y + by) }
-
-    /** A word that was written a while ago. */
-    private fun write(x: Float = 100f, y: Float = 220f) {
-        PenHand.write(h.handle, word, x, y, SIZE)
-        h.controller.applied(h.slot(), floatArrayOf(x - 5f, y - 40f, x + 90f, y + 20f), 1)
-        h.renderPages()
-    }
-
-    private val scratch get() = PenHand.scratch(96f, 100f + HandLettering.width(word, SIZE), 203f, 221f, glass)
-    private val glass get() = glassMmPerPt(h.controller.viewport.scale, h.controller.density)
-
-    /** The pen goes along [pts], 8 ms from one to the next, and stays on the glass. */
-    private fun go(pts: List<Pt>) {
-        h.pen(MotionEvent.ACTION_DOWN, pts.first())
-        for (p in pts.drop(1)) move(p)
-    }
-
-    private fun move(p: Pt) {
-        h.advance(8)
-        h.pen(MotionEvent.ACTION_MOVE, p)
-    }
-
-    private fun lift(at: Pt) {
-        h.advance(8)
-        h.pen(MotionEvent.ACTION_UP, at)
-        h.idle()
-    }
-
-    private fun felt(): Int = shadowOf(h.view).lastHapticFeedbackPerformed()
-
-    /** Around the word, as a hand does it. */
-    private fun loop(l: Float = 88f, t: Float = 190f, r: Float = 100f + HandLettering.width(word, SIZE) + 12f, b: Float = 234f) = PenHand.ellipse(l, t, r, b)
 
     // ------------------------------------------------------------------ scribbling out
 
@@ -262,10 +208,10 @@ internal class PenGesturesE2ETest : BackdropCanvas() {
     private fun much(): List<Pt> {
         val width = HandLettering.width(word, SIZE)
         for (line in 0 until 4) for (k in 0 until 7) PenHand.write(h.handle, word, 60f + k * (width + 8f), 220f + 26f * line, SIZE)
-        h.controller.applied(h.slot(), floatArrayOf(50f, 180f, 595f, 320f), 1)
+        h.controller.applied(h.slot(), floatArrayOf(50f, 180f, 595f, 320f), 28 * letters)
         h.renderPages()
         assertEquals(28 * letters, h.count())
-        assertTrue("more than is decided at once", h.count() > 100)
+        assertTrue("more than is decided at once", 28 * HandLettering.strokes(word, 100f, 220f, SIZE).sumOf { it.xs.size } > 4000)
         val r = 60f + 7 * (width + 8f)
         val corners = FloatArray(26) { i -> if (i % 2 == 0) (if (i % 4 == 0) 56f else r) else 194f + 106f * (i / 2) / 12 }
         return trace(*corners, step = 5f / glass)
@@ -318,6 +264,45 @@ internal class PenGesturesE2ETest : BackdropCanvas() {
         waitUntil(message = "it is decided") { h.idle(); h.controller.gestures.isIdle }
         assertEquals(ink, h.count())
         assertTrue(h.controller.canRedo.value)
+    }
+
+    /** What was selected in the moment in which it was decided about it leaves no frame around nothing. */
+    @Test
+    fun whatIsSelectedWhileItIsDecidedIsSelectedNoMore() {
+        open()
+        val all = much()
+        go(all)
+        h.pen(MotionEvent.ACTION_UP, all.last())
+        h.controller.selectAllOnCurrentPage()
+        assertTrue(h.controller.selectionState.count > 0)
+        waitUntil(message = "it is decided") { h.idle(); h.controller.gestures.isIdle }
+        assertEquals(0, h.count())
+        assertNull(h.controller.selectionState.slot)
+        assertNull(h.controller.selection.value)
+    }
+
+    @Test
+    fun zoomedInItFadesWithoutAJump() {
+        open()
+        write()
+        h.pinch(h.sx(130f), h.sy(212f), 200f, 700f)
+        h.advance(600)
+        h.renderPages()
+        val close = PenHand.scratch(98f, end, 205f, 220f, glass, runs = 7)
+        h.advance(1000)
+        go(close)
+        val whole = ink(101f, 200f, end - 1f, 225f)
+        lift(close.last())
+        assertEquals(0, h.count())
+        val seen = ArrayList<Long>()
+        while (h.controller.effects.isRunning || seen.isEmpty()) {
+            seen += ink(101f, 200f, end - 1f, 225f)
+            h.advance(16)
+            Thread.sleep(3)
+            assertTrue("it comes to an end", seen.size < 200)
+        }
+        for (k in 1 until seen.size) assertTrue("it only goes: $seen", seen[k] <= seen[k - 1] + whole / 100)
+        assertEquals("all of it is there at first: $seen", whole.toFloat(), seen.first().toFloat(), 0.03f * whole)
     }
 
     @Test
@@ -555,7 +540,7 @@ internal class PenGesturesE2ETest : BackdropCanvas() {
         tools { it.copy(lassoMode = LassoMode.RECTANGLE) }
         write()
         // around the word with a bay at the top and one at the side
-        val bean = PenHand.bean(88f, 186f, 100f + HandLettering.width(word, SIZE) + 14f, 240f)
+        val bean = PenHand.bean(88f, 186f, end + 14f, 240f)
         go(bean)
         h.advance(470)
         assertEquals("shape: ${h.count()}", letters, h.controller.selectionState.count)
@@ -755,10 +740,6 @@ internal class PenGesturesE2ETest : BackdropCanvas() {
         val closing = allocated { c.effects.draw(silent, belowInk = false) }
         assertTrue("$closing bytes in 1000 frames", closing < 1000 * 8)
         lift(loop().last())
-    }
-
-    private companion object {
-        const val SIZE = 13f
     }
 }
 

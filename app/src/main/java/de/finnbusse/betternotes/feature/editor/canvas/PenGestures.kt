@@ -30,6 +30,7 @@ internal class PenGestures(private val c: CanvasEditorController) : StrokeAssist
     /** The stroke is held as a shape. */
     private var isShape = false
 
+    private val below = PrintBelow(c)
     private val dirty = FloatArray(4)
     private var explained = false
 
@@ -93,18 +94,26 @@ internal class PenGestures(private val c: CanvasEditorController) : StrokeAssist
         val page = ps.engine ?: return
         if (isGraphOn(ps)) return
         val glass = s.glassMmPerPt
-        val near = c.engineCall { NativeEngine.scratchNear(page.handle, elementId, glass) } ?: 0
-        if (near == 0) return
+        val samples = c.engineCall { NativeEngine.scratchNear(page.handle, elementId, glass, dirty) } ?: 0
+        if (samples == 0) return
+        val area = RectF(dirty[0], dirty[1], dirty[2], dirty[3])
         val replayed = s.replayed
-        if (near <= AT_ONCE) {
-            scratchOut(ps, page, elementId, plan(page, elementId, glass), felt = !replayed, seen = !replayed)
+        val isPrinted = below.isOn(ps, area)
+        val under = if (isPrinted) below.atHand(ps, area, glass) else null
+        val first = if (samples <= AT_ONCE) plan(page, elementId, glass, under) else null
+        if (first != null && (first.isEmpty() || !isPrinted || under != null)) {
+            scratchOut(ps, page, elementId, first, felt = !replayed, seen = !replayed)
             return
         }
-        // over a page full of ink it takes longer than a frame: all of it stays until that is decided
+        // Over a page full of ink, or where the print has to be drawn, it takes longer than a frame: all of it stays until that is decided.
         inTheWorks++
         c.scope.launch {
             try {
-                val ids = withContext(Dispatchers.Default) { plan(page, elementId, glass) }
+                var ids = first ?: withContext(Dispatchers.Default) { plan(page, elementId, glass, under) }
+                if (isPrinted && under == null && ids.isNotEmpty()) {
+                    val drawn = below.draw(ps, area, glass)
+                    ids = if (drawn == null) NOTHING else withContext(Dispatchers.Default) { plan(page, elementId, glass, drawn) }
+                }
                 // the pen may write again by now, and nothing runs beside it
                 if (ps.engine === page && !c.readOnly && !isGraphOn(ps)) {
                     scratchOut(ps, page, elementId, ids, felt = !replayed, seen = !replayed && !c.isDrawing.value)
@@ -118,9 +127,12 @@ internal class PenGestures(private val c: CanvasEditorController) : StrokeAssist
     /** What lies under a graph that is being worked on is hard to see, and what it stands on is not to go. */
     private fun isGraphOn(ps: PageSlot) = SharedPages.graphOn(c.docId, ps.id) != null || SharedPages.hasNewGraph(c.docId, ps.id, below = -Float.MAX_VALUE)
 
-    /** The ink the scribble [scratch] goes through; on any thread. */
-    private fun plan(page: EnginePage, scratch: Long, glassMmPerPt: Float): LongArray =
-        c.engineCall { NativeEngine.scratchPlan(page.handle, scratch, glassMmPerPt) } ?: LongArray(0)
+    /** The ink the scribble [scratch] goes through, where [under] is printed below it; on any thread. */
+    private fun plan(page: EnginePage, scratch: Long, glassMmPerPt: Float, under: PrintBelow.Picture?): LongArray = c.engineCall {
+        NativeEngine.scratchPlan(
+            page.handle, scratch, glassMmPerPt, under?.pixels, under?.width ?: 0, under?.height ?: 0, under?.left ?: 0f, under?.top ?: 0f, under?.pxPerPt ?: 0f,
+        )
+    } ?: NOTHING
 
     /** [ids], the ink under the scribble [scratch], goes with it; it is [felt] when the hand has just drawn it, and [seen] to fade. */
     private fun scratchOut(ps: PageSlot, page: EnginePage, scratch: Long, ids: LongArray, felt: Boolean, seen: Boolean) {
@@ -132,6 +144,8 @@ internal class PenGestures(private val c: CanvasEditorController) : StrokeAssist
         if (seen && c.motionAllowed()) fade(ps, page, revision)
         // the scratch is a step of its own: undone once, what was under it is back, and it lies on it as ink
         c.applied(ps, dirty, 1, layer = TileGrid.LAYER_INK)
+        // some of it may have been selected while it was decided
+        if (c.selectionState.slot === ps) c.selectionState.verify(ps)
         tell()
     }
 
@@ -165,8 +179,10 @@ internal class PenGestures(private val c: CanvasEditorController) : StrokeAssist
         /** Shorter steps of the pen (px) do not change what lies within its line. */
         const val STEP_PX = 2f
 
-        /** Whether a scribble goes through so many strokes is decided between two frames, also on a slow tablet. */
-        const val AT_ONCE = 100
+        /** A scribble through ink of so many samples, a hundred letters, is decided between two frames, also on a slow tablet. */
+        const val AT_ONCE = 4000
+
+        val NOTHING = LongArray(0)
     }
 }
 
