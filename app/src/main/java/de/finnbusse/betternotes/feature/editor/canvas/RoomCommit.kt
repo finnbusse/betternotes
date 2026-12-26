@@ -223,6 +223,7 @@ internal class RoomCommit(
         step: RoomStep, source: EnginePage, existing: EnginePage?, moved: (RoomStep) -> Unit, take: (dirty: FloatArray) -> Boolean,
     ): Boolean {
         val id = existing?.pageId ?: newId()
+        if (existing != null && !isFree(id)) return false
         val note = noteOf(step, existing)
         if (attempt { withContext(io) { arrivals.coming(id, note) } } == null) return false
         if (existing == null) {
@@ -287,11 +288,18 @@ internal class RoomCommit(
 
     /**
      * Nothing is between the pages [source] and [target] any more, as soon as both are on the disk as
-     * they are now. When they cannot be written the note stays, for [settle] or the next start.
+     * they are now. When they cannot be written the note stays, for [settle] or the next start, and this
+     * is false.
      */
-    private suspend fun inOnePlace(source: String, target: String) {
+    private suspend fun inOnePlace(source: String, target: String): Boolean {
         unsettled[target] = source
-        if (store.flush(source) && store.flush(target)) settled(target)
+        return (store.flush(source) && store.flush(target)).also { if (it) settled(target) }
+    }
+
+    /** There is one note for each page: what came to [target] before has to be in one place first. */
+    private suspend fun isFree(target: String): Boolean {
+        val last = withContext(io) { arrivals.read()[target] }
+        return last == null || inOnePlace(last.from, target)
     }
 
     private suspend fun settled(target: String) {

@@ -649,6 +649,37 @@ class RoomCommitTest {
         assertEquals("and then it works", RoomResult.DONE, move(next).first)
     }
 
+    /**
+     * What went there before has not left its own page on the disk: only the note says which of the two is the
+     * copy. Nothing else comes to that page before it is out of the way, and nothing is said in place of it.
+     */
+    @Test
+    fun theNoteOfWhatCameBeforeIsNotLost() {
+        val next = open(nextId)
+        commit.fault = {
+            if (it == RoomStage.TARGET_SAVED) {
+                disk.full = { true }
+                disk.noLogs = true
+            }
+        }
+        assertEquals(RoomResult.DONE, move(next).first)
+        commit.fault = null
+        runBlocking { store.awaitMoved() }
+        val note = app.files.arrivals.read().getValue(nextId)
+        assertEquals("the rows are on both pages", everything to count(20, 21), onDisk(sourceId) to onDisk(nextId))
+        val more = ids(22)
+        fun again() = runBlocking { commit.move(source, next, more, way) {} }
+        assertEquals("the other half does it", RoomResult.NOT_WRITTEN, runBlocking { RoomCommit(docId, store, pages, app.files.arrivals).move(source, next, more, way) {} })
+        assertEquals(RoomResult.NOT_WRITTEN, again())
+        assertEquals(mapOf(nextId to note), app.files.arrivals.read())
+        assertEquals(everything - count(20, 21) to count(20, 21), count(source) to count(next))
+        disk.full = { false }
+        disk.noLogs = false
+        assertEquals(RoomResult.DONE, again())
+        assertTrue("nothing is on its way", app.files.arrivals.read().isEmpty())
+        assertEquals(everything - count(20, 21, 22) to count(20, 21, 22), onDisk(sourceId) to onDisk(nextId))
+    }
+
     @Test
     fun whatIsPulledIsAlwaysOnOneOfThePagesWhenTheAppEnds() {
         val next = open(nextId)
