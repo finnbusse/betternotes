@@ -191,7 +191,8 @@ class BackupManager(
      * notebooks concerned are in [BackupContent.incomplete].
      *
      * The app is used while the archive is written. Lines that go from one page to another
-     * meanwhile are in it where they were when its tables were read ([FilesBefore]).
+     * meanwhile are in it where they were when its tables were read ([FilesBefore]). A text that is
+     * open just then is in it as far as it was typed, and stays open.
      */
     suspend fun exportTo(output: OutputStream, mayGoOn: () -> Boolean = { true }, onProgress: (Float) -> Unit = {}): BackupContent = withContext(io) {
         app.files.before.begin().use { before ->
@@ -204,6 +205,7 @@ class BackupManager(
                 val moves = before.startOver()
                 app.pageStore.awaitMoved()
                 allSaved = app.pageStore.flushAll()
+                before.take(app.pageStore::openTexts)
                 everything = ArchiveSelection(tables = { _, _ -> RowFilter.ALL }, files = wholeLibrary(), settings = true)
                 rows = readRows(everything)
                 if (before.moves == moves || ++rounds == MOST_ROUNDS) break

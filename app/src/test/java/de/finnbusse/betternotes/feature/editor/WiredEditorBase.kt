@@ -434,6 +434,7 @@ internal class TestDisk : PageStore.Engine {
     }
     override fun draft(handle: Long, id: Long, payload: String?, height: Float) = NativeEngine.pageDraft(handle, id, payload, height)
     override fun recovery(handle: Long): Int = NativeEngine.pageRecovery(handle)
+    override fun saveOpenText(handle: Long, path: String): Boolean = NativeEngine.pageSaveOpenText(handle, path)
     override fun moveBegin(handle: Long) = NativeEngine.pageMoveBegin(handle)
     override fun moveEnd(handle: Long) = NativeEngine.pageMoveEnd(handle)
     override fun moveDone(handle: Long) = NativeEngine.pageMoveDone(handle)

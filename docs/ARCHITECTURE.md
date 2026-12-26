@@ -161,7 +161,7 @@ database, so changing it follows fixed rules (`docs/DATA-SAFETY.md` has the reas
 The contract is the KDoc of `core/engine/NativeEngine.kt` and `NativePdf.kt`; the Rust side must
 implement every `external fun` there exactly (JNI class
 `de.finnbusse.betternotes.core.engine.NativeEngine` / `NativePdf`). `bn-jni/src/contract_tests.rs`
-compares names, parameter types, results and the ABI number (15) of both sides.
+compares names, parameter types, results and the ABI number (16) of both sides.
 
 Principles:
 - **Snapshots, not locks**: a page is an immutable snapshot (`Arc`) of a persistent element list;
@@ -605,7 +605,9 @@ Additions in 1.2 for data safety (`docs/DATA-SAFETY.md`; additive):
   on another wraps that in `PageStore.moveContent` (and waits for `awaitMoved` before deleting a
   page). `pageSaveErased` (ABI 11) belongs to a save: `PageStore` calls it before `pageSave`, so that
   what was written and erased in between can be an earlier state. `PageStore.settleLogs` looks after the
-  logs an earlier process left; `flushAll` does it too.
+  logs an earlier process left; `flushAll` does it too. `pageSaveOpenText` (ABI 16) is for whoever copies
+  page files while the app is used: `PageStore.openTexts` after `flushAll` gives the pages somebody types on
+  just now with that text.
 - `NativeEngine.diskCounters` (ABI 12): the bytes, forced writes and names that page files and page
   logs have cost since the process started. For measuring only.
 - `Meter` (`core/Meter.kt`): where the app says what it does (`Count`) and how long that kept a thread

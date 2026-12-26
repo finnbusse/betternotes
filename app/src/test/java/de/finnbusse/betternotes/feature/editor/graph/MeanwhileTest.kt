@@ -251,7 +251,8 @@ internal class MeanwhileTest {
             pass(200)
             val field = (0 until h.view.childCount).map { h.view.getChildAt(it) }.filterIsInstance<EditText>().single()
             field.append(" und mehr")
-            pass(200)
+            // so long that the box has handed it on
+            pass(900)
         }, { h.controller.textEditor.finish() }),
     )
 
@@ -380,8 +381,7 @@ internal class MeanwhileTest {
         if (graphs != event.copies && "rubs out" !in event.name) problems += "graph: $graphs instead of ${event.copies}"
         val notes = sheets.flatMap { it.notes }.filter { "Merksatz" in it }
         if (notes.size != event.copies) problems += "text: $notes"
-        // a backup has what is typed once the text is left, which leaving the app does
-        if (state.name == "a text is typed" && where != "in the backup" && notes.none { "und mehr" in it }) problems += "typed text is gone: $notes"
+        if (state.name == "a text is typed" && notes.none { "und mehr" in it }) problems += "typed text is gone: $notes"
         if (problems.isNotEmpty()) throw AssertionError("$where: $problems")
     }
 

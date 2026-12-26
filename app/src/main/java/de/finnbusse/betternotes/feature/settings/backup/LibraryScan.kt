@@ -41,8 +41,11 @@ internal class LibraryScan(
 ) {
     private val seen = HashSet<String>()
 
-    /** One file of an archive: its path there, where its content comes from, and the hash of it. */
-    class Item(val name: String, val file: File, val hash: String)
+    /** The page files into whose pages somebody types at the moment, with the files that have that text (`PageStore.openTexts`). */
+    var openTexts: Map<File, File> = emptyMap()
+
+    /** One file of an archive: its path there, where its content comes from, and the hash of it. [isMade] for this archive: nobody else writes it. */
+    class Item(val name: String, val file: File, val hash: String, val isMade: Boolean = false)
 
     /** The files of one archive; [damaged] names those whose content is lost on this device. */
     class Content(val items: List<Item>, val damaged: List<String>) {
@@ -64,9 +67,11 @@ internal class LibraryScan(
             .map { file -> nameOf(file) to file }.sortedBy { it.first }
         val items = found.mapNotNull { (name, file) ->
             val hash = record(name, file).hash
+            val typed = openTexts[file]?.let { copy -> hashOf(copy)?.let { Item(name, copy, it, isMade = true) } }
             when {
+                typed != null -> typed
                 hash != null -> Item(name, file, hash)
-                isPageFile(file) -> Item(name, empty, EMPTY_HASH)
+                isPageFile(file) -> Item(name, empty, EMPTY_HASH, isMade = true)
                 else -> null
             }
         }
@@ -90,7 +95,7 @@ internal class LibraryScan(
      * with other bytes under the same size and time is damaged.
      */
     fun agrees(content: Content, archived: Map<String, String>): Boolean = content.items.all { item ->
-        archived[item.name] == item.hash || (item.file !== empty && known[item.name]?.matches(item.file) != true)
+        archived[item.name] == item.hash || (!item.isMade && known[item.name]?.matches(item.file) != true)
     }
 
     /** Forgets that the files of [content] were verified: the next look reads them again. */

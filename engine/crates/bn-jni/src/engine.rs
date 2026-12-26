@@ -116,6 +116,11 @@ native!(fn pageDraft(env, handle: jlong, id: jlong, payload: JString<'l>, height
     Ok(())
 });
 
+native!(fn pageSaveOpenText(env, handle: jlong, path: JString<'l>) -> jboolean = JNI_FALSE; {
+    let path = string(env, &path)?;
+    Ok(to_jboolean(page(handle)?.save_open_text(Path::new(&path)).map_err(fail)?))
+});
+
 native!(fn pageRecovery(_env, handle: jlong) -> jint = 0; {
     let recovery = page(handle)?.recovery();
     Ok(jint::from(recovery.recovered) | jint::from(recovery.kept) << 1)

@@ -12,6 +12,7 @@ import de.finnbusse.betternotes.feature.settings.backup.ServerBackup.Companion.A
 import de.finnbusse.betternotes.feature.settings.backup.ServerBackup.Companion.INDEX
 import de.finnbusse.betternotes.feature.settings.backup.ServerBackup.Companion.INDEX_PART
 import de.finnbusse.betternotes.feature.settings.backup.ServerBackup.Companion.LIBRARY_PREFIX
+import de.finnbusse.betternotes.feature.settings.backup.ServerBackup.Companion.OPEN_TEXTS
 import de.finnbusse.betternotes.feature.settings.backup.ServerBackup.Companion.ZIP
 import de.finnbusse.betternotes.feature.settings.backup.SharedFolderException.Reason
 import kotlinx.coroutines.CancellationException
@@ -281,7 +282,7 @@ class TabletCopy internal constructor(
         workDir.apply { deleteRecursively(); mkdirs() }
         val generation = loadState().libraryGeneration
         val scan = LibraryScan(app.libraryRecords, clock(), empty = File(workDir, "empty").apply { createNewFile() }, onRead = { onFileRead?.invoke(it.path) }, onBytes = { check() })
-        val plan = withLibrary(generation) { saved -> archives.localPlan(scan, saved) }
+        val plan = withLibrary(generation, scan) { saved -> archives.localPlan(scan, saved) }
         // What was read is remembered whatever happens to the rest.
         app.libraryRecords.save()
         // Empty after "clear storage" or with a new database: nothing to copy, and nothing good is touched.
@@ -493,7 +494,7 @@ class TabletCopy internal constructor(
                         val size = estimate(File(app.files.docsRoot, notebook.id))
                         if (!hasRoom(2 * size)) throw SharedFolderException(Reason.FULL)
                         writing(size)
-                        val built = withLibrary(generation) { archives.buildNotebook(notebook.id, file, scan) }
+                        val built = withLibrary(generation, scan) { archives.buildNotebook(notebook.id, file, scan) }
                         if (built == null) {
                             gone += notebook.id
                         } else {
@@ -511,7 +512,7 @@ class TabletCopy internal constructor(
                     check()
                     try {
                         if (!hasRoom(2 * estimate(app.files.stickersDir))) throw SharedFolderException(Reason.FULL)
-                        val built = withLibrary(generation) { archives.buildLibrary(file, scan) }
+                        val built = withLibrary(generation, scan) { archives.buildLibrary(file, scan) }
                         put(dir, built.archive, file)
                         library = built.copy(size = file.length())
                     } catch (e: IOException) {
@@ -919,14 +920,16 @@ class TabletCopy internal constructor(
     }
 
     /**
-     * Runs [block] while no restore can replace the library, after saving the latest ink; it is
-     * told whether that worked for every page.
+     * Runs [block] while no restore can replace the library, after saving the latest ink and making
+     * files with the texts that are open for [scan]; it is told whether that worked for every page.
      */
-    private suspend fun <T> withLibrary(generation: Int, block: suspend (saved: Boolean) -> T): T = app.restoreLock.withLock {
+    private suspend fun <T> withLibrary(generation: Int, scan: LibraryScan, block: suspend (saved: Boolean) -> T): T = app.restoreLock.withLock {
         if (isReplaced(generation)) throw Replaced()
         holding = true
         try {
-            block(app.pageStore.flushAll())
+            val saved = app.pageStore.flushAll()
+            scan.openTexts = app.pageStore.openTexts(File(workDir, OPEN_TEXTS))
+            block(saved)
         } finally {
             holding = false
         }

@@ -953,6 +953,7 @@ the folder once.
 | Opening a page (`storage::open`) | the log is applied, the page is saved right after, and the log goes when the page is closed |
 | Start of the app, `flushAll` for the first time in a process (`PageStore.settleLogs`) | every page of the library an ended process left a log for is opened and saved, so the files, thumbnails and the search are complete before anybody copies them |
 | Duplicate, move, trash, export, folder backup, server backup, copy on this tablet, restore | call `flushAll` first; `hasUnsavedChanges` refuses the copy when a page could not be saved |
+| Backup, server backup, copy on this tablet, while a text is open | take the page from `PageStore.openTexts` instead of its file |
 | Archives (`BackupFiles`) | never contain a log, a set-aside log or a temporary file |
 | Moving pages to another notebook, deleting pages or documents | `DocumentFiles.pageFiles` / `deletePageFiles` include the logs, a delayed write cannot bring a deleted page's log back |
 | Deleted pages (`TrashStore`) | what the log has is saved first, so the trash holds a complete page file and no log |
@@ -1027,8 +1028,16 @@ while the box is open, the text is on the page when it is opened again. An empty
 into leaves nothing. When an open box is moved to another page, cut or deleted with a selection, the
 text being typed goes along, and undo brings the box back with it. Whatever is done to a page as a
 whole – moved, deleted, an earlier state, and taking any of these back – first puts such text on it
-(`SharedPages.finishTyping`), because it goes by the page file, which has no drafts. *Tests:*
-`TypedTextSafetyTest`, `text_being_typed_comes_back_but_is_neither_saved_nor_an_undo_step`,
+(`SharedPages.finishTyping`), because it goes by the page file, which has no drafts.
+
+A backup, the copy on this tablet and the server have such a text as it is just then, and the box stays
+open. They take the page files after `flushAll`, and for a page with a draft a file the engine writes for
+them, the page with the draft in its box (`PageStore.openTexts`, `Page::save_open_text`), into the folder
+the copy is made in. The page, its file and its log know nothing of it. A box that was just emptied is in
+the copy with what it had. When such a file cannot be written the page file goes, and when lines moved
+before it was, the page as it was before they did (`FilesBefore.Session.take`). *Tests:*
+`TypedTextSafetyTest`, `OpenTextInCopiesTest`, `a_copy_of_a_page_has_the_text_that_is_being_typed`,
+`text_being_typed_comes_back_but_is_neither_saved_nor_an_undo_step`,
 `open_text_goes_along_when_its_box_moves_to_another_page`,
 `a_box_that_went_while_it_was_open_comes_back_for_good`.
 
@@ -1135,8 +1144,8 @@ and PDF files were handled like this already (section 4). *Tests:* `ImageSafetyT
 - **Undo and redo across a deleted page.** When undoing a session of page text has to bring back a page
   that was deleted for it, the lines of that page are in memory only until it exists again, usually
   some milliseconds.
-- **A backup that runs while a text box is open** has the box as it was when it was opened; the next
-  one has the rest. The box itself is safe in the log all the time.
+- **A backup that runs while somebody types** has what was typed until 0.7 seconds before; the next one
+  has the rest. The text itself is safe in the log all the time.
 - **Storage full:** the log cannot grow, so the older loss window applies until there is space, also
   for lines of page text that move between pages just then. The user is told as soon as a save fails.
 - **Hardware that says "written" too early.** Everything here trusts `fsync`.
@@ -1595,8 +1604,8 @@ The pen, the eraser, graphs, sliders, making room and selections have `LongDaysT
 and brought back step by step against what was there, with the app closed or ended in between. `MeanwhileTest`
 beside it has one half in the middle of something (a held slider, an open graph, lines that go to a new
 page, a text) while something happens to its page: deleted, moved, given another paper, written on in the other
-half. What was on the page is there afterwards, once, in the app, after its end and in a backup. Only a text that is
-still open while a backup is made is in that as it was before; leaving the app finishes it.
+half. What was on the page is there afterwards, once, in the app, after its end and in a backup, a text that is still
+open included.
 
 ### When the app starts
 
