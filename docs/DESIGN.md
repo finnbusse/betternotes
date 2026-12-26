@@ -300,7 +300,7 @@ Pressed states morph their shape (comes with the `shapes` parameters of the Mate
   a text box does nothing else; the pen writes at once.
 - **What comes finds its own place; the toolbar and the page do not move for it, not by a pixel.** The
   bar of a recording lies 8dp under a toolbar at the top, in its middle, and under the first row when the
-  toolbar is elsewhere (`RecordingPlace`). It leaves the toolbar its whole room: folded, or with a tool
+  toolbar is elsewhere or gives way to the formula keyboard (`RecordingPlace`). It leaves the toolbar its whole room: folded, or with a tool
   that has no settings, the bar stays where it is. Only in a narrow window, where a toolbar at the side
   reaches up to it, it steps aside. The search, running work, the page number and the pill at a
   selection make room for the bar.

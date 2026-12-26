@@ -18,6 +18,7 @@ import de.finnbusse.betternotes.core.ui.layoutBy
 /**
  * Where the bar of a recording lies while it is made or played: in the middle of the top, under a
  * toolbar that is there. It keeps clear of the toolbar, never the toolbar or the page of it.
+ * Beside a keyboard at the side it is as narrow as what that leaves.
  * [width] is the most it gets and stands from the beginning; what is on its way to another place is
  * read only while laying out.
  */
@@ -25,7 +26,7 @@ import de.finnbusse.betternotes.core.ui.layoutBy
 internal class RecordingPlace(val width: Dp, private val below: State<Dp>, private val start: State<Dp>, private val end: State<Dp>) {
     /** Lays the bar out there, [margin] from the sides. [top] is where the chrome goes on below the first row. */
     fun modifier(top: Dp, margin: Dp): Modifier = Modifier.layoutBy(this, top, margin) { measurable, constraints ->
-        val most = minOf(constraints.maxWidth, width.roundToPx()).coerceAtLeast(0)
+        val most = minOf(constraints.maxWidth - 2 * margin.roundToPx(), width.roundToPx()).coerceAtLeast(0)
         val bar = measurable.measure(Constraints(maxWidth = most, maxHeight = constraints.maxHeight))
         layout(constraints.maxWidth, bar.height) {
             val free = constraints.maxWidth - bar.width
@@ -38,13 +39,14 @@ internal class RecordingPlace(val width: Dp, private val below: State<Dp>, priva
 
 /**
  * The place of that bar in a window that has [room] for it from side to side. [depth] is how far a
- * toolbar at the top reaches down; [isBeside] says that one at a side reaches up to the bar.
+ * toolbar at the top reaches down; [isBeside] says that one at a side reaches up to the bar. While the
+ * toolbar [givesWay] to the formula keyboard its place at the top is the bar's: the page needs that room.
  */
 @Composable
-internal fun rememberRecordingPlace(dock: ToolbarDockState, room: Dp, depth: Dp, isBeside: Boolean): RecordingPlace {
+internal fun rememberRecordingPlace(dock: ToolbarDockState, room: Dp, depth: Dp, isBeside: Boolean, givesWay: Boolean): RecordingPlace {
     val spring = MaterialTheme.motionScheme.defaultSpatialSpec<Dp>()
     // The toolbar that is held over the top finds its place there free.
-    val isUnder by remember(dock) { derivedStateOf { dock.anchor == ToolbarAnchor.TOP || dock.dragAnchor == ToolbarAnchor.TOP } }
+    val isUnder by remember(dock, givesWay) { derivedStateOf { !givesWay && (dock.anchor == ToolbarAnchor.TOP || dock.dragAnchor == ToolbarAnchor.TOP) } }
     val aside = if (isBeside) ChromeDefaults.PillHeight + ChromeDefaults.Gap else 0.dp
     val below = animateDpAsState(if (isUnder) depth + ChromeDefaults.Gap else 0.dp, spring, label = "recordingBelow")
     val start = animateDpAsState(if (dock.anchor == ToolbarAnchor.START) aside else 0.dp, spring, label = "recordingStart")

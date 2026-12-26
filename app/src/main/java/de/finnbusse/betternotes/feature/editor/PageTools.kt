@@ -70,12 +70,15 @@ internal class PageTools(
         return squares.isOn && !isElsewhere
     }
 
-    /** Lays the set square on the page or takes it away. [dock] is where the toolbar lies, in px of the canvas. */
-    fun setSquare(room: GraphRoom, dock: () -> Rect): ((Boolean) -> Unit)? {
+    /**
+     * Lays the set square on the page or takes it away. [dock] is where the toolbar lies, in px of the canvas; the bar
+     * of a recording is [depth] further down than it would be without one at the top.
+     */
+    fun setSquare(room: GraphRoom, depth: Dp, dock: () -> Rect): ((Boolean) -> Unit)? {
         val c = canvas ?: return null
         return { on ->
             if (on) chrome.onPageTool(c::selectTool)
-            c.setSquare.set(on, listOf(room.pills, dock()))
+            c.setSquare.set(on, listOf(room.pills.run { copy(bottom = bottom + depth.value * c.density) }, dock()))
         }
     }
 

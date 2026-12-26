@@ -1023,10 +1023,9 @@ internal fun EditorScaffold(
         // while laying out. The toolbar and the page never do: the bar finds its place where they leave one.
         val pillRoom = roomForTheBar(audioRoom)
         val noticeRoom = roomForTheBar(if (chromeShown) audioRoom else 0.dp)
-        // The canvas with the formula keyboard, what is free of it, and what gives way as long as that is there.
-        // The bar of a recording stays below the place of the toolbar, also while that is gone.
-        val barsRoom = if (audioRoom > 0.dp && anchor == ToolbarAnchor.TOP) toolbarDepth(twoRows) + ChromeDefaults.Gap + audioRoom else audioRoom
-        val graphRoom = pageTools.rememberRoom(IntSize(constraints.maxWidth, constraints.maxHeight), insets, pagePanel, margin, barsRoom, formulaKeyboard)
+        // The canvas with the formula keyboard, what is free of it, and what gives way as long as that is there: a toolbar
+        // at the top does, and the bar of a recording has its place. In focus mode there is none.
+        val graphRoom = pageTools.rememberRoom(IntSize(constraints.maxWidth, constraints.maxHeight), insets, pagePanel, margin, if (chromeShown) audioRoom else 0.dp, formulaKeyboard)
         val isBuilding = pageTools.graphing != null
         val givesWay = rememberGivesWay(isBuilding)
         val isBelow = isBuilding && split?.isStacked == true && panes.any { it.controller === pageTools.graphing && it.side == SplitSide.END }
@@ -1133,11 +1132,11 @@ internal fun EditorScaffold(
                 dockState,
                 room = barWidth,
                 depth = toolbarDepth(twoRows),
-                // The toolbar goes for the keyboard, and the bar stays where it is.
                 isBeside = anchor.isVertical && derived {
                     val band = windowHeight - withoutKeys.calculateTopPadding() - withoutKeys.calculateBottomPadding() - topRow - bottomRow
                     (band - toolbarLayout(vertical = true, maxWidth = windowWidth, maxHeight = band, toolState).length) / 2 < audioRoom
                 },
+                givesWay = isBuilding,
             )
             AudioBar(
                 audioDoc,
@@ -1505,7 +1504,7 @@ internal fun EditorScaffold(
                             paperColor = currentPage?.let(controller::groundColor) ?: PaperColors.WHITE,
                             stripShown = chrome.fullStrip,
                             setSquare = pageTools.isSetSquareOn(shown),
-                            onSetSquare = pageTools.setSquare(graphRoom) { chrome.dockBounds.translate(-canvasOrigin()) },
+                            onSetSquare = pageTools.setSquare(graphRoom, depth = if (audioRoom > 0.dp && anchor == ToolbarAnchor.TOP) toolbarDepth(twoRows) + ChromeDefaults.Gap else 0.dp) { chrome.dockBounds.translate(-canvasOrigin()) },
                             onAxes = pageTools.axes(graphRoom),
                             onRoom = if (shown.tool == Tool.LASSO) pageTools.makeRoom() else null,
                         )
