@@ -9,7 +9,8 @@ use super::everyday;
 use super::*;
 use crate::geom::{vec2, Affine};
 use crate::model::{Element, ShapeKind, StrokeData, STROKE_POLYLINE};
-use crate::render::fill_contours;
+use crate::page::PageView;
+use crate::render::{fill_contours, render_selection_over, RENDER_ONLY_INK};
 use crate::render_tests::{time_ms, viewport, write_png};
 use crate::session::StrokeSession;
 use crate::shapes::{line_shape, shape_samples, spanned_shape};
@@ -593,6 +594,38 @@ fn two_undo_steps_lead_back_over_the_scratch_as_ink() {
     page.redo().expect("redo the erasing");
     assert!(ids(&page).is_empty());
     assert!(!page.can_redo());
+}
+
+#[test]
+fn what_goes_is_drawn_alone_and_as_it_was() {
+    let mut rng = Rng(5);
+    let (page, word, scratch) = word_and_scratch(&mut rng);
+    let viewport = viewport(page.view().elements.iter().fold(Rect::EMPTY, |all, e| all.union(&e.bounds())), 2.0);
+    let picture = |view: &PageView| {
+        let mut pixels = vec![0u8; (viewport.width * viewport.height * 4) as usize];
+        render_selection_over(view, &viewport, RENDER_ONLY_INK, None, &mut pixels).expect("render").then_some(pixels)
+    };
+    let mut going = word.clone();
+    going.push(scratch);
+    page.select_ids(&going);
+    let before = picture(&page.view()).expect("the word and the scratch are there");
+    page.selection_clear();
+    // across the word, but not what the scratch lies on: it belongs to somebody else
+    let across = [vec2(0.0, 0.0), vec2(90.0, 50.0)].iter().filter_map(|&p| Sample::at(p)).collect();
+    page.add_stroke(|id| Stroke::new(stroke_data(id, Brush::Highlighter, 14.0, across)));
+
+    assert!(page.taken_away(page.revision()).is_none(), "the latest step brought something");
+    assert!(page.scratch_out(scratch, GLASS).0 > 0);
+    let revision = page.revision();
+    let taken = page.taken_away(revision).expect("something has gone");
+    assert_eq!(taken.elements.iter().map(|e| e.id()).collect::<Vec<_>>(), going);
+    assert!(picture(&taken).expect("a picture") == before);
+
+    page.undo().expect("undo");
+    assert!(page.taken_away(revision).is_none(), "it is back");
+    assert!(page.taken_away(page.revision()).is_none(), "undo took nothing away");
+    page.redo().expect("redo");
+    assert!(page.taken_away(revision).is_none(), "that is another moment");
 }
 
 #[test]

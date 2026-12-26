@@ -5,7 +5,7 @@
 //! published `Arc` and never wait for a mutation in progress; the only shared lock they touch
 //! is held for the duration of a pointer copy.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, RwLock};
@@ -487,6 +487,29 @@ impl Page {
     pub fn view_with(&self, id: u64) -> Option<Arc<PageView>> {
         let views = self.views.read().unwrap_or_else(|poisoned| poisoned.into_inner());
         views.iter().rev().find(|view| view.id == id).cloned()
+    }
+
+    /// The elements the latest step has taken off the page, as a view of nothing but them, in which
+    /// all of them are selected: what is needed to draw them while they go. None when the page is
+    /// not the one of `revision` any more, or the step took nothing away.
+    pub fn taken_away(&self, revision: u64) -> Option<PageView> {
+        let (before, now) = {
+            let state = lock(&self.state);
+            if state.revision != revision {
+                return None;
+            }
+            (state.undo.back()?.clone(), state.elements.clone())
+        };
+        let left: HashSet<u64> = now.iter().map(|e| e.id()).collect();
+        let elements: ElementList = before.iter().filter(|e| !left.contains(&e.id())).cloned().collect();
+        if elements.is_empty() {
+            return None;
+        }
+        let mut selection: Vec<u64> = elements.iter().map(|e| e.id()).collect();
+        selection.sort_unstable();
+        let id = PageView::next_id();
+        let (lifted, replay) = (Arc::default(), self.view().replay);
+        Some(PageView { id, boxes: id, elements, selection: Arc::new(selection), lifted, replay, knobs: Knobs::default() })
     }
 
     /// Runs a mutation under the page lock and publishes the resulting view. A mutation that

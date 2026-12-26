@@ -245,6 +245,11 @@ impl Engine {
         self.strokes.with(stroke, |session| session.morph(t))
     }
 
+    /// The line of the shape a stroke has become (`NativeEngine.strokeShapeLine`).
+    pub fn stroke_shape_line(&self, stroke: u64) -> Result<Vec<f32>> {
+        self.strokes.with(stroke, |session| session.shape_line())
+    }
+
     /// Ties the stroke to a straight edge or, with `None`, releases it (`NativeEngine.strokeSetGuide`).
     pub fn stroke_set_guide(&self, stroke: u64, guide: Option<EdgeGuide>) -> Result<()> {
         self.strokes.with(stroke, |session| session.set_guide(guide))?

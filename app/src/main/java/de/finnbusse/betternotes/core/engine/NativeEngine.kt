@@ -636,6 +636,13 @@ object NativeEngine {
     @JvmStatic external fun strokeMorph(stroke: Long, t: Float): FloatArray
 
     /**
+     * The line of the shape the stroke has become ([strokeSnapShape], [strokeSetShape]), as it is
+     * with the samples so far: `x, y` (pt) for each of its points, closed shapes end where they
+     * begin. Empty for a stroke that is no shape.
+     */
+    @JvmStatic external fun strokeShapeLine(stroke: Long): FloatArray
+
+    /**
      * The ARGB colour the stroke would be committed with right now. For every brush except
      * [BRUSH_PENCIL] this is the colour passed to [strokeBegin]. For a pencil its alpha is the
      * tone of the stroke as drawn so far (see [BRUSH_PENCIL]); it settles within the first few
@@ -1093,6 +1100,28 @@ object NativeEngine {
      *   no scratch or does not exist, and then nothing has changed
      */
     @JvmStatic external fun scratchErase(page: Long, strokeId: Long, glassMmPerPt: Float, outDirty: FloatArray): Int
+
+    /**
+     * Draws the strokes that the latest step has taken off the page, and nothing else, for
+     * showing how they go. Like [renderSelectionOver], with the look they had in the tiles.
+     * Safe on any thread, and the page may be written on meanwhile.
+     *
+     * @param revision the [pageRevision] right after that step
+     * @return 1 when something was drawn; 0, with a transparent picture, when the page has
+     *   changed since then, or the step took no strokes away in this area
+     */
+    @JvmStatic external fun renderTaken(
+        page: Long,
+        revision: Long,
+        originX: Float,
+        originY: Float,
+        scale: Float,
+        width: Int,
+        height: Int,
+        dst: ByteBuffer,
+        flags: Int,
+        backdrop: ByteBuffer?,
+    ): Int
 
     // ---------------------------------------------------------------------------------------
     // Making room
