@@ -99,5 +99,6 @@ REACH 48 Verschieben
 REACH 48 Wald
 REACH 48 Werkzeugleiste einklappen (ziehen zum Verschieben)
 REACH 48 Zettelfarbe
+REACH 48 Ziehpunkt
 REACH 48 Zurück
 REACH 48 Zuschneiden

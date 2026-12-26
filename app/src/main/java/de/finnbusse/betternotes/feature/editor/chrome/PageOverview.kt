@@ -887,7 +887,8 @@ private fun OverviewHead(selected: Int?, panel: OverviewLayout.Panel?, tools: In
         val start = (if (panel != null) HeadStart else 24.dp).roundToPx()
         val loose = Constraints(maxWidth = constraints.maxWidth, maxHeight = constraints.maxHeight)
         val switch = switches.firstOrNull()?.measure(loose)
-        val ends = constraints.maxWidth - (if (panel != null) HeadEnd else 16.dp).roundToPx() - (switch?.width ?: 0)
+        // In a sheet the last icon, not the room around it, ends with the cards.
+        val ends = constraints.maxWidth - (if (panel != null) HeadEnd else 13.dp).roundToPx() - (switch?.width ?: 0)
         // The title has the room it is going to have; the tools have what is there just now.
         val wider = panel?.place?.let { maxOf(it.targetWidth, it.width).roundToPx() - constraints.maxWidth }?.coerceAtLeast(0) ?: 0
         val title = titles.first().measure(loose.copy(maxWidth = (ends + wider - start - (ChromeDefaults.ButtonSize * tools).roundToPx()).coerceAtLeast(0)))
