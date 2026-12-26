@@ -1126,7 +1126,7 @@ internal fun EditorScaffold(
             }
             FloatingVisibility(
                 notice != null,
-                Modifier.align(Alignment.TopCenter).padding(top = topRow).offset { IntOffset(0, (noticeRoom.value + dockRoom.top).roundToPx()) },
+                Modifier.align(Alignment.TopCenter).padding(top = topRow).padding(horizontal = ChromeDefaults.Gap).offset { IntOffset(0, (noticeRoom.value + dockRoom.top).roundToPx()) },
                 origin = Alignment.TopCenter,
             ) {
                 NoticePill(rememberLastNonNull(notice).orEmpty(), busy = true)
@@ -1275,7 +1275,7 @@ internal fun EditorScaffold(
             // Read mode: a quiet pill in place of the tool pill, which also ends it.
             FloatingVisibility(
                 chrome.readMode && chromeShown && derived { toolbarState.isGone },
-                Modifier.align(Alignment.BottomCenter).padding(bottom = margin),
+                Modifier.align(Alignment.BottomCenter).padding(bottom = margin).padding(horizontal = ChromeDefaults.Gap),
                 origin = Alignment.BottomCenter,
                 state = readState,
             ) {
@@ -1291,7 +1291,7 @@ internal fun EditorScaffold(
             // Stylus hint, just above a bottom toolbar.
             FloatingVisibility(
                 chrome.stylusHint,
-                Modifier.align(Alignment.BottomCenter).padding(bottom = messageRoom + ChromeDefaults.Gap),
+                Modifier.align(Alignment.BottomCenter).padding(bottom = messageRoom + ChromeDefaults.Gap).padding(horizontal = ChromeDefaults.Gap),
                 origin = Alignment.BottomCenter,
             ) {
                 NoticePill(
