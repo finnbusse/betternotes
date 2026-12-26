@@ -171,7 +171,8 @@ internal class Moving(initial: Float, private val units: Float = 1f) {
 /** A notebook in a half, with the controller it has for as long as one sees it there. */
 @Stable
 internal class SplitPaper(val docId: String) {
-    var controller by mutableStateOf<EditorController?>(null)
+    /** Given to it once, by the composition that shows it first and before anybody asks for it: nothing composes for that. */
+    var controller: EditorController? = null
 
     val isWrittenOn: Boolean get() = controller?.isDrawing?.value == true
 

@@ -275,7 +275,8 @@ fun EditorScreen(
         // the split waits.
         val axis = splitAxis(maxWidth, maxHeight)
         val wish = SplitWish.of(docId, split, axis)
-        val scene = remember(wish, desk.scene) { desk.scene.next(wish) }
+        // Derived: that the desk now shows what was made for it here is nothing new.
+        val scene = remember(desk, wish) { derivedStateOf { desk.scene.next(wish) } }.value
         // Every notebook has one controller for as long as one sees it, in whichever half and
         // however large: what was written can still be undone after the halves have changed places
         // or one of them has closed.
@@ -474,9 +475,10 @@ internal fun EditorScaffold(
     val hwrStatus by app.handwriting.status.collectAsStateWithLifecycle()
 
     val currentPage by remember(controller, docId) { derivedStateOf { pages.getOrNull(pageIndex) } }
-    val pageCount = derived { pages.size }
-    val infinite = derived { document?.type == DocumentType.WHITEBOARD || currentPage?.isInfinite == true }
-    val title = derived { document?.title.orEmpty() }
+    // They come from the library right after the first frame, and then only what shows them composes again.
+    val pageCount by remember(controller, docId) { derivedStateOf { pages.size } }
+    val infinite by remember(controller, docId) { derivedStateOf { document?.type == DocumentType.WHITEBOARD || currentPage?.isInfinite == true } }
+    val title by remember(controller, docId) { derivedStateOf { document?.title.orEmpty() } }
     val textEditing = derived { textEdit != null }
     val pageActions = remember(app, docId) { PageActions(app, docId) }
     var origin by remember { mutableStateOf(Offset.Zero) }
@@ -904,13 +906,14 @@ internal fun EditorScaffold(
     // The panel is closed by back once nothing above it wants back (registered first, so it yields).
     // Only while it is shown: a compact window or focus mode hides an open panel. That can be the first
     // of two steps out of the notebook, and then nobody has closed it: it counts for who stays.
-    val panelShownForBack = rootWidth > 0 && pagePanelShown(chrome.pagePanelOpen, with(density) { rootWidth.toDp() }, chrome.focusMode)
-    BackHandler(enabled = panelShownForBack) {
-        chrome.pagePanelOpen = false
-        leaving?.cancel()
-        leaving = scope.launch {
-            delay(STAYS_MS)
-            keepPages(false)
+    OwnScope {
+        BackHandler(enabled = derived { rootWidth > 0 && pagePanelShown(chrome.pagePanelOpen, with(density) { rootWidth.toDp() }, chrome.focusMode) }) {
+            chrome.pagePanelOpen = false
+            leaving?.cancel()
+            leaving = scope.launch {
+                delay(STAYS_MS)
+                keepPages(false)
+            }
         }
     }
     val paperChanged = stringResource(R.string.undo_paper_changed)
@@ -1049,7 +1052,7 @@ internal fun EditorScaffold(
         val panelRoom = remember(pagePanel) { PanelPadding(PaddingValues(), pagePanel) }
         val beside = remember(panelRoom, insets, formulaKeyboard, margin, density) { BesideKeyboard(formulaKeyboard, insets, panelRoom, margin - ChromeDefaults.Gap, density) }
         canvas(Modifier.fillMaxSize(), pageRoom)
-        if (split != null) {
+        if (split != null) OwnScope {
             val barEnd = with(density) { (insets.calculateTopPadding() + margin + ChromeDefaults.PillHeight).toPx() }
             val ids = remember(tabs) { tabs.map { it.docId } }
             SideEffect { split.lift.attach(split, ids, origin, origin.y + barEnd, rtl) { order -> scope.launch { app.library.reorderTabs(order) } } }
@@ -1244,8 +1247,8 @@ internal fun EditorScaffold(
                     }
                 }
             }
-            for (onTop in TopAndBottom) {
-                val stands = !isSplit && chromeShown && (if (onTop) numberOnTop && !chrome.findOpen else !indicatorOnTop) && pageCount > 0
+            for (onTop in TopAndBottom) OwnScope {
+                val stands = !isSplit && chromeShown && (if (onTop) numberOnTop && !chrome.findOpen else !indicatorOnTop) && derived { pageCount > 0 }
                 FloatingVisibility(
                     stands && numbers && derived { panes.none { it.openRoom != null } },
                     if (onTop) Modifier.align(Alignment.TopEnd).padding(top = topRow, end = margin).below(pillRoom) else Modifier.align(Alignment.BottomEnd).padding(margin),
