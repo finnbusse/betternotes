@@ -224,8 +224,8 @@ Two exceptions:
 | Two notebooks change places | the sheets pass each other, the active one above, over the plain desk; the page numbers go at once and come when the sheets lie |
 | A tab is lifted | it comes loose where it is, and the way of the finger draws a card out of the bar. Over a half the page makes room at once, as soon as the finger lingers |
 | It is let go | over a half the card grows into the place of the page, with the speed of the finger; a page that lies there already takes it in. Anywhere else it goes home and is a tab again |
-| A selection is pulled | it hangs on the finger where it was gripped. The page it would come to has a fine line around it, which fades from one page to the next; near an edge the pages begin to move, faster the nearer it is. Over the other half it takes the size it will have there |
-| The selection is let go | it glides into the page if it reaches over its edge, and stays selected. Where it cannot stay it flies home |
+| A selection is pulled | it hangs on the finger where it was gripped. The page it would come to has a fine line around it, which fades from one page to the next; near an edge the pages begin to move, faster the nearer it is. Over the other half it takes the size it will have there, and over paper of another tone the colour of its ink: one look fades into the other |
+| The selection is let go | on another page it glides inside if it reaches over the edge, on its own it lies where the finger left it as long as its middle is on the page. It stays selected. Where it cannot stay it flies home |
 | A corner of a shape is pulled | its dot grows as the handles beside the set square do, the shape follows in every frame, and the pill goes along outside of the shape. Taken back, the corner springs home |
 | A half asks for a notebook | the question comes in like a notebook; what is chosen fades in over it |
 | The name beside a page number | opens for two seconds and closes; the number does not move |
@@ -348,8 +348,10 @@ Pressed states morph their shape (comes with the `shapes` parameters of the Mate
   and the pill on it is dark.
 - What marks a page as a whole (the line around the one a selection would come to) lies outside of the paper, in the
   ink of the ground: at the edge of white paper on the dark backdrop a line of either tone is not seen.
-- **Ink is always on paper.** What is pulled over the edge of a page, or over the gap between two notebooks, has a piece
-  of its own paper under it there. Over a page it lies on that page.
+- **Ink is always on paper.** What is pulled looks as it will on the page it would come to: black writing turns light
+  over a dark board, as it does when it lies there. Beside the pages, over the gap between two notebooks and where it reaches
+  over a page of another tone it has a piece of that paper under it. So it is seen everywhere, and nothing changes when it is
+  let go.
 - **A shape is held at its corners.** One line or arrow has a dot at each end, one triangle or polygon a dot at each
   corner and the turning handle; no frame. Rectangles, ellipses, and everything selected together keep the frame. The line
   itself, and the inside of a closed shape, moves it; the empty room beside a slanted line belongs to the page.

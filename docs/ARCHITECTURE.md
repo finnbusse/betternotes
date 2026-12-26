@@ -389,7 +389,10 @@ engine but drawn by Kotlin; payload formats are in `core/model/ElementPayloads.k
   the notebook `MakeRoom.carry` takes it there, into another notebook a copy is pasted, and what cannot go
   flies home. Meanwhile it is a `SelectionPicture` in a `SelectionArrival`: the same picture that was in the
   hand, handed over like all lifted ink, so no frame lacks the ink (`SelectionToPageE2ETest.itIsSeenAllTheWay`).
-  Beside the pages there is paper under it (`PaperBelow`).
+  Over a page on which its ink is shown in another colour it has other pictures (`SelectionLooks`): they are made
+  once, off the main thread, when it comes there, and fade in; the arrival takes them along. Where no page of that
+  tone lies under it there is paper (`PaperBelow`). What is selected meanwhile, there or on the page it comes from,
+  stays so, and the page shows the ink at once (`SelectionMeanwhileE2ETest`).
   At the end of the pages the finger can rest at the edge without a frame. Undo and redo have no picture:
   there the tiles of both pages change in one frame, in both halves (`TilesAtOnce`, `RoomPages.passed`),
   because a page full of ink is drawn slower than one it has gone from.

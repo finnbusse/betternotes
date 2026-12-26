@@ -1065,11 +1065,13 @@ disk after every single write of making room, undo and redo),
 goes. The page was there before, so nobody takes it away, also when it is empty again (`Note.stays`). Until the page it
 leaves has changed, the picture in the hand lies where the ink will be and neither page shows it; when
 one of the pages cannot be written it flies back to where it still is, and the message is that of making
-room. A page that is damaged, read only or not there takes nothing. Graph and sliders go as they are, with what
+room. There is one note for each page: as long as the last one of a page cannot go, because one of the two pages is not on the
+disk, nothing else comes to it. A page that is damaged, read only or not there takes nothing. Graph and sliders go as they are, with what
 is remembered in their ink. Into another notebook goes a copy, and what is copied stays where it is; when
 one of its images cannot be brought there, no copy comes. *Tests:* `RoomCommitTest.whatIsPulledIsAlwaysOnOneOfThePagesWhenTheAppEnds`
 (the app started on the disk after every single write), `…noWriteLeavesThemOnNeitherPage`,
-`…whateverCannotBeWrittenLeavesBothPagesAsTheyWere`, `SelectionToPageE2ETest`, `SplitSelectionE2ETest`, `GraphToPageTest`.
+`…whateverCannotBeWrittenLeavesBothPagesAsTheyWere`, `…theNoteOfWhatCameBeforeIsNotLost`, `SelectionToPageE2ETest`,
+`SelectionStepsE2ETest` (pulls, undo and redo at random), `SplitSelectionE2ETest`, `GraphToPageTest`.
 
 **A page made for lines goes with them only while nobody uses it.** Undo takes the page away again, and
 so does a full disk. Until its row is gone somebody may write there: the pen is quicker than a slow
@@ -1089,7 +1091,7 @@ own for that, and undo of the stroke goes past it (`History.cleared`): else it w
 back a second time. Undo and redo wait while lines are on their way, whichever window they are pressed in
 (`SharedPages.movesLines`). The same holds for a graph that becomes ink while the pen erases: each of them is a step
 in both lists, so undo never takes back one more than was meant (`EraserBesideGraphTest`). Of each page the engine keeps a
-hundred steps, and the notebook counts no more than those. *Tests:* `WiredUndoE2ETest.theOtherHalfWritesOnTheNewPageBeforeTheLinesAreThere`,
+hundred steps, lines that went away among them, and the notebook counts no more than those. *Tests:* `WiredUndoE2ETest.theOtherHalfWritesOnTheNewPageBeforeTheLinesAreThere`,
 `…theOtherHalfWritesOnANewPageThatFindsNoRoomOnTheDisk`,
 `…undoInTheOtherHalfMeansTheLinesThatAreJustGoing`, `HistoryTest`.
 
@@ -1100,7 +1102,10 @@ it. So when the page is not at hand, undo and redo look for it first (`RoomCommi
 under the name it got when it was moved (`PageRepository.movedTo`), or in the trash. Still here, it is opened
 and gives the lines back. In the trash, the lines come back to where they were and are taken out of
 the deleted page as well (`TrashStore.leaveOut`), so that putting it back brings only the rest. In another
-notebook they stay, and undo says so instead of writing them a second time. *Tests:*
+notebook they stay, and undo says so instead of writing them a second time. What was pulled to a page that has gone since
+cannot come there again: redo leaves it where it is and says so. The engine stands in front of that step then, so what lies
+beyond it on the page is forgotten; what lies on this side can still be undone and redone (`History.blocked`). *Tests:*
+`SelectionStepsE2ETest.whatWasWrittenSinceStaysWhenThePageHasGoneElsewhere`, `…redoWithoutThePageThatIsDeleted`,
 `WiredUndoE2ETest.undoFindsTheNewPageThatNobodyHasOpen`,
 `…undoTakesTheLinesFromAPageThatWasDeletedAndPutBack`, `…aPageThatIsPutBackAfterUndoDoesNotBringTheLinesAgain`,
 `…whatElseWasOnThePageComesBackWithoutTheLines`, `…linesInAnotherNotebookStayThere`,
