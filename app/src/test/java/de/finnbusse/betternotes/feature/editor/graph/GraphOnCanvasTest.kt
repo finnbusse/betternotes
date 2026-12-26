@@ -49,6 +49,9 @@ internal class GraphOnCanvasTest : BackdropCanvas() {
     private val graphs get() = c.graphs
     private lateinit var room: GraphRoom
 
+    /** The bar of the system at the lower edge, dp. */
+    private var systemBar = 0f
+
     /** Where the page lay before anything began, and where it rests now. */
     private lateinit var before: PageView
     private val now: PageView get() = c.viewOf(h.slot())
@@ -65,8 +68,10 @@ internal class GraphOnCanvasTest : BackdropCanvas() {
             window = { size },
             canvas = { Rect(0f, 0f, size.width.toFloat(), size.height.toFloat()) },
             sides = { 0f to 0f },
+            low = { systemBar * d },
             bars = { (bars - 56) * d..bars * d },
             tabs = { emptyList() },
+            bar = { IntSize.Zero },
             keyboard = { IntSize(keyboard.covers.getRight(density, LayoutDirection.Ltr), keyboard.covers.getBottom(density)) },
             isUp = { keyboard.isUp },
             pageWidth = { h.slot().clipW },
@@ -235,6 +240,42 @@ internal class GraphOnCanvasTest : BackdropCanvas() {
         graphs.cancel()
         rest()
         assertStays("the page lies where it was", before, now)
+    }
+
+    /** There the page goes on to the end of the window, but in the bar of the system no handle can be taken hold of. */
+    @Test
+    @Config(qualifiers = "w915dp-h412dp-land-xhdpi")
+    fun besideTheKeyboardNoHandleLiesInTheBarOfTheSystem() {
+        systemBar = 24f
+        // with the bar of a recording below the pills, so that it is as low as it can be
+        onScreen(bars = 136f) {
+            val handle = graphs.guest!!.nodes[AxisEnd.BOTTOM.ordinal].y / c.density
+            assertTrue("$handle of 412", handle in 350f..(412f - 24f))
+            assertTrue(isSeen)
+        }
+    }
+
+    /** Measured by the width of that window alone the page is small, but there is room for every handle. */
+    @Test
+    @Config(qualifiers = "w915dp-h412dp-land-xhdpi")
+    fun onAPhoneThatLiesDownAllFourHandlesAreThere() = onScreen(bars = 136f) {
+        val guest = graphs.guest!!
+        graphs.session!!.press("a x² + b")
+        rest()
+        lay(0.39f * c.viewport.baseScale)
+        for (end in AxisEnd.entries) {
+            val at = guest.nodes[end.ordinal]
+            assertTrue("$end", guest.claim(at.x, at.y, PointerKind.STYLUS))
+            guest.end(at.x, at.y, 0f, 0f, tap = false, cancelled = true)
+        }
+    }
+
+    /** Shows the page at [scale] around its middle. */
+    private fun lay(scale: Float) {
+        c.animator.stop()
+        c.viewport.zoomTo(scale, c.viewport.focusX, c.viewport.focusY)
+        c.onViewportChanged()
+        settle()
     }
 
     /** The canvas may work out anew where a page lies, and the last bit of a float is no movement. */

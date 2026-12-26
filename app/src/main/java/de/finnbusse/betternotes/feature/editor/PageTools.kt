@@ -163,7 +163,7 @@ internal class PageTools(
      *
      * @param window its whole size in px, with the [insets] of the system bars
      * @param margin around the pills at the top
-     * @param bar what comes and goes below them
+     * @param bar what the bar of a recording takes below them, with the gap above it; 0 without one
      */
     @Composable
     fun rememberRoom(window: IntSize, insets: PaddingValues, panel: PagePanelLayout, margin: Dp, bar: Dp, keyboard: FormulaKeyboardState): GraphRoom {
@@ -184,11 +184,13 @@ internal class PageTools(
                         val right = insets.calculateRightPadding(direction) + if (direction == LayoutDirection.Ltr) space else 0.dp
                         left.toPx() to right.toPx()
                     },
+                    low = { insets.calculateBottomPadding().toPx() },
                     bars = {
                         val top = insets.calculateTopPadding() + margin
                         top.toPx()..(top + ChromeDefaults.PillHeight + low).toPx()
                     },
                     tabs = { listOf(chrome.tabsBounds, chrome.actionsBounds) },
+                    bar = { if (low > 0.dp) IntSize(chrome.audioWidth, (low - ChromeDefaults.Gap).roundToPx()) else IntSize.Zero },
                     keyboard = { IntSize(keyboard.covers.getRight(density, direction), keyboard.covers.getBottom(density)) },
                     isUp = { keyboard.isUp },
                     pageWidth = { on?.graphs?.pageId?.let(on::slot)?.takeIf { !it.infinite }?.clipW ?: 0f },

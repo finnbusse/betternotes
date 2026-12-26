@@ -474,10 +474,16 @@ engine but drawn by Kotlin; payload formats are in `core/model/ElementPayloads.k
 - **The page beside it.** `GraphRoom` says what is free of the canvas (`PlotStage`), `PlotView` (pure) at which
   scale and place the graph, its sliders and a whole line above it are seen best, and `GraphDesk` takes
   the page there with one glide and back again (`PageGlide`). `InkRows` reads the lines and their words off the ink above
-  the graph. No line may be cut by the pills, and no word by a pill beside it (`GraphRoom.gaps`) or by the side of the window;
+  the graph. No line may be cut by the pills, and no word by a pill beside it or by the side of the window;
   what is higher than a line of writing, a picture or a printed grid, may go on behind the pills. For that the page moves a
   little to the side and gets smaller, down to 45 dp a centimetre, on a phone by a tenth at most. For sliders that would
-  not be seen otherwise it goes down to 28 dp; for one that is out of sight even then it does not move.
+  not be seen otherwise it goes down to 28 dp, in a low window for a single one to three quarters of what the graph alone has;
+  for one that is out of sight even then it does not move.
+  What lies over the page at the top are the `covers` of the room: the row of the pills and, while somebody records or listens,
+  the bar below it. With both of them there is seldom a place that is right for every word: the page comes to the one where
+  the least is cut (`PlotView.amongRows`), a fifth smaller at most and a tenth of the window aside. A keyboard at the side goes down to
+  the lower edge, the page beside it only to the bar of the system (`GraphRoom.stage`): no handle and no knob lies in that.
+  Left and below the axes have a handle as long as there is room for four (`PlotGuest.isSmall`).
   When an axis or a slider needs room later (`makeWay`), the page moves as little as it has to, unless that would cut what was whole. Whoever moves the page in between has
   decided where it lies. After "Fertig" it goes back only so far that a new graph is still in view (`PlotView.back`). It never goes while a finger or the pen is down. Everything that gives the
   canvas another room goes through `CanvasEditorController.changeRoom`, which tells the desk before and
@@ -566,7 +572,8 @@ engine but drawn by Kotlin; payload formats are in `core/model/ElementPayloads.k
   is what differs from the paper around it; of a filled area only the edge and what stands in it
   count, or a coloured box would leave no place (`InkMap.addPdf`). `PlotPlace` asks it for the axes, first
   for the part of the page in view with ever smaller ones, then for the whole page; `SetSquares` for
-  the set square, first with 3 mm around all ink. The drawing and the search run on workers, some
+  the set square, first with 3 mm around all ink. Its cross stands above the ring, or, where that comes to lie behind the
+  chrome of a low window, within it (`SetSquares.isCrossInner`); it stays where it was when the glass was laid down. The drawing and the search run on workers, some
   milliseconds once per tap.
 - **Pages can glide on their own**: while making room adds a page, the layout has its new places
   already and the pages below are drawn where they are seen. Whoever needs to know what is under a

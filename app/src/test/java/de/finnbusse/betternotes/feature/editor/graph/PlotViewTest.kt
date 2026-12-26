@@ -194,15 +194,106 @@ class PlotViewTest {
         fun PageView.at(word: Reach) = left + word.from * scale to left + word.to * scale
         // in the middle of the date the first pill ends
         val (from, to) = before.at(date)
-        val gaps = listOf(Reach(0f, 16f), Reach((from + to) / 2, (from + to) / 2 + 100f), Reach(1449f, 1465f))
-        assertEquals("it would be cut", PlotView.Cut.WORD, PlotView.cut(stage, scene(date), gaps, before))
-        val view = PlotView.near(stage, scene(date), gaps)
-        assertEquals("$view", PlotView.Cut.NOTHING, PlotView.cut(stage, scene(date), gaps, view))
+        val pills = listOf(Cover(stage.barTop, stage.barBottom, listOf(Reach(0f, 16f), Reach((from + to) / 2, (from + to) / 2 + 100f), Reach(1449f, 1465f))))
+        assertEquals("it would be cut", PlotView.Cut.WORD, PlotView.cut(stage, scene(date), pills, before))
+        val view = PlotView.near(stage, scene(date), pills)
+        assertEquals("$view", PlotView.Cut.NOTHING, PlotView.cut(stage, scene(date), pills, view))
         assertEquals("the page gets no smaller for it, it lies a little to the side", before.scale, view.scale)
         assertTrue("${before.left} ${view.left}", abs(view.left - before.left) in 8f..60f)
         // a word that no place helps is no reason to lie anywhere else
         val wide = Reach(30f, 560f)
-        assertEquals(before, PlotView.near(stage, scene(wide), listOf(Reach(700f, 800f))))
+        assertEquals(before, PlotView.near(stage, scene(wide), listOf(Cover(stage.barTop, stage.barBottom, listOf(Reach(700f, 800f))))))
+    }
+
+    /** A task of nine lines with a date beside its title, the graph below it and two sliders at its side. */
+    private fun written(vararg sliders: Rect) = PlotScene(
+        graph(200f, 566.93f, GraphRange(-4, 5, -3, 4)).copy(left = 58.6f, top = 433.6f, right = 361.1f, bottom = 679.4f), sliders.toList(), sliders.lastOrNull(),
+        listOf(
+            InkRow(80f, 110f, listOf(Reach(52f, 232f), Reach(486f, 522f))), InkRow(134f, 158f, listOf(Reach(54f, 256f))), InkRow(160f, 184f, listOf(Reach(52f, 184f))),
+            InkRow(210f, 236f, listOf(Reach(54f, 220f))), InkRow(238f, 258f, listOf(Reach(54f, 116f))), InkRow(288f, 308f, listOf(Reach(54f, 212f))),
+            InkRow(314f, 334f, listOf(Reach(54f, 244f))), InkRow(364f, 388f, listOf(Reach(54f, 268f))), InkRow(390f, 410f, listOf(Reach(54f, 134f))),
+        ),
+    )
+    private val atItsSide = arrayOf(Rect(385.7f, 466.3f, 567.8f, 501.4f), Rect(385.7f, 517.3f, 567.8f, 552.4f))
+
+    /** Below the pills the bar of a recording lies over the page: what one sees between the two, or beside the bar, is no half line and no half word. */
+    @Test
+    fun theBarOfARecordingCutsNothingEither() {
+        class Case(val name: String, val stage: PlotStage, val first: Float, val second: Float, val end: Float, val bar: Rect, val cut: List<Int>)
+        val lying = PlotStage(0f, 982.4f, 40f, 168f, 488f, false, 595f)
+        val upright = PlotStage(0f, 576f, 40f, 168f, 824f, false, 595f)
+        val phone = PlotStage(0f, 519f, 40f, 168f, 412f, true, 595f)
+        for (case in listOf(
+            Case("the pages at the right of a tablet", PlotStage(0f, 1315.2f, 40f, 168f, 602.7f, false, 595f), 1059.3f, 1067.3f, 1299.3f, Rect(491.3f, 104f, 823.9f, 168f), listOf(0, 0)),
+            Case("a small tablet", lying, 726f, 734f, 966f, Rect(323f, 104f, 659f, 168f), listOf(0, 0)),
+            Case("held upright, the pages at its side", upright, 240f, 372f, 560f, Rect(120f, 104f, 456f, 168f), listOf(0, 0)),
+            Case("the same with the player", upright.copy(barBottom = 216f), 240f, 372f, 560f, Rect(16f, 104f, 560f, 216f), listOf(0, 0)),
+            // there the tail of a line is seen between the bars: more is not to be had
+            Case("a phone that lies", phone, 271f, 279f, 511f, Rect(91.5f, 104f, 427.5f, 168f), listOf(1, 1)),
+        )) for ((scene, most) in listOf(written(), written(*atItsSide)).zip(case.cut)) {
+            val stage = case.stage
+            val solid = listOf(Rect(16f, 40f, case.first, 96f), Rect(case.second, 40f, case.end, 96f), case.bar)
+            fun PageView.cut(): Int = scene.rows.sumOf { row ->
+                row.words.count { word ->
+                    val at = Rect(left + word.from * scale, top + row.top * scale, left + word.to * scale, top + row.bottom * scale)
+                    val isOut = at.bottom <= 0f || at.right <= stage.left || at.left >= stage.right || solid.any { at.left >= it.left && at.right <= it.right && at.top >= it.top && at.bottom <= it.bottom }
+                    !isOut && (at.top < 0f || at.left < stage.left || at.right > stage.right || solid.any(at::overlaps))
+                }
+            }
+            val gaps = listOf(Reach(0f, 16f), Reach(case.first, case.second), Reach(case.end, stage.right))
+            val covers = listOf(Cover(40f, 96f, gaps), Cover(104f, stage.barBottom, listOf(Reach(0f, case.bar.left), Reach(case.bar.right, stage.right))))
+            val view = PlotView.near(stage, scene, covers)
+            assertEquals("${case.name}: $view", most, view.cut())
+            assertEquals(case.name, most == 0, PlotView.cut(stage, scene, covers, view) == PlotView.Cut.NOTHING)
+            // and where nothing is cut nothing touches the bar
+            if (most == 0) for (row in scene.rows) for (word in row.words) {
+                val at = Rect(view.left + word.from * view.scale, view.top + row.top * view.scale, view.left + word.to * view.scale, view.top + row.bottom * view.scale)
+                assertTrue("${case.name}: $at", !case.bar.inflate(3f).overlaps(at) || at.left >= case.bar.left && at.right <= case.bar.right)
+            }
+            // for whoever only knows of the pills all is well where the bar cuts a line
+            val blind = PlotView.near(stage, scene, listOf(Cover(40f, stage.barBottom, gaps)))
+            assertTrue("${case.name}: ${blind.cut()} are cut, and ${view.cut()}", if (stage == lying) blind.cut() > 0 else view.cut() <= blind.cut())
+            assertTrue("${case.name}: ${blind.centimetre} ${view.centimetre}", view.scale >= (if (stage.isNarrow) .9f else .8f) * blind.scale)
+            assertTrue("the graph is seen", view.top + scene.graph.top * view.scale >= stage.barBottom && view.top + scene.graph.bottom * view.scale <= stage.bottom)
+        }
+    }
+
+    /** A recording begins while the graph is being built: the page goes on until no line is cut by the bar, and not only so far that the axes are seen. */
+    @Test
+    fun theBarThatComesPushesNoLineInHalf() {
+        val before = PlotStage(0f, 1465f, 16f, 72f, 627f, false, 595f)
+        val stage = before.copy(barBottom = 144f)
+        val pills = Cover(16f, 72f, listOf(Reach(0f, 16f), Reach(900f, 1200f), Reach(1449f, 1465f)))
+        val covers = listOf(pills, Cover(80f, 144f, listOf(Reach(0f, 564f), Reach(900f, 1465f))))
+        for (y in listOf(470f, 480f, 490f, 500f)) {
+            val lines = List(9) { InkRow(100f + it * 30, 122f + it * 30, listOf(Reach(54f, 260f + it * 10))) }
+            val scene = PlotScene(graph(200f, y, GraphRange(-3, 3, -3, 3)), rows = lines)
+            val view = PlotView.near(before, scene, listOf(pills))
+            if (PlotView.isSeen(stage, scene, view)) continue
+            val way = PlotView.makeWay(stage, scene, covers, view, focus = null, isMoved = false)!!
+            assertEquals("$y: $way", PlotView.cut(stage, scene, covers, PlotView.near(stage, scene, covers)), PlotView.cut(stage, scene, covers, way))
+            assertTrue(PlotView.isSeen(stage, scene, way))
+            // where somebody has put the page it only makes room
+            assertEquals(view.scale, PlotView.makeWay(stage, scene, covers, view, focus = null, isMoved = true)!!.scale)
+        }
+    }
+
+    /** A low window with the bar of a recording, on a full page: the free places for sliders are below the graph, and what cannot be seen cannot be pulled. */
+    @Test
+    fun inALowWindowASliderBelowTheGraphIsSeen() {
+        val full = listOf(InkRow(80f, 110f, listOf(Reach(52f, 232f), Reach(486f, 522f))))
+        val at = graph(200f, 566.93f).copy(left = 271.2f, top = 130.5f, right = 517f, bottom = 319.5f)
+        val near = Rect(269.2f, 389.8f, 451.3f, 424.9f)
+        val far = Rect(269.2f, 593.8f, 451.3f, 628.9f)
+        for (stage in listOf(PlotStage(0f, 519f, 40f, 168f, 412f, true, 595f), PlotStage(0f, 982.4f, 40f, 168f, 488f, false, 595f))) {
+            val alone = PlotView.near(stage, PlotScene(at, rows = full))
+            val view = PlotView.near(stage, PlotScene(at, listOf(near, far), far, full))
+            assertTrue("$stage: its knob and its numbers", view.top + near.bottom * view.scale <= stage.bottom)
+            assertTrue("$stage: ${alone.centimetre} ${view.centimetre}", view.scale >= .75f * alone.scale)
+            assertTrue("$stage: the tip of the graph", view.top + at.top * view.scale >= stage.barBottom)
+            // for the one that is far down, and held, the page does not become too small
+            assertTrue(view.top + far.top * view.scale > stage.bottom)
+        }
     }
 
     @Test

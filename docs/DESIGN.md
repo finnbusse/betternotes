@@ -303,7 +303,8 @@ Pressed states morph their shape (comes with the `shapes` parameters of the Mate
   toolbar is elsewhere or gives way to the formula keyboard (`RecordingPlace`). It leaves the toolbar its whole room: folded, or with a tool
   that has no settings, the bar stays where it is. Only in a narrow window, where a toolbar at the side
   reaches up to it, it steps aside. The search, running work, the page number and the pill at a
-  selection make room for the bar.
+  selection make room for the bar. In a window lower than 480dp the player has one row from 460dp on, elsewhere from 560dp:
+  a phone that lies has no height for a second one.
 - Beside a toolbar at the side a popover is as wide as the room that is left: it never lies on the tools.
 - What stands at the lower edge (page number, notices) stays 8dp from the edges of a narrow window
   and makes room for the hits of a search above the keyboard. The page number leaves its corner to the
@@ -365,7 +366,9 @@ Pressed states morph their shape (comes with the `shapes` parameters of the Mate
 - The page moves only for something that would not be seen otherwise, and goes back together with the keyboard it
   made way for, as far as what has just been made there stays in sight. It moves once and never under a hand, and whoever moves it himself has decided:
   then it stays.
-- What is written above a graph is read whole or not at all: no line half behind the pills, no word cut by one of them. The
+- The formula keyboard stands at the side in a low window and leaves a third of it to the page. In a narrow one its caps
+  become narrower for that, down to 40dp with 46dp from one to the next, and not smaller.
+- What is written above a graph is read whole or not at all: no line half behind the pills or the bar of a recording, no word cut by one of them. The
   graph becomes a little smaller for it, never so small that it is hard to read. Where even that is not room enough, a line is cut
   rather than the graph.
 - What comes and goes together is one movement: page and formula keyboard set off in the same frame, a message

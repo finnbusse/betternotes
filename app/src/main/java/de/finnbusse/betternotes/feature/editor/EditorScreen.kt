@@ -75,6 +75,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -1149,7 +1150,7 @@ internal fun EditorScaffold(
             )
             AudioBar(
                 audioDoc,
-                Modifier.padding(beside.room).along(beside, HALF).then(recordingPlace.modifier(topRow, margin)).graphicsLayer { alpha = secondaryAlpha() },
+                Modifier.padding(beside.room).along(beside, HALF).then(recordingPlace.modifier(topRow, margin)).onSizeChanged { chrome.audioWidth = it.width }.graphicsLayer { alpha = secondaryAlpha() },
                 visible = chromeShown,
                 title = audioTitle,
                 isLow = windowHeight < LowWindow,
