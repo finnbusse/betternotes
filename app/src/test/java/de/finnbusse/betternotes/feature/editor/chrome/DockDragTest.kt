@@ -125,8 +125,10 @@ class DockDragTest : EditorMotionBase() {
         assertEquals(ToolbarAnchor.END, dock.dragAnchor)
         val picture = picture()
         val x = 1280 - 16 - 28
-        val top = (96 until 380).first { picture[x, it] != picture[x, 95] }
-        val bottom = (710 downTo 460).first { picture[x, it] != picture[x, 95] }
+        // The shadow of the bar above changes from one pixel to the next by a shade at most, the edge of the capsule by more.
+        fun isEdge(y: Int, before: Int) = listOf(16, 8, 0).any { abs((picture[x, y] shr it and 0xFF) - (picture[x, before] shr it and 0xFF)) > 2 }
+        val top = (96 until 380).first { isEdge(it, it - 1) }
+        val bottom = (710 downTo 460).first { isEdge(it, it + 1) }
         letGo()
         assertTrue("it flies from where it was let go", placeOf(folded).center.y > 360f)
         val tops = (1..90).map {
