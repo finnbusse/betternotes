@@ -35,8 +35,6 @@
     <string name="library_field_name">Name</string>
     <string name="library_field_color">Farbe</string>
     <string name="library_field_folder">Ordner</string>
-    <string name="library_field_paper">Papier</string>
-    <string name="library_field_background">Hintergrund</string>
     <string name="library_field_paper_color">Papierfarbe</string>
     <string name="library_color_n">Farbe %1$d</string>
     <string name="library_folder_root">Notizen</string>
@@ -221,11 +219,5 @@
     <plurals name="library_goodnotes_failed">
         <item quantity="one">%d nicht importiert</item>
         <item quantity="other">%d nicht importiert</item>
-    </plurals>
-
-    <!-- In Ordner ziehen -->
-    <plurals name="library_drag_documents">
-        <item quantity="one">%d Heft</item>
-        <item quantity="other">%d Hefte</item>
     </plurals>
 </resources>

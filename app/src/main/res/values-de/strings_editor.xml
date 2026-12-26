@@ -46,7 +46,7 @@
     <string name="editor_lasso_freeform">Freihand</string>
     <string name="editor_lasso_rectangle">Rechteck</string>
     <string name="editor_lasso_hint">Umkreise, was du verschieben, skalieren oder kopieren möchtest.</string>
-    <string name="editor_shape_auto">Automatisch</string>
+    <string name="editor_shape_auto">Auto</string>
     <string name="editor_shape_line">Linie</string>
     <string name="editor_shape_arrow">Pfeil</string>
     <string name="editor_shape_rectangle">Rechteck</string>

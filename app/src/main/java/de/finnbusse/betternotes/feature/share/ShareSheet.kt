@@ -101,6 +101,7 @@ internal fun ShareSheet(share: IncomingShare, onDismiss: () -> Unit) {
     val title = when (step) {
         ShareStep.FAILED -> failureTitle(why)
         ShareStep.CLOSED -> R.string.safety_library_closed_title
+        ShareStep.WORKING -> R.string.share_working
         else -> R.string.share_title
     }
     LibrarySheet(stringResource(title), onDismiss) {
@@ -110,7 +111,7 @@ internal fun ShareSheet(share: IncomingShare, onDismiss: () -> Unit) {
                     ShareStep.LOADING -> DelayedLoading(Modifier.fillMaxWidth().height(160.dp))
                     ShareStep.CLOSED -> Message(R.string.safety_library_closed, R.string.settings_server_restore_retry, app::recoverLibrary)
                     ShareStep.PLACES -> library?.let { Places(share, it, onOther = { picking = true }) }
-                    ShareStep.WORKING -> ProgressLine(stringResource(R.string.share_working), share.progress, Modifier.padding(bottom = 8.dp))
+                    ShareStep.WORKING -> ProgressLine(whatIsShared(share), share.progress, Modifier.padding(bottom = 8.dp))
                     ShareStep.FAILED -> Message(failureText(why), R.string.action_close, onDismiss)
                 }
             }
@@ -137,11 +138,7 @@ internal fun ShareSheet(share: IncomingShare, onDismiss: () -> Unit) {
 private fun ColumnScope.Places(share: IncomingShare, library: Library, onOther: () -> Unit) {
     val quiet = MaterialTheme.colorScheme.onSurfaceVariant
     Text(
-        when {
-            share.offered > IncomingShare.MAX_FILES -> stringResource(R.string.share_files_first, IncomingShare.MAX_FILES, share.offered)
-            share.offered == 1 -> share.names.firstOrNull().orEmpty()
-            else -> pluralStringResource(R.plurals.share_files, share.offered, share.offered)
-        },
+        whatIsShared(share),
         style = MaterialTheme.typography.bodyMedium,
         color = quiet,
         maxLines = 1,
@@ -165,6 +162,13 @@ private fun ColumnScope.Places(share: IncomingShare, library: Library, onOther: 
             PickerRow(RowShape, stringResource(R.string.share_other), null, onOther) { BnIcon(R.drawable.ms_docs, null, Modifier.size(22.dp), quiet) }
         }
     }
+}
+
+@Composable
+private fun whatIsShared(share: IncomingShare): String = when {
+    share.offered > IncomingShare.MAX_FILES -> stringResource(R.string.share_files_first, IncomingShare.MAX_FILES, share.offered)
+    share.offered == 1 -> share.names.firstOrNull().orEmpty()
+    else -> pluralStringResource(R.plurals.share_files, share.offered, share.offered)
 }
 
 /** What is the matter, if the title does not say all of it, and the one thing that can be done. */

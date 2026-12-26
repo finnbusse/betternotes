@@ -15,7 +15,7 @@
     <string name="graph_no_values">Has no values here</string>
     <string name="graph_discarded">Graph discarded</string>
     <string name="graph_change_discarded">Change discarded</string>
-    <string name="graph_not_inserted">The graph couldn’t be inserted</string>
+    <string name="graph_not_inserted">The graph couldn’t be added</string>
     <string name="graph_not_changed">The graph couldn’t be changed</string>
     <string name="graph_change">Change graph</string>
     <string name="graph_add_function">Add function</string>
