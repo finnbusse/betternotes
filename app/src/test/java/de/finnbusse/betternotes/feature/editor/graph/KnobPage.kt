@@ -13,6 +13,7 @@ import de.finnbusse.betternotes.feature.editor.canvas.trace
 import de.finnbusse.betternotes.feature.editor.canvas.waitUntil
 import java.time.Duration
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.robolectric.shadows.ShadowChoreographer
 
@@ -57,6 +58,21 @@ internal abstract class KnobPage : BackdropCanvas() {
             ShadowChoreographer.setPaused(true)
             waitUntil(message = "the sliders are known there too") { it.advance(16); it.controller.knobs.spotsOf(it.slot()).size == 2 }
         }
+    }
+
+    /** The notebook is closed and opened again: what is there now has been read from its files. */
+    protected fun reopen() {
+        ShadowChoreographer.setPaused(false)
+        val page = h.slot().id
+        h.close()
+        waitUntil(message = "the page is given back") { h.advance(16); !app.pageStore.isOpen(page) }
+        // it is saved and closed after that, and until then the engine would give the same one again with all its steps
+        runBlocking { app.pageStore.awaitClosed() }
+        harness = null
+        harness = CanvasHarness(app, docId, waitForPage = false)
+        ShadowChoreographer.setPaused(true)
+        waitUntil(message = "the page") { h.advance(16); h.slot().engine != null }
+        assertFalse("a page that was read again has no steps", NativeEngine.canUndo(h.handle))
     }
 
     /** Writes the graph onto the page and waits until its knobs are known. */
