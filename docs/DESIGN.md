@@ -260,6 +260,7 @@ Pressed states morph their shape (comes with the `shapes` parameters of the Mate
 - **What is ink looks like ink.** The slider of a finished graph is a number line with a dot on it and its
   value above, on the glass as on paper: no handle and no hint that it can be pulled. Knob, value and
   the room between them become large only under a finger, on a ground of paper, and what they would touch gives way.
+  The knob itself is always a whole circle, and there is only one of it: where it was before there is the line.
 - **A curve answers.** A finger on the curve of an open graph has a point there, and the pill says which one it is: `T(1|−2)` with the
   letters a pupil writes, and ≈ where the numbers are rounded. A tap leaves a small cross, another tap takes it
   away. The words of the pill are those of the notebook, set in the mathematical face.

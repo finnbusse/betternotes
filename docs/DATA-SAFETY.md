@@ -977,7 +977,9 @@ out of the picture, and is what a save, an export, a backup and the log have. Th
 change when the finger lets go, in the log like any other. Whatever ends the pull otherwise
 (undo, Back, the pen, a second finger, the app going away, a change of the window or of the page elsewhere)
 leaves the page byte for byte as it was; undo and redo of a new value lead to exactly the content
-before and after it. A process that ends meanwhile loses the pull and nothing else. *Tests:* `KnobEndsTest`, `KnobInkTest`.
+before and after it. A process that ends meanwhile loses the pull and nothing else. A letter that a finger writes across a knob
+is a letter with all its points, also when the hand comes down on the glass meanwhile. *Tests:* `KnobEndsTest`, `KnobInkTest`,
+`KnobPullTouchTest`.
 
 ### A graph that is open again
 
@@ -1054,7 +1056,9 @@ disk; what another window wrote on the new page before that is put behind them (
 take the wrong one. When the lines are taken away again below such a stroke, the engine needs a step of its
 own for that, and undo of the stroke goes past it (`History.cleared`): else it would bring the lines
 back a second time. Undo and redo wait while lines are on their way, whichever window they are pressed in
-(`SharedPages.movesLines`). *Tests:* `WiredUndoE2ETest.theOtherHalfWritesOnTheNewPageBeforeTheLinesAreThere`,
+(`SharedPages.movesLines`). The same holds for a graph that becomes ink while the pen erases: each of them is a step
+in both lists, so undo never takes back one more than was meant (`EraserBesideGraphTest`). Of each page the engine keeps a
+hundred steps, and the notebook counts no more than those. *Tests:* `WiredUndoE2ETest.theOtherHalfWritesOnTheNewPageBeforeTheLinesAreThere`,
 `…theOtherHalfWritesOnANewPageThatFindsNoRoomOnTheDisk`,
 `…undoInTheOtherHalfMeansTheLinesThatAreJustGoing`, `HistoryTest`.
 
