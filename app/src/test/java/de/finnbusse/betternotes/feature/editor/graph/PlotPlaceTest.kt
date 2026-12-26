@@ -96,6 +96,30 @@ class PlotPlaceTest {
         assertNull("there is no such place", place(0f..842f))
     }
 
+    /** What is in view is full, and further down there is room: there too they stand flush with what is written, with room for a slider beside them. */
+    @Test
+    fun outOfViewTheyBeginWhereTheTextBeginsToo() {
+        val room = room(tablet)
+        fun place(vararg written: ClosedFloatingPointRange<Float>): PlotArea {
+            val map = InkMap.of(room.whole, d)
+            for (y in written) map.write(tablet, 54f, y.start, 541f, y.endInclusive)
+            val spot = PlotPlace.findOnPage(room, map, grid, CM, CM)!!
+            assertTrue(spot.isFree)
+            assertEquals(GraphRange(), spot.range)
+            assertOnACrossing(spot)
+            assertOnThePage(spot)
+            return spot.onPage()
+        }
+        val below = place(40f..420f)
+        assertTrue("$below", below.top > 420 && below.top < 420 + 1.5f * CM)
+        assertTrue("flush with it: $below", abs(below.left - 54) < SQUARE)
+        // of two gaps that both are wide enough the nearer one, whatever a hair's breadth says
+        for (end in 107..121) {
+            val near = place(40f..end.toFloat(), 412f..440f, 735f..800f)
+            assertTrue("$end: $near", near.top > end && near.bottom < 412)
+        }
+    }
+
     /** Right below the task and flush with it, wherever it stands, on a phone and on a tablet. */
     @Test
     fun theyBeginWhereTheTaskBegins() {

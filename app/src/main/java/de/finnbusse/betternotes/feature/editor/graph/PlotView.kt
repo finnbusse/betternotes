@@ -99,9 +99,10 @@ internal object PlotView {
     /** For a whole line of writing a centimetre may become this small, … */
     private const val FOR_ROWS = 45f / CENTIMETRE
 
-    /** … and for sliders this small. */
+    /** … and for sliders this small. Rather than that one cannot be seen it becomes smaller still, as long as a finger can take a knob. */
     private const val FOR_SLIDERS = 44f / CENTIMETRE
     private const val FOR_SLIDERS_NARROW = 24f / CENTIMETRE
+    private const val FOR_ALL_SLIDERS = 28f / CENTIMETRE
 
     /** On a phone everything is small already: there it gets smaller by a tenth at most. */
     private const val LITTLE = .9f
@@ -160,12 +161,12 @@ internal object PlotView {
      */
     fun near(stage: PlotStage, scene: PlotScene, gaps: List<Reach> = emptyList()): PageView {
         val alone = scaleOf(stage, need(scene, emptyList(), stage.isNarrow))
-        val least = min(alone, if (stage.isNarrow) FOR_SLIDERS_NARROW else FOR_SLIDERS)
-        // when not all sliders fit, the one that counts most comes first
         val all = need(scene, scene.sliders, stage.isNarrow)
-        val fits = scaleOf(stage, all) >= least || (all.bottom - all.top) * least <= tight(stage).height && (all.right - all.left) * least <= free(stage, all).width
-        val need = if (fits) all else need(scene, listOfNotNull(scene.first), stage.isNarrow)
-        val most = scaleOf(stage, need).coerceAtLeast(least)
+        val first = need(scene, listOfNotNull(scene.first), stage.isNarrow)
+        // when not all sliders fit, the one that counts most comes first
+        val fitting = listOf(all, first).firstNotNullOfOrNull { need -> scaleWithSliders(stage, need, alone)?.let { need to it } }
+        val (need, most) = fitting ?: (first to min(alone, forSliders(stage)))
+        val least = min(most, forSliders(stage))
 
         if (scene.rows.isNotEmpty()) {
             val low = if (stage.isNarrow) max(least, most * LITTLE) else min(most, FOR_ROWS)
@@ -188,6 +189,17 @@ internal object PlotView {
         }
         val top = places(stage, scene, need, most).minBy { hidden(stage, scene, most, it) }
         return PageView(most, across(stage, need, most), top)
+    }
+
+    private fun forSliders(stage: PlotStage) = if (stage.isNarrow) FOR_SLIDERS_NARROW else FOR_SLIDERS
+
+    /** The scale for [need], with sliders in it: a good one, or the largest at which they are just seen; null when that is too small. [alone] is that of the axes without them. */
+    private fun scaleWithSliders(stage: PlotStage, need: Need, alone: Float): Float? {
+        val good = min(alone, forSliders(stage))
+        val well = scaleOf(stage, need)
+        if (well >= good) return well
+        val just = min(tight(stage).height / (need.bottom - need.top), free(stage, need).width / (need.right - need.left))
+        return min(good, just).takeIf { it >= min(good, FOR_ALL_SLIDERS) }
     }
 
     /** Upper edges the page can have at [scale], from the lowest one upwards: the lower more of what is above the graph is seen. */

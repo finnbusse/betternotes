@@ -87,6 +87,35 @@ class PlotViewTest {
         }
     }
 
+    /** On a full page the axes stand in its lower half, in the middle, and their sliders below them: in the window of the tablet those are seen as well. */
+    @Test
+    fun slidersBelowAxesInTheMiddleOfAFullPageAreSeen() {
+        val y = line(17)
+        val area = graph(304f, y)
+        // without the bars of the system, and with them
+        val stages = listOf(stage(1311, 971), PlotStage(0f, 1311f, 44f, 92f, 971 - KeyboardForm(1707.dp, 971.dp, 24.dp).heightInWindow(1).value, false, 595f))
+        for (stage in stages) for (count in 1..2) {
+            val boxes = ArrayList<Rect>()
+            repeat(count) { boxes += SliderSpots.find(SliderLine(-3, 3), 304f, y, area, boxes, page(), isNarrow = false).box() }
+            assertTrue("they lie below them", boxes.all { it.top > area.bottom })
+            val view = PlotView.near(stage, PlotScene(area, boxes, boxes.last()))
+            val end = view.top + boxes.last().bottom * view.scale
+            assertTrue("$count: it ends at $end, the keyboard is at ${stage.bottom}, a centimetre is ${view.centimetre}", end <= stage.bottom)
+        }
+    }
+
+    /** Beside another notebook, with the panel of the pages open, there is hardly room beside the axes: the slider is there with its knob. */
+    @Test
+    fun aSliderBesideTheAxesIsSeenInANarrowHalf() {
+        val area = graph(191f, line(20), GraphRange(-4, 4, -3, 3))
+        val box = SliderSpots.find(SliderLine(-3, 3), 191f, line(20), area, emptyList(), page(), isNarrow = false).box()
+        assertTrue("it lies beside them", box.left > area.right)
+        val stage = stage(1707, 971, right = 653f)
+        val view = PlotView.near(stage, PlotScene(area, listOf(box), box))
+        val end = view.left + box.right * view.scale
+        assertTrue("it ends at $end, the panel begins at ${stage.right}, a centimetre is ${view.centimetre}", end <= stage.right)
+    }
+
     /** Hardly a gap is between two lines, and there is no room for a whole one more: the pills hide all but the tails of one. */
     @Test
     fun ofLinesThatTouchTheLeastIsCut() {

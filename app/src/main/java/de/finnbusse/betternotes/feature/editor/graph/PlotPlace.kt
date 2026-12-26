@@ -91,9 +91,9 @@ internal object PlotPlace {
     }
 
     /**
-     * Where they cover nothing on all of the page, of which [map] is: as near as possible to what is in
-     * view, and further up only when there is no such place further down; they become smaller before they
-     * cover something. Null when there is none. Any thread but the main one.
+     * Where they cover nothing on all of the page, of which [map] is: right below something that is written and flush
+     * with it, as near as possible to what is in view, and further up only when there is no such place further
+     * down; they become smaller before they cover something. Null when there is none. Any thread but the main one.
      */
     fun findOnPage(room: PlotRoom, map: InkMap, grid: PrintedGrid, tickX: Float, tickY: Float): PlotSpot? {
         val v = room.view
@@ -103,8 +103,8 @@ internal object PlotPlace {
             if (area.height <= 0f) continue
             val r = reach(range, tickX, tickY, v.scale)
             val crossings = grid.crossings(v.left, v.top, v.scale, area, FreePlace.CLOSEST_CELLS * map.cell)
-            val near = near(room, PlotArea.of(0f, 0f, tickX, tickY, range))
-            val found = FreePlace(map, FreeArea(area, emptyList(), 0f), near).forRect(crossings, r.left, r.top, r.right, r.bottom)
+            val axes = PlotArea.of(0f, 0f, tickX, tickY, range)
+            val found = FreePlace(map, FreeArea(area, emptyList(), 0f), near(room, axes)).forRect(crossings, r.left, r.top, r.right, r.bottom, begin = -axes.left * v.scale)
             if (found.isFree) return PlotSpot((found.x - v.left) / v.scale, (found.y - v.top) / v.scale, range, isFree = true)
         }
         return null

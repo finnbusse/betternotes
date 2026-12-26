@@ -426,8 +426,9 @@ internal class FreePlace(private val map: InkMap, private val area: FreeArea, ne
     /**
      * For a rectangle that reaches [left], [top], [right] and [bottom] px from the crossing it hangs on:
      * the origin of a pair of axes. The answer is where that crossing is. With [begin] it is, of places
-     * that cover the same, the one closest below something written and with nothing beside it, and there
-     * the one where that begins [begin] px left of the crossing, or as near to that as there is one.
+     * that cover the same, the one closest below something written and with nothing beside it, and of those
+     * that are less than a row apart in that the one where that begins [begin] px left of the crossing, or as
+     * near to that and to the middle as there is one.
      */
     fun forRect(crossings: Crossings, left: Float, top: Float, right: Float, bottom: Float, begin: Float = Float.NaN): FreeSpot =
         search(crossings, (right - left) / 2, (bottom - top) / 2, top, bottom, begin) { x, y, least ->
@@ -474,7 +475,7 @@ internal class FreePlace(private val map: InkMap, private val area: FreeArea, ne
         for (r in 0 until crossings.rows) {
             val y = crossings.y0 + r * crossings.dy
             val row = if (begin.isNaN()) -1 else writtenAbove(y - up, y + down)
-            val below = if (begin.isNaN()) 0f else if (row < 0) Float.POSITIVE_INFINITY else y - up - map.top - (row + 1) * map.cell
+            val below = if (begin.isNaN()) 0f else if (row < 0) Float.POSITIVE_INFINITY else floor(max(0f, y - up - map.top - (row + 1) * map.cell) / crossings.dy)
             val beside = if (row < 0) Float.NaN else map.left + begins[row] * map.cell + begin
             for (c in 0 until crossings.columns) {
                 val x = crossings.x0 + c * crossings.dx
