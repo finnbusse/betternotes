@@ -366,6 +366,12 @@ internal class LiveStroke {
     var replayed = false
 
     /**
+     * It was not the hand that ended it: the system has taken the pen away, or the app went on to
+     * something else. What was drawn stays, and nothing else follows from it.
+     */
+    var cutOff = false
+
+    /**
      * A helper leads the stroke (`NativeEngine.strokeSetGuide`): it becomes no shape, and no other
      * helper touches it. One that lets go of it takes this back; the stroke is the hand's again.
      */
@@ -389,6 +395,7 @@ internal class LiveStroke {
         this.startedAtMs = startedAtMs
         this.glassMmPerPt = glassMmPerPt
         guided = false
+        cutOff = false
         moved(pts, count)
     }
 

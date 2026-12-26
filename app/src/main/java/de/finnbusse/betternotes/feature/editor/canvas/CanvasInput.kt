@@ -570,7 +570,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
             else -> {
                 c.assists.stroke.replayed = true
                 resume(p)
-                if (op == Op.STROKE) endStroke()
+                if (op == Op.STROKE) endStroke(p.cutOff)
                 c.assists.stroke.replayed = false
             }
         }
@@ -942,7 +942,8 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         finishOp()
     }
 
-    private fun endStroke() {
+    /** [cutOff]: see [LiveStroke.cutOff]. */
+    private fun endStroke(cutOff: Boolean = false) {
         val w = wet ?: return
         val ps = w.slot
         val ep = ps.engine
@@ -964,6 +965,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
             w.level = c.renderLevel
             committed += w
             c.applied(ps, d, 1, layer = w.layer)
+            c.assists.stroke.cutOff = cutOff
             c.assists.ended(id)
             checkCommittedWet()
         } else {
@@ -1068,13 +1070,16 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
     override fun onDrawCancel(written: Boolean) {
         stopHold()
         when (op) {
-            Op.STROKE -> if (written) endStroke() else cancelStroke()
+            Op.STROKE -> if (written) endStroke(cutOff = true) else cancelStroke()
             Op.ERASE -> endErase(opSlot)
             Op.LASSO -> lasso.clear()
             Op.LASER -> c.laser.down = false
             Op.CATCH -> c.selectionState.endDrag(cancelled = true)
             Op.PENDING -> {
-                pending?.let { if (written) waiting += it }
+                pending?.let {
+                    it.cutOff = true
+                    if (written) waiting += it
+                }
                 pending = null
             }
             else -> Unit

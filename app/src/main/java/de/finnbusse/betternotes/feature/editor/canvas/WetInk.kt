@@ -24,6 +24,9 @@ internal class PendingGesture(val slot: PageSlot, val tool: Tool, val kind: Poin
     var n = 0
     val path = Path()
     var tap = false
+
+    /** See [LiveStroke.cutOff]. */
+    var cutOff = false
     var endX = 0f
     var endY = 0f
     private var left = 0f

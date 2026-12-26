@@ -266,6 +266,46 @@ internal class PenGesturesE2ETest : PenGesturesBase() {
         assertTrue(h.controller.canRedo.value)
     }
 
+    /** The system takes the pen away, or calls it a mistake afterwards: what is drawn stays, and nothing goes for it. */
+    @Test
+    fun aScribbleTheSystemTakesAwayDeletesNothing() {
+        open()
+        val ends = listOf<Pair<String, (Pt) -> Unit>>(
+            "taken away" to { p -> h.pen(MotionEvent.ACTION_CANCEL, p) },
+            "a mistake" to { p -> h.pen(MotionEvent.ACTION_UP, p, flags = MotionEvent.FLAG_CANCELED) },
+        )
+        for ((what, end) in ends) {
+            write()
+            val before = NativeEngine.elementIds(h.handle).toList()
+            go(scratch)
+            end(scratch.last())
+            waitUntil(message = "nothing is decided any more") { h.idle(); h.controller.gestures.isIdle }
+            assertTrue("$what: ${h.count()}", NativeEngine.elementIds(h.handle).toList().containsAll(before))
+            while (h.controller.canUndo.value) h.controller.undo()
+            assertEquals(0, h.count())
+            h.advance(1000)
+        }
+        write()
+        go(scratch)
+        lift(scratch.last())
+        assertEquals("the next one is one again", 0, h.count())
+    }
+
+    @Test
+    fun undoUnderAScribbleTakesTheScribble() {
+        open()
+        write()
+        go(scratch)
+        h.controller.undo()
+        h.idle()
+        assertEquals("the word stays", letters, h.count())
+        lift(scratch.last())
+        h.advance(800)
+        assertEquals(letters, h.count())
+        while (h.controller.canUndo.value) h.controller.undo()
+        assertEquals(0, h.count())
+    }
+
     /** What was selected in the moment in which it was decided about it leaves no frame around nothing. */
     @Test
     fun whatIsSelectedWhileItIsDecidedIsSelectedNoMore() {

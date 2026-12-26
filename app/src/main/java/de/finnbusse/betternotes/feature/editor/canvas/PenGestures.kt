@@ -89,7 +89,7 @@ internal class PenGestures(private val c: CanvasEditorController) : StrokeAssist
     }
 
     override fun ended(s: LiveStroke, elementId: Long) {
-        if (s.tool != Tool.PEN || s.penStyle == PenStyle.PENCIL || isShape || !c.tools.scratchToErase) return
+        if (s.tool != Tool.PEN || s.penStyle == PenStyle.PENCIL || isShape || s.cutOff || !c.tools.scratchToErase) return
         val ps = s.ps
         val page = ps.engine ?: return
         if (isGraphOn(ps)) return
