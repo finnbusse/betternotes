@@ -185,6 +185,7 @@ internal class PageTools(
                     pageWidth = { on?.graphs?.pageId?.let(on::slot)?.takeIf { !it.infinite }?.clipW ?: 0f },
                 )
             }
+                    tabs = { listOf(chrome.tabsBounds, chrome.actionsBounds) },
         }
     }
 

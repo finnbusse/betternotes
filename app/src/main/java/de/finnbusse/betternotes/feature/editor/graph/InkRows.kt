@@ -16,9 +16,6 @@ import kotlinx.coroutines.withContext
  * into each other they part where the least ink is.
  */
 internal object InkRows {
-    /** Two lines are not written closer than this, in pt: a taller one is looked at again. */
-    private const val LINE = 34f
-
     /** So far from its edges a line is not parted: there are the tails and the tops of its letters. */
     private const val EDGE = 9f
 
@@ -27,6 +24,9 @@ internal object InkRows {
 
     /** Specks that are lower than this are no line. */
     private const val SPECK = 2.5f
+
+    /** Between two words is more than this, in pt. */
+    private const val SPACE = 12f
 
     /** The lines in the [map], whose px are pt of the page. Any thread. */
     fun of(map: InkMap): List<InkRow> {
@@ -37,7 +37,8 @@ internal object InkRows {
         val rows = ArrayList<InkRow>()
         fun add(from: Int, to: Int) {
             val height = (to - from) * map.cell
-            if (height > LINE) {
+            // two lines may reach into each other
+            if (height > InkRow.LINE) {
                 val edge = (EDGE / map.cell).toInt()
                 val at = (from + edge until to - edge).minByOrNull { ink[it] }
                 if (at != null && ink[at] < THIN * (from until to).sumOf { ink[it] } / (to - from)) {
@@ -46,7 +47,7 @@ internal object InkRows {
                     return
                 }
             }
-            if (height >= SPECK) rows += InkRow(map.top + from * map.cell, map.top + to * map.cell)
+            if (height >= SPECK) rows += InkRow(map.top + from * map.cell, map.top + to * map.cell, words(map, from, to))
         }
         var y = 0
         while (y < map.height) {
@@ -56,6 +57,18 @@ internal object InkRows {
             y++
         }
         return rows
+    }
+
+    /** What stands in the rows [from] to before [to] of the [map]. */
+    private fun words(map: InkMap, from: Int, to: Int): List<Reach> {
+        val words = ArrayList<Reach>()
+        for (x in 0 until map.width) {
+            if ((from until to).none { map.ink[it * map.width + x] != 0.toByte() }) continue
+            val left = map.left + x * map.cell
+            val last = words.lastOrNull()
+            if (last != null && left - last.to <= SPACE) words[words.lastIndex] = Reach(last.from, left + map.cell) else words += Reach(left, left + map.cell)
+        }
+        return words
     }
 }
 

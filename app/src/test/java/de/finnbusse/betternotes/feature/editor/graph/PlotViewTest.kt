@@ -7,6 +7,7 @@ import de.finnbusse.betternotes.core.model.PaperTemplate
 import de.finnbusse.betternotes.feature.editor.canvas.PageView
 import de.finnbusse.betternotes.feature.editor.canvas.PrintedGrid
 import de.finnbusse.betternotes.feature.editor.graph.GraphSession.Companion.CENTIMETRE
+import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -95,6 +96,56 @@ class PlotViewTest {
         val (_, hidden, whole) = rows.map { view.top + it.top * view.scale to view.top + it.bottom * view.scale }
         assertEquals(stage.barBottom, hidden.second, 2.5f)
         assertTrue("the last one is read whole", whole.first > stage.barBottom)
+    }
+
+    /** A worksheet: a printed grid, higher than the window has room above the graph, and two lines of a task below it. */
+    @Test
+    fun aPictureMayGoOnBehindThePillsSoThatTheTaskIsReadWhole() {
+        val stage = stage(1707, 971)
+        val grid = InkRow(40f, 240f)
+        val lines = listOf(InkRow(262f, 276f), InkRow(296f, 310f))
+        val scene = PlotScene(graph(200f, 480f), rows = listOf(grid) + lines)
+        val at = PlotView.near(stage, scene)
+        assertTrue("${at.centimetre}", at.centimetre >= 45)
+        assertTrue("the last line is seen whole", at.top + lines[1].top * at.scale >= stage.barBottom)
+        assertTrue("nothing of the picture looks out", at.top + grid.bottom * at.scale <= stage.barBottom)
+        assertEquals(PlotView.Cut.NOTHING, PlotView.cut(stage, scene, emptyList(), at))
+        val higher = at.copy(top = stage.barBottom - lines[0].top * at.scale - 10)
+        assertEquals("half of the first line", PlotView.Cut.LINE, PlotView.cut(stage, scene, emptyList(), higher))
+    }
+
+    /** The heading is behind the pills, but between them one looks at the page: the date there is seen whole or not at all. */
+    @Test
+    fun noPillCutsAWord() {
+        val stage = stage(1707, 971, right = 1465f)
+        val date = Reach(500f, 536f)
+        fun scene(vararg words: Reach) = PlotScene(ruled.graph, rows = listOf(task[0].copy(words = listOf(Reach(60f, 170f)) + words), task[1].copy(words = listOf(Reach(60f, 160f)))))
+        val before = PlotView.near(stage, scene())
+        fun PageView.at(word: Reach) = left + word.from * scale to left + word.to * scale
+        // in the middle of the date the first pill ends
+        val (from, to) = before.at(date)
+        val gaps = listOf(Reach(0f, 16f), Reach((from + to) / 2, (from + to) / 2 + 100f), Reach(1449f, 1465f))
+        assertEquals("it would be cut", PlotView.Cut.WORD, PlotView.cut(stage, scene(date), gaps, before))
+        val view = PlotView.near(stage, scene(date), gaps)
+        assertEquals("$view", PlotView.Cut.NOTHING, PlotView.cut(stage, scene(date), gaps, view))
+        assertEquals("the page gets no smaller for it, it lies a little to the side", before.scale, view.scale)
+        assertTrue("${before.left} ${view.left}", abs(view.left - before.left) in 8f..60f)
+        // a word that no place helps is no reason to lie anywhere else
+        val wide = Reach(30f, 560f)
+        assertEquals(before, PlotView.near(stage, scene(wide), listOf(Reach(700f, 800f))))
+    }
+
+    @Test
+    fun norDoesTheSideOfTheWindow() {
+        val stage = stage(1067, 1610)
+        // it is new, and lies as far to the left as its handle allows
+        val at = graph(150f, line(9))
+        val far = listOf(task[0], task[1].copy(words = listOf(Reach(60f, 170f), Reach(500f, 536f))))
+        val cut = PlotView.near(stage, PlotScene(at, rows = task))
+        assertTrue("the date is cut", cut.left + 536 * cut.scale > 1067 && cut.left + 500 * cut.scale < 1067)
+        val view = PlotView.near(stage, PlotScene(at, rows = far))
+        assertTrue("$view", view.left + 536 * view.scale <= 1067)
+        assertTrue("${view.centimetre}", view.centimetre in 45.0..cut.centimetre)
     }
 
     @Test

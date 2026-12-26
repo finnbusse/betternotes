@@ -73,6 +73,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
@@ -1062,6 +1063,7 @@ internal fun EditorScaffold(
                             lift = lift?.takeIf { split.axis != null && (tabs.size > 1 || split.state.isSplit) },
                         )
                     }
+                            modifier = Modifier.onGloballyPositioned { chrome.tabsBounds = it.boundsInRoot() },
                 }
                 Spacer(Modifier.width(ChromeDefaults.Gap))
                 FloatingVisibility(chromeShown, origin = Alignment.TopEnd, state = actionsState) {
@@ -1078,6 +1080,7 @@ internal fun EditorScaffold(
                         pagesOpen = pagePanelOpen,
                     )
                 }
+                        modifier = Modifier.onGloballyPositioned { chrome.actionsBounds = it.boundsInRoot() },
             }
 
             // Second row: audio transport, find panel, running work.

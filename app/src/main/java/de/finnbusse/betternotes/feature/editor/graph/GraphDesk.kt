@@ -43,6 +43,9 @@ internal class GraphDesk(private val c: CanvasEditorController, val graphs: Grap
     private var window = IntSize.Zero
     private var canvas = IntSize.Zero
 
+    /** What is seen between the pills at the top, in dp of the canvas: asked for when the page is placed. */
+    var gaps: () -> List<Reach> = { emptyList() }
+
     /** Until then the window is taking another shape: what changes in it is there at once. */
     private var turnsUntil = 0L
 
@@ -256,7 +259,7 @@ internal class GraphDesk(private val c: CanvasEditorController, val graphs: Grap
     private fun goNear(animate: Boolean) = whenStill {
         val session = graphs.session ?: return@whenStill
         val glide = glide ?: return@whenStill
-        if (!glide.isMoved) glide.to(PlotView.near(stage ?: return@whenStill, look(session)).inPx(c.density), animate)
+        if (!glide.isMoved) glide.to(PlotView.near(stage ?: return@whenStill, look(session), gaps()).inPx(c.density), animate)
     }
 
     /**
@@ -275,7 +278,15 @@ internal class GraphDesk(private val c: CanvasEditorController, val graphs: Grap
             if (!PlotView.isSeen(before, was, view)) return@whenStill
             glide.beginHere()
         }
-        val to = if (isMoved || PlotView.hasRoom(stage, scene, view.scale)) PlotView.makeRoom(stage, scene, view, focus) else PlotView.near(stage, scene)
+        val gaps = gaps()
+        val near = { PlotView.near(stage, scene, gaps) }
+        val to = if (!isMoved && !PlotView.hasRoom(stage, scene, view.scale)) near() else {
+            PlotView.makeRoom(stage, scene, view, focus)?.let { least ->
+                // where he has put it a line may be cut, but the page does not cut one by itself that has room
+                fun cut(at: PageView) = PlotView.cut(stage, scene, gaps, at)
+                if (isMoved || cut(least) <= cut(view)) least else near().takeIf { cut(it) < cut(least) } ?: least
+            }
+        }
         if (to != null) glide.to(to.inPx(c.density), animate = true)
     }
 

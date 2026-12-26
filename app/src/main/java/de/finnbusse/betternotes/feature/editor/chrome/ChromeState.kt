@@ -116,6 +116,10 @@ internal class EditorChromeState(private val layout: EditorLayoutState = EditorL
 
     /** All quick settings of the active tool are in sight in the toolbar (reported by it). */
     var fullStrip by mutableStateOf(false)
+    /** The same of the two pills at the top; not observed. */
+    var tabsBounds = Rect.Zero
+    var actionsBounds = Rect.Zero
+
 
     /** Bounds of the open popover (not observed, only hit-tested). */
     var popoverBounds: Rect? = null

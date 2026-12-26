@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.filterNotNull
  * @param keyboard what the formula keyboard covers of the window, at the right and at the bottom
  * @param pageWidth of the page of the graph, 0 for a board
  */
+ * @param tabs where the two pills at the top stand
 @Stable
 internal class GraphRoom(
     val isNarrow: Boolean,
@@ -36,6 +37,7 @@ internal class GraphRoom(
     private val pageWidth: () -> Float,
 ) {
     val size: IntSize get() = window()
+    private val tabs: () -> List<Rect>,
 
     /** The row of the pills at the top, in px of the canvas and as wide as that. */
     val pills: Rect get() = Rect(0f, 0f, (canvas() ?: Rect.Zero).width, barBottom)
@@ -43,7 +45,22 @@ internal class GraphRoom(
     /** Where the pills at the top end, in px of the canvas. */
     val barBottom: Float get() = (bars().endInclusive - (canvas()?.top ?: 0f)).coerceAtLeast(0f)
 
-    /** What is free of the canvas beside the keyboard, in dp of it; null while there is no keyboard. */
+    /** What is seen of the canvas between and beside the pills at the top, from left to right in dp of it. */
+    fun gaps(): List<Reach> {
+        val on = canvas() ?: return emptyList()
+        val pills = tabs().filter { !it.isEmpty }.sortedBy { it.left }
+        if (pills.isEmpty()) return emptyList()
+        val ends = pills.map { it.right.coerceIn(on.left, on.right) }
+        val begins = pills.map { it.left.coerceIn(on.left, on.right) }
+        return (listOf(on.left) + ends).zip(begins + on.right) { from, to -> Reach((from - on.left) / density.density, (to - on.left) / density.density) }.filter { it.to > it.from }
+    }
+
+    /** Waits until the keyboard begins to go. */
+    suspend fun untilItGoes() {
+        snapshotFlow(isUp).first { !it }
+    }
+
+    /** What is free of the canvas beside the keyboard, in dp of it; null while there is no keyboard, and until it sets off. */
     fun stage(): PlotStage? {
         val on = canvas() ?: return null
         val covers = keyboard()
@@ -76,6 +93,7 @@ internal fun GraphOnCanvas(desk: GraphDesk, session: GraphSession?, room: GraphR
         if (session == null) return@LaunchedEffect
         // under the finger that pulls an axis or a slider the page lies still
         snapshotFlow { if (session.isHeld) null else listOf(session.range, session.originX, session.originY) + session.sliders.map { Triple(it.letter, it.line, it.place) } }
+        desk.gaps = room::gaps
             .filterNotNull().distinctUntilChanged().drop(1).collect { desk.changed() }
     }
     DisposableEffect(desk, session) {

@@ -125,8 +125,26 @@ internal class WiredChromeE2ETest : WiredEditorBase() {
         val keyboard = keyboard()!!
         assertEquals("as wide as the window", compose.activity.window.decorView.width.toFloat(), keyboard.width, 1f)
         assertEquals("344 dp high", 344 * dp, keyboard.height, 1f)
+    /** Every slider takes room below the graph or beside it, and the page goes up or gets smaller for them. */
+    @Test
+    fun norWhenThePageMakesRoomForSliders() {
+        val (c, _) = openWritten(which = listOf(1, 3))
+        assertNoLineIsCut(c)
+        for (typed in listOf(" + a x", " + b", " + c x²", " + d", " + k")) {
+            compose.runOnUiThread { c.graphs.session!!.press(typed) }
+            rest()
+            linesSeen(c)
+        }
+        assertEquals(5, c.graphs.session!!.sliders.size)
+    }
+
         assertTrue("no tools", places(hasContentDescription("Formen")).isEmpty())
         assertTrue("no number", places(number).isEmpty())
+        assertTrue("one at least is seen", linesSeen(c) >= 1)
+    }
+
+    /** How many lines are seen below the pills; none of them is cut. */
+    private fun linesSeen(c: CanvasEditorController): Int {
         val short = panel()
         assertEquals("the panel ends 16 dp above it", keyboard.top - 16 * dp, short.bottom, 1f)
         assertEquals("and has not moved", panel.topLeft, short.topLeft)
@@ -169,14 +187,13 @@ internal class WiredChromeE2ETest : WiredEditorBase() {
         assertTrue("$rows", rows.size > 1)
         val bars = c.graphDesk.taken!![0].bottom
         val end = c.graphDesk.taken!![1].top
-        val whole = rows.count { row ->
+        return rows.count { row ->
             val top = c.toScreenY(slot, row.top)
             val bottom = c.toScreenY(slot, row.bottom)
             assertTrue("the line from $top to $bottom is not cut by the pills that end at $bars", bottom <= bars + 1 || top >= bars - 1)
             assertTrue("nor by the keyboard at $end", bottom <= end + 1)
             top >= bars - 1
         }
-        assertTrue("one at least is seen", whole >= 1)
     }
 
     /** One thing with every Back, the uppermost first; a gesture that is taken back closes nothing. */
