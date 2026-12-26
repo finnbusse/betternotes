@@ -979,6 +979,25 @@ change when the finger lets go, in the log like any other. Whatever ends the pul
 leaves the page byte for byte as it was; undo and redo of a new value lead to exactly the content
 before and after it. A process that ends meanwhile loses the pull and nothing else. *Tests:* `KnobEndsTest`, `KnobInkTest`.
 
+### A graph that is open again
+
+A finished graph that is opened stays ink on its page until "Fertig": whatever saves, exports or copies the page
+meanwhile has the graph as it was, in the log, on the server and in the PDF. "Fertig" replaces it in one change,
+which one undo takes back completely, with everything that had been rubbed out of it. "Abbrechen", and "Fertig" without
+a change, write nothing at all: not a byte of the page file is different and redo stays. What the open graph is goes into the
+saved state of the window, so a process that ends meanwhile brings it back open, on the page as it was; when its ink is no longer
+there (another device, a restore) the graph is not opened, and nothing is lost but what was not yet put back. When the engine
+does not take the change, the graph stays open and says so. *Tests:* `GraphAgainTest`, `GraphInkTest`, `PdfSliderTest`,
+`WiredProcessDeathE2ETest` (the process ends while a graph is open, and while a knob is held).
+
+**Older versions** know nothing of graphs and sliders and need not: they are strokes. A page with them looks the same in
+version 1.2.3, can be written on and moved there, and is a graph with sliders again afterwards (`GraphOlderAppTest`, with files
+the engine of 1.2.3 has written; `docs/golden/graph` says how to make them again).
+
+**Two tablets** bring pages together as whole files: a slider is never there without its graph, and of two values that were
+set while neither knew of the other both are kept, one in the notebook and one as its earlier version on the server
+(`GraphOnTwoDevicesTest`).
+
 ### Text that is being typed
 
 An open text box or page text goes into the log as a *draft* 0.7 seconds after a key at the latest

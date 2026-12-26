@@ -465,6 +465,34 @@ engine but drawn by Kotlin; payload formats are in `core/model/ElementPayloads.k
   page or replaces its ink calls `drop` too: a page has one open graph at most.
 - What a keyboard has to know of it: `KnobGuest.isHeld` (no key answers), `isBlocked` (a key is
   held, no knob answers) and `onType` (this value is to be typed).
+- **A graph that is open** is a `GraphSession` (what it is), a `PlotGuest` (what of it is on the page and what
+  a finger does with it) and a `GraphBuilder` (one per canvas: opens, inserts, throws away). What it
+  looks like at one moment is a `PlotSheet` (`graph/PlotSpec.kt`), made of the session alone and equal when it looks the
+  same; it writes the description the engine reads. `PlotGlide` moves the curves from one sheet to the next,
+  `PlotDrawer` has the engine make a `PlotPicture` of every step beside the main thread, only the newest
+  one when it falls behind, and `PlotPainter` draws that into the overlay without allocating. So nothing
+  of it is ever composed, and a term that takes long makes the curve take larger steps, not the pen late.
+- **Ink is the only file of a graph.** A tap on a finished curve, "Graph ändern" of a selection and a tap on the
+  value of a slider read it back (`FinishedGraphs`, `NativeEngine.plotAt` into `GraphInk`): functions, colours, units, letters,
+  sliders, crosses, and what has been rubbed out of it (`InkLeft`), which goes back as it was unless that curve or
+  axis was changed. While it is open its ink stays on the page (`InkOnPage`, `plotLift`): only the tiles
+  of this canvas are drawn without it, one by one, and the overlay clips out where a tile still has it (`PlotInTiles`, as
+  for a pull). `replace` puts all changes back in one step of undo; what is unchanged is written nowhere.
+- **Undo while a graph is open** is one row: the steps of the graph and the ink written meanwhile, in the order
+  in which they were done (`GraphHistory`), and then what the page had before. A step of the page that changes the
+  ink of the open graph closes it.
+- **A finger on a curve** gets a point that runs along it (`PlotGuest`, `CurveRun`): it asks the engine for the places of the curve once per term
+  (`plotPlaces`, `CurvePlaces`), and finds the point in every frame from what it has (`plotNearest`). `CurveCatch` holds it at a
+  place while the finger goes on underneath. A tap there leaves a `GraphCross`, which belongs to its place and
+  not to its x: it goes with it when a value changes, is not drawn while there is no such place, and never
+  jumps to another one of the kind. What cannot be ink then is a word in the line `keep` of the description (`KeptWords`).
+- **What waits for tiles waits for drawn pages** (`PageGuest.onPagesDrawn`), not for frames: a canvas
+  that rests asks for no frame, whatever is open on it.
+- **Screen readers** get nodes that are laid out over the canvas and draw nothing: handles, sliders and the curve of an open graph
+  (`PlotHandles`), sliders and graphs that are ink (`KnobHandles`). They exist while somebody listens (`WhileSomebodyListens`);
+  otherwise nobody asks for them and nothing is computed.
+- What a keyboard has to know of an open graph: `FinishedGraphs.open(KnobValue)` and `change` open it with the cursor in a value
+  or a line, `GraphSession.openValue` (`PlotGuest.onType`) begins to type a value, `GraphSession.held` says what a finger has.
 - **Where new things lie** is one question with one answer (`FreePlace` on an `InkMap`): of all crossings
   of the printed lines the one with the least ink below, and of those the nearest. The map has the
   ink of the page, its boxes, the guests that lie there and what is printed on the page of a PDF. Print
