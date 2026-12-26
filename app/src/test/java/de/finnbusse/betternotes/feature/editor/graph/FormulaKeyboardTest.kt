@@ -313,7 +313,7 @@ class FormulaKeyboardTest {
     /** What was rubbed out of a slider comes back with a tap on its letter, and with one beside it nothing does. */
     @Test
     fun aTapOnALetterMakesItsSliderWholeAgain() {
-        val ink = PlotSheet.of(testSession().press("a x² − 3"))!!.inkText("").trimEnd() + "\nwithout a ring"
+        val ink = PlotSheet.of(testSession().press("a x² − 3").apply { placeSlider('a', 260f, -60f) })!!.inkText("").trimEnd() + "\nwithout a ring"
         withKeyboard(GraphInk.read(ink)!!.session(NativePlotEngine, ToolState().penPalette, PaperColors.INK, adaptInk = true)) {
             rest()
             fun missing() = session!!.left!!.slider('a')!!.parts

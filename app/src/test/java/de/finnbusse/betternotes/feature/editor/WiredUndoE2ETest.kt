@@ -750,7 +750,7 @@ internal class WiredUndoE2ETest : WiredEditorBase() {
         assertOnce("in the other notebook", before, both)
         c.undo()
         assertOnce("undone", before, both)
-        awaitNode(hasText("Die neue Seite ist jetzt in einem anderen Notizbuch"))
+        awaitNode(hasText("Die neue Seite ist jetzt in einem anderen Heft"))
         assertFalse("there is nothing left of this step", c.history.canUndo || c.history.canRedo)
     }
 
