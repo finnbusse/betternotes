@@ -307,6 +307,7 @@ internal class GraphDesk(private val c: CanvasEditorController, val graphs: Grap
         val glide = glide
         if (glide?.pageId != pageId) this.glide = null else if (glide.isMoved) glide.beginHere()
         forget()
+        c.makeRoom.close(atOnce = true)
     }
 
     /** The keyboard is gone. The page glides back to where it was, unless somebody has moved it. */
@@ -361,6 +362,9 @@ internal class KeptGraph(val docId: String, val text: String, val isChange: Bool
     fun toList(): List<String> = listOf(docId, text, isChange.toString())
 
     companion object {
-        fun of(kept: List<String>): KeptGraph? = if (kept.size < 3) null else KeptGraph(kept[0], kept[1], kept[2].toBoolean())
+        /** So many texts [toList] gives. */
+        const val PARTS = 3
+
+        fun of(kept: List<String>): KeptGraph? = if (kept.size < PARTS) null else KeptGraph(kept[0], kept[1], kept[2].toBoolean())
     }
 }

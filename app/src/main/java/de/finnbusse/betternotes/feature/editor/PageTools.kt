@@ -41,6 +41,7 @@ import de.finnbusse.betternotes.feature.editor.graph.FormulaKeyboardState
 import de.finnbusse.betternotes.feature.editor.graph.GraphOnCanvas
 import de.finnbusse.betternotes.feature.editor.graph.GraphRoom
 import de.finnbusse.betternotes.feature.editor.graph.GraphShelf
+import de.finnbusse.betternotes.feature.editor.graph.OpenGraph
 import de.finnbusse.betternotes.feature.editor.graph.PenNear
 import de.finnbusse.betternotes.feature.editor.graph.SystemKeyboard
 import kotlinx.coroutines.CoroutineScope
@@ -240,8 +241,8 @@ internal fun FormulasOf(
         curve = SystemKeyboard.curve,
         pen = { penAt(last.stylus) },
         rejectsPalms = rejectsPalms,
-    )
         takesBack = !isCovered,
+    )
     val activateNow by rememberUpdatedState(activate)
     LaunchedEffect(open, panes) {
         val side = panes.firstOrNull { it.controller === open }?.side ?: return@LaunchedEffect
@@ -260,17 +261,21 @@ internal class GraphWords(private val discarded: String, private val changeDisca
     fun of(isChange: Boolean): String = if (isChange) changeDiscarded else discarded
 }
 
-/** Says that the graph on [controller] was thrown away and brings it back when asked to. */
-internal suspend fun offerDiscardedGraph(controller: EditorController, chrome: EditorChromeState, snackbar: SnackbarHostState, words: GraphWords, isChange: Boolean) {
-    val graphs = (controller as? CanvasEditorController)?.graphs ?: return
-    if (snackbar.showSnackbar(words.of(isChange), words.undo, duration = SnackbarDuration.Short) != SnackbarResult.ActionPerformed) return graphs.forget()
-    // thrown away by reading, perhaps: that is over then
+/** Says that [graph] on [controller] was thrown away and brings it back when asked to: this one, whatever was begun and thrown away since. */
+internal suspend fun offerDiscardedGraph(controller: EditorController, chrome: EditorChromeState, snackbar: SnackbarHostState, words: GraphWords, graph: OpenGraph) {
+    val canvas = controller as? CanvasEditorController ?: return
+    if (snackbar.showSnackbar(words.of(isChange = graph.ink != null), words.undo, duration = SnackbarDuration.Short) != SnackbarResult.ActionPerformed) return
+    canvas.stopReading(chrome)
+    canvas.graphDesk.finished.bringBack(graph)
+}
+
+/** A graph is wanted back, perhaps one that was thrown away for reading: that is over then. */
+private fun CanvasEditorController.stopReading(chrome: EditorChromeState) {
     chrome.toolBeforeReading?.let { previous ->
         chrome.toolBeforeReading = null
-        controller.selectTool(previous)
-        controller.readOnly = false
+        selectTool(previous)
     }
-    graphs.bringBack()
+    readOnly = false
 }
 
 /**
@@ -280,7 +285,9 @@ internal suspend fun offerDiscardedGraph(controller: EditorController, chrome: E
  * @param show opens the notebook of it
  */
 @Composable
-internal fun BringBackGraphs(tools: PageTools, panes: List<SplitPane>, shelf: GraphShelf, snackbar: SnackbarHostState, words: GraphWords, show: (docId: String) -> Unit) {
+internal fun BringBackGraphs(
+    tools: PageTools, panes: List<SplitPane>, chrome: EditorChromeState, shelf: GraphShelf, snackbar: SnackbarHostState, words: GraphWords, show: (docId: String) -> Unit,
+) {
     val graphing by rememberUpdatedState(tools.graphing)
     val showNow by rememberUpdatedState(show)
     DisposableEffect(shelf) {
@@ -291,17 +298,16 @@ internal fun BringBackGraphs(tools: PageTools, panes: List<SplitPane>, shelf: Gr
     LaunchedEffect(wanted, panes) {
         if (wanted == null) return@LaunchedEffect
         val canvas = panes.firstNotNullOfOrNull { pane -> (pane.controller as? CanvasEditorController)?.takeIf { pane.docId == wanted.docId } } ?: return@LaunchedEffect
-        if (!canvas.graphDesk.finished.resume(wanted.text)) canvas.message(R.string.editor_action_failed)
-        shelf.wanted = null
+        canvas.stopReading(chrome)
+        val isBack = canvas.graphDesk.finished.resume(wanted.text)
+        if (!isBack) canvas.message(R.string.editor_action_failed)
+        shelf.settle(isBack)
     }
-    val left = shelf.left?.takeIf { kept -> !shelf.isAway || panes.any { it.docId == kept.docId } }
+    val left = shelf.offer(panes.map { it.docId })
     LaunchedEffect(left) {
         if (left == null) return@LaunchedEffect
-        val answer = snackbar.showSnackbar(words.of(left.isChange), words.undo, duration = SnackbarDuration.Short)
-        if (answer == SnackbarResult.ActionPerformed) {
-            shelf.wanted = left
-            showNow(left.docId)
-        }
-        shelf.left = null
+        if (snackbar.showSnackbar(words.of(left.isChange), words.undo, duration = SnackbarDuration.Short) != SnackbarResult.ActionPerformed) return@LaunchedEffect shelf.forget(left)
+        shelf.want(left)
+        showNow(left.docId)
     }
 }

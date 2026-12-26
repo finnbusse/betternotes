@@ -243,9 +243,10 @@ internal class GraphAgainTest : KnobPage() {
         assertTrue(session.isWorthKeeping)
         graphs.cancel()
         pass(300)
-        assertEquals("only the change", listOf(true), events.filterIsInstance<EditorEvent.GraphDiscarded>().map { it.isChange })
+        val discarded = events.filterIsInstance<EditorEvent.GraphDiscarded>().single().graph
+        assertNotNull("only the change", discarded.ink)
         assertEquals(old, texts())
-        assertTrue(graphs.bringBack())
+        graphs.bringBack(discarded)
         pass(300)
         assertEquals(old, texts())
         assertTrue(graphs.insert())

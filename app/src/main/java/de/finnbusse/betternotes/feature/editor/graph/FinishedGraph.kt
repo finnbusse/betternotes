@@ -2,8 +2,10 @@ package de.finnbusse.betternotes.feature.editor.graph
 
 import android.graphics.RectF
 import android.os.SystemClock
+import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.core.model.Tool
+import de.finnbusse.betternotes.feature.editor.EditorEvent
 import de.finnbusse.betternotes.feature.editor.canvas.CanvasEditorController
 import de.finnbusse.betternotes.feature.editor.canvas.PageSlot
 import de.finnbusse.betternotes.feature.editor.canvas.SharedPages
@@ -87,13 +89,35 @@ internal class FinishedGraphs(private val c: CanvasEditorController, private val
     }
 
     private fun open(graph: OpenGraph): Boolean {
-        // there is one keyboard. What was changed in a finished graph is not lost for it
+        freeKeyboard(graph)
+        return graphs.open(graph)
+    }
+
+    /** There is one keyboard, and a page has one open graph: what is open goes for [graph]. What was changed in a finished graph is not lost for it, a new one can be brought back. */
+    private fun freeKeyboard(graph: OpenGraph) {
         for (canvas in SharedPages.inWindow(c)) canvas.graphs.run {
             makeWay()
             cancel()
         }
         SharedPages.graphOn(c.docId, graph.canvas.pageId)?.makeWay()
-        return graphs.open(graph)
+    }
+
+    // --------------------------------------------------------------------------- one that has gone
+
+    /** "Rückgängig" after [graph] was thrown away: it is open as it was, with whatever else has been opened since. */
+    fun bringBack(graph: OpenGraph) {
+        if (c.slot(graph.canvas.pageId) == null) {
+            graphs.waitForPage(graph)
+            return c.message(R.string.editor_action_failed)
+        }
+        freeKeyboard(graph)
+        graphs.bringBack(graph)
+    }
+
+    /** The notebook has other pages now. A graph that was open on one that had gone is back with it, or can be when somebody does something else by now. */
+    fun pagesAreOthers() {
+        val graph = graphs.takeLost { c.slot(it) != null } ?: return
+        if (c.readOnly || SharedPages.graphIn(c) != null) c.emit(EditorEvent.GraphDiscarded(graph)) else bringBack(graph)
     }
 
     // --------------------------------------------------------------------------- from the selection
@@ -174,15 +198,15 @@ internal class FinishedGraphs(private val c: CanvasEditorController, private val
         return json.toString()
     }
 
-    /** Opens the graph [text] tells of, as it was when [saved] wrote it. False when it is not there any more, or cannot be read. */
+    /** Opens the graph [text] tells of, as it was when [saved] wrote it. False when it is not there any more, or cannot be read; then nothing has changed. */
     suspend fun resume(text: String): Boolean {
-        if (!c.awaitOpened() || c.readOnly || SharedPages.graphIn(c) != null) return false
+        if (!c.awaitOpened() || c.readOnly) return false
         val graph = try {
             read(JSONObject(text))
         } catch (_: JSONException) {
             null
         } ?: return false
-        graphs.resume(graph)
+        bringBack(graph)
         return true
     }
 

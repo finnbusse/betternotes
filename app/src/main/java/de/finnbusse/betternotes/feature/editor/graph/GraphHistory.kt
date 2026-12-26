@@ -32,11 +32,20 @@ internal class GraphHistory<S : Any> {
     private var ended: List<S?> = emptyList()
     private var hadGoneOn = false
 
-    /** How many steps the graph itself has gone. */
-    val own: Int get() = past.count { it != null }
+    /** How many steps the graph itself has gone and not taken back, also those that are too long ago to be taken back. */
+    var own = 0
+        private set
+
+    /** It was kept without its steps: there were [own]. */
+    fun startAt(own: Int) {
+        this.own = own
+    }
 
     /** A step was gone; [before] is what it was. */
-    fun add(before: S) = push(before)
+    fun add(before: S) {
+        push(before)
+        own++
+    }
 
     /** Something was written on the page. */
     fun addInk() = push(null)
@@ -55,7 +64,7 @@ internal class GraphHistory<S : Any> {
 
     /** Takes the last step out of the row, as if it had never been gone. */
     fun forget() {
-        past.removeAt(past.lastIndex)
+        if (past.removeAt(past.lastIndex) != null) own--
         if (future.isEmpty()) future += ended
         hasGoneOn = hadGoneOn
         ended = emptyList()
@@ -71,10 +80,11 @@ internal class GraphHistory<S : Any> {
      * @param now what the graph is now
      * @param show gets what it is then
      */
-    fun undo(page: Boolean, now: S, show: (S) -> Unit): Turn = go(past, future, page, now, show)
+    fun undo(page: Boolean, now: S, show: (S) -> Unit): Turn = go(past, future, page, now, show).also { if (it == Turn.GRAPH) own-- }
 
     /** Goes a step forth, see [undo]. */
-    fun redo(page: Boolean, now: S, show: (S) -> Unit): Turn = go(future, past, page && (future.isNotEmpty() || !hasGoneOn), now, show)
+    fun redo(page: Boolean, now: S, show: (S) -> Unit): Turn =
+        go(future, past, page && (future.isNotEmpty() || !hasGoneOn), now, show).also { if (it == Turn.GRAPH) own++ }
 
     private fun go(from: MutableList<S?>, to: MutableList<S?>, page: Boolean, now: S, show: (S) -> Unit): Turn {
         // ink the page no longer knows of is no step

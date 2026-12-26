@@ -349,7 +349,8 @@ internal class PlotPageTest : BackdropCanvas() {
 
     // --------------------------------------------------------------------- the place
 
-    private val graphs = GraphBuilder(scope, guests, pill, {}, {}) { g -> PlotGuest(g.session, g.canvas, pill, g.grid, g.drawn, g.exact, AtOnce, AtOnce) }
+    private val discarded = ArrayList<OpenGraph>()
+    private val graphs = GraphBuilder(scope, guests, pill, discarded::add, {}) { g -> PlotGuest(g.session, g.canvas, pill, g.grid, g.drawn, g.exact, AtOnce, AtOnce) }
     private val desk by lazy { GraphDesk(h.controller, graphs) }
 
     /** What is free of the window of a phone of 412 x 915 dp whose keyboard begins at [bottom] dp. */
@@ -398,7 +399,7 @@ internal class PlotPageTest : BackdropCanvas() {
         assertEquals(before.scale, page.scale, 1e-3f)
         assertEquals(before.left, c.viewOf(h.slot()).left, 0.5f)
         // "Rückgängig": the page goes to it once more
-        assertTrue(graphs.bringBack())
+        graphs.bringBack(discarded.single())
         val there = phone(503f)
         stageIs(there)
         waitUntil(message = "the graph is seen again") { PlotView.isSeen(there, PlotScene(areaOf(session), emptyList(), null, emptyList()), c.viewOf(h.slot()).inPx(1 / d)) }

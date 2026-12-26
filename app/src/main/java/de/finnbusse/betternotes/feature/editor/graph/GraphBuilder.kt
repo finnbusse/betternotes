@@ -43,15 +43,16 @@ internal class OpenGraph(
  * @param guests the things that lie on this canvas
  * @param pill the one that says measures on it
  * @param onDiscarded so much was done that it is worth keeping: that it was thrown away is to be said, with
- *   a "Rückgängig" that calls [bringBack]. True: only its changes were, and the graph is as before
- * @param onRefused the page did not take the graph; that is to be said, the keyboard stays. True as above
+ *   a "Rückgängig" that gives it back to [bringBack]. Whoever has said it keeps it as long as it can come back;
+ *   one that has [OpenGraph.ink] is as before, only its changes are gone
+ * @param onRefused the page did not take the graph, or (true) what it was changed to; that is to be said, the keyboard stays
  * @param onSteps what can be taken back or done again may be something else
  */
 internal class GraphBuilder(
     private val scope: CoroutineScope,
     private val guests: PageGuests,
     private val pill: MeasurePillState,
-    private val onDiscarded: (Boolean) -> Unit,
+    private val onDiscarded: (OpenGraph) -> Unit,
     private val onRefused: (Boolean) -> Unit,
     private val onSteps: () -> Unit = {},
     private val makeGuest: (OpenGraph) -> PlotGuest = { g -> PlotGuest(g.session, g.canvas, pill, g.grid, g.drawn, g.exact, ink = g.ink, was = g.was) },
@@ -62,7 +63,9 @@ internal class GraphBuilder(
     }
 
     private var build: OpenGraph? = null
-    private var discarded: OpenGraph? = null
+
+    /** The one whose page has gone while it was open: it can come back when that does. */
+    private var lost: OpenGraph? = null
     private var asked: Asked? = null
     private var watching: Job? = null
     private var closing: (() -> Unit)? = null
@@ -86,9 +89,6 @@ internal class GraphBuilder(
 
     /** A graph on the page with this id is about to be shown, also instead of another one. */
     var onShow: (String) -> Unit = {}
-
-    /** There is something [bringBack] can bring back. */
-    val canBringBack: Boolean get() = discarded != null
 
     /** Shows the new graph [session] on the page of [canvas]. One that is there already goes as with [cancel]. */
     fun start(session: GraphSession, canvas: PlotCanvas, grid: PrintedGrid, drawn: DrawnAxes? = null, exact: Boolean = false) {
@@ -149,12 +149,6 @@ internal class GraphBuilder(
         return true
     }
 
-    /** Opens the finished [graph] again, in which somebody had begun to work when the app ended. */
-    fun resume(graph: OpenGraph) {
-        cancel()
-        showAgain(graph)
-    }
-
     /** A finger has tapped beside the graph: when nobody has changed it, it closes in [ms], unless a second tap comes. */
     fun closeSoon(ms: Long) {
         val b = build?.takeIf { it.ink != null && it.isUntouched } ?: return
@@ -168,14 +162,14 @@ internal class GraphBuilder(
     /** The ink of the open graph is about to be changed by something else, an eraser for instance: it closes first, with what it has become. */
     fun makeWay() {
         callOff()
-    /** A graph is open on the page [pageId] that is not ink yet, or not all of it, and it goes on below the height [y] (pt). */
-    fun isNewOn(pageId: String, y: Float): Boolean = build?.let { it.ink == null && it.canvas.pageId == pageId && it.session.run { PlotArea.of(originX, originY, tickX, tickY, range) }.bottom > y } ?: false
-
         if (build?.ink != null && !insert()) cancel()
     }
 
     /** Its ink is open on the page [pageId]. */
     fun hasInkOn(pageId: String): Boolean = build?.ink != null && this.pageId == pageId
+
+    /** A graph is open on the page [pageId] that is not ink yet, or not all of it, and it goes on below the height [y] (pt). */
+    fun isNewOn(pageId: String, y: Float): Boolean = build?.let { it.ink == null && it.canvas.pageId == pageId && it.session.run { PlotArea.of(originX, originY, tickX, tickY, range) }.bottom > y } ?: false
 
     /** Something has changed a page: a graph whose own ink is another one now closes, and the page is what it is. */
     fun look() {
@@ -188,14 +182,14 @@ internal class GraphBuilder(
         val g = makeGuest(b)
         g.onGone = { guests.remove(g) }
         g.isBlocked = { isBlocked() }
-        // the page is gone, and with it the place where the graph could come back to
         g.onPageLost = {
             if (asked?.guest === g) asked = null
             if (guest === g) {
                 close()
                 b.ink?.close()
+                b.was = g.firstSheet ?: b.was
+                lost = b.takeIf { it.session.isWorthKeeping }
             }
-            if (discarded?.canvas?.pageId == b.canvas.pageId) discarded = null
             guests.remove(g)
         }
         g.onShown = { b.ink?.hide() }
@@ -242,7 +236,6 @@ internal class GraphBuilder(
             return false
         }
         close()
-        discarded = null
         g.land(if (b.ink == null) written.ink else null)
         written.ink?.let(b.canvas::goTo)
         return true
@@ -270,31 +263,29 @@ internal class GraphBuilder(
         val g = guest
         closeUntouched()
         b.was = g?.firstSheet ?: b.was
-        discarded = b.takeIf { it.session.isWorthKeeping }
-        if (discarded != null) onDiscarded(b.ink != null)
+        if (b.session.isWorthKeeping) onDiscarded(b)
     }
 
-    /** "Rückgängig" after [cancel]: keyboard and graph are back as they were. False when there is nothing to come back. */
-    fun bringBack(): Boolean {
-        val b = discarded ?: return false
-        discarded = null
-        if (build != null) return false
-        callOff()
-        showAgain(b)
-        return true
+    /**
+     * Keyboard and [graph] are back with all that was done to it, whatever its ink is by now: after [cancel], or
+     * after its notebook or the app was closed. What is open goes as with [cancel].
+     */
+    fun bringBack(graph: OpenGraph) {
+        cancel()
+        when (graph.ink?.open()) {
+            null, FoundInk.AS_IT_WAS -> show(graph)
+            // what is on the page now makes way for what he has made of it
+            FoundInk.CHANGED -> show(graph.also { it.was = graph.ink.sheet() })
+            FoundInk.GONE -> show(OpenGraph(graph.session, graph.canvas, graph.grid, graph.drawn, graph.exact))
+        }
     }
 
-    /** Opens [b] with all that was done to it, whatever its ink is by now. */
-    private fun showAgain(b: OpenGraph) = when (b.ink?.open()) {
-        null, FoundInk.AS_IT_WAS -> show(b)
-        // what is on the page now makes way for what he has made of it
-        FoundInk.CHANGED -> show(b.also { it.was = b.ink.sheet() })
-        FoundInk.GONE -> show(OpenGraph(b.session, b.canvas, b.grid, b.drawn, b.exact))
-    }
+    /** The graph whose page had gone, now that [has] says that this is there again; null when there is none. It is given once. */
+    fun takeLost(has: (pageId: String) -> Boolean): OpenGraph? = lost?.takeIf { has(it.canvas.pageId) }?.also { lost = null }
 
-    /** The snackbar is gone: what was thrown away stays so. */
-    fun forget() {
-        discarded = null
+    /** [graph] cannot be there without its page: it waits for that. */
+    fun waitForPage(graph: OpenGraph) {
+        lost = graph
     }
 
     /** The canvas closes. */
@@ -303,7 +294,7 @@ internal class GraphBuilder(
         guest?.let(guests::remove)
         build?.ink?.close()
         close()
-        discarded = null
+        lost = null
     }
 
     private fun close() {

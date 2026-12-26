@@ -147,7 +147,7 @@ class CanvasEditorController internal constructor(
     internal val assists = StrokeAssists(setSquare.assist, print.assist)
     internal val graphs = GraphBuilder(
         scope, guests, pill,
-        onDiscarded = { isChange -> emit(EditorEvent.GraphDiscarded(isChange)) },
+        onDiscarded = { graph -> emit(EditorEvent.GraphDiscarded(graph)) },
         onRefused = { isChange -> message(if (isChange) R.string.graph_not_changed else R.string.graph_not_inserted) },
         onSteps = { SharedPages.stepsChanged(docId) },
     )
@@ -536,6 +536,7 @@ class CanvasEditorController internal constructor(
         updateHistoryFlags()
         relayout(keepAnchor = true)
         tryRestore()
+        graphDesk.finished.pagesAreOthers()
     }
 
     /** Page text may wait for a page far from what is in view; one that could not be opened is tried again. */

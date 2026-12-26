@@ -1248,7 +1248,7 @@ internal class GraphSession(
     val isChanged: Boolean get() = !memo().means(start)
 
     /** So much was done that it can be brought back after "Abbrechen". The session itself is what to keep for that: nothing in it is lost. */
-    val isWorthKeeping: Boolean get() = if (isReopened) history.own > WORTH_KEEPING else typedSigns > WORTH_KEEPING
+    val isWorthKeeping: Boolean get() = isChanged && (history.own > WORTH_KEEPING || !isReopened && typedSigns > WORTH_KEEPING)
 
     /**
      * "Fertig": the lines are written as one would write them, and what was open is closed. When something
@@ -1282,14 +1282,15 @@ internal class GraphSession(
     }
 
     /** All of it as a small text, for the state that is kept when the system ends the app. What is held at the moment has not been pulled yet. */
-    fun saved(): String = letterKey + "\n" + (opened ?: memo()).text() + if (isReopened) START + start.text() else ""
+    fun saved(): String = "$letterKey${history.own}\n" + (opened ?: memo()).text() + if (isReopened) START + start.text() else ""
 
-    /** Makes it what [saved] has written. False when the text is none of these; then nothing changes. The steps are not in it. */
+    /** Makes it what [saved] has written. False when the text is none of these; then nothing changes. Of the steps it only knows how many there were. */
     fun restore(text: String): Boolean {
         val parts = text.substringAfter('\n').split(START)
         val memo = GraphMemo.read(parts[0]) ?: return false
         val before = if (parts.size > 1) GraphMemo.read(parts[1]) ?: return false else start
         letterKey = text.first()
+        history.startAt(text.substring(1).substringBefore('\n').toIntOrNull() ?: 0)
         show(memo)
         // what the ink has lost belongs to its lines, and these are others
         left = left?.on(mutableLines)
@@ -1509,7 +1510,7 @@ internal class GraphSession(
         /** After so long without a sign the beginning of a name is a letter ([settle]). */
         const val NAME_RESTS_MS = 400L
 
-        /** With more signs than this a graph that was cancelled can be brought back. */
+        /** With more signs or steps than this a graph that was cancelled can be brought back. */
         const val WORTH_KEEPING = 3
 
         private const val LETTERS = "fgh"

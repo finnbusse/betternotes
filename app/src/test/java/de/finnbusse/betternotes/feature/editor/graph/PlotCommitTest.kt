@@ -28,10 +28,10 @@ class PlotCommitTest {
     private val pill = MeasurePillState()
     private val guests = PageGuests({ false }, { page.redraws++ })
     private val scope = CoroutineScope(Dispatchers.Unconfined)
-    private var discarded = 0
+    private val discarded = ArrayList<OpenGraph>()
     private var refused = 0
     private val engine = CountingOutlines()
-    private val builder = GraphBuilder(scope, guests, pill, { discarded++ }, { refused++ }) { g ->
+    private val builder = GraphBuilder(scope, guests, pill, discarded::add, { refused++ }) { g ->
         PlotGuest(g.session, g.canvas, pill, g.grid, g.drawn, g.exact, AtOnce, AtOnce, engine)
     }
 
@@ -71,8 +71,7 @@ class PlotCommitTest {
         page.shows = true
         page.frames(guests)
         assertTrue("and so does the preview", guests.isEmpty)
-        assertFalse(builder.canBringBack)
-        assertEquals(0, discarded)
+        assertTrue(discarded.isEmpty())
         assertFalse("there is nothing", builder.insert())
     }
 
@@ -97,34 +96,37 @@ class PlotCommitTest {
         assertNull(builder.session)
         page.frames(guests)
         assertTrue(guests.isEmpty)
-        assertEquals(1, discarded)
-        assertTrue(builder.bringBack())
+        builder.bringBack(discarded.single())
         assertSame(session, builder.session)
         assertEquals(before, PlotSheet.of(session))
         page.frames(guests)
         assertEquals(1, listOfNotNull(guests.find(PlotGuest::class.java)).size)
-        assertFalse(builder.bringBack())
         // three signs are typed again at once
         builder.cancel()
         start("x + 1")
         builder.cancel()
-        assertEquals("nothing is said about them", 2, discarded)
-        assertFalse(builder.canBringBack)
+        assertEquals("nothing is said about them", 2, discarded.size)
+        // and what had been said before is still true
+        builder.bringBack(discarded[0])
+        assertSame(session, builder.session)
     }
 
     @Test
     fun itGoesWithItsPage() {
-        start("x² − 3 x")
+        val session = start("x² − 3 x")
         guests.onPageGone("other")
         assertFalse(guests.isEmpty)
         assertEquals(true to false, builder.holds("page") to builder.holds("other"))
         guests.onPageGone("page")
         assertTrue(guests.isEmpty)
         assertNull(builder.session)
-        assertFalse(builder.canBringBack)
         assertFalse(builder.holds("page"))
         page.frames(guests)
         assertFalse(page.frameAsked)
+        // it comes back when that does, and only once
+        assertNull(builder.takeLost { false })
+        assertSame(session, builder.takeLost { it == "page" }?.session)
+        assertNull(builder.takeLost { true })
     }
 
     @Test
@@ -132,11 +134,14 @@ class PlotCommitTest {
         val first = start("x² − 3 x")
         val second = start("x")
         assertSame(second, builder.session)
-        assertEquals(1, discarded)
+        assertSame(first, discarded.single().session)
         page.frames(guests)
         assertSame(second, guests.find(PlotGuest::class.java)!!.session)
-        assertFalse("the place is taken", builder.bringBack())
-        assertTrue(first !== builder.session)
+        second.press("+ 1 2 3")
+        builder.bringBack(discarded.single())
+        assertSame("it takes its place back", first, builder.session)
+        assertSame("and the other one can come back as well", second, discarded.last().session)
+        page.frames(guests)
         builder.dispose()
         assertTrue(guests.isEmpty)
     }

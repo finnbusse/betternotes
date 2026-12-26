@@ -604,7 +604,7 @@ internal fun EditorScaffold(
             when (event) {
                 is EditorEvent.OpenUri -> if (!openLink(context, event.uri)) message(linkFailed)
                 is EditorEvent.Message -> message(event.text, event.show)
-                is EditorEvent.GraphDiscarded -> launch { offerDiscardedGraph(pane.controller, chrome, snackbar, graphWords, event.isChange) }
+                is EditorEvent.GraphDiscarded -> launch { offerDiscardedGraph(pane.controller, chrome, snackbar, graphWords, event.graph) }
                 is EditorEvent.ContextMenu -> {
                     val room = pane.controller.roomBelow(event)
                     // The long press may have made this pane the active one just now: the menu
@@ -1395,7 +1395,7 @@ internal fun EditorScaffold(
                 isCovered = isCovered,
             )
         }
-        BringBackGraphs(pageTools, panes, shelf, snackbar, graphWords, onSwitchDocument)
+        BringBackGraphs(pageTools, panes, chrome, shelf, snackbar, graphWords, onSwitchDocument)
 
         // ------------------------------------------------------------- popover
         val open = chrome.popover

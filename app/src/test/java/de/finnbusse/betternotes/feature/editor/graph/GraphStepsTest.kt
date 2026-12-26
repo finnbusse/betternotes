@@ -366,6 +366,31 @@ class GraphStepsTest {
         assertTrue(session.isWorthKeeping)
     }
 
+    @Test
+    fun workWithoutManySignsIsWorthKeepingToo() {
+        val session = testSession().press("x²")
+        session.addDerivative(session.f)
+        session.setRange(AxisEnd.RIGHT, 7)
+        session.setRange(AxisEnd.TOP, 6)
+        assertTrue(session.isWorthKeeping)
+        repeat(8) { session.undo() }
+        assertFalse("nothing of it is left", session.isWorthKeeping)
+        repeat(8) { session.redo() }
+        assertTrue(session.isWorthKeeping)
+    }
+
+    /** The pen writes on and on beside the keyboard, or the system ends the app: the steps cannot be taken back any more, but they were done. */
+    @Test
+    fun aChangeIsWorthKeepingHoweverLongAgoItWas() {
+        val session = reopened().press("+ 1 2 3")
+        repeat(150) { session.inkWritten() }
+        assertTrue(session.isWorthKeeping)
+        val again = reopened()
+        assertTrue(again.restore(session.saved()))
+        assertFalse(again.canUndo())
+        assertTrue(again.isWorthKeeping)
+    }
+
     /** a·x² − 3 with a = 1.5, as it is when somebody taps its ink. */
     private fun reopened(): GraphSession {
         val ink = testSession().press("a x² − 3").apply {

@@ -90,7 +90,6 @@ internal class WiredTabsE2ETest : WiredEditorBase() {
         awaitNode(hasText("Graph verworfen"))
         compose.onNode(SemanticsMatcher.expectValue(SemanticsProperties.PaneTitle, "Formeltastatur")).assertDoesNotExist()
         assertNull(other.graphs.session)
-        assertFalse(other.graphs.canBringBack)
         assertEquals(0, everything(other))
         assertEquals("nothing was written", before, written())
 

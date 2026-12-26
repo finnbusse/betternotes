@@ -198,14 +198,14 @@ class EditorLayoutState(pagePanelOpen: Boolean = false, toolbarCollapsed: Boolea
     var pagePanelOpen by mutableStateOf(pagePanelOpen)
     var toolbarCollapsed by mutableStateOf(toolbarCollapsed)
 
-    /** The graph that somebody was building when its notebook, the editor or the app was left. */
+    /** The graphs that somebody was building when their notebook, the editor or the app was left. */
     internal val shelf = GraphShelf()
 
     /** The editor was left: next time it starts as usual. */
     fun reset() {
         pagePanelOpen = false
         toolbarCollapsed = false
-        shelf.isAway = true
+        shelf.goAway()
     }
 
     companion object {

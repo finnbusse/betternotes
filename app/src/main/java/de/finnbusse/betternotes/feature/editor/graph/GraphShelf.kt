@@ -6,8 +6,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
 /**
- * Where a graph lies that somebody was building when they went to another tab or to the library, or
- * when the system ended the app. It belongs to its notebook, and that closes with all that is in it;
+ * Where the graphs lie that somebody was building when they went to another tab or to the library, or
+ * when the system ended the app. Each belongs to its notebook, and that closes with all that is in it;
  * this lives as long as the way through the app does. Main thread.
  */
 @Stable
@@ -15,36 +15,59 @@ internal class GraphShelf {
     /** The one that is being built now; asked when the state of the app is saved. */
     var open: () -> KeptGraph? = { null }
 
-    /** The one that was left with its notebook. It can be brought back until that was offered. */
-    var left: KeptGraph? by mutableStateOf(null)
-
     /** The one whose keyboard has to stand there again as soon as its notebook does. */
     var wanted: KeptGraph? by mutableStateOf(null)
+        private set
 
-    /** Somebody has been in the library since: only its own notebook reminds of [left] now. */
-    var isAway = false
+    /** Those that were left with their notebooks, the last one at the end. */
+    private var left: List<KeptGraph> by mutableStateOf(emptyList())
+
+    /** Of those before somebody was in the library: only its own notebook reminds of each. */
+    private var away: List<KeptGraph> by mutableStateOf(emptyList())
 
     /** The notebook of [desk] goes, and nobody has said "Fertig". */
     fun leave(desk: GraphDesk) {
         if (desk.graphs.session?.isWorthKeeping != true) return
-        left = desk.kept() ?: return
-        isAway = false
+        left += desk.kept() ?: return
+    }
+
+    /** Somebody has gone to the library. */
+    fun goAway() {
+        away += left
+        left = emptyList()
+    }
+
+    /** The one that is to be offered while the notebooks [shown] are open; it stays here until [want] or [forget] is called. */
+    fun offer(shown: Collection<String>): KeptGraph? = left.lastOrNull() ?: away.lastOrNull { it.docId in shown }
+
+    /** It is to come back. */
+    fun want(graph: KeptGraph) {
+        forget(graph)
+        wanted?.let { away += it }
+        wanted = graph
+    }
+
+    /** It was offered, and nobody wanted it. */
+    fun forget(graph: KeptGraph) {
+        left -= graph
+        away -= graph
+    }
+
+    /** The keyboard stands there with [wanted] again, or ([isBack] is false) that was not possible: then it goes on lying here. */
+    fun settle(isBack: Boolean) {
+        if (!isBack) wanted?.let { away += it }
+        wanted = null
     }
 
     /** All of it for the state of the app that the system keeps. */
-    fun saved(): List<String> {
-        val open = open() ?: wanted
-        return if (open != null) listOf(OPEN) + open.toList() else left?.let { listOf(LEFT) + it.toList() }.orEmpty()
-    }
+    fun saved(): List<String> =
+        listOfNotNull(open(), wanted).take(1).flatMap { listOf(OPEN) + it.toList() } + (away + left).flatMap { listOf(LEFT) + it.toList() }
 
     /** Puts there what [saved] has said: a graph that was open comes back by itself. */
     fun restore(saved: List<String>) {
-        val kept = KeptGraph.of(saved.drop(1)) ?: return
-        if (saved[0] == OPEN) {
-            wanted = kept
-        } else {
-            left = kept
-            isAway = true
+        for (entry in saved.chunked(1 + KeptGraph.PARTS)) {
+            val kept = KeptGraph.of(entry.drop(1)) ?: return
+            if (entry[0] == OPEN) wanted = kept else away += kept
         }
     }
 

@@ -202,6 +202,8 @@ internal class FormulaKeyboardState(internal val computing: CoroutineContext = D
         this.session = session
         this.onDone = onDone
         this.onCancel = onCancel
+        // it was let go, and when it is wanted back it can end once more
+        if (session == null) ended = null
     }
 
     /** Back: one step inside the keyboard, or it goes. */
@@ -311,9 +313,9 @@ internal fun hasRealKeyboard(): Boolean = LocalConfiguration.current.let {
  * @param onCancel "Abbrechen", or Back when there is no step left inside
  * @param pen where the pen is, asked at every touch
  * @param rejectsPalms the setting of the app, asked at every touch
+ * @param takesBack false while something lies above it that goes first
  * @param inset height of the bar of the system at the lower edge; the keyboard stands under it too
  */
- * @param takesBack false while something lies above it that goes first
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun FormulaKeyboard(
@@ -325,9 +327,9 @@ internal fun FormulaKeyboard(
     curve: KeyboardCurve = KeyboardCurve.UNSEEN,
     pen: () -> PenNear = { PenNear.AWAY },
     rejectsPalms: () -> Boolean = { true },
+    takesBack: Boolean = true,
     inset: Dp = with(LocalDensity.current) { WindowInsets.navigationBars.getBottom(this).toDp() },
     hasRealKeyboard: Boolean = hasRealKeyboard(),
-    takesBack: Boolean = true,
 ) {
     SideEffect { state.serves(session, onDone, onCancel) }
     val shown = rememberLastNonNull(session)
