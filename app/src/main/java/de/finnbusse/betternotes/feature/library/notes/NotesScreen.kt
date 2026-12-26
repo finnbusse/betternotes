@@ -82,6 +82,7 @@ import de.finnbusse.betternotes.core.ui.moving
 import de.finnbusse.betternotes.core.ui.theme.BnPalette
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
 import de.finnbusse.betternotes.feature.editor.chrome.MenuTile
+import de.finnbusse.betternotes.feature.editor.chrome.TileRow
 import de.finnbusse.betternotes.feature.editor.chrome.fadingEdges
 import de.finnbusse.betternotes.feature.library.DocumentFilter
 import de.finnbusse.betternotes.feature.library.DragLogic
@@ -544,7 +545,7 @@ private fun ListOptions(
         action()
     }
     LibraryPopover(expanded, onDismiss) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TileRow {
             MenuTile(R.drawable.ms_checklist, stringResource(R.string.library_action_select), pick(onSelect), enabled = canSelect)
             MenuTile(
                 if (list) R.drawable.ms_grid_view else R.drawable.ms_view_agenda,

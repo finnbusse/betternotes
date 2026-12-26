@@ -152,7 +152,7 @@ internal fun NoticePill(
             Text(text, style = MaterialTheme.typography.bodyMedium, maxLines = 2, modifier = Modifier.widthIn(max = 420.dp).weight(1f, fill = false))
             if (actionLabel != null) {
                 Spacer(Modifier.width(8.dp))
-                TextButton(onClick = onAction) { Text(actionLabel) }
+                TextButton(onClick = onAction, shapes = ButtonDefaults.shapes()) { Text(actionLabel) }
             }
         }
     }

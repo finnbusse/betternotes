@@ -88,7 +88,7 @@ internal fun ToolOptions(
     BackHandler(enabled = editing != null) { editing = null }
     StepContent(
         editing,
-        modifier = modifier.widthIn(max = 344.dp).fillMaxWidth(),
+        modifier = modifier.widthIn(max = 344.dp.withLetters()).fillMaxWidth(),
         depth = { if (it == null) 0 else 1 },
         sized = true,
     ) { index ->

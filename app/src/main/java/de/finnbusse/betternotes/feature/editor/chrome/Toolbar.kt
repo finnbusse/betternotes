@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
@@ -264,6 +265,7 @@ internal fun ToolPill(
                                     .padding(if (vertical) PaddingVerticalGap else PaddingHorizontalGap)
                                     .then(if (active) Modifier.onGloballyPositioned { actions.onActiveToolBounds(it.boundsInRoot()) } else Modifier),
                                 size = buttonSize,
+                                selected = active && !collapsed,
                             )
                         }
                     }
@@ -608,7 +610,8 @@ internal fun WidthDot(
     Box(
         modifier
             .semantics { contentDescription = description }
-            .clickable(
+            .selectable(
+                selected = selected,
                 interactionSource = remember { MutableInteractionSource() },
                 indication = ripple(bounded = false, radius = 20.dp),
                 role = Role.RadioButton,

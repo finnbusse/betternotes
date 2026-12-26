@@ -2,8 +2,6 @@ package de.finnbusse.betternotes.feature.editor.chrome
 
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.focusGroup
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
@@ -68,7 +66,7 @@ internal fun DividerMenu(split: SplitHost, byKey: Boolean, onDone: () -> Unit) {
     if (byKey) LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
     val sides = SplitSide.entries.filter(split::canStayAlone)
     val gap = ChromeDefaults.PillPadding
-    Row(Modifier.width((TileWidth + gap) * (sides.size + 1) + gap).padding(gap).focusRequester(first).focusGroup(), Arrangement.spacedBy(gap)) {
+    TileRow(Modifier.width((TileWidth.withLetters() + TileGap) * (sides.size + 1) - TileGap + gap * 2).padding(gap).focusRequester(first).focusGroup()) {
         val only = @Composable { side: SplitSide ->
             if (side in sides) {
                 MenuTile(halfIcon(side, stacked), stringResource(side.named(stacked, OnlySide)), {

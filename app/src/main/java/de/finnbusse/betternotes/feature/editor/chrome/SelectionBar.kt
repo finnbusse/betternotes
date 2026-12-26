@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -253,7 +254,7 @@ private const val WidthStep = 1.25f
 internal fun CropBar(onCancel: () -> Unit, onApply: () -> Unit, modifier: Modifier = Modifier) {
     BnFloatingSurface(modifier) {
         Row(Modifier.padding(ChromeDefaults.PillPadding), verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = onCancel) { Text(stringResource(R.string.action_cancel)) }
+            TextButton(onClick = onCancel, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.action_cancel)) }
             Spacer(Modifier.width(4.dp))
             PrimaryButton(stringResource(R.string.editor_crop_apply), onApply)
         }

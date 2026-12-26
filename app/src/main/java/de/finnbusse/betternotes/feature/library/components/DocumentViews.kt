@@ -68,6 +68,7 @@ import de.finnbusse.betternotes.core.ui.theme.BnPalette
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
 import de.finnbusse.betternotes.feature.editor.chrome.MenuTile
 import de.finnbusse.betternotes.feature.editor.chrome.PageMark
+import de.finnbusse.betternotes.feature.editor.chrome.TileRow
 import de.finnbusse.betternotes.feature.library.DragPayload
 import de.finnbusse.betternotes.feature.library.DragSource
 import de.finnbusse.betternotes.feature.library.LibraryDragState
@@ -499,7 +500,7 @@ fun DocumentMenu(
         onAction(action)
     }
     LibraryPopover(expanded, onDismiss) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TileRow {
             MenuTile(
                 R.drawable.ms_keep,
                 stringResource(if (doc.favorite) R.string.library_pinned else R.string.library_action_pin),
@@ -511,7 +512,7 @@ fun DocumentMenu(
             MenuTile(R.drawable.ms_edit, stringResource(R.string.action_rename), pick(DocumentAction.RENAME))
             MenuTile(R.drawable.ms_drive_file_move, stringResource(R.string.library_action_move), pick(DocumentAction.MOVE))
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TileRow {
             MenuTile(R.drawable.ms_label, stringResource(R.string.library_action_tags), pick(DocumentAction.TAGS))
             MenuTile(R.drawable.ms_palette, stringResource(R.string.library_action_color), pick(DocumentAction.COLOR))
             MenuTile(R.drawable.ms_ios_share, stringResource(R.string.action_share), pick(DocumentAction.EXPORT))
@@ -532,7 +533,7 @@ fun FolderMenu(expanded: Boolean, onDismiss: () -> Unit, onAction: (FolderAction
         onAction(action)
     }
     LibraryPopover(expanded, onDismiss) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TileRow {
             MenuTile(R.drawable.ms_edit, stringResource(R.string.action_rename), pick(FolderAction.RENAME))
             MenuTile(R.drawable.ms_drive_file_move, stringResource(R.string.library_action_move), pick(FolderAction.MOVE))
             MenuTile(R.drawable.ms_palette, stringResource(R.string.library_action_color), pick(FolderAction.COLOR))

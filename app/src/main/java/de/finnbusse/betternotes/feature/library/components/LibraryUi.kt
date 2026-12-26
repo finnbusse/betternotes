@@ -137,6 +137,7 @@ import de.finnbusse.betternotes.feature.editor.chrome.ColorSwatch
 import de.finnbusse.betternotes.feature.editor.chrome.MenuRow
 import de.finnbusse.betternotes.feature.editor.chrome.MenuTile
 import de.finnbusse.betternotes.feature.editor.chrome.SectionLabel
+import de.finnbusse.betternotes.feature.editor.chrome.withLetters
 import de.finnbusse.betternotes.feature.library.LibraryLogic
 import de.finnbusse.betternotes.feature.library.RelativeTime
 import de.finnbusse.betternotes.feature.library.WidthClass
@@ -593,7 +594,7 @@ fun LibraryPopover(
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (BnTheme.isDark) 0.7f else 0.55f)),
     ) {
         // Above and below, the menu itself brings the same 8dp.
-        Column(Modifier.width(width).padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
+        Column(Modifier.width(width.withLetters()).padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
     }
 }
 

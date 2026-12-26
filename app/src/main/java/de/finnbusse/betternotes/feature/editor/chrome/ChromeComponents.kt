@@ -14,9 +14,11 @@ import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -57,12 +59,14 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -243,8 +247,24 @@ internal fun MenuRow(
 }
 
 /**
+ * Tiles of a popover beside each other, all as high as the highest: with larger letters or in another
+ * language a label may take a second line.
+ */
+@Composable
+internal fun TileRow(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
+    Row(modifier.height(IntrinsicSize.Min), Arrangement.spacedBy(TileGap), content = content)
+}
+
+/** Between the tiles of a [TileRow], and between two of them. */
+internal val TileGap = 8.dp
+
+/** How wide a popover is that is this wide with letters of normal size: it grows with them, up to a third. */
+@Composable
+internal fun Dp.withLetters(): Dp = this * LocalDensity.current.fontScale.coerceIn(1f, 1.3f)
+
+/**
  * Tile of a popover: icon over a short label, for the things one reaches for often (rows are for
- * the rest). Lay them out in rows of two or three with 8dp gaps.
+ * the rest). They stand in a [TileRow] of two or three.
  *
  * @param description what a screen reader says when the short [label] alone is not clear enough
  * @param selected for tiles that switch something on and off: a neutral darker tone, never ink
@@ -269,7 +289,8 @@ internal fun RowScope.MenuTile(
     Column(
         Modifier
             .weight(1f)
-            .height(76.dp)
+            .heightIn(min = 76.dp)
+            .fillMaxHeight()
             .clip(RoundedCornerShape(20.dp))
             .drawBehind { drawRect(fill.value) }
             .then(
@@ -280,7 +301,7 @@ internal fun RowScope.MenuTile(
                 },
             )
             .then(if (description != null) Modifier.semantics { contentDescription = description } else Modifier)
-            .padding(horizontal = 2.dp),
+            .padding(horizontal = 2.dp, vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
@@ -289,9 +310,9 @@ internal fun RowScope.MenuTile(
         Text(
             label,
             // Set a little tighter than usual: "Umbenennen" has to fit beside two others.
-            style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 0.sp),
+            style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 0.sp, hyphens = Hyphens.Auto),
             color = content,
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
             modifier = if (description != null) Modifier.clearAndSetSemantics {} else Modifier, // [description] says it

@@ -190,7 +190,7 @@ internal fun ActionsPill(
 @Composable
 internal fun PopoverMenu(modifier: Modifier = Modifier, width: Dp = 288.dp, content: @Composable ColumnScope.() -> Unit) {
     Column(
-        modifier.width(width).verticalScroll(rememberScrollState()).padding(8.dp),
+        modifier.width(width.withLetters()).verticalScroll(rememberScrollState()).padding(8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
         content = content,
     )
@@ -314,9 +314,9 @@ private fun OverflowTiles(
         }
         if (!narrow) add { MenuTile(R.drawable.ms_fullscreen, stringResource(R.string.editor_menu_focus), actions.onFocusMode) }
     }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(TileGap)) {
         tiles.chunked(if (tiles.size == 4) 2 else 3).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { row.forEach { it() } }
+            TileRow { row.forEach { it() } }
         }
     }
 }
