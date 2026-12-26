@@ -106,7 +106,9 @@ internal class PenGestures(private val c: CanvasEditorController) : StrokeAssist
             try {
                 val ids = withContext(Dispatchers.Default) { plan(page, elementId, glass) }
                 // the pen may write again by now, and nothing runs beside it
-                if (ps.engine === page && !isGraphOn(ps)) scratchOut(ps, page, elementId, ids, felt = !replayed, seen = !replayed && !c.isDrawing.value)
+                if (ps.engine === page && !c.readOnly && !isGraphOn(ps)) {
+                    scratchOut(ps, page, elementId, ids, felt = !replayed, seen = !replayed && !c.isDrawing.value)
+                }
             } finally {
                 inTheWorks--
             }

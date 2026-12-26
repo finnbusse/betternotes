@@ -458,12 +458,33 @@ engine but drawn by Kotlin; payload formats are in `core/model/ElementPayloads.k
 - **What lies on a page** and is no ink (set square, the axes of a graph, the line of making room) is a
   `PageGuest`. `CanvasInput` asks the guests before the selection, the renderer draws them into the
   overlay, and they get frames only while something of them moves. What leads the pen is a
-  `StrokeAssist` (the set square, then the printed lines: the first one that wants a stroke has it);
-  without one a stroke costs a single comparison more. Both are in `CanvasHooks.kt`,
+  `StrokeAssist` (the set square, then the printed lines, then `PenGestures`: the first one that wants
+  a stroke has it). Both are in `CanvasHooks.kt`,
   one `PageGuests` and one `StrokeAssists` for each canvas. What they have to say goes into the one
   `MeasurePill` of that canvas. What the screen has to know of the three tools (rows of the menus,
   the keyboard of the graph and what it leaves of the canvas) is in `PageTools.kt`; `EditorScreen` only
   asks it.
+- **What the pen does by itself** is one `StrokeAssist`, `canvas/PenGestures.kt`, behind the others: a
+  stroke that one of them has led is neither a scribble nor a shape nor a loop. While the pen writes it keeps the
+  way of the pen and nothing else (30 ns and no allocation per sample). `HoldDetector` tells it about two
+  rests: after 450 ms the stroke becomes a shape, or a loop that is none selects; 600 ms later, the pen still
+  resting, a shape with something older inside selects that. `CanvasInput.encircle` then cancels
+  the stroke, so there is no ink and no step, and the same pen pulls the selection until it is lifted. The tool never
+  changes: the next stroke beside the selection closes it and is written from its first point on.
+  `PenGesturesE2ETest`, `WiredGesturesE2ETest`.
+- **A scribble is a step of its own.** The stroke is committed like any other, then `scratchPlan` and
+  `scratchErase` take it with what lies below: undone once, the word is back and the scribble lies on it as
+  ink, undone twice, the scribble is gone too. It goes through `applied` like every change of a page, so log,
+  thumbnail, search and the other half need nothing of their own. Through more than 100 strokes it is decided
+  beside the main thread and carried out on it: with what is still there by then, and not when the scribble was
+  undone or the page closed meanwhile.
+- **What fades, closes or glides by itself is an `OverlayEffect`** (`CanvasHooks.kt`): `ScratchFade`,
+  a picture of what went, made by the engine from the step (`renderTaken`), and `LoopClose`. The canvas draws it
+  in the overlay, asks for frames as long as it runs, and ends it when the pen comes back
+  (`CanvasEditorController.holdStill`), when its page goes and when motion is off. The picture stands in only where the tiles
+  do not have the change yet, so ink is never seen twice nor gone for a frame. The glide of a shape needs no
+  effect: `CanvasInput` feeds the wet stroke from `strokeMorph`, and a pen that moves on or lifts has
+  the shape itself at once.
 - **The formula keyboard belongs to the window**, not to a notebook: one `FormulaKeyboard` over both
   halves (`FormulasOf`), typing into the `GraphSession` of the canvas that builds a graph. The screen
   knows it by its `FormulaKeyboardState`. `covers` is the room it takes and changes in one step when it

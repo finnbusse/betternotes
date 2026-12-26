@@ -197,10 +197,11 @@ Motion explains, it never decorates: it says where something came from, where it
 | `slowEffectsSpec` | a size that must not swing: a popover that gets another content, a card that becomes a page, a name that opens beside a number |
 | Canvas | `SpringAxis(420, 0.92)` for every move of the page, friction 4.2/s for a fling, `SpringAxis(700, 0.72)` for the pull disc |
 
-Two exceptions:
+Three exceptions:
 
 - During the back gesture the finger is the clock. Only there `tween(300, CubicBezierEasing(0.3f, 0f, 0.6f, 1f))`, because a sought spring would already be home at half the way.
 - A keyboard the app draws itself comes and goes like the one of the system, and that one has no spring. It takes the time and the curve the system's keyboard was last seen with on this device (`KeyboardCurve`), and until then `tween(285, CubicBezierEasing(0.2f, 0f, 0f, 1f))`. What moves inside it, and the page that makes room, keep their springs.
+- What goes over into the ink of a page is counted by the canvas in the time of its frames, not by a spring that would swing beyond the line: the glide of a shape 170 ms, a scribble that goes 160 ms, a line that closes round a selection 180 ms. All three end at once when the pen comes back.
 
 **Which change uses which**
 
@@ -229,6 +230,9 @@ Two exceptions:
 | The knob of a slider on the page | grows and rises under the finger before it is known what the finger wants, hangs on it, and is small again 0.9 s after it. The curve is the real one in every frame and is never bent on the way |
 | The curve of an open graph | bends from one term into the next and never passes its goal; where one of them has gaps the old curve fades out before the new one comes. A number that is pulled fast is followed at once |
 | The point on a curve | grows under the finger and runs along the curve. At a zero, a peak or a crossing it holds, and the finger goes on underneath. Small points show where that will be |
+| A stroke becomes a shape | the line glides from where the hand drew it into its place, corners into corners. A pen that moves on is followed at once, a pen that lifts has the shape |
+| Ink is scribbled out | the word and the scribble fade together, as one picture; nothing around them flickers |
+| A line selects what it encircles | the ink pales while the line draws in and becomes the dashed frame of the selection |
 | A finished graph is tapped | the handles are there in the same frame, the keyboard comes when it was no double tap. The ink itself does not flicker |
 | The divider | both pages follow the finger, as in a pinch; let go it springs to a third, half or two thirds. A half that would close fades before one lets go |
 | Docked chrome moves to another edge | hangs on the finger; the page glides once, after release |
@@ -237,7 +241,7 @@ Two exceptions:
 
 Pressed states morph their shape (comes with the `shapes` parameters of the Material components).
 
-**Haptics.** One event, one haptic. *Tick*: a detent is passed, a choice changes. *Threshold*: letting go would now do something. *Toggle*: on / off. *Confirm*: it is done (page added, notebook in its folder). *Long press*: once, when the hold is recognised. On the canvas (`Tick`; the chrome has `ChromeHaptics`) two more: *Soft*: something is noticed, the pen meets an edge. *Reject*: it does not go on here. The knob of a slider is felt where it stands on a whole number or at its end and where its line goes no further; single steps are not.
+**Haptics.** One event, one haptic. *Tick*: a detent is passed, a choice changes. *Threshold*: letting go would now do something. *Toggle*: on / off. *Confirm*: it is done (page added, notebook in its folder). *Long press*: once, when the hold is recognised. On the canvas (`Tick`; the chrome has `ChromeHaptics`) two more: *Soft*: something is noticed, the pen meets an edge. *Reject*: it does not go on here. The pen is felt once when its stroke becomes a shape, once when what it scribbled through goes, and stronger (*long press*) when it holds what it has encircled. The knob of a slider is felt where it stands on a whole number or at its end and where its line goes no further; single steps are not.
 
 **Delight has five places and no more:** a notebook opens, a page is added by pulling, a pin goes in, a folder takes a notebook, a tool is picked up.
 
@@ -372,6 +376,13 @@ Pressed states morph their shape (comes with the `shapes` parameters of the Mate
   above it goes with its edge, and what only gives way fades where it is and as it is.
 - A button that cannot do its work yet is grey and says why when it is tapped, at the place where
   something is missing ("Fertig" on the formula keyboard).
+- **The pen is enough.** It scribbles out, makes clean shapes and selects what it encircles, and stays the pen
+  all the while: no tool changes and no button lights up. A rest makes the shape, resting on takes what is in it, and the
+  same hand can pull it away. A loop that is no shape selects with the first rest; an empty one stays a line.
+- **In doubt ink stays.** A scribble that goes too little is drawn once more; a word that goes against the will is
+  a fright. Hatching, underlining and shading stay, and so does all of a graph or a slider.
+- A gesture is explained once, when it has happened for the first time, with "Rückgängig" beside it and the place where it can
+  be switched off. After that the fading says enough.
 - A highlighter along printed text lies on the line. Nothing else says so: no frame around the line,
   no buzz, no message. In doubt a stroke is what the hand drew.
 

@@ -1419,6 +1419,7 @@ dialog that says in plain words what will be gone.
 | --- | --- | --- |
 | Delete pages (panel, overview) | asks; "Rückgängig" | trash, 30 days |
 | Erase, delete or cut a selection, clear by erasing | undo of the editor | earlier states |
+| Scribble ink out with the pen | undo of the editor: once, and it is back under the scribble; the first time also "Rückgängig" | earlier states |
 | Undo, then write on (redo is gone) | | earlier states, if much is gone |
 | Remove page text | undo of the editor | earlier states; pages it gives back also in the trash |
 | Paper of a page or of all pages, also its size | "Rückgängig"; ink outside a smaller page stays in the file | choose the old paper again |
@@ -1439,6 +1440,19 @@ dialog that says in plain words what will be gone.
 | Confirm that notebooks missing here were deleted (server backup, copy on this tablet) | the sentence above the button says how many and what it means | 30 days on the server and in the copy |
 | Remove the handwriting model | | loaded again; no notes in it |
 | Cancel an import | only the document this import was making | import again |
+
+**Scribbling out** is the only gesture that takes ink away without an eraser in the hand, so it is
+held to more. The engine has to be sure of the stroke and of what lies below it (`bn-core/src/scratch.rs`), and in doubt
+both stay. It takes strokes only, never images, text, or what the app has drawn itself: graphs, axes, crosses and
+sliders stay whole. It does nothing on a page that is damaged or in read mode, with a graph open on the page, or
+for a stroke that a set square or a printed line has led. The scribble comes first, as ink and as a step of its
+own; the second step takes it with what is below it. Both reach the disk in this order and like every other change, so an app
+that ends between the two has the word and the scribble. Over more than 100
+strokes it is decided beside the main thread and the ink stays until then. The switch is in the options of
+the eraser. *Tests:* `scratch/tests.rs` (`what_looks_most_like_a_scratch_stays`, `handwriting_never_erases`,
+`two_undo_steps_lead_back_over_the_scratch_as_ink`, `a_plan_takes_what_is_still_there`), `scratch/plot_tests.rs`,
+`PenGesturesE2ETest` (`…itIsOnTheDiskWithoutAnythingElseHappening`, `…itStaysInkWhereItIsNotMeant`,
+`…whatWasTakenBackMeanwhileStays`), `WiredGesturesE2ETest`.
 
 ## 17. A copy on this tablet, and the library before a restore
 
