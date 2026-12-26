@@ -1,6 +1,7 @@
 package de.finnbusse.betternotes.feature.editor
 
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.os.Looper
 import android.view.MotionEvent
 import android.view.View
@@ -16,7 +17,12 @@ import de.finnbusse.betternotes.core.model.ImagePayload
 import de.finnbusse.betternotes.feature.editor.canvas.Affine
 import de.finnbusse.betternotes.feature.editor.canvas.CanvasEditorController
 import de.finnbusse.betternotes.feature.editor.canvas.CanvasHostView
+import de.finnbusse.betternotes.feature.pdf.DefaultDocumentExporter
+import de.finnbusse.betternotes.feature.pdf.ExportFormat
+import de.finnbusse.betternotes.feature.pdf.ExportRequest
+import de.finnbusse.betternotes.feature.pdf.ExportResult
 import de.finnbusse.betternotes.testing.Backdrops
+import de.finnbusse.betternotes.testing.Compositions
 import de.finnbusse.betternotes.testing.Devices
 import de.finnbusse.betternotes.testing.RealInk
 import java.time.Duration
@@ -157,14 +163,18 @@ internal class SplitSelectionE2ETest : SplitMotionBase() {
         assertTrue("$small and $large", large > 1.4f * small)
         val alone = green()
         assertEquals(small, (alone[2] - alone[0]).toFloat(), 3f)
-        // over the gap between the halves: all of it is there in every frame, and in one piece
-        pull(Offset(placeOf(left).right + 6f, from.y), steps = 20) {
-            val now = green()
-            assertEquals("in one piece at ${finger.x}", (now[2] - now[0]) * (now[3] - now[1]).toFloat(), now[4].toFloat(), now[4] * 0.06f)
-            assertEquals("as large as it was", alone[4].toFloat(), now[4].toFloat(), alone[4] * 0.1f)
+        // the bar of the selection has gone, and the half is the one that is used
+        frames(30)
+        val ran = Compositions.during {
+            // over the gap between the halves: all of it is there in every frame, and in one piece
+            pull(Offset(placeOf(left).right + 6f, from.y), steps = 20) {
+                val now = green()
+                assertEquals("in one piece at ${finger.x}", (now[2] - now[0]) * (now[3] - now[1]).toFloat(), now[4].toFloat(), now[4] * 0.06f)
+                assertEquals("as large as it was", alone[4].toFloat(), now[4].toFloat(), alone[4] * 0.1f)
+            }
+            pull(point(right, 330f, 420f), steps = 12)
         }
-        val goal = point(right, 330f, 420f)
-        pull(goal, steps = 12)
+        assertEquals("nothing is composed", "", ran.toString())
         assertSame(right.controller, left.controller.travel.over)
         frames(40)
         val both = green()
@@ -186,6 +196,10 @@ internal class SplitSelectionE2ETest : SplitMotionBase() {
         assertTrue("the picture is a file of that notebook", file.isFile && file.readBytes().contentEquals(app.files.assetFile(left.controller.docId, "bild.png").readBytes()))
         val shown = green()
         assertEquals("both are seen", both[4].toFloat(), shown[4].toFloat(), both[4] * 0.06f)
+        runBlocking { app.pageStore.flushAll() }
+        val export = runBlocking { DefaultDocumentExporter(app).export(ExportRequest(right.controller.docId, null, ExportFormat.PNG)) {} } as ExportResult.Success
+        val exported = green(BitmapFactory.decodeFile(export.file.path))
+        assertTrue("and in what leaves the app: ${exported[4]}", exported[4] > 5_000)
 
         compose.onNodeWithContentDescription(text(R.string.action_undo)).performClick()
         rest()
