@@ -4,8 +4,11 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -20,7 +23,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -56,6 +61,8 @@ import de.finnbusse.betternotes.feature.library.components.contextClick
 import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 
 /** Two notebooks on screen, in the order in which they lie there: [first] is the left or the upper one. */
 internal data class TabPair(val first: String, val last: String, val active: SplitSide)
@@ -108,10 +115,10 @@ internal fun TabStrip(
             else -> open.map { entry(it.docId, null) }
         }
     }
-    val list = rememberLazyListState()
     val index = if (pair != null) 0 else entries.indexOfFirst { it.docId == activeDocId }
+    val list = rememberLazyListState(index.coerceAtLeast(0))
     val front = pair?.let { it.first to it.last }
-    LaunchedEffect(index, entries.size, front) { if (index >= 0) list.animateScrollToItem(index) }
+    if (pair != null) LaunchedEffect(entries.size, front) { list.animateScrollToItem(0) }
     // The strip holds on to its first tab and would go along when that one goes behind another.
     val shownFront = remember { arrayOf(front) }
     SideEffect {
@@ -147,11 +154,31 @@ internal fun TabStrip(
     var stripWidth by remember { mutableIntStateOf(0) }
     val measurer = rememberTextMeasurer()
     val wide = MaterialTheme.typography.labelLargeEmphasized
+    val slim = MaterialTheme.typography.labelLarge
     val names = pair?.let { listOf(label(entries[0]), label(entries[1])) }
     val others = entries.size > 2
     val density = LocalDensity.current
     val shares = remember(names, wide, density, others) {
         names?.map { measurer.measure(it, wide, maxLines = 1).size.width + 1 }?.let { (first, last) -> PairShares(density, first, last, others) }
+    }
+    if (pair == null) {
+        val labels = entries.map(::label)
+        val places = remember(keys, labels, index, density, wide, slim) {
+            // Asked for when the strip has been laid out, and only then.
+            lazy(LazyThreadSafetyMode.NONE) {
+                with(density) {
+                    TabPlaces(
+                        IntArray(labels.size) { at ->
+                            val active = at == index
+                            val name = measurer.measure(labels[at], if (active) wide else slim, maxLines = 1).size.width
+                            (LabelEdge + if (active && open.size > 1) CrossEdge else LabelEdge).roundToPx() + name.coerceIn(leastWidth(labels[at]).roundToPx(), maxTabWidth.roundToPx())
+                        },
+                        TabGap.roundToPx(),
+                    )
+                }
+            }
+        }
+        KeepInSight(list, lift, WantedTab(activeDocId, index, isKnown = tabs.any { it.docId == activeDocId }), places)
     }
 
     LazyRow(
@@ -175,7 +202,7 @@ internal fun TabStrip(
                 joined = if (entry.side == SplitSide.START) Corner.END else if (entry.side == SplitSide.END) Corner.START else Corner.NONE,
                 width = { cross ->
                     if (shares != null && at < 2) shares.at(stripWidth, at).let { LabelWidth(it, it, shares.hasCross(stripWidth)) }
-                    else LabelWidth((if (label(entry).isEmpty()) TabMinWidth else TabHeight - LabelEdge * 2).roundToPx(), maxTabWidth.roundToPx(), cross)
+                    else LabelWidth(leastWidth(label(entry)).roundToPx(), maxTabWidth.roundToPx(), cross)
                 },
                 stateText = if (pair != null && entry.side != null) stringResource(entry.side.named(actions.stacked, SideName)) else null,
                 onClick = {
@@ -199,6 +226,54 @@ internal fun TabStrip(
                     .then(if (entry.side == SplitSide.END && others) Modifier.padding(end = AfterPair) else Modifier),
             )
         }
+    }
+}
+
+/** The tab that has to be in sight. Until it [isKnown], come from the library, nothing has been seen that could move. */
+private data class WantedTab(val docId: String, val index: Int, val isKnown: Boolean)
+
+/**
+ * Brings the [wanted] tab into sight by the shortest way: with one movement when another one was
+ * chosen, along with the edge of the strip when only the room has changed. A tab that is in sight stays
+ * where it is. The finger comes first: nothing moves while it scrolls or holds a tab.
+ *
+ * @param places where the tabs of the strip will lie
+ */
+@Composable
+private fun KeepInSight(list: LazyListState, lift: TabLiftState?, wanted: WantedTab, places: Lazy<TabPlaces>) {
+    val latest by rememberUpdatedState(wanted to places)
+    val spring = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
+    val edge = with(LocalDensity.current) { FadeEdge.roundToPx() }
+    LaunchedEffect(list, lift, edge) {
+        var shown: WantedTab? = null
+        snapshotFlow { Triple(latest, list.layoutInfo.viewportSize.width, lift?.lifted != null) }.collectLatest { (latest, room, isHeld) ->
+            val (tab, lying) = latest
+            if (room == 0 || tab.index < 0 || isHeld) return@collectLatest
+            snapshotFlow { list.isScrollInProgress }.first { !it }
+            val isChosen = shown != null && shown != tab
+            if (tab.isKnown) shown = tab
+            val way = lying.value.wayTo(tab.index, list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset, room, edge.coerceAtMost(room / 3)).toFloat()
+            if (way == 0f) return@collectLatest
+            if (isChosen) list.animateScrollBy(way, spring) else list.scrollBy(way)
+        }
+    }
+}
+
+/** Where the tabs of a strip lie that are so wide ([widths], px) once every name and cross has its room. */
+internal class TabPlaces(widths: IntArray, private val gap: Int) {
+    private val starts = widths.runningFold(0) { at, width -> at + width + gap }
+
+    /**
+     * How far (px) a strip has to be scrolled until tab [index] is wholly in sight, clear of the [edge]
+     * that fades out where more tabs follow. It is [room] wide and begins [offset] behind the beginning of tab [first].
+     */
+    fun wayTo(index: Int, first: Int, offset: Int, room: Int, edge: Int): Int {
+        val now = starts[first.coerceAtMost(starts.lastIndex)] + offset
+        val furthest = (starts.last() - gap - room).coerceAtLeast(0)
+        // What is wider than its room begins in sight.
+        val latest = (starts[index] - edge).coerceIn(0, furthest)
+        val earliest = (starts[index + 1] - gap + edge - room).coerceIn(0, furthest).coerceAtMost(latest)
+        return now.coerceIn(earliest, latest) - now
     }
 }
 
@@ -269,6 +344,9 @@ internal val CompactTabWidth = 96.dp
 
 /** To this a name can be cut off: enough for a short word, never a fragment. A tab is as wide until its name is known. */
 private val TabMinWidth = 64.dp
+
+/** Of a tab, for a very short name and for one that is not known yet. */
+private fun leastWidth(label: String): Dp = if (label.isEmpty()) TabMinWidth else TabHeight - LabelEdge * 2
 
 /** Corners of a tab: round, and where the other half of a pair begins hardly at all. */
 private val RoundCorner = TabHeight / 2
