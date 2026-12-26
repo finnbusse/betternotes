@@ -1560,7 +1560,14 @@ the user deletes them, and never by themselves when storage is low, since they m
 of something. Whether there is room to keep the library (512 MB must stay free after the
 restore) is said before the user confirms.
 
-*Tests:* `ReplacedLibraryTest`, `TabletCopyViewModelTest.afterRestoringAFileTheSettingsLeadBackToTheStateBefore`.
+A restore from the server or from a copy can be cancelled while it is being put together; then the
+library stays as it is. That ends in the moment the library is about to be replaced, also when this
+still has to wait for a reader (`RestoreSteps`): up to 1.3 "Cancel" stayed there for that long, the
+list came back, and the library was replaced nevertheless.
+
+*Tests:* `ReplacedLibraryTest`, `TabletCopyViewModelTest.afterRestoringAFileTheSettingsLeadBackToTheStateBefore`,
+`whileTheLibraryIsReplacedThereIsNoCancelling` and `whatIsReportedAfterCancellingDoesNotTakeTheListAway`
+(in `TabletCopyViewModelTest` and `ServerBackupViewModelTest`).
 
 ## 18. How the parts meet
 

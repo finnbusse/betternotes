@@ -8,6 +8,7 @@ import de.finnbusse.betternotes.feature.settings.backup.BackupManager
 import de.finnbusse.betternotes.feature.settings.backup.ReplacedLibraries
 import de.finnbusse.betternotes.feature.settings.backup.ReplacedPlan
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.withLock
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -16,6 +17,8 @@ import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /** Bringing notebooks back as the settings and the empty library do it (docs/DATA-SAFETY.md, section 17). */
 @RunWith(AndroidJUnit4::class)
@@ -146,6 +149,52 @@ class TabletCopyViewModelTest : TabletCopyTestBase() {
         vm.cancelRestore(choice)
         waitUntil("the list again") { vm.open().state is ServerRestoreState.Ready }
         assertTrue(here in content().keys)
+    }
+
+    /** The copy is read on another thread, and reports once more after "Abbrechen". */
+    @Test
+    fun whatIsReportedAfterCancellingDoesNotTakeTheListAway() {
+        notebook("Physik")
+        run()
+        val here = notebook("Chemie")
+        val vm = TabletCopyViewModel(app, copy)
+        vm.look(CopyOrigin.OWN)
+        val choice = vm.open().choice
+        val document = choice.copy.index.documents.single().current.archive
+        val reading = CountDownLatch(1)
+        val cancelled = CountDownLatch(1)
+        storage.onAccess = {
+            if (document in it) {
+                reading.countDown()
+                cancelled.await(20, TimeUnit.SECONDS)
+            }
+        }
+        vm.restoreAll(choice, ReplacedPlan.KEPT)
+        waitUntil("the notebook is being read") { reading.count == 0L }
+        vm.cancelRestore(choice)
+        cancelled.countDown()
+        waitUntil("cleaned up") { File(context.cacheDir, "tablet-copy").list().isNullOrEmpty() }
+        assertTrue("${vm.open().state}", vm.open().state is ServerRestoreState.Ready)
+        assertTrue(here in content().keys)
+    }
+
+    /** The library is about to be replaced and waits for someone who still reads it: that is too late to cancel. */
+    @Test
+    fun whileTheLibraryIsReplacedThereIsNoCancelling() = runBlocking {
+        val physics = notebook("Physik")
+        run()
+        val vm = TabletCopyViewModel(app, copy)
+        vm.look(CopyOrigin.OWN)
+        val choice = vm.open().choice
+        notebook("Chemie")
+        app.restoreLock.withLock {
+            vm.restoreAll(choice, ReplacedPlan.KEPT)
+            waitUntil("nothing to cancel any more") { (vm.open().state as? ServerRestoreState.Restoring)?.cancellable == false }
+            vm.cancelRestore(choice)
+            assertTrue("${vm.open().state}", vm.open().state is ServerRestoreState.Restoring)
+        }
+        waitUntil("restored") { vm.open().state is ServerRestoreState.Restored }
+        assertEquals(setOf(physics), content().keys)
     }
 
     /** The whole way of the settings: restore a file, see what was replaced, go back to it, delete it. */

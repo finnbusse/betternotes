@@ -22,6 +22,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 
 /** Which copies the user wants to see. */
@@ -127,12 +128,12 @@ internal class TabletCopyViewModel(private val app: AppContainer, private val co
     fun restoreAll(choice: CopyChoice, replaced: ReplacedPlan) {
         set(choice, ServerRestoreState.Restoring(0f, cancellable = true))
         restoreJob = viewModelScope.launch {
-            var cancellable = true
+            val steps = RestoreSteps(coroutineContext.job, _restore) { CopyRestoreState.Open(choice, it) }
             var gaps = RestoreGaps()
             val problem = copies.restoreAll(
                 choice.copy,
-                onProgress = { set(choice, ServerRestoreState.Restoring(it, cancellable)) },
-                onSwapping = { cancellable = false },
+                onProgress = steps::progress,
+                onSwapping = steps::swapping,
                 onGaps = { gaps = it },
                 keepReplaced = replaced != ReplacedPlan.NO_ROOM,
             )

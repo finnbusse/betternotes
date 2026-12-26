@@ -24,6 +24,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -51,6 +53,30 @@ sealed interface ServerRestoreState {
     data class CopyRunning(val remote: RemoteBackup) : ServerRestoreState
     data class CopyDone(val remote: RemoteBackup, val title: String) : ServerRestoreState
     data class CopyFailed(val remote: RemoteBackup, val problem: ServerProblem) : ServerRestoreState
+}
+
+/**
+ * What [shown] says while the whole library comes back. Two things happen elsewhere or later than
+ * one thinks: the thread that puts the library together reports once more although the user has
+ * cancelled, and before the library is replaced there may be a wait without any progress. So a
+ * [job] that was cancelled shows nothing any more, and cancelling is over in the moment the
+ * library is about to be replaced.
+ */
+internal class RestoreSteps<S>(private val job: Job, private val shown: MutableStateFlow<S>, private val asState: (ServerRestoreState.Restoring) -> S) {
+    private var cancellable = true
+    private var reached = 0f
+
+    fun progress(progress: Float) {
+        reached = progress
+        val next = asState(ServerRestoreState.Restoring(progress, cancellable))
+        shown.update { if (job.isActive) next else it }
+    }
+
+    /** Called on the main thread, as cancelling is: one of the two comes first. */
+    fun swapping() {
+        cancellable = false
+        progress(reached)
+    }
 }
 
 /** The server backup's sheet: settings, account form and restore. */
@@ -146,12 +172,12 @@ class ServerBackupViewModel(private val app: AppContainer, private val server: S
     fun restoreAll(remote: RemoteBackup, replaced: ReplacedPlan) {
         _restore.value = ServerRestoreState.Restoring(0f, cancellable = true)
         restoreJob = viewModelScope.launch {
-            var cancellable = true
+            val steps = RestoreSteps(coroutineContext.job, _restore) { it }
             var gaps = RestoreGaps()
             val problem = server.restoreAll(
                 remote,
-                onProgress = { _restore.value = ServerRestoreState.Restoring(it, cancellable) },
-                onSwapping = { cancellable = false },
+                onProgress = steps::progress,
+                onSwapping = steps::swapping,
                 onGaps = { gaps = it },
                 keepReplaced = replaced != ReplacedPlan.NO_ROOM,
             )
