@@ -239,7 +239,6 @@ internal fun AdaptRow(neutral: Boolean, adapts: Boolean, onChange: (Boolean) -> 
                 else -> R.string.editor_adapt_exact
             },
         ),
-        icon = R.drawable.ms_contrast,
         enabled = atAll && neutral,
         checked = adapts && atAll,
         onCheckedChange = onChange,
