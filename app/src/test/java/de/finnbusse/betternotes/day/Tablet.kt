@@ -354,11 +354,11 @@ internal class Tablet(start: Long) : SystemRig(now = { System.currentTimeMillis(
         shown[id] = homeScreen.sent(id)!!
     }
 
-    /** Presses the button or the row that is called [name], wherever it is on the screen. */
-    fun press(name: String) {
+    /** Presses the button or the row that is called [name], wherever it is on the screen, and looks at it for [forMs]. */
+    fun press(name: String, forMs: Long = 1_000) {
         wait("\"$name\"") { screen.find(name) != null }
         screen.find(name)!!.config[SemanticsActions.OnClick].action!!.invoke()
-        VirtualDay.advance(1_000)
+        VirtualDay.advance(forMs)
     }
 
     /** The canvas views on the screen, from left to right. */
