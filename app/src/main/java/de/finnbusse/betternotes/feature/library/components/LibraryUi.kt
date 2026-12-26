@@ -46,7 +46,6 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -92,6 +91,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
@@ -100,7 +100,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -134,6 +133,7 @@ import de.finnbusse.betternotes.core.ui.layoutBy
 import de.finnbusse.betternotes.core.ui.rememberLeavingSheetState
 import de.finnbusse.betternotes.core.ui.theme.BnPalette
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
+import de.finnbusse.betternotes.feature.editor.chrome.ColorSwatch
 import de.finnbusse.betternotes.feature.editor.chrome.MenuRow
 import de.finnbusse.betternotes.feature.editor.chrome.MenuTile
 import de.finnbusse.betternotes.feature.editor.chrome.SectionLabel
@@ -530,28 +530,10 @@ fun PaletteSwatches(selected: Int?, onSelect: (Int) -> Unit, modifier: Modifier 
 /** By how much a row of [Swatch]es begins before its label, so that the first colour, not the room around it, stands on its edge. */
 internal val SwatchInset = 10.dp
 
-/** One colour dot in a 44dp target. Always carries a hairline ring so any colour reads on any chrome. */
+/** One colour of the library in a 44dp target: the swatch of the app, a [SwatchInset] of room around its dot. */
 @Composable
-fun Swatch(color: Color, selected: Boolean, label: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
-    val scheme = MaterialTheme.colorScheme
-    Box(
-        modifier
-            .size(44.dp)
-            .clip(CircleShape)
-            .selectable(selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
-            .semantics { contentDescription = label },
-        contentAlignment = Alignment.Center,
-    ) {
-        // Comes out from behind the colour.
-        Box(Modifier.size(36.dp).chosen(rememberChosen(selected)).border(2.dp, scheme.outline, CircleShape))
-        Box(
-            Modifier
-                .size(24.dp)
-                .background(if (enabled) color else color.copy(alpha = 0.35f), CircleShape)
-                .border(1.dp, scheme.outlineVariant, CircleShape),
-        )
-    }
-}
+fun Swatch(color: Color, selected: Boolean, label: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) =
+    ColorSwatch(color.toArgb(), selected, onClick, label, modifier, dotSize = 24.dp, width = 44.dp, height = 44.dp, enabled = enabled)
 
 /** How far the mark of something [rememberChosen] is there: a ring around a colour, a tick in its disc. */
 @Stable

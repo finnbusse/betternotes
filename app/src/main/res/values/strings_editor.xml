@@ -115,6 +115,15 @@
     <string name="editor_paper_title">Paper</string>
     <string name="editor_paper_template">Template</string>
     <string name="editor_paper_color">Paper colour</string>
+    <string name="editor_paper_white">White</string>
+    <string name="editor_paper_ivory">Cream</string>
+    <string name="editor_paper_sand">Sand</string>
+    <string name="editor_paper_mint">Mint</string>
+    <string name="editor_paper_sky">Sky blue</string>
+    <string name="editor_paper_rose">Rose</string>
+    <string name="editor_paper_mist">Grey</string>
+    <string name="editor_paper_slate">Slate</string>
+    <string name="editor_paper_ink">Black</string>
     <string name="editor_paper_spacing">Line spacing</string>
     <string name="editor_paper_mm">%1$s mm</string>
     <string name="editor_paper_format">Format</string>

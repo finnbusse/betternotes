@@ -1,12 +1,8 @@
 package de.finnbusse.betternotes.feature.library.create
 
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.offset
 import androidx.compose.runtime.rememberUpdatedState
 import de.finnbusse.betternotes.core.ui.SheetHost
 import de.finnbusse.betternotes.feature.editor.chrome.ChromeDefaults
-import de.finnbusse.betternotes.feature.editor.chrome.ColorSwatch
-import de.finnbusse.betternotes.feature.editor.chrome.colorToHex
 import de.finnbusse.betternotes.feature.library.components.LibrarySheetPadding
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -225,7 +221,6 @@ fun NewNotebookSheet(
                 showSize = true,
                 contentPadding = 0.dp,
                 bleed = LibrarySheetPadding,
-                compactHeaders = true,
             )
         }
         Spacer(Modifier.height(12.dp))
@@ -250,7 +245,6 @@ fun NewWhiteboardSheet(
     var template by remember { mutableStateOf(PaperTemplate.DOTTED) }
     var paper by remember { mutableIntStateOf(PaperColors.WHITE) }
     var folderId by remember { mutableStateOf(initialFolderId) }
-    val haptics = rememberHaptics()
     val create = rememberOnce {
         actions.vm.createWhiteboard(title.text.ifBlank { suggestion }, folderId, template, paper, DEFAULT_COVER_COLOR) {
             onDismiss()
@@ -273,23 +267,7 @@ fun NewWhiteboardSheet(
                 onSelect = { template = it },
             )
             FieldLabel(stringResource(R.string.library_field_paper_color))
-            // The first colour, not the room around it, stands on the edge of the label above.
-            FlowRow(Modifier.offset(x = (-9).dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                PaperColors.all.forEach { argb ->
-                    ColorSwatch(
-                        color = argb,
-                        selected = paper == argb,
-                        onClick = {
-                            haptics.tick()
-                            paper = argb
-                        },
-                        label = stringResource(R.string.editor_color_value, colorToHex(argb)),
-                        dotSize = 30.dp,
-                        width = 48.dp,
-                        height = 48.dp,
-                    )
-                }
-            }
+            PaperColorRow(paper, { paper = it })
         }
         Spacer(Modifier.height(12.dp))
         Button(onClick = { create() }, shapes = ButtonDefaults.shapes(), modifier = Modifier.align(Alignment.End)) {
