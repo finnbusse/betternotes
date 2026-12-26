@@ -21,6 +21,7 @@ import de.finnbusse.betternotes.feature.editor.canvas.takeTo
 import de.finnbusse.betternotes.feature.editor.render.InkGround
 import kotlin.math.ceil
 import kotlin.math.floor
+import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -85,7 +86,7 @@ internal class ControllerPlotCanvas(
     override val density get() = c.density
     override val isNarrow get() = c.context.resources.configuration.screenWidthDp < NARROW_DP
     override val scale get() = c.viewport.scale
-    override val fitScale get() = c.viewport.baseScale
+    override val fitScale get() = min(c.viewport.baseScale, if (pageHeight > 0f) c.viewport.height / pageHeight else Float.MAX_VALUE)
     override val pageWidth get() = slot?.clipW ?: 0f
     override val pageHeight get() = slot?.clipH ?: 0f
     override val grid get() = slot?.printedLines ?: NO_LINES

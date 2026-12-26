@@ -264,6 +264,23 @@ class PlotGuestTest {
         g.letGo()
     }
 
+    /** In a window that is small itself nearly all of the page is seen, and still there is no room for four. */
+    @Test
+    fun inASmallWindowThePageHasTwoHandlesToo() {
+        val session = testSession()
+        val g = guest(session)
+        page.fitScale = 1f
+        for ((scale, isThere) in listOf(0.35f to true, 0.28f to false)) {
+            page.scale = scale * page.density
+            draw()
+            page.frames(guests)
+            assertEquals("$scale", isThere, g.take(session.handle(AxisEnd.BOTTOM), PointerKind.STYLUS))
+            if (isThere) g.letGo()
+            assertTrue(g.take(session.handle(AxisEnd.RIGHT), PointerKind.STYLUS))
+            g.letGo()
+        }
+    }
+
     // --------------------------------------------------------------- moving all of it
 
     @Test
