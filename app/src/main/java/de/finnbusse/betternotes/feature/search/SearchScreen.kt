@@ -344,7 +344,6 @@ private fun Results(state: SearchUiState, folderNames: Map<String, String>, onOp
                 ),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 4.dp),
             )
         }
         items(state.groups, key = { it.document.id }) { group ->
