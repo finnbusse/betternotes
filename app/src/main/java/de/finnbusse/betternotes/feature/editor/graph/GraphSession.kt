@@ -216,9 +216,6 @@ internal class GraphSession(
             (!adding || lines.any { it.isDrawn })
     }
 
-    /** True when there is no function at all: only the axes would be inserted. */
-    val axesOnly: Boolean get() = lines.all { it is GraphLine.Function && it.formula.isEmpty }
-
     /** How many signs stand in the lines that are typed. */
     val typedSigns: Int
         get() = lines.sumOf { it.typed?.length ?: 0 }
@@ -1199,9 +1196,6 @@ internal class GraphSession(
 
     /** Something was written on the page while the graph is open. It is taken back in its turn. */
     fun inkWritten() = history.addInk()
-
-    /** Something was done since it was opened, on it or on the page, that was not taken back. */
-    val hasSteps: Boolean get() = !history.isEmpty
 
     /** Whether "Rückgängig" does something; [page] says whether the page has ink to take back. */
     fun canUndo(page: Boolean = false): Boolean = history.canUndo(page)

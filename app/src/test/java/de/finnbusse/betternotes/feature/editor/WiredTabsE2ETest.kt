@@ -15,6 +15,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.core.model.Tool
 import de.finnbusse.betternotes.feature.editor.canvas.CanvasEditorController
+import de.finnbusse.betternotes.feature.editor.graph.GraphSession.Companion.CENTIMETRE
+import de.finnbusse.betternotes.feature.editor.graph.press
 import de.finnbusse.betternotes.testing.HandwrittenPage
 import de.finnbusse.betternotes.testing.HandwrittenPage.STEP
 import de.finnbusse.betternotes.testing.HandwrittenPage.line
@@ -105,6 +107,45 @@ internal class WiredTabsE2ETest : WiredEditorBase() {
         rest()
         val back = again.where()
         for (i in where.indices) assertEquals("the page lies where it was before all of this, $where and $back", where[i], back[i], if (i == 0) 0.001f else 3f)
+    }
+
+    /** A finished graph that is open again stays ink on its page, and what was done to it is offered like a new one. */
+    @Test
+    fun whatWasDoneToAFinishedGraphComesBackWithItsNotebook() {
+        setUp()
+        val c = host()
+        openGraph(c)
+        compose.runOnUiThread { c.graphs.session!!.run { press("x² − 3"); moveOrigin(200f, 300f) } }
+        rest()
+        tapKey("Fertig")
+        rest()
+        pause()
+        val ink = written()
+        c.view(0, 200f)
+        rest()
+        contact(c.toScreenX(c.slots[0], 200f + CENTIMETRE), c.toScreenY(c.slots[0], 300f + 2 * CENTIMETRE), 0f, FINGER)
+        pause(400)
+        waitUntil(message = "it is open") { c.graphs.session != null }
+        rest()
+        compose.runOnUiThread { c.graphs.session!!.press("⌫ 1 + 0 , 5 x") }
+        rest()
+        tab("Vokabeln", b.id)
+        awaitNode(hasText("Änderung verworfen"))
+        assertEquals("the page has nothing of it", ink, written())
+
+        compose.onNodeWithText("Rückgängig").performClick()
+        val again = arrivedAt(a.id)
+        waitUntil(message = "it is open again") { again.graphs.session != null }
+        rest()
+        assertTrue(again.graphs.session!!.isReopened)
+        assertEquals(ink, written())
+        tapKey("Fertig")
+        rest()
+        assertNull(again.graphs.session)
+        assertFalse("and can be put back", ink == written())
+        tapKey("Rückgängig")
+        rest()
+        assertEquals("in one step", ink, written())
     }
 
     /** Nobody wants it back: after the snackbar it is gone for good. */

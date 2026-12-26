@@ -127,7 +127,6 @@ class GraphSessionTest {
         session.type(GraphKey.CLEAR)
         assertNull(session.f.term)
         assertTrue(session.canInsert)
-        assertTrue(session.axesOnly)
     }
 
     @Test
