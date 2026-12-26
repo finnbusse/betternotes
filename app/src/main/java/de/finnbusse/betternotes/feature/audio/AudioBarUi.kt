@@ -40,11 +40,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -340,9 +342,7 @@ private fun PlaybackContent(state: AudioState.Playing, title: String?, actions: 
             modifier = mod.semantics { contentDescription = positionLabel },
         )
     }
-    val time: @Composable (Long) -> Unit = { ms ->
-        Text(formatClock(ms), style = smallTimeStyle(), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-    }
+    val time: @Composable (Long, Alignment) -> Unit = { ms, alignment -> TimeSlot(ms, duration, alignment) }
 
     Column(Modifier.widthIn(max = 640.dp).fillMaxWidth()) {
         if (title != null) {
@@ -366,18 +366,18 @@ private fun PlaybackContent(state: AudioState.Playing, title: String?, actions: 
                     PlayPauseButton(state.playing, actions)
                     SkipButton(R.drawable.ms_forward_10, R.string.audio_forward_10) { actions.onSeek(state.positionMs + 10_000) }
                     Spacer(Modifier.width(8.dp))
-                    Box(Modifier.width(40.dp), contentAlignment = Alignment.CenterEnd) { time(shownPosition) }
+                    time(shownPosition, Alignment.CenterEnd)
                     scrubber(Modifier.weight(1f))
-                    Box(Modifier.width(40.dp)) { time(duration) }
+                    time(duration, Alignment.CenterStart)
                     SpeedChip(state.speed, actions)
                     CloseButton(actions)
                 }
             } else {
                 Column(Modifier.padding(start = 20.dp, end = 12.dp, top = 8.dp, bottom = 8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Box(Modifier.width(40.dp), contentAlignment = Alignment.CenterStart) { time(shownPosition) }
+                        time(shownPosition, Alignment.CenterStart)
                         scrubber(Modifier.weight(1f))
-                        Box(Modifier.width(40.dp), contentAlignment = Alignment.CenterEnd) { time(duration) }
+                        time(duration, Alignment.CenterEnd)
                         Spacer(Modifier.width(8.dp))
                     }
                     Row(
@@ -396,6 +396,19 @@ private fun PlaybackContent(state: AudioState.Playing, title: String?, actions: 
                 }
             }
         }
+    }
+}
+
+/**
+ * A time of a recording that is so [long], at [alignment] in the room the widest one takes: whatever
+ * the size of the font none is cut, and nothing beside it moves while the recording plays.
+ */
+@Composable
+private fun TimeSlot(ms: Long, long: Long, alignment: Alignment) {
+    val style = smallTimeStyle()
+    Box(Modifier.widthIn(min = 40.dp), contentAlignment = alignment) {
+        Text(widestClock(long), Modifier.alpha(0f).clearAndSetSemantics {}, style = style, softWrap = false, maxLines = 1)
+        Text(formatClock(ms), style = style, color = MaterialTheme.colorScheme.onSurfaceVariant, softWrap = false, maxLines = 1)
     }
 }
 
