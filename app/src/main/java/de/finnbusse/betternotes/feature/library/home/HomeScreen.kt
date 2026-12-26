@@ -144,7 +144,7 @@ private fun Start(data: LibraryData, actions: LibraryActions) {
                 }
                 val grid = rememberLazyGridState()
                 val greetingEnd = remember { mutableIntStateOf(0) }
-                if (chrome.openDrawer == null) GreetingLine(greeting(name), greetingEnd, grid, options)
+                if (chrome.openDrawer == null) GreetingLine(name, greetingEnd, grid, options)
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(columns),
                     state = grid,
@@ -202,10 +202,11 @@ private fun Start(data: LibraryData, actions: LibraryActions) {
 /**
  * The first line of Start on a wide window, over the [list] that begins below it. The words belong
  * to the list and leave with it; the buttons stay, where they are in the notes, too. [end] is told
- * where the line ends, with as many lines as the greeting needs.
+ * where the line ends, with as many lines as the greeting needs. It looks at the clock itself: the
+ * page around it is not composed again each minute.
  */
 @Composable
-private fun GreetingLine(greeting: String, end: MutableIntState, list: LazyGridState, options: @Composable () -> Unit) {
+private fun GreetingLine(name: String, end: MutableIntState, list: LazyGridState, options: @Composable () -> Unit) {
     val chrome = LocalShellChrome.current
     val style = BnTheme.type.heroSerif
     Row(
@@ -220,7 +221,7 @@ private fun GreetingLine(greeting: String, end: MutableIntState, list: LazyGridS
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Text(
-            greeting,
+            greeting(name),
             style = style,
             autoSize = OnOneLine(style.fontSize),
             color = MaterialTheme.colorScheme.onSurface,
