@@ -6,6 +6,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.core.data.db.DocumentEntity
 import de.finnbusse.betternotes.core.data.db.FolderEntity
 import de.finnbusse.betternotes.core.model.DocumentType
+import de.finnbusse.betternotes.testing.endAll
 import de.finnbusse.betternotes.testing.testContainer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -170,11 +171,11 @@ class LibraryDragTest {
     fun droppingMovesWithUndo() = runBlocking {
         Dispatchers.setMain(UnconfinedTestDispatcher())
         val app = testContainer()
+        val vm = LibraryViewModel(app)
         try {
             val folder = app.library.createFolder("Mathe")
             val a = app.library.createDocument(DocumentType.NOTEBOOK, "A")
             val b = app.library.createDocument(DocumentType.NOTEBOOK, "B", folderId = folder.id)
-            val vm = LibraryViewModel(app)
             vm.drop(DragPayload(setOf(a.id, b.id), setOf(null, folder.id)), folder.id)
             val event = withTimeout(10_000) { vm.events.first() } as LibraryEvent.Moved
             assertEquals(1, event.count)
@@ -187,8 +188,9 @@ class LibraryDragTest {
             assertEquals(folder.id, app.library.getDocument(b.id)?.folderId)
             assertTrue(app.library.observeDocumentsInFolder(null).first().any { it.id == a.id })
         } finally {
-            app.db.close()
+            endAll(listOf(vm))
             Dispatchers.resetMain()
+            app.db.close()
         }
     }
 
@@ -197,11 +199,11 @@ class LibraryDragTest {
     fun movingWithTheSheetCanBeTakenBack() = runBlocking {
         Dispatchers.setMain(UnconfinedTestDispatcher())
         val app = testContainer()
+        val vm = LibraryViewModel(app)
         try {
             val folder = app.library.createFolder("Mathe")
             val a = app.library.createDocument(DocumentType.NOTEBOOK, "A")
             val b = app.library.createDocument(DocumentType.NOTEBOOK, "B", folderId = folder.id)
-            val vm = LibraryViewModel(app)
             vm.moveDocuments(listOf(a.id, b.id), null)
             val event = withTimeout(10_000) { vm.events.first() } as LibraryEvent.Moved
             assertEquals(1, event.count)
@@ -210,8 +212,9 @@ class LibraryDragTest {
             vm.undoMove(event.undo!!)
             withTimeout(10_000) { while (app.library.getDocument(b.id)?.folderId != folder.id) delay(10) }
         } finally {
-            app.db.close()
+            endAll(listOf(vm))
             Dispatchers.resetMain()
+            app.db.close()
         }
     }
 }

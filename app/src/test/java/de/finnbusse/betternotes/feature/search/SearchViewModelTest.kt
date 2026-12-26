@@ -4,6 +4,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.app.AppContainer
 import de.finnbusse.betternotes.core.data.db.SearchKind
 import de.finnbusse.betternotes.core.model.DocumentType
+import de.finnbusse.betternotes.testing.endAll
 import de.finnbusse.betternotes.testing.testContainer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -21,6 +22,7 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class SearchViewModelTest {
     private lateinit var app: AppContainer
+    private val models = ArrayList<SearchViewModel>()
 
     @Before
     fun setUp() {
@@ -30,6 +32,7 @@ class SearchViewModelTest {
 
     @After
     fun tearDown() {
+        endAll(models)
         Dispatchers.resetMain()
         app.db.close()
     }
@@ -54,7 +57,7 @@ class SearchViewModelTest {
     @Test
     fun resultsFollowTheQueryAndAreGrouped() = runBlocking {
         val (notes, practice) = seed()
-        val vm = SearchViewModel(app)
+        val vm = SearchViewModel(app).also(models::add)
         vm.setQuery("Ableit")
         val state = withTimeout(10_000) { vm.state.first { it.settled && it.query == "Ableit" && it.groups.isNotEmpty() } }
         // The title match comes first, the page hit carries its page for the thumbnail.
@@ -70,7 +73,7 @@ class SearchViewModelTest {
     /** What was found stays until the screen has gone, and the next search starts with an empty field. */
     @Test
     fun aSearchEndsWhenTheNextOneBegins() {
-        val vm = SearchViewModel(app)
+        val vm = SearchViewModel(app).also(models::add)
         vm.setQuery("Ableit")
         vm.leave()
         assertEquals("Ableit", vm.query.value)
@@ -92,7 +95,7 @@ class SearchViewModelTest {
 
     @Test
     fun committedQueriesBecomeRecents() = runBlocking {
-        val vm = SearchViewModel(app)
+        val vm = SearchViewModel(app).also(models::add)
         vm.clearRecents()
         vm.setQuery("Ableitung")
         vm.commit()

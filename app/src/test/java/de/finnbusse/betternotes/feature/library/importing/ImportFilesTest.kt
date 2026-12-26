@@ -12,6 +12,7 @@ import de.finnbusse.betternotes.feature.library.PdfImportState
 import de.finnbusse.betternotes.feature.library.goodnotes.GoodNotesImport
 import de.finnbusse.betternotes.feature.library.goodnotes.GoodNotesImportState
 import de.finnbusse.betternotes.feature.pdf.PdfFixtures
+import de.finnbusse.betternotes.testing.endAll
 import de.finnbusse.betternotes.testing.testContainer
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -38,6 +39,7 @@ import kotlin.math.abs
 @RunWith(AndroidJUnit4::class)
 class ImportFilesTest {
     private lateinit var app: AppContainer
+    private val models = ArrayList<LibraryViewModel>()
     private lateinit var dir: File
 
     @Before
@@ -49,6 +51,7 @@ class ImportFilesTest {
 
     @After
     fun tearDown() {
+        endAll(models)
         Dispatchers.resetMain()
         app.db.close()
         dir.deleteRecursively()
@@ -81,7 +84,7 @@ class ImportFilesTest {
     }
 
     private fun import(vararg files: File, folderId: String? = null): Outcome = runBlocking {
-        val vm = LibraryViewModel(app)
+        val vm = LibraryViewModel(app).also(models::add)
         val outcome = CompletableDeferred<Outcome>()
         vm.importFiles(
             files.map(Uri::fromFile),

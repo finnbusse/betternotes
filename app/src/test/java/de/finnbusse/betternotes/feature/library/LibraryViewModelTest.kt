@@ -5,6 +5,7 @@ import de.finnbusse.betternotes.app.AppContainer
 import de.finnbusse.betternotes.core.model.DocumentType
 import de.finnbusse.betternotes.core.model.PaperTemplate
 import de.finnbusse.betternotes.testing.RealInk
+import de.finnbusse.betternotes.testing.endAll
 import de.finnbusse.betternotes.testing.testContainer
 import de.finnbusse.betternotes.testing.usedFor
 import kotlinx.coroutines.Dispatchers
@@ -27,6 +28,7 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class LibraryViewModelTest {
     private lateinit var app: AppContainer
+    private val models = ArrayList<LibraryViewModel>()
 
     @Before
     fun setUp() {
@@ -36,6 +38,7 @@ class LibraryViewModelTest {
 
     @After
     fun tearDown() {
+        endAll(models)
         Dispatchers.resetMain()
         app.db.close()
     }
@@ -49,7 +52,7 @@ class LibraryViewModelTest {
     @Test
     fun trashReportsAnUndoableEvent() = runBlocking {
         val doc = app.library.createDocument(DocumentType.NOTEBOOK, "Analysis")
-        val vm = LibraryViewModel(app)
+        val vm = LibraryViewModel(app).also(models::add)
         vm.trash(listOf(doc.id))
         assertEquals(LibraryEvent.Trashed(listOf(doc.id)), vm.nextEvent())
         assertNotNull(app.library.getDocument(doc.id)?.trashedAt)
@@ -71,7 +74,7 @@ class LibraryViewModelTest {
         app.library.updateDocument(app.library.getDocument(recent.id)!!.copy(trashedAt = now - 29 * day))
         app.usedFor(days = 32)
 
-        LibraryViewModel(app, now = { now })
+        LibraryViewModel(app, now = { now }).also(models::add)
         awaitUntil { app.library.getDocument(old.id) == null }
         assertNotNull(app.library.getDocument(recent.id))
     }
@@ -87,7 +90,7 @@ class LibraryViewModelTest {
         app.library.trashDocuments(listOf(old.id))
         app.trash.clock.observe()
 
-        val vm = LibraryViewModel(app, now = { System.currentTimeMillis() + 730L * 24 * 60 * 60 * 1000 })
+        val vm = LibraryViewModel(app, now = { System.currentTimeMillis() + 730L * 24 * 60 * 60 * 1000 }).also(models::add)
         val data = withTimeout(10_000) { vm.data.first { it.loaded && it.deleted.isNotEmpty() } }
         delay(300)
         assertNotNull(app.library.getDocument(old.id))
@@ -100,7 +103,7 @@ class LibraryViewModelTest {
     fun theFirstLookAtTheTrashDeletesNothing() = runBlocking {
         val old = app.library.createDocument(DocumentType.NOTEBOOK, "Alt")
         app.library.trashDocuments(listOf(old.id))
-        LibraryViewModel(app, now = { System.currentTimeMillis() + 730L * 24 * 60 * 60 * 1000 })
+        LibraryViewModel(app, now = { System.currentTimeMillis() + 730L * 24 * 60 * 60 * 1000 }).also(models::add)
         delay(500)
         assertNotNull(app.library.getDocument(old.id)?.trashedAt)
     }
@@ -116,7 +119,7 @@ class LibraryViewModelTest {
         app.trash.clock.observe()
         val date = System.currentTimeMillis() + 365 * day
 
-        val vm = LibraryViewModel(app, now = { date })
+        val vm = LibraryViewModel(app, now = { date }).also(models::add)
         val data = withTimeout(10_000) { vm.data.first { it.loaded } }
         assertEquals(listOf(doc.id), data.trash.map { it.id })
         assertEquals("the days that are shown are the real ones", 0, vm.trashAge(data.trash.single().trashedAt!!, date) / day)
@@ -131,7 +134,7 @@ class LibraryViewModelTest {
         val tag = app.library.createTag("Klausur", 2)
         val other = app.library.createTag("Idee", 1)
         app.library.setDocumentTags(a.id, listOf(other.id))
-        val vm = LibraryViewModel(app)
+        val vm = LibraryViewModel(app).also(models::add)
         withTimeout(10_000) { vm.data.first { it.loaded && it.tagsOf(a.id).size == 1 } }
 
         vm.setTagAssigned(listOf(a.id, b.id), tag.id, true)
@@ -149,7 +152,7 @@ class LibraryViewModelTest {
         val math = app.library.createFolder("Mathe", uni.id)
         val inside = app.library.createDocument(DocumentType.NOTEBOOK, "Skript", math.id)
         val outside = app.library.createDocument(DocumentType.NOTEBOOK, "Frei")
-        val vm = LibraryViewModel(app)
+        val vm = LibraryViewModel(app).also(models::add)
         withTimeout(10_000) { vm.data.first { it.loaded && it.documents.size == 2 && it.folders.size == 2 } }
 
         vm.deleteFolder(uni)
@@ -161,7 +164,7 @@ class LibraryViewModelTest {
 
     @Test
     fun duplicatesGetACopyTitleAndWhiteboardsAnInfinitePage() = runBlocking {
-        val vm = LibraryViewModel(app)
+        val vm = LibraryViewModel(app).also(models::add)
         var boardId: String? = null
         vm.createWhiteboard("Ideen", null, PaperTemplate.DOTTED, 0xFFFFFFFF.toInt(), 9) { boardId = it }
         awaitUntil { boardId != null }
@@ -180,7 +183,7 @@ class LibraryViewModelTest {
         val uni = app.library.createFolder("Uni")
         val inside = app.library.createDocument(DocumentType.NOTEBOOK, "Schon da", uni.id)
         val loose = app.library.createDocument(DocumentType.NOTEBOOK, "Lose")
-        val vm = LibraryViewModel(app)
+        val vm = LibraryViewModel(app).also(models::add)
         vm.moveDocuments(listOf(inside.id, loose.id), uni.id)
         val moved = vm.nextEvent() as LibraryEvent.Moved
         assertEquals(LibraryEvent.Moved(1, "Uni", undo = mapOf(loose.id to null)), moved)
@@ -193,7 +196,7 @@ class LibraryViewModelTest {
     fun aMovedFolderSaysWhereItWentAndComesBack() = runBlocking {
         val uni = app.library.createFolder("Uni")
         val mathe = app.library.createFolder("Mathe")
-        val vm = LibraryViewModel(app)
+        val vm = LibraryViewModel(app).also(models::add)
         // Two moves at once would run side by side, and the last one to be done would count.
         vm.moveFolder(mathe.id, null).join()
         vm.moveFolder(mathe.id, uni.id)
