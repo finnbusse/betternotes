@@ -151,6 +151,7 @@ import de.finnbusse.betternotes.feature.editor.chrome.InsertActions
 import de.finnbusse.betternotes.feature.editor.chrome.InsertMenu
 import de.finnbusse.betternotes.feature.editor.chrome.InsertTarget
 import de.finnbusse.betternotes.feature.editor.chrome.LiftedTabLayer
+import de.finnbusse.betternotes.feature.editor.chrome.LowWindow
 import de.finnbusse.betternotes.feature.editor.chrome.NameTag
 import de.finnbusse.betternotes.feature.editor.chrome.NameTags
 import de.finnbusse.betternotes.feature.editor.chrome.NotebookPickerDialog
@@ -1026,7 +1027,7 @@ internal fun EditorScaffold(
         val barHeights = remember { mutableStateMapOf<Boolean, Int>() }
         val barWidth = windowWidth - sideInsets - pagePanel.targetSpace - margin * 2
         val isRecording = audioState is AudioState.Recording
-        val barHeight = barHeights[isRecording]?.let { with(density) { it.toDp() } } ?: audioBarHeight(isRecording, barWidth)
+        val barHeight = barHeights[isRecording]?.let { with(density) { it.toDp() } } ?: audioBarHeight(isRecording, barWidth, windowHeight < LowWindow)
         val audioRoom = if (audioState.barVisibleFor(audioDoc)) barHeight + ChromeDefaults.Gap else 0.dp
         // Pills glide out of the way of the bar and back with its edge, which takes its place without a swing; read only
         // while laying out. The toolbar and the page never do: the bar finds its place where they leave one.
@@ -1151,6 +1152,7 @@ internal fun EditorScaffold(
                 Modifier.padding(beside.room).along(beside, HALF).then(recordingPlace.modifier(topRow, margin)).graphicsLayer { alpha = secondaryAlpha() },
                 visible = chromeShown,
                 title = audioTitle,
+                isLow = windowHeight < LowWindow,
                 onHeight = { recording, px -> if (px > 0) barHeights[recording] = px },
             )
             FloatingVisibility(

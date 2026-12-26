@@ -33,6 +33,7 @@ import de.finnbusse.betternotes.feature.editor.chrome.ChromeDefaults
 import de.finnbusse.betternotes.feature.editor.chrome.ChromePopover
 import de.finnbusse.betternotes.feature.editor.chrome.CompactWidth
 import de.finnbusse.betternotes.feature.editor.chrome.EditorChromeState
+import de.finnbusse.betternotes.feature.editor.chrome.LowWindow
 import de.finnbusse.betternotes.feature.editor.chrome.PagePanelLayout
 import de.finnbusse.betternotes.feature.editor.chrome.rememberLastNonNull
 import de.finnbusse.betternotes.feature.editor.graph.FormulaKeyboard
@@ -194,11 +195,6 @@ internal class PageTools(
                 )
             }
         }
-    }
-
-    private companion object {
-        /** Below it a window is a phone lying down: the keyboard stands beside the page. */
-        val LowWindow = 480.dp
     }
 }
 

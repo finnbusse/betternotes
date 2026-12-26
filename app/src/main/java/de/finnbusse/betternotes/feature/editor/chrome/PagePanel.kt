@@ -150,6 +150,9 @@ internal class PagePanelLayout(
 /** Narrower editors are compact: no side panel, sheets instead. */
 internal val CompactWidth = 600.dp
 
+/** Lower ones are a phone lying down: the formula keyboard stands beside the page, and no bar takes two rows of it where one will do. */
+internal val LowWindow = 480.dp
+
 /** Whether the page panel shows: [open], on a window that is not compact and outside focus mode. */
 internal fun pagePanelShown(open: Boolean, windowWidth: Dp, focusMode: Boolean): Boolean =
     open && windowWidth >= CompactWidth && !focusMode

@@ -45,6 +45,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -89,10 +90,18 @@ internal class AudioBarActions(
  * whatever the recording does then composes nothing.
  *
  * @param title the notebook it belongs to, where more than one could be meant
+ * @param isLow the window is so low that the player has one row wherever it can
  * @param onHeight how high the bar is while recording or playing: said once, not while it grows
  */
 @Composable
-fun AudioBar(docId: String, modifier: Modifier = Modifier, visible: Boolean = true, title: String? = null, onHeight: (recording: Boolean, px: Int) -> Unit = { _, _ -> }) {
+fun AudioBar(
+    docId: String,
+    modifier: Modifier = Modifier,
+    visible: Boolean = true,
+    title: String? = null,
+    isLow: Boolean = false,
+    onHeight: (recording: Boolean, px: Int) -> Unit = { _, _ -> },
+) {
     val audio = LocalAppContainer.current.audio
     val state = audio.state.collectAsStateWithLifecycle()
     val actions = remember(audio) {
@@ -112,7 +121,7 @@ fun AudioBar(docId: String, modifier: Modifier = Modifier, visible: Boolean = tr
         val watch = if (shown) audio.watch() else null
         onStopOrDispose { watch?.close() }
     }
-    AudioBarFrame(shown, state::value, docId, actions, modifier, title = title, onHeight = onHeight)
+    AudioBarFrame(shown, state::value, docId, actions, modifier, title = title, isLow = isLow, onHeight = onHeight)
 }
 
 /**
@@ -134,7 +143,8 @@ internal fun AudioBarContent(
     modifier: Modifier = Modifier,
     levelSeed: List<Float>? = null,
     title: String? = null,
-) = AudioBarFrame(state.barVisibleFor(docId), { state }, docId, actions, modifier, levelSeed, title)
+    isLow: Boolean = false,
+) = AudioBarFrame(state.barVisibleFor(docId), { state }, docId, actions, modifier, levelSeed, title, isLow)
 
 @Composable
 private fun AudioBarFrame(
@@ -145,6 +155,7 @@ private fun AudioBarFrame(
     modifier: Modifier,
     levelSeed: List<Float>? = null,
     title: String? = null,
+    isLow: Boolean = false,
     onHeight: (recording: Boolean, px: Int) -> Unit = { _, _ -> },
 ) {
     FloatingVisibility(shown, modifier, origin = Alignment.TopCenter, from = 0.9f) {
@@ -155,7 +166,7 @@ private fun AudioBarFrame(
                 Box(Modifier.onSizeChanged { onHeight(recording, it.height) }) {
                     when (val mine = rememberLastNonNull(last?.takeIf { (it is AudioState.Recording) == recording })) {
                         is AudioState.Recording -> RecordingContent(mine, title, actions, levelSeed)
-                        is AudioState.Playing -> PlaybackContent(mine, title, actions)
+                        is AudioState.Playing -> PlaybackContent(mine, title, isLow, actions)
                         else -> Unit
                     }
                 }
@@ -317,14 +328,15 @@ private val LEVEL_LEAST = 46.dp
 
 // -------------------------------------------------------------------- playback
 
-/** From here on the player has everything in one row. */
-private val PlayerRow = 560.dp
+/** From here on the player has everything in one row. In a low window the page needs the second one more than the line of the time its length. */
+private fun playerRow(isLow: Boolean, typeScale: Float): Dp = if (isLow) 460.dp + 80.dp * (typeScale - 1).coerceAtLeast(0f) else 560.dp
 
 /** How high the bar is in so much [width], for those who have to know before it has been measured. */
-internal fun audioBarHeight(recording: Boolean, width: Dp): Dp = if (recording || width >= PlayerRow) 64.dp else 112.dp
+@Composable
+internal fun audioBarHeight(recording: Boolean, width: Dp, isLow: Boolean): Dp = if (recording || width >= playerRow(isLow, LocalDensity.current.fontScale)) 64.dp else 112.dp
 
 @Composable
-private fun PlaybackContent(state: AudioState.Playing, title: String?, actions: AudioBarActions) {
+private fun PlaybackContent(state: AudioState.Playing, title: String?, isLow: Boolean, actions: AudioBarActions) {
     val duration = state.recording.durationMs.coerceAtLeast(1)
     var dragging by remember { mutableStateOf<Float?>(null) }
     val fraction = dragging ?: (state.positionMs.toFloat() / duration).coerceIn(0f, 1f)
@@ -355,8 +367,9 @@ private fun PlaybackContent(state: AudioState.Playing, title: String?, actions: 
                 overflow = TextOverflow.Ellipsis,
             )
         }
+        val row = playerRow(isLow, LocalDensity.current.fontScale)
         BoxWithConstraints {
-            if (maxWidth >= PlayerRow) {
+            if (maxWidth >= row) {
                 Row(
                     Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
