@@ -64,7 +64,8 @@ user-chosen accent. Build every screen from **four surface levels** (`BnTheme`):
   (`serifCentred`): the middle of its capitals is the middle of the icons.
 - Larger letters and longer languages keep whole words: a popover grows with the letters, by a third at
   most (`withLetters`), and the label of a tile takes a second line (`TileRow`). A short text that needs
-  two lines breaks into two of about one length (`LineBreak.Heading`; the headlines in the serif bring it).
+  two lines breaks into two of about one length (`LineBreak.Heading`; `headlineSerif` brings it). A
+  greeting does not: it breaks before the name.
 - **A time never pushes anything around.** A clock that runs has the room of the widest time it can show
   (`TimeSlot`), and no time is ever cut.
 - Numbers that matter (page counter, timers, zoom): `BnTheme.type.numeral`.

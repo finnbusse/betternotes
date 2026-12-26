@@ -117,14 +117,13 @@ val BnTypography: Typography = Typography(
 /** Styles outside the Material scale. Read through `BnTheme.type`. */
 @Immutable
 data class BnTypeExtras(
-    /** Greeting / hero line on the home screen and in empty states. */
+    /** Greeting / hero line on the home screen and in empty states. On two lines it breaks after its comma, before the name. */
     val heroSerif: TextStyle = TextStyle(
         fontFamily = SerifDisplay,
         fontWeight = FontWeight(400),
         fontSize = 44.sp,
         lineHeight = 50.sp,
         letterSpacing = (-0.6).sp,
-        lineBreak = LineBreak.Heading,
     ),
     /** Section openers and dialog headlines that want an editorial tone. */
     val headlineSerif: TextStyle = TextStyle(
