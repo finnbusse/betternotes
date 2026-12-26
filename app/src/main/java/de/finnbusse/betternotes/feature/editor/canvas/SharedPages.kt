@@ -84,12 +84,26 @@ internal object SharedPages {
     /** Text that is just being typed on one of [pageIds] goes onto its page, before something happens to the page. */
     fun finishTyping(docId: String, pageIds: Collection<String>) = controllers.toList().forEach { if (it.docId == docId) it.finishTyping(pageIds) }
 
-    /** Something is about to happen to pages of [docId]: a knob that is being pulled there goes back first, in whichever window. That of [but] goes on. */
+    /**
+     * Something is about to happen to pages of [docId]: a knob that is being pulled there goes back first, in
+     * whichever window. That of [but] goes on. Also before anything is selected: a graph that becomes ink
+     * afterwards would take that away, and only its frame would stay.
+     */
     fun dropPulls(docId: String, but: CanvasEditorController? = null) {
         for (i in controllers.indices.reversed()) {
             val c = controllers.getOrNull(i) ?: continue
             if (c !== but && c.docId == docId) c.knobs.drop()
         }
+    }
+
+    /** What knobs of [docId] have been let go at is ink now, in whichever window, and no step comes from there later on. */
+    fun finishValues(docId: String) {
+        for (i in controllers.indices.reversed()) controllers.getOrNull(i)?.let { if (it.docId == docId) it.knobs.finish() }
+    }
+
+    /** See [CanvasInput.partErase]: of the erasers that are on their way in [docId], in whichever window. */
+    fun partErase(docId: String, pageId: String?) {
+        for (i in controllers.indices.reversed()) controllers.getOrNull(i)?.let { if (it.docId == docId) it.input.partErase(pageId) }
     }
 
     /** The graph that is open in the window of [c], in whichever half of it: there is one at a time, as there is one keyboard. */

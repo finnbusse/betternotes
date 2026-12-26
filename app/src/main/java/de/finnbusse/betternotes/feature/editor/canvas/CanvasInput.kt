@@ -97,6 +97,9 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
     private var erase = 0L
     private val eraseDirty = floatArrayOf(Float.NaN, Float.NaN, Float.NaN, Float.NaN)
 
+    /** Where the eraser was last (pt). */
+    private val erasedAt = FloatArray(2)
+
     private val lasso = LassoLine(c)
 
     // gestures
@@ -199,35 +202,29 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
     override val claimTapCounts: Boolean get() = keepsClaim && c.guests.tapCounts
     override val claimsPerhaps: Boolean get() = keepsClaim && c.guests.isUndecided
 
-    /** What a pointer did while it perhaps held something, if it draws otherwise: copies of its events, in their order. */
-    private val kept = ArrayList<MotionEvent>()
-
-    private fun forgetKept() {
-        for (i in kept.indices) kept[i].recycle()
-        kept.clear()
-    }
+    /** What a pointer did while it perhaps held something, if it draws otherwise. */
+    private val kept = KeptEvents()
 
     override fun onClaimKeep() {
-        event?.let { kept += MotionEvent.obtain(it) }
+        event?.let(kept::add)
     }
 
-    override fun onClaimAsk(x: Float, y: Float): Boolean = c.guests.decide(x, y).also { if (it) forgetKept() }
+    override fun onClaimAsk(x: Float, y: Float): Boolean = c.guests.decide(x, y).also { if (it) kept.clear() }
 
     override fun onDrawKept(pointerId: Int, kind: PointerKind) {
         val now = event
-        for (i in kept.indices) {
-            val e = kept[i]
-            val at = e.findPointerIndex(pointerId)
-            if (at < 0) continue
+        var isFirst = true
+        kept.forEach { e, at ->
             event = e
-            if (i == 0) onDrawBegin(pointerId, kind, e.getX(at), e.getY(at), e.eventTime) else onDrawMove(pointerId, e.getX(at), e.getY(at), e.eventTime)
+            if (isFirst) onDrawBegin(pointerId, kind, e.getX(at), e.getY(at), e.eventTime) else onDrawMove(pointerId, e.getX(at), e.getY(at), e.eventTime)
+            isFirst = false
         }
         event = now
-        forgetKept()
+        kept.clear()
     }
 
     override fun onClaim(x: Float, y: Float, kind: PointerKind): Boolean {
-        forgetKept()
+        kept.clear()
         if (c.readOnly) return false
         val stylus = kind != PointerKind.FINGER
         keepsClaim = c.guests.claim(x, y, if (stylus && c.toolFor(kind, stylusButton) == Tool.ERASER) PointerKind.ERASER else kind)
@@ -387,7 +384,10 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         c.setDrawing(true)
     }
 
+    /** From here on what is erased is one step of undo, until [endErase]. */
     private fun startErase(page: Long): Boolean {
+        // the page is not to get a step of somebody else in the middle of that
+        SharedPages.finishValues(c.docId)
         val t = c.tools
         val mask = if (t.eraserHighlighterOnly) NativeEngine.KIND_HIGHLIGHT else NativeEngine.KIND_STROKE or NativeEngine.KIND_HIGHLIGHT
         val mode = if (t.eraserMode == EraserMode.PIXEL) NativeEngine.ERASE_PIXEL else NativeEngine.ERASE_STROKE
@@ -398,15 +398,20 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
 
     /**
      * The next [n] points of the eraser reach a graph that is open again: it closes first, and what is
-     * erased is the ink it has become. True when it did.
+     * erased is the ink it has become.
      */
-    private fun meetGraph(ps: PageSlot, n: Int): Boolean {
-        val graph = SharedPages.graphOn(c.docId, ps.id) ?: return false
-        if (c.tools.eraserHighlighterOnly || graph.guest?.touches(xy, n, c.tools.eraserRadius) != true) return false
-        // what was erased before is a step of its own, or the graph would be a part of it
-        if (erase != 0L) endErase(ps)
-        graph.makeWay()
-        return true
+    private fun meetGraph(ps: PageSlot, n: Int) {
+        val graph = SharedPages.graphOn(c.docId, ps.id) ?: return
+        if (!c.tools.eraserHighlighterOnly && graph.guest?.touches(xy, n, c.tools.eraserRadius) == true) graph.makeWay()
+    }
+
+    /**
+     * Something else has become a step of undo on the page [pageId] (null: on any), or is about to: what the
+     * eraser has done there so far is a step of its own, in front of that. With its next point it begins another one.
+     */
+    fun partErase(pageId: String?) {
+        val ps = opSlot ?: return
+        if (erase != 0L && (pageId == null || ps.id == pageId)) endErase(ps)
     }
 
     private fun endErase(ps: PageSlot?) {
@@ -834,14 +839,20 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
     }
 
     private fun eraseMove(ps: PageSlot, n: Int) {
-        if (meetGraph(ps, n)) ps.engine?.let { startErase(it.handle) }
-        val ok = c.engineCall { NativeEngine.eraseMove(erase, xy, n, d) } ?: false
-        if (ok && c.isDirty(d)) {
-            c.tiles.invalidate(ps.slot, d[0] - 1f, d[1] - 1f, d[2] + 1f, d[3] + 1f)
-            c.unionInto(eraseDirty, d)
-            c.host?.invalidatePages()
-        }
+        meetGraph(ps, n)
+        // after a step of somebody else it goes on from where it was, so that nothing on its way is left out
+        if (erase == 0L && ps.engine?.let { startErase(it.handle) } == true) eraseAlong(ps, erasedAt, 1)
+        eraseAlong(ps, xy, n)
+        xy.copyInto(erasedAt, 0, 2 * n - 2, 2 * n)
         c.host?.ink?.onInkChanged()
+    }
+
+    private fun eraseAlong(ps: PageSlot, points: FloatArray, n: Int) {
+        val ok = c.engineCall { NativeEngine.eraseMove(erase, points, n, d) } ?: false
+        if (!ok || !c.isDirty(d)) return
+        c.tiles.invalidate(ps.slot, d[0] - 1f, d[1] - 1f, d[2] + 1f, d[3] + 1f)
+        c.unionInto(eraseDirty, d)
+        c.host?.invalidatePages()
     }
 
     override fun onDrawEnd(pointerId: Int, x: Float, y: Float, timeMs: Long, tap: Boolean) {
@@ -933,6 +944,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
     /** Selects with the lasso polygon [poly] (page pt, [count] points) ending at screen ([x], [y]). */
     private fun select(ps: PageSlot, poly: FloatArray, count: Int, x: Float, y: Float, tap: Boolean) {
         val ep = ps.engine ?: return
+        SharedPages.dropPulls(c.docId)
         // the ink of a graph that is open again is selected as what it has become
         SharedPages.graphOn(c.docId, ps.id)?.let { graph ->
             val isRectangle = !tap && c.tools.lassoMode == LassoMode.RECTANGLE

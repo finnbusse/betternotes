@@ -2,6 +2,9 @@ package de.finnbusse.betternotes.feature.editor.graph
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.core.data.StateRestored
+import de.finnbusse.betternotes.core.engine.NativeEngine
+import de.finnbusse.betternotes.core.model.ImagePayload
+import de.finnbusse.betternotes.core.model.Tool
 import de.finnbusse.betternotes.feature.editor.canvas.CanvasHarness
 import de.finnbusse.betternotes.feature.editor.canvas.trace
 import de.finnbusse.betternotes.feature.editor.canvas.waitUntil
@@ -13,6 +16,7 @@ import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -158,6 +162,55 @@ internal class KnobEndsTest : KnobPage() {
         assertFalse(c.knobs.isPulled)
         waitUntil(message = "closed") { c.slots.all { it.engine == null } }
         assertArrayEquals(before, file.readBytes())
+    }
+
+    /** Whatever arrives on the page is selected there, and a graph that becomes ink would take that away while its frame stays. */
+    @Test
+    fun whatIsPastedOrPutThereEndsItAndStaysSelected() {
+        open()
+        val c = h.controller
+        h.stroke(trace(60f, 480f, 60f, 520f))
+        rest()
+        c.updateTools { it.copy(active = Tool.LASSO) }
+        h.idle()
+        h.stroke(trace(40f, 460f, 80f, 460f, 80f, 540f, 40f, 540f, 40f, 460f))
+        rest()
+        c.copySelection()
+        c.clearSelection()
+        h.advance(9000)
+        rest()
+        val ways = mapOf(
+            "pasted" to { c.paste(null) },
+            "a sticker" to { c.insertSticker(ImagePayload.STICKER_PREFIX + "star") },
+            "all of the page" to { c.selectAllOnCurrentPage() },
+        )
+        for ((name, act) in ways) {
+            val n = h.count()
+            endedBy(act)
+            val selected = NativeEngine.selectionIds(h.handle).size
+            assertEquals("$name: selected", if (name == "all of the page") n else 1, selected)
+            assertNotNull("$name: its frame", c.selectionState.slot)
+            assertEquals("$name: the value", 1.5f, value(), 0f)
+            c.clearSelection()
+            h.advance(1000)
+            rest()
+        }
+    }
+
+    /** The finger is gone, and what it has made of the graph is about to be ink. */
+    @Test
+    fun aValueIsInkBeforeSomethingIsSelected() {
+        open()
+        val c = h.controller
+        take(ticks = 1f)
+        h.lift()
+        c.selectAllOnCurrentPage()
+        val n = NativeEngine.selectionIds(h.handle).size
+        assertEquals(h.count(), n)
+        assertEquals(2.5f, value(), .11f)
+        rest()
+        assertEquals("nothing comes later on", n, NativeEngine.selectionIds(h.handle).size)
+        assertNotNull(c.selectionState.slot)
     }
 
     @Test

@@ -221,6 +221,38 @@ class UndecidedClaimTest {
         assertEquals(listOf("claim", "back"), knob.log)
     }
 
+    /** A small letter takes longer than two fingers that mean the page, and never goes far enough to say what it is. */
+    @Test
+    fun theHandThatComesDownWhileAFingerWritesIsNoSecondFinger() {
+        val letter = listOf(100f to 100f, 106f to 96f, 110f to 100f, 106f to 105f, 100f to 101f)
+        for (gone in listOf(true, false)) {
+            knob.log.clear()
+            knob.ink.clear()
+            val g = classifier(fingerDraws = true)
+            g.touch(100f, 100f, 0)
+            for (i in 1..3) g.go(letter[i].first, letter[i].second, i * 80L)
+            g.touch(250f, 260f, 260, id = 1)
+            if (gone) g.up(1, 250f, 260f, 290)
+            g.go(letter[4].first, letter[4].second, 320)
+            g.up(0, 100f, 101f, 340)
+            if (!gone) g.up(1, 250f, 260f, 360)
+            assertEquals(listOf("claim", "back", "kept:FINGER", "drawEnd(false)"), knob.log)
+            assertEquals(letter, knob.ink)
+        }
+        // right after the first one it is one of two that mean the page
+        knob.log.clear()
+        val g = classifier(fingerDraws = true)
+        g.touch(100f, 100f, 0)
+        g.touch(250f, 260f, 259, id = 1)
+        assertEquals(listOf("claim", "back", "panBegin"), knob.log)
+        // a finger that does not draw is nothing but held until then, however long
+        knob.log.clear()
+        val held = classifier()
+        held.touch(100f, 100f, 0)
+        held.touch(250f, 260f, 2_000, id = 1)
+        assertEquals(listOf("claim", "back", "panBegin"), knob.log)
+    }
+
     /** The mouse draws as well, and takes hold of things as a finger does. */
     @Test
     fun theMouseGoesTheSameWay() {
