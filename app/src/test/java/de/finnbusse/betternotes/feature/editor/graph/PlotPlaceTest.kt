@@ -8,6 +8,7 @@ import de.finnbusse.betternotes.feature.editor.canvas.PrintedGrid
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -113,6 +114,27 @@ class PlotPlaceTest {
                 assertTrue("$from: $a", abs(a.left - from) < SQUARE)
             }
         }
+    }
+
+    /** On a phone that lies only the task is in view: they do not stand beside it for that, but below it, where the page glides to. */
+    @Test
+    fun whereOnlyAStripIsInViewTheyStandBelowTheTaskToo() {
+        val room = room(PageView(1.5f * d, 11 * d, 92 * d), 915f, 412f)
+        assertTrue(PlotPlace.isStrip(room, CM, CM))
+        assertFalse(PlotPlace.isStrip(room(tablet), CM, CM))
+        val map = InkMap.of(room.whole, d)
+        map.write(room.view, 36f, 40f, 160f, 66f)
+        map.write(room.view, 36f, 96f, 140f, 118f)
+        val spot = PlotPlace.findBelow(room, map, grid, CM, CM)!!
+        val a = spot.onPage()
+        assertOnACrossing(spot)
+        assertOnThePage(spot)
+        assertEquals(GraphRange(), spot.range)
+        assertTrue("$a", a.top > 118 && a.top < 118 + 3 * CM)
+        assertTrue("$a", abs(a.left - 36) < SQUARE)
+        // a page that is full from there on has no such place
+        map.write(room.view, 20f, 300f, 570f, 820f)
+        assertNull(PlotPlace.findBelow(room, map, grid, CM, CM))
     }
 
     @Test

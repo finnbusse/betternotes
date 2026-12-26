@@ -110,6 +110,27 @@ internal object PlotPlace {
         return null
     }
 
+    /** So little of the page is in view, on a phone that lies, that axes on it would have to lie beside the task. */
+    fun isStrip(room: PlotRoom, tickX: Float, tickY: Float): Boolean =
+        !room.isBoard && reach(RANGES.first(), tickX, tickY, room.view.scale).run { top + bottom } > inside(room, room.first).height
+
+    /**
+     * For a page of which only a strip is in view: right below what is written there, as far down as that
+     * goes, and flush with it. [map] is of all of the page. Null when that is not free. Any thread but the main one.
+     */
+    fun findBelow(room: PlotRoom, map: InkMap, grid: PrintedGrid, tickX: Float, tickY: Float): PlotSpot? {
+        val v = room.view
+        val all = inside(room, room.whole)
+        val below = Rect(all.left, max(all.top, room.window.top), all.right, all.bottom)
+        if (below.height <= 0f) return null
+        val range = RANGES.first()
+        val area = PlotArea.of(0f, 0f, tickX, tickY, range)
+        val r = reach(range, tickX, tickY, v.scale)
+        val crossings = grid.crossings(v.left, v.top, v.scale, below, FreePlace.CLOSEST_CELLS * map.cell)
+        val found = FreePlace(map, FreeArea(below, emptyList(), 0f), near(room, area)).forRect(crossings, r.left, r.top, r.right, r.bottom, begin = -area.left * v.scale)
+        return if (found.isFree) PlotSpot((found.x - v.left) / v.scale, (found.y - v.top) / v.scale, range, isFree = true) else null
+    }
+
     /** Where the middle of axes that reach as far as [area] is best when nothing says otherwise: in what is in view, with room for a slider beside them. */
     private fun near(room: PlotRoom, area: PlotArea): Offset {
         val v = room.view
@@ -138,10 +159,13 @@ internal object PlotPlace {
         val height = c.viewport.height.toFloat()
         val room = PlotRoom(Rect(0f, barBottom.coerceAtMost(height / 2), width, height), c.viewOf(ps), ps.clipW, ps.clipH)
         val lines = ps.printedLines
+        val isStrip = isStrip(room, CENTIMETRE, CENTIMETRE)
+        val whole = if (isStrip) c.inkInView(ps, of = PlotGuest::class.java, room.view, room.whole) else null
+        if (whole != null) withContext(Dispatchers.Default) { findBelow(room, whole, lines, CENTIMETRE, CENTIMETRE) }?.let { return it }
         val map = c.inkInView(ps, of = PlotGuest::class.java, room.view, room.first)
         val spot = withContext(Dispatchers.Default) { find(room, map, lines, CENTIMETRE, CENTIMETRE) }
         if (spot.isFree) return spot
-        val all = c.inkInView(ps, of = PlotGuest::class.java, room.view, room.whole)
+        val all = whole ?: c.inkInView(ps, of = PlotGuest::class.java, room.view, room.whole)
         return withContext(Dispatchers.Default) { findOnPage(room, all, lines, CENTIMETRE, CENTIMETRE) } ?: spot
     }
 }
