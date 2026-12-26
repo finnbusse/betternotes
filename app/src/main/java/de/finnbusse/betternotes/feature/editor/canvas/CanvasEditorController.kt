@@ -65,9 +65,15 @@ import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
 
-/** Persisted view state (`DocumentEntity.viewState`): page, page-local centre (pt), zoom. */
+/**
+ * Persisted view state (`DocumentEntity.viewState`): page, page-local centre (pt), zoom.
+ *
+ * @property m [y] lies in the middle of the canvas, the height at which a page stays where it is while
+ *   the room beside it changes ([RoomPlace]); without it, in the middle of what the chrome left free.
+ * @property t how far (dp) the beginning of the first page was from its place at the top, while that was in sight
+ */
 @Serializable
-internal data class ViewStateJson(val p: Int, val x: Float, val y: Float, val z: Float)
+internal data class ViewStateJson(val p: Int, val x: Float, val y: Float, val z: Float, val m: Boolean = false, val t: Float? = null)
 
 /** Theme colours used by the canvas (never hard-coded: passed in from the Compose theme). */
 data class CanvasColors(
@@ -568,7 +574,8 @@ class CanvasEditorController internal constructor(
             }
             state != null && state.p in 0 until l.count -> {
                 val s = (vp.baseScale * state.z).coerceIn(vp.minScale, vp.maxScale)
-                vp.place(s, l.left(state.p) + state.x, l.top(state.p) + state.y, vp.focusX, vp.focusY)
+                vp.place(s, l.left(state.p) + state.x, l.top(state.p) + state.y, vp.focusX, if (state.m) vp.height / 2f else vp.focusY)
+                vp.stayWithin(state.t?.times(density))
             }
             l.infinite -> vp.place(vp.baseScale, 0f, 0f, vp.width / 2f, vp.height / 3f)
             else -> {
@@ -1018,11 +1025,15 @@ class CanvasEditorController internal constructor(
         val vp = viewport
         if (!restored || vp.layout.count == 0) return null
         val i = vp.centerPage().coerceIn(0, vp.layout.count - 1)
-        val json = ElementJson.encodeToString(
-            ViewStateJson.serializer(),
-            ViewStateJson(i, vp.docX(vp.focusX) - vp.layout.left(i), vp.docY(vp.focusY) - vp.layout.top(i), vp.zoom),
+        val state = ViewStateJson(
+            p = i,
+            x = vp.docX(vp.focusX) - vp.layout.left(i),
+            y = vp.docY(vp.height / 2f) - vp.layout.top(i),
+            z = vp.zoom,
+            m = true,
+            t = if (!vp.layout.infinite && vp.isAtTop()) vp.fromTop() / density else null,
         )
-        return i to json
+        return i to ElementJson.encodeToString(ViewStateJson.serializer(), state)
     }
 
     /** The place this controller wrote last. */
