@@ -1460,6 +1460,7 @@ class CanvasEditorController internal constructor(
         if (disposed) return
         requests.at(position) { ps, ep, x, y ->
             selectionState.clear()
+            SharedPages.dropPulls(docId)
             val n = engineCall { NativeEngine.clipboardPaste(ep.handle, x, y, System.currentTimeMillis(), dirty) } ?: 0
             if (n > 0) {
                 applied(ps, dirty, 1)
@@ -1544,6 +1545,7 @@ class CanvasEditorController internal constructor(
     override fun selectAllOnCurrentPage() {
         requests.at(null) { ps, ep, _, _ ->
             selectionState.clear()
+            SharedPages.dropPulls(docId)
             SharedPages.graphOn(docId, ps.id)?.makeWay()
             val n = engineCall { NativeEngine.selectAll(ep.handle, NativeEngine.KIND_ALL, dirty) } ?: 0
             if (n > 0) selectionState.refresh(ps, changed = false)
@@ -1653,6 +1655,7 @@ class CanvasEditorController internal constructor(
     internal fun selectById(ps: PageSlot, vararg ids: Long) {
         val ep = ps.engine ?: return
         selectionState.clear()
+        SharedPages.dropPulls(docId)
         val n = engineCall { NativeEngine.selectIds(ep.handle, ids, dirty) } ?: 0
         if (n > 0) selectionState.refresh(ps)
     }

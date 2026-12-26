@@ -944,6 +944,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
     /** Selects with the lasso polygon [poly] (page pt, [count] points) ending at screen ([x], [y]). */
     private fun select(ps: PageSlot, poly: FloatArray, count: Int, x: Float, y: Float, tap: Boolean) {
         val ep = ps.engine ?: return
+        SharedPages.dropPulls(c.docId)
         // the ink of a graph that is open again is selected as what it has become
         SharedPages.graphOn(c.docId, ps.id)?.let { graph ->
             val isRectangle = !tap && c.tools.lassoMode == LassoMode.RECTANGLE
