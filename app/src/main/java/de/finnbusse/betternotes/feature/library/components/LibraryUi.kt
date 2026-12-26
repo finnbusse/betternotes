@@ -288,9 +288,14 @@ fun filterLabel(type: DocumentType?): Int = when (type) {
 
 /** Names in the order of the user's language: umlauts where they belong, case ignored, 2 before 10. */
 @Composable
-fun rememberNameOrder(): Comparator<String> {
-    val locale = LocalConfiguration.current.locales[0]
-    return remember(locale) { nameOrder(locale) }
+fun rememberNameOrder(): Comparator<String> = ScreenNameOrder.of(LocalConfiguration.current.locales[0])
+
+/** The one order all that is on the screen shares: making it takes longer than a shelf takes to be sorted. For the main thread. */
+private object ScreenNameOrder {
+    private var last: Pair<Locale, Comparator<String>>? = null
+
+    fun of(locale: Locale): Comparator<String> =
+        last?.takeIf { it.first == locale }?.second ?: nameOrder(locale).also { last = locale to it }
 }
 
 fun nameOrder(locale: Locale): Comparator<String> {
