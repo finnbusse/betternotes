@@ -771,7 +771,8 @@ internal class SetSquares(private val canvas: SetSquareCanvas, private val guest
         val area = FreeArea(page, taken, FreeArea.GAP_DP * canvas.density)
         val crossings = grid.crossings(sight.left, sight.top, sight.scale, page, FreePlace.CLOSEST_CELLS * ink.cell)
         val mm = SetSquareShape.PT_PER_MM * sight.scale
-        // not a hair's breadth from a drawing, where that is possible
+        // Not a hair's breadth from a drawing, where that is possible. On a phone that lies it is higher than what is free: then
+        // the long edge has its place, that is what it was fetched for, and the cross lies behind a bar until it is moved.
         return FreePlace(ink.grown(CLEAR_MM * mm), area).forSetSquare(crossings, mm).takeIf { it.isFree }
             ?: FreePlace(ink, area).forSetSquare(crossings, mm)
     }

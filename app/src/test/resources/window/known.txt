@@ -4,9 +4,17 @@
 REACH 44 Arrow
 REACH 44 Collapse toolbar (drag to move)
 REACH 44 Colour #
+REACH 44 Colour of f
+REACH 44 Colour of f prime
+REACH 44 Colour of g
+REACH 44 Colour of the tangent to f
 REACH 44 Dot
 REACH 44 Ellipse
 REACH 44 Farbe #
+REACH 44 Farbe der Tangente an f
+REACH 44 Farbe von f
+REACH 44 Farbe von f Strich
+REACH 44 Farbe von g
 REACH 44 Formen
 REACH 44 Lasso
 REACH 44 Line
@@ -30,11 +38,12 @@ REACH 44 Text
 REACH 44 Textmarker
 REACH 44 Werkzeugleiste einklappen (ziehen zum Verschieben)
 REACH 48 Anpinnen
+REACH 48 Aufnahmen
 REACH 48 Aufnahme beenden
 REACH 48 Ausrichtung
 REACH 48 Ausschneiden
 REACH 48 Auswählen
-REACH 48 Automatisch
+REACH 48 Auto
 REACH 48 Dreieck
 REACH 48 Duplizieren
 REACH 48 Durchgestrichen
@@ -42,6 +51,10 @@ REACH 48 Dünner
 REACH 48 Ellipse
 REACH 48 Farbe
 REACH 48 Farbe #
+REACH 48 Farbe der Tangente an f
+REACH 48 Farbe von f
+REACH 48 Farbe von f Strich
+REACH 48 Farbe von g
 REACH 48 Fett
 REACH 48 Formen
 REACH 48 Freihand
@@ -79,12 +92,14 @@ REACH 48 Rückgängig
 REACH 48 Schließen
 REACH 48 Schrift
 REACH 48 Seite hinzufügen
+REACH 48 Seiten
 REACH 48 Seitentext
 REACH 48 Spur
 REACH 48 Stift
 REACH 48 Strichstärke
 REACH 48 Strichstärke #,# pt
 REACH 48 Tags verwalten
+REACH 48 Tangente an f bei x gleich #
 REACH 48 Teilen
 REACH 48 Text
 REACH 48 Textfarbe
@@ -102,3 +117,8 @@ REACH 48 Zettelfarbe
 REACH 48 Ziehpunkt
 REACH 48 Zurück
 REACH 48 Zuschneiden
+# On a phone that lies the set square is higher than what is free, so its cross lies behind the toolbar until
+# it is moved; and the ring at the lower end of the y axis is all there, but not all of what can be touched around it.
+APART Farbe # + Geodreieck weglegen
+APART Geodreieck weglegen + Laserpointer
+INSIDE Unteres Ende der y-Achse, −#

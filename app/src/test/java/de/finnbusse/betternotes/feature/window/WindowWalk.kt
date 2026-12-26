@@ -87,6 +87,7 @@ internal object Windows {
     const val TABLET = "de-w1707dp-h971dp-land-hdpi"
     const val TABLET_ENGLISH = "en-w1707dp-h971dp-land-hdpi"
     const val PHONE = "de-w412dp-h915dp-port-xhdpi"
+    const val PHONE_LYING = "de-w915dp-h412dp-land-xhdpi"
     const val SMALL_UPRIGHT = "de-w800dp-h1280dp-port-mdpi"
     const val SMALL_LYING = "de-w1280dp-h800dp-land-mdpi"
 }

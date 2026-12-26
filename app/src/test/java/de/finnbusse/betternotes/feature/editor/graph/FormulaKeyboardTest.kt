@@ -316,7 +316,7 @@ class FormulaKeyboardTest {
         val ink = PlotSheet.of(testSession().press("a x² − 3").apply { placeSlider('a', 260f, -60f) })!!.inkText("").trimEnd() + "\nwithout a ring"
         withKeyboard(GraphInk.read(ink)!!.session(NativePlotEngine, ToolState().penPalette, PaperColors.INK, adaptInk = true)) {
             rest()
-            fun missing() = session!!.left!!.slider('a')!!.parts
+            fun missing() = PlotSheet.of(session!!)!!.letters.single().parts
             val letter = bounds("a gleich 1, in f(x)").center
             val number = bounds("−3, Zahl in f(x)").center
             window { _ -> down(number); up() }
