@@ -161,7 +161,7 @@ database, so changing it follows fixed rules (`docs/DATA-SAFETY.md` has the reas
 The contract is the KDoc of `core/engine/NativeEngine.kt` and `NativePdf.kt`; the Rust side must
 implement every `external fun` there exactly (JNI class
 `de.finnbusse.betternotes.core.engine.NativeEngine` / `NativePdf`). `bn-jni/src/contract_tests.rs`
-compares names, parameter types, results and the ABI number (15) of both sides.
+compares names, parameter types, results and the ABI number (16) of both sides.
 
 Principles:
 - **Snapshots, not locks**: a page is an immutable snapshot (`Arc`) of a persistent element list;
@@ -223,18 +223,26 @@ Rules of single features:
   (`t = 0`) and the committed shape (`t = 1`), bit for bit the same geometry at both ends. Every
   vertex of either curve has a partner on the other one, corners first. It is a picture only: the
   stroke is the shape from the moment of recognition on.
-- **In doubt it stays ink**: `scratchErase` (`bn-core/src/scratch.rs`) removes ink that nobody
-  touched with an eraser, so it has to be sure twice. The *shape* of the stroke keeps writing out
+- **In doubt it stays ink**: `scratchPlan` (`bn-core/src/scratch.rs`) names ink that is removed
+  though nobody touched it with an eraser, so it has to be sure twice. The *shape* of the stroke keeps writing out
   (the runs of a scratch lie far closer together than the strokes of any "m"), the *ink below*
   keeps drawings out (hatching looks like a scratch, but it runs over lines or turns at an
   outline or at the lines around a field; the letters of the words next to it are none). Steep
   runs as far apart as those of "www" count only when they are much taller than the letters
   below. Dots go with their letters. The price: a word that fills a cell of a table stays when
   the scratch ends before the lines on both sides, because shading the cell looks the same.
+  What the app has drawn (graphs, axes, crosses, sliders) is told from handmade shapes by its even
+  width and by the time all of its strokes share (`Made`): it never goes, not in part either, and a
+  scribble that ends at it is shading. In doubt a piece of a shape drawn by hand stays with it.
   The tests play over 90 kinds of counter examples at random sizes, speeds, sample rates and
   zooms, and none may erase anything. They are generated strokes, not recorded ones. Whoever
   changes a limit runs `confusion_table` in release mode with a new seed as well, and adds the
   case that made the change necessary to `scratch/corpus.rs`.
+- **Scratching out is decided apart from being done**: `scratchNear` says in a microsecond that a
+  stroke is writing, and else how many strokes there are to look at. `scratchPlan` takes about
+  10 microseconds for each of them on a fast computer, changes nothing and works on a snapshot, so
+  over a page full of ink it runs beside the main thread. `scratchErase` takes the strokes it is
+  given, as far as they are still there, in a tenth of a millisecond.
 - **Lines of ink**: `ink_lines` in `bn-core/src/handwriting.rs` is the one answer to "which strokes
   form a line"; `handwritingLines` (recognition) and everything that works by lines use it.
 - **Making room**: `spreadPlan` first settles what belongs together (lines with their dots,
@@ -288,11 +296,14 @@ ABI 13 was these functions up to `plotReadAxes`, `pageInkSince`, `pageCopyElemen
 can be changed independently. ABI 14 added what a finger on a curve needs (`plotPlaces` to
 `plotFit`), opening a plot again (`plotAt` to `plotReplace`) and `RENDER_SKIP_LIFTED`. ABI 15 added
 letters in terms with their values in front (`a=1.5|a*x^(2)`), `plotLetters`, and sliders with
-`plotKnobs`:
+`plotKnobs`. ABI 16 split scratching out into `scratchNear`, `scratchPlan` and `scratchErase` and
+added pictures of what goes (`renderTaken`) and the line of a shape (`strokeShapeLine`):
 
 | Functions | `bn-jni/src/` | Behaviour |
 |---|---|---|
-| `strokeMorph`, `scratchErase` | `ext_gestures.rs` | `bn-core/src/shapes/morph.rs` (called by `StrokeSession::morph`), `scratch.rs` |
+| `strokeMorph`, `strokeShapeLine` | `ext_gestures.rs` | `bn-core/src/shapes/morph.rs` (called by `StrokeSession::morph`) |
+| `scratchNear`, `scratchPlan`, `scratchErase` | `ext_gestures.rs` | `bn-core/src/scratch.rs` (`scratch/`: the runs, contours, dots) |
+| `renderTaken` | `ext_gestures.rs` | the strokes the latest step has removed (`Page::taken_away`), drawn like a selection |
 | `spreadPlan`, `spreadApply` | `ext_room.rs` | `bn-core/src/spread.rs` (`spread/`: lines, signs, drawings, order of writing, columns) |
 | `shapePoints`, `shapeSnap`, `shapeOutline`, `shapeSetPoints` | `ext_shapes.rs` | `bn-core/src/shapes/edit.rs` (catching: `snapping.rs`) |
 | `setSquareCatch`, `setSquareSnap` | `ext_setsquare.rs` | `bn-core/src/setsquare.rs` (catching: `snapping.rs`) |

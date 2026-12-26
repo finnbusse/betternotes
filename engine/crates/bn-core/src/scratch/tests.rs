@@ -791,6 +791,35 @@ fn scratching_from_two_threads_erases_once() {
     }
 }
 
+/// Deciding may take a while, and the page goes on meanwhile.
+#[test]
+fn a_plan_takes_what_is_still_there() {
+    let mut rng = Rng(17);
+    let (page, word, scratch) = word_and_scratch(&mut rng);
+    assert_eq!(page.scratch_near(scratch, GLASS), word.len());
+    let plan = page.scratch_plan(scratch, GLASS);
+    let mut sorted = word.clone();
+    sorted.sort_unstable();
+    assert_eq!(plan, sorted);
+    assert_eq!(ids(&page).len(), word.len() + 1, "a plan changes nothing");
+
+    // Something else is written, and it stays.
+    let later = add(&page, Brush::Fountain, &[vec2(20.0, 80.0), vec2(40.0, 90.0)], FAST, GLASS, 0, &mut rng);
+    assert_eq!(page.scratch_erase(scratch, &plan).0, word.len());
+    assert_eq!(ids(&page), vec![later]);
+    assert_eq!(page.scratch_erase(scratch, &plan).0, 0, "once");
+    page.undo().expect("the scratch");
+    page.undo().expect("the line");
+
+    // Without the scratch there is nothing to do, and without its ink neither.
+    page.undo().expect("the ink of the scratch");
+    assert_eq!(page.scratch_erase(scratch, &plan).0, 0);
+    assert_eq!(ids(&page).len(), word.len());
+    page.redo().expect("the ink of the scratch");
+    assert_eq!(page.scratch_erase(scratch, &[]).0, 0);
+    assert_eq!(page.scratch_erase(scratch, &[word[0], 4711]).0, 1);
+}
+
 #[test]
 #[ignore = "benchmark: cargo test -p bn-core --release -- --ignored --nocapture bench"]
 fn bench_scratch_erase() {
@@ -813,7 +842,10 @@ fn bench_scratch_erase() {
         );
         let scratch = add(&page, Brush::Fountain, &scratch_over(area, &mut rng), FAST, GLASS, 0, &mut rng);
         for (what, id) in [("writing", letter), ("a scratch over nothing", shaded)] {
-            println!("scratchErase, {what}, {count} strokes: {:.1} us", 1e3 * time_ms(200, || assert_eq!(page.scratch_out(id, GLASS).0, 0)));
+            println!(
+                "scratchErase, {what}, {count} strokes: {:.1} us",
+                1e3 * time_ms(200, || assert_eq!(page.scratch_out(id, GLASS).0, 0))
+            );
         }
         let mut erased = 0;
         let both = time_ms(50, || {
@@ -821,6 +853,36 @@ fn bench_scratch_erase() {
             assert!(erased > 0 && page.undo().is_some());
         });
         println!("scratchErase of {erased} strokes and undo, {count} strokes: {both:.2} ms");
+    }
+    // As much as is looked at, one line over the other, and a scribble as long as a hand makes one.
+    for count in [100, 500, 1_900] {
+        let page = empty_page();
+        let mut words = Vec::new();
+        while words.len() < count {
+            let line = (words.len() / 40) as f32;
+            words.extend(write("nase heiter", vec2(20.0 + (17.0 * line) % 90.0, 30.0 + (7.0 * line) % 40.0), 3.5, &mut rng));
+        }
+        words.truncate(count);
+        write_all(&page, &words, FAST, GLASS, &mut rng);
+        let area = bounds(&words);
+        let scribble = Scribble { w: area.width() + 3.0, h: area.height(), runs: 25, round: 0.3, ragged: 0.02, arc: 0.0, back: false };
+        let id = add(
+            &page,
+            Brush::Fountain,
+            &moved(&scribble.path(&mut rng), area.center()),
+            Hand { speed: 1_500.0, ..FAST },
+            GLASS,
+            0,
+            &mut rng,
+        );
+        let plan = page.scratch_plan(id, GLASS);
+        let near = time_ms(30, || assert!(page.scratch_near(id, GLASS) >= plan.len()));
+        let decide = time_ms(30, || assert_eq!(page.scratch_plan(id, GLASS).len(), plan.len()));
+        let both = time_ms(30, || assert!(page.scratch_erase(id, &plan).0 == plan.len() && page.undo().is_some()));
+        println!(
+            "{} of {count} strokes in one place: scratchNear {near:.3} ms, scratchPlan {decide:.2} ms, scratchErase and undo {both:.2} ms",
+            plan.len()
+        );
     }
 }
 

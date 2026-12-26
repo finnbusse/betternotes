@@ -1,5 +1,5 @@
 //! Scratching ink out: decides whether a finished stroke is a scribble over older ink and
-//! removes both (`NativeEngine.scratchErase`).
+//! removes both (`NativeEngine.scratchPlan` and `scratchErase`).
 //!
 //! A wrong guess takes ink away that nobody asked to remove, a missed scratch costs a trip to
 //! the eraser. In doubt the stroke therefore stays what it is. It has to pass two tests:
@@ -35,7 +35,7 @@ mod plot_tests;
 mod tests;
 
 use crate::geom::{dist_sq_point_segment, path_length, resample, Rect, Vec2};
-use crate::model::{kind, Brush, ElementList, Sample, Stroke};
+use crate::model::{kind, Brush, Element, ElementList, Sample, Stroke};
 use crate::page::{Page, DIRTY_MARGIN};
 use zigzag::Zigzag;
 
@@ -115,52 +115,73 @@ const PROBE_STEP: f32 = 0.5;
 const MAX_PROBES: usize = 320;
 
 impl Page {
-    /// Removes the ink that the stroke `stroke_id` scratches out, together with the stroke
-    /// itself, as one undo step. `glass_mm_per_pt` is the length of a page unit on the glass at
-    /// the zoom the stroke was drawn at.
+    /// The number of strokes [`Page::scratch_plan`] has to look at to decide about the stroke
+    /// `stroke_id`. 0 when nothing will go: it has not the shape of a scratch, or lies over nothing.
+    pub fn scratch_near(&self, stroke_id: u64, glass_mm_per_pt: f32) -> usize {
+        let view = self.view();
+        scribble(view.stroke(stroke_id), glass_mm_per_pt).map_or(0, |(stroke, area)| area.near(&view.elements, stroke).len())
+    }
+
+    /// Ids of the strokes that the stroke `stroke_id` scratches out, without itself, ascending.
+    /// Empty when it is no scratch, does not exist or was not drawn freehand with a pen.
+    /// `glass_mm_per_pt` is the length of a page unit on the glass at the zoom the stroke was
+    /// drawn at. The decision is made on a snapshot, so the page is not locked meanwhile.
+    pub fn scratch_plan(&self, stroke_id: u64, glass_mm_per_pt: f32) -> Vec<u64> {
+        let view = self.view();
+        let scribble = scribble(view.stroke(stroke_id), glass_mm_per_pt);
+        let mut ids = scribble.map_or(Vec::new(), |(stroke, area)| area.scratched_out(&view.elements, stroke));
+        ids.sort_unstable();
+        ids
+    }
+
+    /// Removes the strokes `ids`, a plan for `stroke_id`, together with that stroke itself, as one
+    /// undo step. Whatever has gone since then is left out.
     ///
     /// Returns the number of strokes removed, the scratch not included, and the dirty area. When
-    /// the stroke is no scratch, does not exist or was not drawn freehand with a pen, nothing
-    /// changes and the result is 0 and an empty area.
-    pub fn scratch_out(&self, stroke_id: u64, glass_mm_per_pt: f32) -> (usize, Rect) {
+    /// there is none of them any more, or no scratch, nothing changes and the result is 0 and an
+    /// empty area.
+    pub fn scratch_erase(&self, stroke_id: u64, ids: &[u64]) -> (usize, Rect) {
         const NOTHING: (usize, Rect) = (0, Rect::EMPTY);
-        // The decision is made on a snapshot, so the page is not locked meanwhile.
-        let view = self.view();
-        let Some(scratch) = view.stroke(stroke_id).filter(|stroke| is_pen(stroke)) else {
-            return NOTHING;
-        };
-        let Some(area) = analyse(&scratch.samples, glass_mm_per_pt) else {
-            return NOTHING;
-        };
-        let mut going = area.scratched_out(&view.elements, scratch);
-        if going.is_empty() {
+        if ids.is_empty() {
             return NOTHING;
         }
+        let mut going = ids.to_vec();
         going.push(stroke_id);
         going.sort_unstable();
         self.mutate(|state| {
-            // Another thread may have changed the page since the snapshot was taken.
             if state.read_only || state.index_of(stroke_id).is_none() {
                 return NOTHING;
             }
+            let goes = |element: &Element| going.binary_search(&element.id()).is_ok() && element.kind_bit() == kind::STROKE;
             let mut elements = state.elements.clone();
             let mut dirty = Rect::EMPTY;
             for index in (0..elements.len()).rev() {
-                if going.binary_search(&elements[index].id()).is_ok() {
+                if goes(&elements[index]) {
                     dirty.extend(&elements.remove(index).bounds());
                 }
             }
-            let removed = state.elements.len() - elements.len() - 1;
+            let removed = (state.elements.len() - elements.len()).saturating_sub(1);
             if removed == 0 {
                 return NOTHING;
             }
             state.commit(elements);
-            // `going` names strokes only, as `scratched_out` looks at nothing else.
             state.only_ink = true;
             state.prune_selection();
             (removed, dirty.inflate(DIRTY_MARGIN))
         })
     }
+
+    /// Decides about the stroke `stroke_id` and removes what it scratches out.
+    #[cfg(test)]
+    pub fn scratch_out(&self, stroke_id: u64, glass_mm_per_pt: f32) -> (usize, Rect) {
+        self.scratch_erase(stroke_id, &self.scratch_plan(stroke_id, glass_mm_per_pt))
+    }
+}
+
+/// A stroke with the shape and the speed of a scratch, and the area it covers.
+fn scribble(stroke: Option<&Stroke>, glass_mm_per_pt: f32) -> Option<(&Stroke, ScratchArea)> {
+    let stroke = stroke.filter(|stroke| is_pen(stroke))?;
+    Some((stroke, analyse(&stroke.samples, glass_mm_per_pt)?))
 }
 
 /// Freehand strokes of the pens one writes with. The pencil shades, the highlighter marks.
@@ -205,9 +226,9 @@ struct ScratchArea {
 }
 
 impl ScratchArea {
-    /// Ids of the strokes that `scratch`, the stroke this area belongs to, scratches out.
-    /// Empty when there is no writing below or when the scribble is part of a drawing.
-    fn scratched_out(&self, elements: &ElementList, scratch: &Stroke) -> Vec<u64> {
+    /// The strokes around `scratch`, the stroke this area belongs to, that decide what it is. Empty
+    /// when there are more than anybody scratches out at once.
+    fn near<'a>(&self, elements: &'a ElementList, scratch: &Stroke) -> Vec<&'a Stroke> {
         let reach = scratch.half_width();
         let (close, far) = contour::look_around(&self.zigzag, self.mm);
         let [close, far] = [close, far].map(|around| self.zigzag.bounds().inflate(reach.max(around)));
@@ -224,14 +245,19 @@ impl ScratchArea {
         if near.len() > MAX_NEAR {
             return Vec::new();
         }
+        near
+    }
+
+    /// Ids of the strokes that `scratch`, the stroke this area belongs to, scratches out.
+    /// Empty when there is no writing below or when the scribble is part of a drawing.
+    fn scratched_out(&self, elements: &ElementList, scratch: &Stroke) -> Vec<u64> {
+        let reach = scratch.half_width();
+        let near = self.near(elements, scratch);
         let newest = scratch.created_ms.saturating_sub(MIN_AGE);
         let made = Made::among(&near, elements);
-        let below: Vec<(&Stroke, Trace)> = near
-            .iter()
-            .filter(|stroke| stroke.created_ms <= newest && !made.has(stroke))
-            .map(|stroke| (*stroke, Trace::new(stroke, PROBE_STEP * self.mm)))
-            .filter(|(_, trace)| self.holds(trace, reach))
-            .collect();
+        let near: Vec<Ink> = near.into_iter().map(|stroke| Ink::new(stroke, self.mm)).collect();
+        let below: Vec<&Ink> =
+            near.iter().filter(|ink| ink.stroke.created_ms <= newest && !made.has(ink.stroke) && self.holds(&ink.trace, reach)).collect();
         let is_drawing = self.follows_a_contour(&near)
             || (self.must_be_tall && self.meets_long_line(&near))
             || self.is_strung_on_a_line(&near)
@@ -241,7 +267,7 @@ impl ScratchArea {
             return Vec::new();
         }
         let mut ids = marks::dots_of(&below, elements, newest, &made, self.mm);
-        ids.extend(below.iter().map(|(stroke, _)| stroke.id));
+        ids.extend(below.iter().map(|ink| ink.stroke.id));
         ids
     }
 
@@ -252,12 +278,11 @@ impl ScratchArea {
     }
 
     /// True when the runs cross writing, and there is writing over enough of their width.
-    fn covers_writing(&self, below: &[(&Stroke, Trace)], reach: f32) -> bool {
+    fn covers_writing(&self, below: &[&Ink], reach: f32) -> bool {
         let mut ink = Vec::new();
         let mut letters = Vec::new();
-        for (_, trace) in below {
-            let pieces = trace.straight_pieces(self.mm);
-            if !self.is_earlier_try(&pieces) {
+        for Ink { pieces, .. } in below {
+            if !self.is_earlier_try(pieces) {
                 letters.extend(pieces.iter().filter(|line| !self.is_long(line)));
             }
             ink.extend(pieces);
@@ -284,10 +309,11 @@ impl ScratchArea {
             let steps = (line.length() / (to - from) * 2.0 * BINS as f32).ceil().clamp(1.0, 4.0 * BINS as f32) as usize;
             for p in (0..=steps).map(|i| line.a.lerp(line.b, i as f32 / steps as f32)) {
                 let at = (p.dot(self.zigzag.axis) - from) / (to - from) * BINS as f32;
-                if at >= 0.0 && self.zigzag.contains(p, reach) {
-                    if let Some(bin) = covered.get_mut(at as usize) {
-                        *bin = true;
-                    }
+                if at < 0.0 {
+                    continue;
+                }
+                if let Some(bin) = covered.get_mut(at as usize) {
+                    *bin = *bin || self.zigzag.contains(p, reach);
                 }
             }
         }
@@ -317,35 +343,31 @@ impl ScratchArea {
     }
 
     /// True when a long line of a drawing goes through the scribble or past the ends of its runs.
-    fn meets_long_line(&self, near: &[&Stroke]) -> bool {
+    fn meets_long_line(&self, near: &[Ink]) -> bool {
         let reach = contour::GUIDED_REACH * self.mm;
         near.iter()
-            .flat_map(|stroke| Trace::new(stroke, PROBE_STEP * self.mm).straight_pieces(self.mm))
+            .flat_map(|ink| &ink.pieces)
             .filter(|line| self.is_long(line))
             .any(|line| self.zigzag.runs.iter().any(|run| run.meets(line.a, line.b, reach)))
     }
 
     /// True when the scribble gets on along a long line that nearly all of its runs cross, like a
     /// spring, a resistor or a wave on an axis.
-    fn is_strung_on_a_line(&self, near: &[&Stroke]) -> bool {
+    fn is_strung_on_a_line(&self, near: &[Ink]) -> bool {
         self.zigzag.height >= STRUNG_HEIGHT * self.zigzag.mean_run
-            && near
-                .iter()
-                .flat_map(|stroke| Trace::new(stroke, PROBE_STEP * self.mm).straight_pieces(self.mm))
-                .filter(|line| self.is_long(line))
-                .any(|line| {
-                    let crossed = self.zigzag.runs.iter().filter(|run| run.crosses(line.a, line.b, MIN_CROSSING_SIN)).count();
-                    crossed as f32 >= STRUNG_SHARE * self.zigzag.runs.len() as f32
-                })
+            && near.iter().flat_map(|ink| &ink.pieces).filter(|line| self.is_long(line)).any(|line| {
+                let crossed = self.zigzag.runs.iter().filter(|run| run.crosses(line.a, line.b, MIN_CROSSING_SIN)).count();
+                crossed as f32 >= STRUNG_SHARE * self.zigzag.runs.len() as f32
+            })
     }
 
     /// True when the pen goes up and down along one stroke of a letter to make it bolder. Along the
     /// line of writing it would be a word that was struck through first.
-    fn goes_over_a_stem(&self, near: &[&Stroke], reach: f32) -> bool {
+    fn goes_over_a_stem(&self, near: &[Ink], reach: f32) -> bool {
         is_steep(&self.zigzag)
             && self.zigzag.height <= BOLDER_WIDTH * self.mm
-            && near.iter().flat_map(|stroke| Trace::new(stroke, PROBE_STEP * self.mm).straight_pieces(self.mm)).any(|line| {
-                self.runs_along(&line)
+            && near.iter().flat_map(|ink| &ink.pieces).any(|line| {
+                self.runs_along(line)
                     && line.length() >= BOLDER_LENGTH * self.zigzag.mean_run
                     && [0.25, 0.5, 0.75]
                         .iter()
@@ -355,25 +377,25 @@ impl ScratchArea {
 
     /// True when the pen turned at ink that was there already, on both sides, as it does when a
     /// shape is shaded or filled.
-    fn follows_a_contour(&self, near: &[&Stroke]) -> bool {
-        let lines: Vec<&Stroke> = near.iter().copied().filter(|stroke| self.may_guide(stroke)).collect();
+    fn follows_a_contour(&self, near: &[Ink]) -> bool {
+        let lines: Vec<&Stroke> = near.iter().filter(|ink| self.may_guide(ink)).map(|ink| ink.stroke).collect();
         contour::guides(&lines, &self.zigzag, self.mm)
     }
 
     /// True when the pen turned at a graph of the app, or at one of its axes, on one side.
-    fn ends_at_a_graph(&self, near: &[&Stroke], made: &Made) -> bool {
-        let lines: Vec<&Stroke> = near.iter().copied().filter(|stroke| made.has(stroke) && self.may_guide(stroke)).collect();
+    fn ends_at_a_graph(&self, near: &[Ink], made: &Made) -> bool {
+        let lines: Vec<&Stroke> = near.iter().filter(|ink| made.has(ink.stroke) && self.may_guide(ink)).map(|ink| ink.stroke).collect();
         !lines.is_empty() && contour::guides_a_side(&lines, &self.zigzag, self.mm)
     }
 
     /// False for ink the pen cannot have turned at: what lies below the scribble, and an earlier
     /// try.
-    fn may_guide(&self, stroke: &Stroke) -> bool {
-        let lines = Trace::new(stroke, PROBE_STEP * self.mm).straight_pieces(self.mm);
+    fn may_guide(&self, ink: &Ink) -> bool {
+        let lines = &ink.pieces;
         let total: f32 = lines.iter().map(Line::length).sum();
         let is_crossed = |line: &&Line| self.zigzag.runs.iter().any(|run| run.crosses(line.a, line.b, MIN_CROSSING_SIN));
         let crossed: f32 = lines.iter().filter(is_crossed).map(Line::length).sum();
-        !self.is_earlier_try(&lines) && !(total > 0.0 && crossed >= CROSSED_LENGTH * total)
+        !self.is_earlier_try(lines) && !(total > 0.0 && crossed >= CROSSED_LENGTH * total)
     }
 
     /// True for the pieces of a stroke that goes back and forth in the direction of the scribble,
@@ -429,6 +451,21 @@ impl Made {
 
     fn has(&self, stroke: &Stroke) -> bool {
         stroke.brush == Brush::Shape && (stroke.shape.is_none() || self.times.binary_search(&stroke.created_ms).is_ok())
+    }
+}
+
+/// An older stroke near the scribble, and its way in both of the forms the rules look at.
+struct Ink<'a> {
+    stroke: &'a Stroke,
+    trace: Trace,
+    pieces: Vec<Line>,
+}
+
+impl<'a> Ink<'a> {
+    fn new(stroke: &'a Stroke, mm: f32) -> Ink<'a> {
+        let trace = Trace::new(stroke, PROBE_STEP * mm);
+        let pieces = trace.straight_pieces(mm);
+        Ink { stroke, trace, pieces }
     }
 }
 

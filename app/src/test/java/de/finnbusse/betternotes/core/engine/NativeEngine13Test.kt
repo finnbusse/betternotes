@@ -91,7 +91,7 @@ class NativeEngine13Test {
 
     @Test
     fun theLibraryIsTheOneOfThisVersion() {
-        assertEquals(15, NativeEngine.ABI)
+        assertEquals(16, NativeEngine.ABI)
         assertEquals(NativeEngine.ABI, NativeEngine.abiVersion())
     }
 
@@ -178,9 +178,15 @@ class NativeEngine13Test {
         val word = word(page, 100f, 200f, timeMs = 1_000)
         val runs = FloatArray(18) { i -> if (i % 2 == 0) (if (i % 4 == 0) 94f else 178f) else 190.5f + i / 2 }
         val scratch = draw(page, samples(*runs), timeMs = 60_000)
-        assertEquals("a letter is no scratch", 0, NativeEngine.scratchErase(page, word[4], trueSize, dirty))
+        assertEquals("a letter is no scratch", 0, NativeEngine.scratchNear(page, word[4], trueSize))
+        assertEquals(0, NativeEngine.scratchPlan(page, word[4], trueSize).size)
+        assertEquals(word.size, NativeEngine.scratchNear(page, scratch, trueSize))
+        val plan = NativeEngine.scratchPlan(page, scratch, trueSize)
+        assertEquals("nothing has changed yet", word.size + 1, NativeEngine.pageElementCount(page, NativeEngine.KIND_ALL))
+        assertEquals("nothing to scratch out", 0, NativeEngine.scratchErase(page, scratch, LongArray(0), dirty))
         assertNothingDirty()
-        assertEquals(word.size, NativeEngine.scratchErase(page, scratch, trueSize, dirty))
+        assertEquals(word.toList().sorted(), plan.toList())
+        assertEquals(word.size, NativeEngine.scratchErase(page, scratch, plan, dirty))
         assertTrue(dirty[0] < 95f && dirty[2] > 177f)
         assertEquals(0, NativeEngine.pageElementCount(page, NativeEngine.KIND_ALL))
         assertTrue(NativeEngine.undo(page, dirty))

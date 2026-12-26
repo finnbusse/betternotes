@@ -40,7 +40,7 @@ import java.nio.ByteBuffer
  */
 object NativeEngine {
     /** Must equal the value returned by [abiVersion]. */
-    const val ABI = 15
+    const val ABI = 16
 
     // What the log did when the page was opened (pageRecovery), as bits
 
@@ -1069,14 +1069,20 @@ object NativeEngine {
     // ---------------------------------------------------------------------------------------
 
     /**
-     * Decides whether the finished stroke [strokeId] is a scratch over older ink and, if so,
-     * removes it together with the pen strokes it scratches out. Call it right after
-     * [strokeEnd], and not for strokes that were tied to a straight edge ([strokeSetGuide]). The
-     * removal is an undo step of its own: the first [undo] brings back the ink and the scratch,
-     * the second one takes the scratch away.
+     * The number of strokes [scratchPlan] has to look at for the finished stroke [strokeId]; 0 when
+     * there is nothing to decide. For ordinary writing that takes a microsecond. Deciding takes
+     * some 15 microseconds for each of these strokes on a fast computer.
+     */
+    @JvmStatic external fun scratchNear(page: Long, strokeId: Long, glassMmPerPt: Float): Int
+
+    /**
+     * Decides whether the finished stroke [strokeId] is a scratch over older ink, and which pen
+     * strokes it scratches out: their ids, without its own; empty when it is no scratch or does not
+     * exist. Changes nothing, and is safe on any thread. Not for strokes that were tied to a
+     * straight edge ([strokeSetGuide]).
      *
      * A scratch is drawn freehand with [BRUSH_FOUNTAIN], [BRUSH_BALLPOINT] or [BRUSH_FELT]; for
-     * other strokes the answer is 0. It goes back and forth at least five times in runs of 4 mm
+     * other strokes the answer is empty. It goes back and forth at least five times in runs of 4 mm
      * or more that lie close together, takes at most 4 s, is faster than 80 mm/s on average or
      * makes at least ten runs a second, and it crosses writing over most of its width. Up and
      * down it has to be clearly taller than the letters, with runs closer than a fifth of their
@@ -1088,18 +1094,25 @@ object NativeEngine {
      * both sides. Outlines that are only printed on a PDF are not seen.
      *
      * Graphs, axes, crosses and sliders that the app has drawn never go, whole or in part, and a
-     * scribble that ends at one of them is shading: then everything stays.
-     *
-     * Highlighters, images and text are never removed; erased strokes leave the selection.
+     * scribble that ends at one of them is shading: then everything stays. Highlighters, images and
+     * text are never among them either.
      *
      * @param glassMmPerPt millimetres on the screen per pt of the page at the zoom the stroke was
-     *   drawn at; the gesture is measured as the hand made it. Not finite or not positive: 0
+     *   drawn at; the gesture is measured as the hand made it. Not finite or not positive: empty
+     */
+    @JvmStatic external fun scratchPlan(page: Long, strokeId: Long, glassMmPerPt: Float): LongArray
+
+    /**
+     * Removes the pen strokes [ids], a [scratchPlan] for [strokeId], together with the scratch
+     * itself. The removal is an undo step of its own: the first [undo] brings back the ink and the
+     * scratch, the second one takes the scratch away. Erased strokes leave the selection.
+     *
      * @param outDirty receives the area of the removed strokes, the scratch included; NaN when
      *   nothing was removed
-     * @return the number of strokes scratched out, not counting the scratch; 0 when the stroke is
-     *   no scratch or does not exist, and then nothing has changed
+     * @return the number of strokes scratched out, not counting the scratch; 0 when the scratch or
+     *   all of the others have gone since the plan, and then nothing has changed
      */
-    @JvmStatic external fun scratchErase(page: Long, strokeId: Long, glassMmPerPt: Float, outDirty: FloatArray): Int
+    @JvmStatic external fun scratchErase(page: Long, strokeId: Long, ids: LongArray, outDirty: FloatArray): Int
 
     /**
      * Draws the strokes that the latest step has taken off the page, and nothing else, for

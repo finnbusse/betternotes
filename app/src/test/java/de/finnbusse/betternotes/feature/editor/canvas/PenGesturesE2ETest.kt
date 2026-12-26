@@ -256,6 +256,68 @@ internal class PenGesturesE2ETest : BackdropCanvas() {
         assertEquals("no ink", letters, h.count(index = page.index))
     }
 
+    /** Four lines of words, and a scribble through all of them. */
+    private fun much(): List<Pt> {
+        val width = HandLettering.width(word, SIZE)
+        for (line in 0 until 4) for (k in 0 until 7) PenHand.write(h.handle, word, 60f + k * (width + 8f), 220f + 26f * line, SIZE)
+        h.controller.applied(h.slot(), floatArrayOf(50f, 180f, 595f, 320f), 1)
+        h.renderPages()
+        assertEquals(28 * letters, h.count())
+        assertTrue("more than is decided at once", h.count() > 100)
+        val r = 60f + 7 * (width + 8f)
+        val corners = FloatArray(26) { i -> if (i % 2 == 0) (if (i % 4 == 0) 56f else r) else 194f + 106f * (i / 2) / 12 }
+        return trace(*corners, step = 5f / glass)
+    }
+
+    @Test
+    fun moreInkThanCanBeLookedAtBetweenTwoFramesGoesAMomentLater() {
+        open()
+        val all = much()
+        val ink = h.count()
+        go(all)
+        lift(all.last())
+        waitUntil(message = "it is decided") { h.advance(8); h.count() == 0 }
+        assertEquals(1, events.count { it is EditorEvent.ScratchedOut })
+        waitUntil(message = "it fades") { h.renderPages(); h.controller.isRenderIdle }
+        h.controller.undo()
+        assertEquals("as everywhere", ink + 1, h.count())
+        h.controller.undo()
+        assertEquals(ink, h.count())
+    }
+
+    @Test
+    fun thePenWritesOnWhileItIsDecided() {
+        open()
+        val all = much()
+        val ink = h.count()
+        go(all)
+        h.pen(MotionEvent.ACTION_UP, all.last())
+        val line = trace(100f, 500f, 180f, 500f)
+        h.pen(MotionEvent.ACTION_DOWN, line.first())
+        waitUntil(message = "it is decided") { h.idle(); h.count() == 0 }
+        assertFalse("nothing runs beside the pen", h.controller.effects.isRunning)
+        for (p in line.drop(1)) move(p)
+        lift(line.last())
+        assertEquals(1, h.count())
+        h.controller.undo()
+        h.controller.undo()
+        assertEquals("the line, and then the scratch", ink + 1, h.count())
+    }
+
+    @Test
+    fun whatWasTakenBackMeanwhileStays() {
+        open()
+        val all = much()
+        val ink = h.count()
+        go(all)
+        h.pen(MotionEvent.ACTION_UP, all.last())
+        h.controller.undo()
+        assertEquals("the scribble is gone", ink, h.count())
+        waitUntil(message = "it is decided") { h.idle(); h.controller.gestures.isIdle }
+        assertEquals(ink, h.count())
+        assertTrue(h.controller.canRedo.value)
+    }
+
     @Test
     fun onAWhiteboardItIsTheSame() {
         open {

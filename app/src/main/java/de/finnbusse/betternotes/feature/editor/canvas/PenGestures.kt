@@ -7,7 +7,9 @@ import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.core.model.PenStyle
 import de.finnbusse.betternotes.core.model.Tool
 import de.finnbusse.betternotes.feature.editor.EditorEvent
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
@@ -31,9 +33,9 @@ internal class PenGestures(private val c: CanvasEditorController) : StrokeAssist
     private val dirty = FloatArray(4)
     private var explained = false
 
-    /** Pictures of ink that goes are being made. */
-    private var pictures = 0
-    val isIdle: Boolean get() = pictures == 0
+    /** Scribbles that are being decided about, and pictures of ink that goes. */
+    private var inTheWorks = 0
+    val isIdle: Boolean get() = inTheWorks == 0
 
     private var closing: LoopClose? = null
 
@@ -89,15 +91,43 @@ internal class PenGestures(private val c: CanvasEditorController) : StrokeAssist
         if (s.tool != Tool.PEN || s.penStyle == PenStyle.PENCIL || isShape || !c.tools.scratchToErase) return
         val ps = s.ps
         val page = ps.engine ?: return
-        // what lies under a graph that is being worked on is hard to see, and what it stands on is not to go
-        if (SharedPages.graphOn(c.docId, ps.id) != null || SharedPages.hasNewGraph(c.docId, ps.id, below = -Float.MAX_VALUE)) return
-        val count = c.engineCall { NativeEngine.scratchErase(page.handle, elementId, s.glassMmPerPt, dirty) } ?: 0
+        if (isGraphOn(ps)) return
+        val glass = s.glassMmPerPt
+        val near = c.engineCall { NativeEngine.scratchNear(page.handle, elementId, glass) } ?: 0
+        if (near == 0) return
+        val replayed = s.replayed
+        if (near <= AT_ONCE) {
+            scratchOut(ps, page, elementId, plan(page, elementId, glass), felt = !replayed, seen = !replayed)
+            return
+        }
+        // over a page full of ink it takes longer than a frame: all of it stays until that is decided
+        inTheWorks++
+        c.scope.launch {
+            try {
+                val ids = withContext(Dispatchers.Default) { plan(page, elementId, glass) }
+                // the pen may write again by now, and nothing runs beside it
+                if (ps.engine === page && !isGraphOn(ps)) scratchOut(ps, page, elementId, ids, felt = !replayed, seen = !replayed && !c.isDrawing.value)
+            } finally {
+                inTheWorks--
+            }
+        }
+    }
+
+    /** What lies under a graph that is being worked on is hard to see, and what it stands on is not to go. */
+    private fun isGraphOn(ps: PageSlot) = SharedPages.graphOn(c.docId, ps.id) != null || SharedPages.hasNewGraph(c.docId, ps.id, below = -Float.MAX_VALUE)
+
+    /** The ink the scribble [scratch] goes through; on any thread. */
+    private fun plan(page: EnginePage, scratch: Long, glassMmPerPt: Float): LongArray =
+        c.engineCall { NativeEngine.scratchPlan(page.handle, scratch, glassMmPerPt) } ?: LongArray(0)
+
+    /** [ids], the ink under the scribble [scratch], goes with it; it is [felt] when the hand has just drawn it, and [seen] to fade. */
+    private fun scratchOut(ps: PageSlot, page: EnginePage, scratch: Long, ids: LongArray, felt: Boolean, seen: Boolean) {
+        if (ids.isEmpty()) return
+        val count = c.engineCall { NativeEngine.scratchErase(page.handle, scratch, ids, dirty) } ?: 0
         if (count == 0) return
         val revision = c.engineCall { NativeEngine.pageRevision(page.handle) } ?: 0L
-        if (!s.replayed) {
-            c.feel(Tick.SNAP)
-            if (c.motionAllowed()) fade(ps, page, revision)
-        }
+        if (felt) c.feel(Tick.SNAP)
+        if (seen && c.motionAllowed()) fade(ps, page, revision)
         // the scratch is a step of its own: undone once, what was under it is back, and it lies on it as ink
         c.applied(ps, dirty, 1, layer = TileGrid.LAYER_INK)
         tell()
@@ -108,12 +138,12 @@ internal class PenGestures(private val c: CanvasEditorController) : StrokeAssist
         if (!c.renderer.cutToView(ps, area)) return
         val fade = ScratchFade(c, ps, page, area, revision)
         c.effects.start(fade)
-        pictures++
+        inTheWorks++
         c.scope.launch {
             try {
                 fade.prepare()
             } finally {
-                pictures--
+                inTheWorks--
             }
         }
     }
@@ -132,6 +162,9 @@ internal class PenGestures(private val c: CanvasEditorController) : StrokeAssist
     private companion object {
         /** Shorter steps of the pen (px) do not change what lies within its line. */
         const val STEP_PX = 2f
+
+        /** Whether a scribble goes through so many strokes is decided between two frames, also on a slow tablet. */
+        const val AT_ONCE = 100
     }
 }
 

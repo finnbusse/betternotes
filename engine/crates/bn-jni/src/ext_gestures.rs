@@ -1,8 +1,8 @@
 //! `NativeEngine` entry points of the pen gestures: shapes that glide into place
 //! ([`bn_core::shapes::morph`]) and scratching ink out ([`bn_core::scratch`]).
 
-use jni::objects::{JByteBuffer, JFloatArray};
-use jni::sys::{jfloat, jfloatArray, jint, jlong};
+use jni::objects::{JByteBuffer, JFloatArray, JLongArray};
+use jni::sys::{jfloat, jfloatArray, jint, jlong, jlongArray};
 
 use bn_core::geom::{vec2, Rect};
 use bn_core::render::{self, Viewport};
@@ -20,11 +20,21 @@ native!(fn strokeShapeLine(env, stroke: jlong) -> jfloatArray = std::ptr::null_m
     float_array(env, &line)
 });
 
-native!(fn scratchErase(env, handle: jlong, stroke_id: jlong, glass_mm_per_pt: jfloat, out_dirty: JFloatArray<'l>) -> jint = 0; {
+native!(fn scratchNear(_env, handle: jlong, stroke_id: jlong, glass_mm_per_pt: jfloat) -> jint = 0; {
+    Ok(page(handle)?.scratch_near(stroke_id as u64, glass_mm_per_pt) as jint)
+});
+
+native!(fn scratchPlan(env, handle: jlong, stroke_id: jlong, glass_mm_per_pt: jfloat) -> jlongArray = std::ptr::null_mut(); {
+    let plan = page(handle)?.scratch_plan(stroke_id as u64, glass_mm_per_pt);
+    id_array(env, &plan)
+});
+
+native!(fn scratchErase(env, handle: jlong, stroke_id: jlong, ids: JLongArray<'l>, out_dirty: JFloatArray<'l>) -> jint = 0; {
     let page = page(handle)?;
+    let ids = read_ids(env, &ids, "ids")?;
     // An unusable array has to fail before ink is removed.
     write_dirty(env, &out_dirty, Rect::EMPTY)?;
-    let (count, dirty) = page.scratch_out(stroke_id as u64, glass_mm_per_pt);
+    let (count, dirty) = page.scratch_erase(stroke_id as u64, &ids);
     write_dirty(env, &out_dirty, dirty)?;
     Ok(count as jint)
 });
