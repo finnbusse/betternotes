@@ -232,7 +232,7 @@ Three exceptions:
 | The point on a curve | grows under the finger and runs along the curve. At a zero, a peak or a crossing it holds, and the finger goes on underneath. Small points show where that will be |
 | A stroke becomes a shape | the line glides from where the hand drew it into its place, corners into corners. A pen that moves on is followed at once, a pen that lifts has the shape |
 | Ink is scribbled out | the word and the scribble fade together, as one picture; nothing around them flickers |
-| A line selects what it encircles | the ink pales while the line draws in and becomes the dashed frame of the selection |
+| A line selects what it encircles | the ink pales while a dashed line draws in from it, whose gaps close as it becomes the frame of the selection |
 | A finished graph is tapped | the handles are there in the same frame, the keyboard comes when it was no double tap. The ink itself does not flicker |
 | The divider | both pages follow the finger, as in a pinch; let go it springs to a third, half or two thirds. A half that would close fades before one lets go |
 | Docked chrome moves to another edge | hangs on the finger; the page glides once, after release |
