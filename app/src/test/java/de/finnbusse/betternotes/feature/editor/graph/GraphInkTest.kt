@@ -114,6 +114,35 @@ class GraphInkTest {
         assertFalse("with another unit it is another number", "without" in ink(other) || "without" in at()!!)
     }
 
+    /** A knob that was rubbed out has this way back: his finger on the letter in the line. */
+    @Test
+    fun aSliderIsWholeAgainWhenItsLetterWasPulledInTheLineAlsoWithItsOldValue() {
+        commit(ink(full()))
+        val knob = KnobSpot.read(NativeEngine.plotKnobs(page)).single { it.letter == 'a' }
+        rub(knob.x - 8f, knob.y, knob.x + 8f, knob.y, 6f)
+        fun spot() = KnobSpot.read(NativeEngine.plotKnobs(page)).single { it.letter == 'a' }
+        assertFalse("the knob is gone", spot().isPullable)
+        val session = open(at()!!)
+        assertEquals("opening mends nothing", 0, replace(ink(session)))
+        val f = session.lines.first()
+        val grip = session.gripsIn(f).single { it.letter == 'a' }
+        session.grab(grip)
+        session.pull(1)
+        session.drop()
+        assertFalse("a pull that is taken back mends nothing", session.isChanged)
+        assertEquals(0, replace(ink(session)))
+        session.grab(grip)
+        session.pull(1)
+        session.pull(0)
+        session.letGo()
+        assertEquals(Exact.read("1.5"), session.sliders.first { it.letter == 'a' }.value)
+        assertTrue("there is something to write", session.isChanged)
+        assertTrue(replace(ink(session)) > 0)
+        assertTrue("the slider is whole", spot().isPullable)
+        assertEquals("where it was", knob.x, spot().x, .01f)
+        assertEquals(knob.y, spot().y, .01f)
+    }
+
     @Test
     fun aCaughtTangentKeepsAllItsDigits() {
         val session = testSession().press("x² − 3")
