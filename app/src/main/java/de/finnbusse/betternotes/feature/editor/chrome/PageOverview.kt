@@ -505,6 +505,8 @@ private fun NotebookOverview(
     // What is about the selection keeps showing it while it goes.
     val selected = rememberLastNonNull(selection).orEmpty()
     val allBookmarked = selected.isNotEmpty() && pages.filter { it.id in selected }.all { it.bookmarked }
+    // The one page of a whiteboard goes on for ever: there is nothing to add, to choose or to put in order.
+    val board = pages.firstOrNull()?.isInfinite == true
     val canTransfer = documentType != null && documentType != DocumentType.WHITEBOARD
     val single = pages.singleOrNull { it.id in selected }
     val hasStates = hasEarlierStates(single)
@@ -577,16 +579,17 @@ private fun NotebookOverview(
                     OverviewHead(
                         selected = if (selecting) selected.size else null,
                         panel = panel,
-                        tools = if (inHead && panel?.expanded != false) (if (toc.isEmpty()) 3 else 4) else 0,
+                        tools = if (!board && inHead && panel?.expanded != false) (if (toc.isEmpty()) 3 else 4) else 0,
+                        switches = !board || panel?.expanded == true,
                         name = name,
                     ) { tools(true) }
                     // Where neither form has room for them in the head, both have the same row of tools, and it stands still.
-                    if (panel != null && !inHead) Box(Modifier.atTargetWidth(panel.place).padding(horizontal = 12.dp)) { tools(false) }
+                    if (panel != null && !inHead && !board) Box(Modifier.atTargetWidth(panel.place).padding(horizontal = 12.dp)) { tools(false) }
                     // Strip and grid: one goes, the other comes, each with its own columns.
                     StepContent(panel?.expanded == true, if (panel != null) Modifier.weight(1f) else Modifier) { expanded ->
                         Box(Modifier.atWidthAs(expanded, panel?.place).then(if (panel != null) Modifier.fillMaxHeight() else Modifier)) {
                             Column {
-                                if (panel != null && inHead && !expanded) Box(Modifier.padding(horizontal = 12.dp)) { tools(false) }
+                                if (panel != null && inHead && !expanded && !board) Box(Modifier.padding(horizontal = 12.dp)) { tools(false) }
                                 // What scrolls ends a little below the tools.
                                 if (panel != null) Spacer(Modifier.height(4.dp))
                                 val messagePadding = Modifier.padding(horizontal = if (panel != null) 22.dp else 24.dp, vertical = 8.dp)
@@ -613,7 +616,7 @@ private fun NotebookOverview(
                                             pages = if (shown.bookmarksOnly) pages.filter { it.bookmarked } else pages,
                                             currentPageId = pages.getOrNull(currentIndex)?.id,
                                             selection = selection,
-                                            reorderEnabled = !bookmarksOnly && selection == null,
+                                            reorderEnabled = !bookmarksOnly && selection == null && !board,
                                             filtered = shown.bookmarksOnly,
                                             view = if (shown.bookmarksOnly) marked else all,
                                             smallestCell = if (panel == null) SheetCell else if (expanded) PagePanelDefaults.GridCell else PagePanelDefaults.NarrowCell,
@@ -631,7 +634,7 @@ private fun NotebookOverview(
                                                 }
                                             },
                                             onMove = { id, to -> change { actions.move(id, to) } },
-                                            onHold = { id -> selection = setOf(id) },
+                                            onHold = { id -> if (!board) selection = setOf(id) },
                                         )
                                     }
                                 }
@@ -835,11 +838,11 @@ private fun PanelName(name: String?) = StepContent(name.orEmpty(), sized = true)
 /**
  * What stands above the pages: the title or, while pages are chosen, how many ([selected]); in a
  * [panel] below it whose pages these are ([name]); at the end the [content], which is so many [tools] (none: they stand elsewhere), and in a [panel] the
- * switch between strip and grid. That one and the title stand still whatever else changes. While the
+ * switch between strip and grid if it [switches]. That one and the title stand still whatever else changes. While the
  * panel widens the tools come out from behind the title and never lie on it.
  */
 @Composable
-private fun OverviewHead(selected: Int?, panel: OverviewLayout.Panel?, tools: Int, name: @Composable () -> Unit, content: @Composable () -> Unit) {
+private fun OverviewHead(selected: Int?, panel: OverviewLayout.Panel?, tools: Int, switches: Boolean, name: @Composable () -> Unit, content: @Composable () -> Unit) {
     val count = rememberLastNonNull(selected) ?: 0
     // As high as the title at any size of the font: the pages below stay where they are.
     val line = with(LocalDensity.current) { BnTheme.type.headlineSerif.lineHeight.toDp() }.coerceAtLeast(ChromeDefaults.ButtonSize)
@@ -863,7 +866,7 @@ private fun OverviewHead(selected: Int?, panel: OverviewLayout.Panel?, tools: In
             },
             { StepContent(tools > 0, Modifier.cutAtStart()) { if (it) content() } },
             {
-                if (panel != null) {
+                if (panel != null && switches) {
                     BnIconButton(
                         if (panel.expanded) R.drawable.ms_view_agenda else R.drawable.ms_grid_view,
                         stringResource(if (panel.expanded) R.string.editor_pages_panel_strip else R.string.editor_pages_panel_grid),
