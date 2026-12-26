@@ -81,6 +81,9 @@ internal object SharedPages {
     /** Where lines are just going from one page of [docId] to another, in whichever window: undo and redo wait for that ([MakeRoom.defer]). */
     fun movesLines(docId: String): MakeRoom? = controllers.firstOrNull { it.docId == docId && it.makeRoom.isBusy }?.makeRoom
 
+    /** A graph is opened in [docId]: no line waits any more, in whichever window, to pull the page from under it. */
+    fun closeRoom(docId: String) = controllers.toList().forEach { if (it.docId == docId) it.makeRoom.close(atOnce = true) }
+
     /** Text that is just being typed on one of [pageIds] goes onto its page, before something happens to the page. */
     fun finishTyping(docId: String, pageIds: Collection<String>) = controllers.toList().forEach { if (it.docId == docId) it.finishTyping(pageIds) }
 

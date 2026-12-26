@@ -482,7 +482,9 @@ engine but drawn by Kotlin; payload formats are in `core/model/ElementPayloads.k
   notebook is the one from before the keyboard (`viewBefore`).
 - **The keyboard follows `GraphBuilder`**, whatever has opened the graph: it comes for a finished one on the same way as
   for a new one. `GraphBuilder.onShow` tells the desk of a graph that is shown instead of another one: the keyboard
-  stays, and the page is led anew. A new graph is no ink and does not move with it: no room is made above one (`MakeRoom.look`).
+  stays, and the page is led anew. A new graph is no ink and does not move with it: no room is made above one (`MakeRoom.look`),
+  and the line of making room goes from every canvas of its notebook when a graph opens (`SharedPages.closeRoom`). Nobody
+  pulls a page from under a graph, or a slider while its lines go (`SharedPages.dropPulls`, `movesLines`).
 - **A graph that is not "Fertig"** is in no page. The offer to bring it back carries it (`EditorEvent.GraphDiscarded`, `OpenGraph`):
   nobody else has it, so nothing else can lose or change it, and two that were thrown away are two offers. One that comes back
   while another one is open goes first: that one becomes ink or is offered itself. When the page of a graph is deleted, it comes back with that.

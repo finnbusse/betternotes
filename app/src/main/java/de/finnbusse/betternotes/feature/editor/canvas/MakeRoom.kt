@@ -23,7 +23,6 @@ import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
@@ -238,6 +237,12 @@ internal class MakeRoom(
         val g = gap ?: return false
         gap = null
         if (busy || g.slot.engine !== g.page || c.readOnly) return false
+        // it has come since, in the other half
+        if (SharedPages.hasNewGraph(c.docId, g.slot.id, below = g.out[0])) {
+            canOpen = false
+            return false
+        }
+        SharedPages.dropPulls(c.docId)
         c.textEditor.finish()
         c.selectionState.clear()
         close(atOnce = true)
@@ -410,6 +415,8 @@ internal class MakeRoom(
         val dy = p.kept(pulled)
         val from = p.firstGoing(pulled)
         val said = said()
+        // a knob that hangs on a finger in the other half goes back first: its graph is about to move
+        if (dy != 0f) SharedPages.dropPulls(c.docId)
         when {
             dy == 0f -> {
                 settle(0f, speed)

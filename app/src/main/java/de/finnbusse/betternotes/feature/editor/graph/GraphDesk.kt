@@ -319,7 +319,7 @@ internal class GraphDesk(private val c: CanvasEditorController, val graphs: Grap
         val glide = glide ?: waitingToGo()
         if (glide?.pageId != pageId) this.glide = null else this.glide = glide.also { if (it.isMoved) it.beginHere() }
         forget()
-        c.makeRoom.close(atOnce = true)
+        SharedPages.closeRoom(c.docId)
     }
 
     /** The page is to go back, but waits for the keyboard or for a hand that holds it. */

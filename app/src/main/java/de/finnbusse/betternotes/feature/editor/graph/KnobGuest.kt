@@ -14,7 +14,6 @@ import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.core.model.ScrollMode
 import de.finnbusse.betternotes.core.model.Tool
 import de.finnbusse.betternotes.feature.editor.canvas.CanvasEditorController
-import de.finnbusse.betternotes.feature.editor.canvas.InkMap
 import de.finnbusse.betternotes.feature.editor.canvas.PageGuest
 import de.finnbusse.betternotes.feature.editor.canvas.PageSlot
 import de.finnbusse.betternotes.feature.editor.canvas.PointerKind
@@ -235,7 +234,7 @@ internal class KnobGuest(
 
     /** Something else has the finger, or it is no finger. */
     private fun isElsewhere(kind: PointerKind): Boolean {
-        if (c.textEditor.isEditing || c.replay != null || SharedPages.graphIn(c) != null || c.makeRoom.isBusy || isBlocked()) return true
+        if (c.textEditor.isEditing || c.replay != null || SharedPages.graphIn(c) != null || SharedPages.movesLines(c.docId) != null || isBlocked()) return true
         // its handles come first, and a tap beside it lets it go
         if (c.selectionState.slot != null) return true
         if (kind == PointerKind.FINGER && c.input.classifier.fingerDraws && c.tools.active == Tool.ERASER) return true

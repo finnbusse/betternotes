@@ -20,8 +20,10 @@ import de.finnbusse.betternotes.feature.editor.canvas.CanvasHostView
 import de.finnbusse.betternotes.feature.editor.canvas.differentPixels
 import de.finnbusse.betternotes.feature.editor.canvas.saveForInspection
 import de.finnbusse.betternotes.feature.editor.chrome.PillRoom
+import de.finnbusse.betternotes.feature.editor.graph.GraphSession.Companion.CENTIMETRE
 import de.finnbusse.betternotes.feature.editor.graph.PlotArea
 import de.finnbusse.betternotes.feature.editor.graph.UPRIGHT
+import de.finnbusse.betternotes.feature.editor.graph.press
 import de.finnbusse.betternotes.testing.HandwrittenPage
 import de.finnbusse.betternotes.testing.HandwrittenPage.STEP
 import de.finnbusse.betternotes.testing.HandwrittenPage.line
@@ -392,5 +394,71 @@ internal class WiredSplitE2ETest : WiredEditorBase() {
         assertEquals("as it was", 0, differentPixels(before, draw(other), 8))
         assertEquals(0, differentPixels(before, draw(c), 8))
         assertFalse(c.history.canUndo)
+    }
+
+    // ---------------------------------------------------------------- the line of one half and a graph in the other
+
+    /** The notebook in both halves, three lines at its beginning and one at its end. */
+    private fun twice(): Pair<CanvasEditorController, CanvasEditorController> {
+        setUp()
+        writtenNotebook(2, listOf(1, 3, 26))
+        host(a.id)
+        return left().controller to right().controller
+    }
+
+    /** What is not ink yet does not go with the writing, whichever half it is in: the line that waits above it goes. */
+    @Test
+    fun theLineOfOneHalfGoesWhenAGraphComesInTheOther() {
+        val (one, two) = twice()
+        activate(left())
+        openRoom(one, line(3) + 7.8f)
+        activate(right())
+        assertTrue("it waits while one only looks at the other half", one.makeRoom.grip.isShown)
+        openGraph(two, "0,5x")
+        capture("line_beside_a_new_graph")
+        assertFalse(one.makeRoom.grip.isShown)
+    }
+
+    /** The other way round: the menu with the gap is open, and the graph comes before the line does. */
+    @Test
+    fun aGapThatWasFoundBeforeTheGraphIsNoneAnyMore() {
+        val (one, two) = twice()
+        one.makeRoom.look(one.toScreenX(one.slots[0], 330f), one.toScreenY(one.slots[0], line(3) + 7.8f))
+        waitUntil(message = "the gap") { one.makeRoom.canOpen }
+        activate(right())
+        openGraph(two, "0,5x")
+        assertFalse(compose.runOnUiThread { one.makeRoom.open() })
+        rest()
+        assertFalse(one.makeRoom.grip.isShown)
+    }
+
+    /** A pull would take the ink of the open graph from under it, and what was typed with it. */
+    @Test
+    fun theLineOfOneHalfGoesWhenAFinishedGraphIsOpenedInTheOther() {
+        val (one, two) = twice()
+        val cm = CENTIMETRE
+        val x = 300f
+        val y = line(14)
+        val spec = "origin $x $y\nticks $cm $cm\nunits 1 1\narea ${x - 3 * cm} ${y - 3 * cm} ${x + 3 * cm} ${y + 3 * cm}\naxes ff1f1f1f 0.95\ngraph ff1b4fd8 1.9 solid x^(2)-2\n"
+        compose.runOnUiThread {
+            val dirty = FloatArray(4)
+            assertTrue(NativeEngine.plotCommit(page(one).handle, spec, 1L, dirty) > 0)
+            one.applied(one.slots[0], dirty, 1)
+        }
+        rest()
+        activate(left())
+        openRoom(one, line(3) + 7.8f)
+        activate(right())
+        val at = two.toScreenX(two.slots[0], x) to two.toScreenY(two.slots[0], y + 2 * cm)
+        draw(right(), listOf(at, at), FINGER)
+        pause()
+        rest()
+        compose.runOnUiThread { two.graphs.session!!.press("⌫ 1") }
+        rest()
+        assertFalse(one.makeRoom.grip.isShown)
+        tapKey("Fertig")
+        rest()
+        val text = NativeEngine.plotAt(page(two).handle, x, y + cm, 8f, FloatArray(11))
+        assertTrue("what was typed is ink: $text", text.orEmpty().contains("x^(2)-1"))
     }
 }
