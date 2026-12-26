@@ -1,8 +1,15 @@
 package de.finnbusse.betternotes.feature.editor.graph
 
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
 import android.graphics.RectF
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.core.engine.NativeEngine
+import de.finnbusse.betternotes.core.model.PaperColors
+import de.finnbusse.betternotes.feature.editor.render.InkGround
+import kotlin.math.abs
+import kotlin.math.hypot
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -131,5 +138,80 @@ class KnobLookTest {
         again.isLarge = false
         again.frames(2_000, 2f)
         assertTrue("small again", again.isGone)
+    }
+
+    private val ground = InkGround(PaperColors.WHITE, null, true)
+    private val side = 200
+
+    /** What [act] draws on white paper, with the place at tick [middle] of the line of a in the middle; px. */
+    private fun picture(scale: Float, middle: Float, act: (Canvas, left: Float, top: Float) -> Unit): Bitmap =
+        Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888).also {
+            it.eraseColor(PaperColors.WHITE)
+            act(Canvas(it), side / 2 - slider().tickX(middle) * scale, side / 2 - 240f * scale)
+        }
+
+    private fun isInk(argb: Int) = argb and 0xFF < 0x60
+
+    /** The places at most [radius] px from the middle. */
+    private inline fun around(radius: Float, act: (x: Int, y: Int) -> Unit) {
+        for (y in 0 until side) for (x in 0 until side) if (hypot(x + .5f - side / 2, y + .5f - side / 2) <= radius) act(x, y)
+    }
+
+    @Test
+    fun theKnobIsRoundBelowEveryValue() {
+        val t = PlotText.read(text, 'a', NativeEngine::plotLetters)!!
+        val drawer = PullDrawer(t)
+        for (scale in listOf(1.2f, 2.5f, 3.4f)) for (tenth in -30..30 step 5) {
+            val at = tenth / 10f
+            val look = look()
+            look.show(drawer.draw(KnobRest(Exact(t.slider.line.tick.parts * tenth / 10), t.slider.line, 0), withStill = false).name, null)
+            look.put(at)
+            look.isLarge = true
+            look.frames(1_000, scale)
+            val picture = picture(scale, at) { canvas, left, top -> look.draw(canvas, ground, scale, left, top, overInk = false) }
+            var missing = 0
+            around(14f * density - 1.5f) { x, y -> if (!isInk(picture.getPixel(x, y))) missing++ }
+            assertEquals("the knob at $at, $scale px per pt", 0, missing)
+        }
+    }
+
+    @Test
+    fun whereTheKnobWasInkOnlyTheLineIsSeenAsSoonAsItIsPulled() {
+        val scale = 2f
+        val t = PlotText.read(text, 'a', NativeEngine::plotLetters)!!
+        val ink = PullDrawer(t).draw(t.start, withStill = false)
+        fun page(canvas: Canvas, left: Float, top: Float, withKnob: Boolean) {
+            canvas.save()
+            canvas.translate(left, top)
+            canvas.scale(scale, scale)
+            InkPainter().draw(canvas, ink.sliders!!.fixed, ground, true)
+            if (withKnob) InkPainter().draw(canvas, ink.name.knob, ground, true)
+            canvas.restore()
+        }
+        val look = look()
+        look.isLarge = true
+        look.frames(1_000, scale)
+        // the first step of a pull, and the pages do not know of it yet
+        look.moveTo(2.2f, byHand = .7f)
+        look.frames(16, scale)
+        val line = picture(scale, 1.5f) { canvas, left, top -> page(canvas, left, top, withKnob = false) }
+        val pulled = picture(scale, 1.5f) { canvas, left, top ->
+            page(canvas, left, top, withKnob = true)
+            look.draw(canvas, ground, scale, left, top, overInk = true)
+        }
+        val held = side / 2 + .7f * GraphSession.CENTIMETRE * scale
+        var different = 0
+        around(5f * scale + 1f) { x, y ->
+            if (hypot(x + .5f - held, y + .5f - side / 2) > 16f * density + 1f && abs((pulled.getPixel(x, y) and 0xFF) - (line.getPixel(x, y) and 0xFF)) > 40) different++
+        }
+        assertEquals("nothing but the line", 0, different)
+
+        // once the pages were without it, what is there is somebody else's, and stays to be seen
+        picture(scale, 1.5f) { canvas, left, top -> look.draw(canvas, ground, scale, left, top, overInk = false) }
+        val after = picture(scale, 1.5f) { canvas, left, top ->
+            canvas.drawCircle(side / 2f, side / 2f, 4f, Paint().apply { color = 0xFFCC0000.toInt() })
+            look.draw(canvas, ground, scale, left, top, overInk = true)
+        }
+        assertEquals(0xFFCC0000.toInt(), after.getPixel(side / 2, side / 2))
     }
 }

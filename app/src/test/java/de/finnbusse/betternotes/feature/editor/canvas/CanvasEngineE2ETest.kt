@@ -89,6 +89,20 @@ class CanvasEngineE2ETest {
         assertEquals(0, h.countPixels(h.renderOverlay(), 90f, 190f, 330f, 330f) { Color.alpha(it) > 0 })
     }
 
+    @Test
+    fun everyPressOnUndoTakesSomethingBackAlsoOnAPageWithMoreStepsThanAreKept() {
+        repeat(104) { i -> h.stroke(trace(60f + i % 13 * 35f, 60f + i / 13 * 60f, 80f + i % 13 * 35f, 90f + i / 13 * 60f)) }
+        assertEquals(104, h.count(NativeEngine.KIND_STROKE))
+        while (h.controller.canUndo.value) {
+            val before = h.count(NativeEngine.KIND_STROKE)
+            h.controller.undo()
+            assertEquals("a press", before - 1, h.count(NativeEngine.KIND_STROKE))
+        }
+        assertEquals("the engine keeps a hundred", 4, h.count(NativeEngine.KIND_STROKE))
+        while (h.controller.canRedo.value) h.controller.redo()
+        assertEquals(104, h.count(NativeEngine.KIND_STROKE))
+    }
+
     // ------------------------------------------------------------------ helpers
 
     private fun tools(t: (ToolState) -> ToolState) {

@@ -284,7 +284,10 @@ internal class PlotGuest(
     }
 
     /** Shows the session as it is now. Cheap when nothing is different. */
-    fun sync() {
+    fun sync() = sync(rests = false)
+
+    /** [rests]: what is different comes of a finger that lies still, and it goes on resting. */
+    private fun sync(rests: Boolean) {
         if (phase == Phase.ANSWERING || phase == Phase.LEAVING || phase == Phase.LANDING || phase == Phase.GONE) return
         // somebody else has dropped what is held: an undo, or the end of the graph
         if (hold.let { it != null && it !is Hold.Curve && (it !is Hold.Slide || it.moves) } && !session.isHeld) lost()
@@ -308,9 +311,9 @@ internal class PlotGuest(
         for (c in next.curves) if (c.line is GraphLine.Tangent && points.none { it.line === c.line }) points += Point(c.line)
         // the curve below a point that nobody holds has changed
         if (reading != null && hold !is Hold.Curve) forgetReading()
-        isAtRest = false
+        if (!rests) isAtRest = false
         ask()
-        restLater()
+        if (!rests) restLater()
         canvas.requestFrame()
     }
 
@@ -458,6 +461,8 @@ internal class PlotGuest(
     private fun go() {
         phase = Phase.GONE
         drawer.close()
+        mask?.recycle()
+        mask = null
         canvas.redraw()
         onGone()
     }
@@ -661,6 +666,10 @@ internal class PlotGuest(
         return !room.isEmpty && isIn(left, top, right, bottom, 0f)
     }
 
+    /** What [touches] looks at. It stays for the next time: an eraser asks with every event. */
+    private var mask: Bitmap? = null
+    private val pixels by lazy { IntArray(MASK * MASK) }
+
     /**
      * Whether something of the graph that is seen lies on the line through the first [n] points of [xy]
      * (page, pt), at most [radius] beside it; with [isArea] also inside of that line. Something is about
@@ -678,15 +687,13 @@ internal class PlotGuest(
         if (painter.axes == null) return true
         // as a small picture: whatever it is made of, and where it stands on its way, is where it is drawn
         val scale = MASK / max(there.width(), there.height())
-        val picture = Bitmap.createBitmap(MASK, MASK, Bitmap.Config.ARGB_8888)
+        val picture = mask?.also { it.eraseColor(0) } ?: Bitmap.createBitmap(MASK, MASK, Bitmap.Config.ARGB_8888).also { mask = it }
         val canvas = Canvas(picture)
         canvas.scale(scale, scale)
         canvas.translate(-there.left, -there.top)
         sliders.draw(canvas, this.canvas.ground, 1f)
         painter.draw(canvas, this.canvas.ground, glide.curves, 1f, exact, 0f)
-        val pixels = IntArray(MASK * MASK)
         picture.getPixels(pixels, 0, MASK, 0, 0, MASK, MASK)
-        picture.recycle()
         for (i in pixels.indices) {
             if (pixels[i] ushr 24 < SEEN) continue
             val x = there.left + (i % MASK + 0.5f) / scale
@@ -895,7 +902,8 @@ internal class PlotGuest(
             KnobEvent.STEP, KnobEvent.NOTHING -> Unit
         }
         sliders.follow(byHand)
-        sync()
+        // the knob goes to its tenth when the finger rests; when its numbers move on by themselves that is no rest
+        sync(rests = byHand == 0f && !session.isKnobMovingOn)
         if (byHand != 0f) {
             canvas.redraw()
             canvas.requestFrame()
@@ -1065,8 +1073,6 @@ internal class PlotGuest(
             Hold.Whole -> if (tap) moveTo(startOriginX, startOriginY) else sliders.makeWay(areaNow())
             is Hold.Knob -> {
                 session.letKnobGo(canvas.now)
-                sliders.letGo(dropped = false)
-                sync()
                 shrinkSoon(at = MeasurePillState.STAY_MS)
             }
             is Hold.Curve -> if (tap) tapped(x, y) else reading?.look?.held = false
