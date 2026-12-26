@@ -31,6 +31,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -433,7 +434,12 @@ private fun FirstRun(name: String, actions: LibraryActions, modifier: Modifier =
             Spacer(Modifier.height(12.dp))
             // After a reinstall the copies are still on the tablet, and the app may not see them by itself.
             TextButton(onClick = actions.bringBackNotebooks, shapes = ButtonDefaults.shapes()) {
-                Text(stringResource(R.string.copy_offer), color = scheme.onSurfaceVariant, textAlign = TextAlign.Center)
+                Text(
+                    stringResource(R.string.copy_offer),
+                    color = scheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    style = LocalTextStyle.current.copy(lineBreak = LineBreak.Heading),
+                )
             }
             GoodNotesImportRow(onOpen = actions.showImport, modifier = Modifier.padding(top = 12.dp))
         }

@@ -33,8 +33,8 @@
     <string name="copy_waiting">Not everything of %1$s is copied yet. It is tried again.</string>
     <string name="copy_damaged">A part of %1$s cannot be read. Everything else is copied, and older versions stay.</string>
     <plurals name="copy_missing">
-        <item quantity="one">%1$d notebook of the copy is missing here. If you deleted it, confirm that: it can still be brought back for 30 days.</item>
-        <item quantity="other">%1$d notebooks of the copy are missing here. If you deleted them, confirm that: they can still be brought back for 30 days.</item>
+        <item quantity="one">%1$d notebook of the copy is missing here. If you deleted it, confirm that: it can still be brought back for 30\u00A0days.</item>
+        <item quantity="other">%1$d notebooks of the copy are missing here. If you deleted them, confirm that: they can still be brought back for 30\u00A0days.</item>
     </plurals>
     <string name="copy_confirm_missing">Confirm deletion</string>
 
@@ -66,14 +66,14 @@
     <string name="copy_delete_failed">The copy could not be deleted.</string>
 
     <!-- The library a restore replaced -->
-    <string name="copy_replaced_kept">The library as it is now is kept for 30 days: under “Earlier library” you can return to it.</string>
+    <string name="copy_replaced_kept">The library as it is now is kept for 30\u00A0days: under “Earlier library” you can return to it.</string>
     <string name="copy_replaced_not_kept">There is not enough free space to keep the library as it is now. It cannot be brought back afterwards.</string>
     <string name="copy_replaced">Earlier library</string>
     <string name="copy_replaced_row">Of %1$s · %2$s</string>
     <string name="copy_replaced_before">Of %1$s</string>
-    <string name="copy_replaced_text">Each time you restore a backup, the library it replaces is kept for 30 days.</string>
+    <string name="copy_replaced_text">Each time you restore a backup, the library it replaces is kept for 30\u00A0days.</string>
     <string name="copy_replaced_confirm_title">Restore the earlier library?</string>
-    <string name="copy_replaced_confirm_text">Your library becomes again what it was on %1$s, before the restore (%2$s). The library as it is now is kept in its place for 30 days.</string>
+    <string name="copy_replaced_confirm_text">Your library becomes again what it was on %1$s, before the restore (%2$s). The library as it is now is kept in its place for 30\u00A0days.</string>
     <string name="copy_replaced_confirm">Restore</string>
     <string name="copy_replaced_delete">Delete the earlier library</string>
     <string name="copy_replaced_delete_title">Delete the earlier library?</string>

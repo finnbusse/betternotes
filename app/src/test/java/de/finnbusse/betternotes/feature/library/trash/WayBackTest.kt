@@ -112,7 +112,7 @@ class WayBackTest {
         File(app.context.noBackupFilesDir, TabletCopy.STATE_FILE).writeText(Json.encodeToString(TabletCopyState(enabled = true, notes = notes)))
         compose.onNodeWithText("Papierkorb leeren").performClick()
         settle()
-        compose.onNodeWithText("${trashed.size} Hefte werden gelöscht. Eine Kopie bleibt noch 30 Tage auf diesem Gerät. So lange kannst du sie zurückholen.").assertExists()
+        compose.onNodeWithText("${trashed.size} Hefte werden gelöscht. Eine Kopie bleibt noch 30\u00A0Tage auf diesem Gerät. So lange kannst du sie zurückholen.").assertExists()
         capture("trash_empty_in_copy")
         last("Leeren").performClick()
         settle()

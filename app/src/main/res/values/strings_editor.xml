@@ -109,8 +109,8 @@
     <string name="editor_pages_current">Current page</string>
     <string name="editor_pages_no_bookmarks_title">No bookmarks yet</string>
     <string name="editor_pages_no_bookmarks_message">Bookmark a page from the menu, then you will find it here again.</string>
-    <string name="editor_pages_delete_message">What you delete stays in the trash for 30 days.</string>
-    <string name="editor_pages_delete_all_message">The notebook starts again with one blank page. What you delete stays in the trash for 30 days.</string>
+    <string name="editor_pages_delete_message">What you delete stays in the trash for 30\u00A0days.</string>
+    <string name="editor_pages_delete_all_message">The notebook starts again with one blank page. What you delete stays in the trash for 30\u00A0days.</string>
     <string name="editor_paper_title">Paper</string>
     <string name="editor_paper_template">Template</string>
     <string name="editor_paper_color">Paper colour</string>

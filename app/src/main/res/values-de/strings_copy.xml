@@ -32,8 +32,8 @@
     <string name="copy_waiting">Von %1$s ist noch nicht alles kopiert. Es wird erneut versucht.</string>
     <string name="copy_damaged">Ein Teil von %1$s lässt sich nicht lesen. Alles andere ist kopiert, und ältere Fassungen bleiben.</string>
     <plurals name="copy_missing">
-        <item quantity="one">%1$d Heft aus der Kopie fehlt hier. Wenn du es gelöscht hast, bestätige das: Es lässt sich noch 30 Tage zurückholen.</item>
-        <item quantity="other">%1$d Hefte aus der Kopie fehlen hier. Wenn du sie gelöscht hast, bestätige das: Sie lassen sich noch 30 Tage zurückholen.</item>
+        <item quantity="one">%1$d Heft aus der Kopie fehlt hier. Wenn du es gelöscht hast, bestätige das: Es lässt sich noch 30\u00A0Tage zurückholen.</item>
+        <item quantity="other">%1$d Hefte aus der Kopie fehlen hier. Wenn du sie gelöscht hast, bestätige das: Sie lassen sich noch 30\u00A0Tage zurückholen.</item>
     </plurals>
     <string name="copy_confirm_missing">Löschen bestätigen</string>
 
@@ -63,14 +63,14 @@
     <string name="copy_delete_earlier_text">Die Kopie vom %1$s %2$s wird aus dem Ordner Documents/BetterNotes gelöscht. Die Hefte in der App bleiben, wie sie sind.</string>
     <string name="copy_delete_failed">Die Kopie ließ sich nicht löschen.</string>
 
-    <string name="copy_replaced_kept">Deine jetzige Bibliothek bleibt 30 Tage aufgehoben: Unter „Frühere Bibliothek“ kommst du wieder zu ihr.</string>
+    <string name="copy_replaced_kept">Deine jetzige Bibliothek bleibt 30\u00A0Tage aufgehoben: Unter „Frühere Bibliothek“ kommst du wieder zu ihr.</string>
     <string name="copy_replaced_not_kept">Der Speicher reicht nicht, um deine jetzige Bibliothek aufzuheben. Sie lässt sich danach nicht zurückholen.</string>
     <string name="copy_replaced">Frühere Bibliothek</string>
     <string name="copy_replaced_row">Vom %1$s · %2$s</string>
     <string name="copy_replaced_before">Vom %1$s</string>
-    <string name="copy_replaced_text">Jedes Mal, wenn du ein Backup wiederherstellst, bleibt die ersetzte Bibliothek 30 Tage aufgehoben.</string>
+    <string name="copy_replaced_text">Jedes Mal, wenn du ein Backup wiederherstellst, bleibt die ersetzte Bibliothek 30\u00A0Tage aufgehoben.</string>
     <string name="copy_replaced_confirm_title">Frühere Bibliothek wiederherstellen?</string>
-    <string name="copy_replaced_confirm_text">Deine Bibliothek wird wieder, wie sie am %1$s vor dem Wiederherstellen war (%2$s). Die jetzige bleibt dafür 30 Tage aufgehoben.</string>
+    <string name="copy_replaced_confirm_text">Deine Bibliothek wird wieder, wie sie am %1$s vor dem Wiederherstellen war (%2$s). Die jetzige bleibt dafür 30\u00A0Tage aufgehoben.</string>
     <string name="copy_replaced_confirm">Wiederherstellen</string>
     <string name="copy_replaced_delete">Frühere Bibliothek löschen</string>
     <string name="copy_replaced_delete_title">Frühere Bibliothek löschen?</string>

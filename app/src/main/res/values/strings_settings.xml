@@ -145,13 +145,13 @@
     <string name="settings_server_problem_permission">You are not allowed to write into this folder</string>
     <string name="settings_server_problem_quota">Your storage on the server is full</string>
     <string name="settings_server_problem_locked">The folder is locked on the server</string>
-    <string name="settings_server_problem_other_device">Another device backs up into this folder. Nothing was overwritten. If this device continues, the other device’s notebooks stay on the server. Where a notebook differs, the newer version counts and the other one is kept for 30 days.</string>
+    <string name="settings_server_problem_other_device">Another device backs up into this folder. Nothing was overwritten. If this device continues, the other device’s notebooks stay on the server. Where a notebook differs, the newer version counts and the other one is kept for 30\u00A0days.</string>
     <string name="settings_server_problem_empty">Your library is empty, so the backup on the server was left as it is</string>
     <string name="settings_server_problem_index_lost">The list of notebooks on the server is missing or unreadable, so nothing there was changed. It can be rebuilt from the notebooks in the folder; none of them is deleted.</string>
     <string name="settings_server_rebuild_index">Rebuild the list</string>
     <plurals name="settings_server_missing">
-        <item quantity="one">%d notebook on the server is missing here. Everything else is backed up. If you deleted it, confirm that: it stays restorable for 30 days.</item>
-        <item quantity="other">%d notebooks on the server are missing here. Everything else is backed up. If you deleted them, confirm that: they stay restorable for 30 days.</item>
+        <item quantity="one">%d notebook on the server is missing here. Everything else is backed up. If you deleted it, confirm that: it stays restorable for 30\u00A0days.</item>
+        <item quantity="other">%d notebooks on the server are missing here. Everything else is backed up. If you deleted them, confirm that: they stay restorable for 30\u00A0days.</item>
     </plurals>
     <string name="settings_server_confirm_missing">Confirm deletion</string>
     <string name="settings_server_waiting">Not everything in %s is backed up yet. It will be tried again.</string>

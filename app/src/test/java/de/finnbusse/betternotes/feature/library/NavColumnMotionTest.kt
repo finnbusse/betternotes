@@ -168,7 +168,7 @@ class NavColumnMotionTest {
             LibrarySection.SETTINGS to { compose.onAllNodes(isToggleable()).fetchSemanticsNodes().maxOf { it.boundsInRoot.right } },
             LibrarySection.SEARCH to { compose.onAllNodes(hasText("Ableitungen üben") and hasClickAction()).onFirst().fetchSemanticsNode().boundsInRoot.right },
         )
-        val retention = "Was du löschst, bleibt ${LibraryLogic.TRASH_RETENTION_DAYS} Tage hier. Danach wird es endgültig entfernt."
+        val retention = "Was du löschst, bleibt ${LibraryLogic.TRASH_RETENTION_DAYS}\u00A0Tage hier. Danach wird es endgültig entfernt."
         for ((page, end) in pages) {
             compose.runOnUiThread { nav.open(page) }
             settle()

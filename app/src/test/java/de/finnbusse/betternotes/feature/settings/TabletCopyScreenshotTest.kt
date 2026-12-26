@@ -150,7 +150,7 @@ class TabletCopyScreenshotTest {
         assertEquals("Zuletzt gestern, 14:32 · 23\u00A0Hefte", said[1])
         assertTrue(said[2], "zu wenig Platz" in said[2] && "19 von 23" in said[2])
         assertTrue(said[3], "Das Backup vom 3. Okt. mit 5\u00A0Heften ersetzt alles" in said[3])
-        assertTrue(said[3], "30 Tage" in said[3] && "„Frühere Bibliothek“" in said[3])
+        assertTrue(said[3], "30\u00A0Tage" in said[3] && "„Frühere Bibliothek“" in said[3])
         assertTrue(said[4], "nicht zurückholen" in said[4])
     }
 }

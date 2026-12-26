@@ -116,7 +116,7 @@
     <string name="library_trash_empty_confirm">Empty</string>
     <string name="library_trash_empty_title">Empty the trash?</string>
     <string name="library_trash_none_title">The trash is empty</string>
-    <string name="library_trash_retention">What you delete stays here for %1$d days. After that it is removed permanently.</string>
+    <string name="library_trash_retention">What you delete stays here for %1$d\u00A0days. After that it is removed permanently.</string>
     <string name="library_trash_meta">%1$s · %2$s</string>
     <string name="library_time_now">Just now</string>
     <string name="library_time_minutes">%1$d min ago</string>

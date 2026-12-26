@@ -145,13 +145,13 @@
     <string name="settings_server_problem_permission">Du darfst in diesen Ordner nicht schreiben</string>
     <string name="settings_server_problem_quota">Dein Speicher auf dem Server ist voll</string>
     <string name="settings_server_problem_locked">Der Ordner ist auf dem Server gesperrt</string>
-    <string name="settings_server_problem_other_device">Ein anderes Gerät sichert in diesen Ordner. Es wurde nichts überschrieben. Wenn dieses Gerät weitermacht, bleiben die Hefte des anderen Geräts auf dem Server. Unterscheidet sich ein Heft, gilt die neuere Version, und die andere bleibt 30 Tage erhalten.</string>
+    <string name="settings_server_problem_other_device">Ein anderes Gerät sichert in diesen Ordner. Es wurde nichts überschrieben. Wenn dieses Gerät weitermacht, bleiben die Hefte des anderen Geräts auf dem Server. Unterscheidet sich ein Heft, gilt die neuere Version, und die andere bleibt 30\u00A0Tage erhalten.</string>
     <string name="settings_server_problem_empty">Deine Bibliothek ist leer, deshalb blieb das Backup auf dem Server, wie es ist</string>
     <string name="settings_server_problem_index_lost">Die Liste der Hefte auf dem Server fehlt oder ist nicht lesbar, deshalb wurde dort nichts geändert. Sie lässt sich aus den Heften im Ordner neu aufbauen; gelöscht wird keines.</string>
     <string name="settings_server_rebuild_index">Liste neu aufbauen</string>
     <plurals name="settings_server_missing">
-        <item quantity="one">%d Heft vom Server fehlt hier. Alles andere ist gesichert. Wenn du es gelöscht hast, bestätige das: Es bleibt noch 30 Tage wiederherstellbar.</item>
-        <item quantity="other">%d Hefte vom Server fehlen hier. Alles andere ist gesichert. Wenn du sie gelöscht hast, bestätige das: Sie bleiben noch 30 Tage wiederherstellbar.</item>
+        <item quantity="one">%d Heft vom Server fehlt hier. Alles andere ist gesichert. Wenn du es gelöscht hast, bestätige das: Es bleibt noch 30\u00A0Tage wiederherstellbar.</item>
+        <item quantity="other">%d Hefte vom Server fehlen hier. Alles andere ist gesichert. Wenn du sie gelöscht hast, bestätige das: Sie bleiben noch 30\u00A0Tage wiederherstellbar.</item>
     </plurals>
     <string name="settings_server_confirm_missing">Löschen bestätigen</string>
     <string name="settings_server_waiting">Von %s ist noch nicht alles gesichert. Es wird erneut versucht.</string>

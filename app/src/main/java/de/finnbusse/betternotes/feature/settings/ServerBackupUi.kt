@@ -77,12 +77,16 @@ import kotlin.math.roundToInt
 /** A size as it is read: the number and its unit stay on one line. */
 internal fun dataSize(context: Context, bytes: Long): String = Formatter.formatShortFileSize(context, bytes).replace(' ', '\u00A0')
 
+/** A point in time in the middle of a text: its date stays on one line, and only the time may go to the next one. */
 @Composable
 internal fun dateTime(time: Long): String = DateUtils.formatDateTime(
     LocalContext.current,
     time,
     DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_ABBREV_MONTH,
-)
+).replace(WithinDateOrTime, "\u00A0")
+
+/** Every space but the one after the last comma. */
+private val WithinDateOrTime = Regex("(?<!,) | (?=.*,)")
 
 /** The status line of the folder backup. */
 @Composable
@@ -606,7 +610,7 @@ private fun describe(document: RemoteDocument): String {
     val gone = when {
         document.deletedAt != null -> stringResource(
             R.string.settings_server_deleted_until,
-            DateUtils.formatDateTime(LocalContext.current, document.deletedAt + ServerMerge.RETENTION_MS, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH),
+            DateUtils.formatDateTime(LocalContext.current, document.deletedAt + ServerMerge.RETENTION_MS, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH).replace(' ', '\u00A0'),
         )
         document.deleted -> stringResource(R.string.settings_server_deleted)
         document.trashed -> stringResource(R.string.settings_server_trashed)
