@@ -462,7 +462,9 @@ engine but drawn by Kotlin; payload formats are in `core/model/ElementPayloads.k
   with it and nothing is laid out for that (`ShellCompositionTest`). A message rests where it always does and rises
   only when the edge comes near it. On a phone that lies the chrome that stays is laid out once beside the
   keyboard (`BesideKeyboard`, `beside`) and drawn where its edge leaves it (`Modifier.along`). Toolbar and page number
-  fade as they are and keep their place: the tool that was in the hand is given back when they have gone.
+  fade as they are and keep their place: the tool that was in the hand is given back when they have gone. They stay composed
+  out of sight (`FloatingVisibility`, `waits`) and become what they will be while nothing moves, so that nothing large is composed in the
+  middle of the way back.
 - **Both set off in one frame.** `isUp` changes in the first frame of the movement, in which nothing has moved yet. `GraphRoom.stage`
   and `untilItGoes` wait for it, so the page begins to glide with the keyboard. New axes wait until the menu has
   faded they were chosen in. *Tests:* `WiredComingE2ETest`, frame by frame.

@@ -7,6 +7,7 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
 import androidx.compose.ui.node.GlobalPositionAwareModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.UnplacedAwareModifierNode
 import androidx.compose.ui.node.currentValueOf
 import androidx.compose.ui.node.requireDensity
 import androidx.compose.ui.platform.InspectorInfo
@@ -86,7 +87,7 @@ private data class CoverElement(val margin: Dp) : ModifierNodeElement<CoverNode>
     }
 }
 
-private class CoverNode(var margin: Dp) : Modifier.Node(), GlobalPositionAwareModifierNode, CompositionLocalConsumerModifierNode {
+private class CoverNode(var margin: Dp) : Modifier.Node(), GlobalPositionAwareModifierNode, UnplacedAwareModifierNode, CompositionLocalConsumerModifierNode {
     private var covers: CanvasCovers? = null
     private val cover = CanvasCovers.Cover()
 
@@ -112,6 +113,11 @@ private class CoverNode(var margin: Dp) : Modifier.Node(), GlobalPositionAwareMo
             max(max(a.y, b.y), max(c.y, d.y)),
             m,
         )
+    }
+
+    /** It is still there, but laid out nowhere. */
+    override fun onUnplaced() {
+        covers?.remove(cover)
     }
 
     override fun onDetach() {

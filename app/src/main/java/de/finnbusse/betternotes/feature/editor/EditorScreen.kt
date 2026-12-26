@@ -1027,7 +1027,6 @@ internal fun EditorScaffold(
         // at the top does, and the bar of a recording has its place. In focus mode there is none.
         val graphRoom = pageTools.rememberRoom(IntSize(constraints.maxWidth, constraints.maxHeight), insets, pagePanel, margin, if (chromeShown) audioRoom else 0.dp, formulaKeyboard)
         val isBuilding = pageTools.graphing != null
-        val givesWay = rememberGivesWay(isBuilding)
         val isBelow = isBuilding && split?.isStacked == true && panes.any { it.controller === pageTools.graphing && it.side == SplitSide.END }
         val pageRoom = rememberPageRoom(
             besideChrome,
@@ -1182,7 +1181,7 @@ internal fun EditorScaffold(
             val numberOnTop = indicatorOnTop && !derived { dockState.dragAnchor == ToolbarAnchor.TOP }
             val stacked = split?.axis == Orientation.Vertical
             // The keyboard is for the half that asks: what stands above it would only lie over what one looks for there.
-            val typing = textEditing && imeVisible || searching || givesWay
+            val typing = textEditing && imeVisible || searching || isBuilding
             // Above the keyboard the hits reach to where the number stands.
             val numbers = !typing && !(chrome.findOpen && imeVisible)
             for (side in SplitSide.entries) key(side) {
@@ -1205,14 +1204,16 @@ internal fun EditorScaffold(
                         else -> numberOnTop && !(chrome.findOpen && side == SplitSide.END)
                     }
                     val corner = BiasAlignment(if (atStart) -1f else 1f, if (onTop) -1f else 1f)
+                    val stands = here != null && chromeShown && hasRoom
                     FloatingVisibility(
-                        here != null && chromeShown && hasRoom && numbers,
+                        stands && numbers,
                         when {
                             onTop -> Modifier.align(corner).padding(top = topRow, start = margin, end = margin).below(pillRoom)
                             upper -> Modifier.align(corner).padding(margin).above(pane, split, insets)
                             else -> Modifier.align(corner).padding(margin).padding(bottom = if (aside) bottomDock else 0.dp)
                         },
                         origin = corner,
+                        waits = stands && isBuilding,
                     ) {
                         // Beside a toolbar at the same edge there is as much room as that leaves.
                         val besideToolbar = !upper && !aside && anchor == ToolbarAnchor.BOTTOM
@@ -1239,36 +1240,41 @@ internal fun EditorScaffold(
                     }
                 }
             }
-            for (onTop in TopAndBottom) FloatingVisibility(
-                !isSplit && chromeShown && (if (onTop) numberOnTop && !chrome.findOpen else !indicatorOnTop) && pageCount > 0 && numbers,
-                if (onTop) Modifier.align(Alignment.TopEnd).padding(top = topRow, end = margin).below(pillRoom) else Modifier.align(Alignment.BottomEnd).padding(margin),
-                origin = if (onTop) Alignment.TopEnd else Alignment.BottomEnd,
-            ) {
-                PageIndicator(
-                    pageIndex = pageIndex,
-                    pageCount = pageCount,
-                    zoom = zoom::value,
-                    infinite = infinite,
-                    onClick = {
-                        when {
-                            infinite -> controller.zoomToFit()
-                            compact -> chrome.sheet = ChromeSheet.Pages
-                            else -> showPages(!chrome.pagePanelOpen)
-                        }
-                    },
-                    modifier = Modifier.graphicsLayer { alpha = secondaryAlpha() },
-                )
+            for (onTop in TopAndBottom) {
+                val stands = !isSplit && chromeShown && (if (onTop) numberOnTop && !chrome.findOpen else !indicatorOnTop) && pageCount > 0
+                FloatingVisibility(
+                    stands && numbers,
+                    if (onTop) Modifier.align(Alignment.TopEnd).padding(top = topRow, end = margin).below(pillRoom) else Modifier.align(Alignment.BottomEnd).padding(margin),
+                    origin = if (onTop) Alignment.TopEnd else Alignment.BottomEnd,
+                    waits = stands && isBuilding,
+                ) {
+                    PageIndicator(
+                        pageIndex = pageIndex,
+                        pageCount = pageCount,
+                        zoom = zoom::value,
+                        infinite = infinite,
+                        onClick = {
+                            when {
+                                infinite -> controller.zoomToFit()
+                                compact -> chrome.sheet = ChromeSheet.Pages
+                                else -> showPages(!chrome.pagePanelOpen)
+                            }
+                        },
+                        modifier = Modifier.graphicsLayer { alpha = secondaryAlpha() },
+                    )
+                }
             }
 
             // The tool pill; it steps back entirely while reading.
             val readState = rememberFloatingState(chrome.readMode && chromeShown)
-            val toolbarShown = chromeShown && !(if (anchor == ToolbarAnchor.TOP) textEditing && imeVisible || givesWay else typing) && !chrome.readMode && derived { readState.isGone }
+            val hasToolbar = chromeShown && !chrome.readMode && derived { readState.isGone }
+            val toolbarShown = hasToolbar && !(if (anchor == ToolbarAnchor.TOP) textEditing && imeVisible || isBuilding else typing)
             val toolbarState = rememberFloatingState(toolbarShown)
             // For a keyboard it only fades: the two are nowhere near each other, and nothing else moves there.
             val fades = remember { BooleanArray(1) }
-            if (givesWay) fades[0] = true
-            LaunchedEffect(givesWay, toolbarState) {
-                if (!givesWay) snapshotFlow { toolbarState.isIdle && toolbarState.currentState }.first { it }.also { fades[0] = false }
+            if (isBuilding) fades[0] = true
+            LaunchedEffect(isBuilding, toolbarState) {
+                if (!isBuilding) snapshotFlow { toolbarState.isIdle && toolbarState.currentState }.first { it }.also { fades[0] = false }
             }
             FloatingVisibility(
                 toolbarShown,
@@ -1280,28 +1286,35 @@ internal fun EditorScaffold(
                     ToolbarAnchor.START -> Alignment.CenterStart
                     ToolbarAnchor.END -> Alignment.CenterEnd
                 },
+                waits = hasToolbar && isBuilding,
             ) {
-                // Reading begins with the hand, and a graph gives back the pen: the toolbar that goes still looks as it was used.
-                val tools = rememberLastNonNull(toolState.takeUnless { !toolbarShown || chrome.readMode || it.active == Tool.PAN }) ?: toolState
-                val toolbarActions = ToolbarActions(
-                    onToolTap = { tool -> pageTools.onToolTap(tool, toolState.active, controller::selectTool) },
-                    onInsert = chrome::toggleInsert,
-                    onCollapse = { collapse ->
-                        // A second finger on the toolbar that the first one holds folds nothing.
-                        if (collapse != chrome.toolbarCollapsed && !dockState.isDragging) {
-                            chrome.popover = null
-                            chrome.toolbarCollapsed = collapse
-                            haptics.toggle(!collapse)
-                        }
-                    },
-                    onUpdate = controller::updateTools,
-                    onOpenOptions = { index -> chrome.popover = ChromePopover.ToolOptions(toolState.active, index) },
-                    onInsertText = { sticky -> controller.insertText(if (sticky) stickyNotePayload() else TextPayload()) },
-                    onPageText = if (infinite) null else ({ controller.startPageText() }),
-                    onActiveToolBounds = { if (toolbarShown) chrome.activeToolBounds = it },
-                    onInsertBounds = { if (toolbarShown) chrome.insertBounds = it },
-                    onFullStrip = { chrome.fullStrip = it },
-                )
+                // Reading begins with the hand, and a graph gives back the pen: the toolbar that goes still looks as it was used,
+                // and out of sight it becomes what it will be when it is back.
+                val rests = rememberRests(isBuilding)
+                val tools = rememberLastNonNull(toolState.takeUnless { !(toolbarShown || rests) || chrome.readMode || it.active == Tool.PAN }) ?: toolState
+                val isShown by rememberUpdatedState(toolbarShown)
+                val current by rememberUpdatedState(toolState)
+                val toolbarActions = remember(controller, pageTools, chrome, dockState, haptics, infinite) {
+                    ToolbarActions(
+                        onToolTap = { tool -> pageTools.onToolTap(tool, current.active, controller::selectTool) },
+                        onInsert = chrome::toggleInsert,
+                        onCollapse = { collapse ->
+                            // A second finger on the toolbar that the first one holds folds nothing.
+                            if (collapse != chrome.toolbarCollapsed && !dockState.isDragging) {
+                                chrome.popover = null
+                                chrome.toolbarCollapsed = collapse
+                                haptics.toggle(!collapse)
+                            }
+                        },
+                        onUpdate = controller::updateTools,
+                        onOpenOptions = { index -> chrome.popover = ChromePopover.ToolOptions(current.active, index) },
+                        onInsertText = { sticky -> controller.insertText(if (sticky) stickyNotePayload() else TextPayload()) },
+                        onPageText = if (infinite) null else ({ controller.startPageText() }),
+                        onActiveToolBounds = { if (isShown) chrome.activeToolBounds = it },
+                        onInsertBounds = { if (isShown) chrome.insertBounds = it },
+                        onFullStrip = { chrome.fullStrip = it },
+                    )
+                }
                 ToolbarDock(
                     state = dockState,
                     onAnchorChange = { edge -> scope.launch { app.settings.update { it.copy(toolbarAnchor = edge) } } },
@@ -1313,7 +1326,7 @@ internal fun EditorScaffold(
                     collapsed = chrome.toolbarCollapsed,
                     length = { edge, maxWidth, maxHeight -> toolbarLength(edge.isVertical, maxWidth, maxHeight, tools, toolbarActions) },
                     inUse = toolbarShown,
-                    onBounds = { if (toolbarShown) chrome.dockBounds = it },
+                    onBounds = { if (isShown) chrome.dockBounds = it },
                     onTaken = { chrome.popover = null },
                 ) { docked ->
                     ToolPill(docked, tools, toolbarActions, onTools = { dockState.tools = it })
@@ -1364,7 +1377,7 @@ internal fun EditorScaffold(
                         rememberLastPlace { selection?.bounds?.translate(canvasOrigin()) },
                         Modifier.padding(beside.room).windowInsetsPadding(formulaKeyboard.covers.only(WindowInsetsSides.Bottom)),
                         topInset = { topRow - margin + topDock + pillRoom.value },
-                        bottomInset = if (givesWay) 0.dp else bottomDock,
+                        bottomInset = if (isBuilding) 0.dp else bottomDock,
                         // The knob that turns the selection stands above it; the crop frame has none.
                         gapAbove = if (cropping) 16.dp else 44.dp,
                     ) {
@@ -1416,7 +1429,7 @@ internal fun EditorScaffold(
                             rememberLastPlace { textEdit?.bounds?.translate(canvasOrigin()) },
                             Modifier.padding(beside.room).windowInsetsPadding(formulaKeyboard.covers.only(WindowInsetsSides.Bottom)),
                             topInset = { topRow - margin + topDock + pillRoom.value },
-                            bottomInset = if (givesWay) 0.dp else bottomDock,
+                            bottomInset = if (isBuilding) 0.dp else bottomDock,
                         ) { bar() }
                     }
                 }
@@ -1863,18 +1876,18 @@ private fun roomForTheBar(room: Dp): State<Dp> {
     return animateDpAsState(room, spec, label = "roomForTheBar")
 }
 
-/** Whether toolbar and page number are out of the way of the formula keyboard: from its first frame on, and until it has gone a part of its way. */
+/** While a graph [isBuilding]: the formula keyboard is there and nothing moves any more, so what gives way to it can change out of sight. */
 @Composable
-private fun rememberGivesWay(isBuilding: Boolean): Boolean {
-    var stays by remember { mutableStateOf(false) }
+private fun rememberRests(isBuilding: Boolean): Boolean {
+    var rests by remember { mutableStateOf(false) }
     LaunchedEffect(isBuilding) {
-        if (!isBuilding) delay(COMES_BACK_MS)
-        stays = isBuilding
+        if (isBuilding) delay(RESTS_MS)
+        rests = isBuilding
     }
-    return isBuilding || stays
+    return isBuilding && rests
 }
 
-private const val COMES_BACK_MS = 120L
+private const val RESTS_MS = 600L
 
 /** What the chrome leaves at the top, and a margin at the bottom, beside the [insets] of the window: they are read only while laying out. */
 private class ChromePadding(private val insets: PaddingValues, private val top: Dp) : PaddingValues {

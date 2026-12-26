@@ -38,11 +38,14 @@ import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
@@ -431,6 +434,11 @@ internal fun Modifier.outOfReach(): Modifier = this
         layout(leaving.width, leaving.height) { leaving.place(OutOfReach, 0) }
     }
 
+/** What has gone and is kept for coming back: nobody sees it, hears of it or touches it, and it covers nothing. */
+private fun Modifier.outOfSight(): Modifier = this
+    .clearAndSetSemantics {}
+    .layout { measurable, constraints -> measurable.measure(constraints).run { layout(width, height) {} } }
+
 /**
  * The layer of a floating surface that comes or goes. It is larger than the surface on every side,
  * so that a surface that is not opaque yet keeps its whole soft shadow; for everyone else it has the
@@ -464,10 +472,14 @@ internal val MutableTransitionState<Boolean>.isGone: Boolean get() = !currentSta
 
 /** So large is what floats over the page when it begins to come. */
 internal const val FLOATS_FROM = 0.94f
+private const val COMES_BACK_MS = 120L
 
 /**
  * Lets something that floats over the page come and go, its shadow with it: it fades and grows the
  * last bit from [origin], the corner or the edge it belongs to. While it goes it is in nobody's way.
+ *
+ * @param waits it gives way to the formula keyboard and will be back while that goes, where there is no time to compose
+ *   it: it stays composed out of sight, and comes when the keyboard has gone a part of its way
  */
 @Composable
 internal fun FloatingVisibility(
@@ -477,12 +489,19 @@ internal fun FloatingVisibility(
     from: Float = FLOATS_FROM,
     comes: FiniteAnimationSpec<Float> = MaterialTheme.motionScheme.defaultEffectsSpec(),
     state: MutableTransitionState<Boolean> = rememberFloatingState(visible),
+    waits: Boolean = false,
     content: @Composable () -> Unit,
 ) {
-    state.targetState = visible
+    var late by remember { mutableStateOf(waits) }
+    if (waits || late) LaunchedEffect(waits) {
+        if (!waits) delay(COMES_BACK_MS)
+        late = waits
+    }
+    val shown = visible && !late
+    state.targetState = shown
     // Told first: turned round half way it goes on from there, and only then it is known whether anything is seen.
     val transition = rememberTransition(state, label = "floating")
-    if (state.isGone) return
+    if (state.isGone && !waits && !late) return
     val goes = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
     val spatial = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
     val alpha = transition.animateFloat({ if (targetState) comes else goes }, label = "alpha") { if (it) 1f else 0f }
@@ -493,7 +512,8 @@ internal fun FloatingVisibility(
         val (x, y) = origin.align(IntSize.Zero, IntSize(100, 100), direction)
         TransformOrigin(x / 100f, y / 100f)
     }
-    Box(modifier.then(if (visible) Modifier else Modifier.outOfReach()).floatingLayer({ pivot }, { alpha.value }, { scale.value })) { content() }
+    val reach = if (shown) Modifier else if (state.isGone) Modifier.outOfSight() else Modifier.outOfReach()
+    Box(modifier.then(reach).floatingLayer({ pivot }, { alpha.value }, { scale.value })) { content() }
 }
 
 /** Haptic vocabulary of the chrome; silent when the user switched haptics off. */

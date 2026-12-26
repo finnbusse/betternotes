@@ -438,9 +438,9 @@ internal fun ToolbarDock(
                     }
                 }
             }
-        val docked = Docked(anchor, availableWidth, roomHeight(anchor), folds, folding) { length ->
-            if (turns || state.isDragging) length else placedNow(anchor)
-        }
+        val placedFor by rememberUpdatedState { length: Int -> if (turns || state.isDragging) length else placedNow(anchor) }
+        val height = roomHeight(anchor)
+        val docked = remember(anchor, availableWidth, height, folds, folding) { Docked(anchor, availableWidth, height, folds, folding) { placedFor(it) } }
         Layout({ Box(toolbar) { content(docked) } }) { measurables, constraints ->
             val hanging = measurables.first().measure(constraints.copy(minWidth = 0, minHeight = 0))
             layout(constraints.maxWidth, constraints.maxHeight) {

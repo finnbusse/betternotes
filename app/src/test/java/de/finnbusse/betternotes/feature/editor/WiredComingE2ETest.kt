@@ -9,7 +9,6 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.core.model.Tool
-import de.finnbusse.betternotes.feature.editor.canvas.CanvasEditorController
 import de.finnbusse.betternotes.feature.editor.graph.PHONE_LYING
 import de.finnbusse.betternotes.feature.editor.graph.WINDOW
 import de.finnbusse.betternotes.testing.Compositions
@@ -151,6 +150,24 @@ internal class WiredComingE2ETest : WiredEditorBase() {
         }
     }
 
+    /** The toolbar is there again while the keyboard goes and the page glides: it was not made in the middle of that. */
+    @Test
+    fun nothingLargeIsComposedWhileTheKeyboardGoes() {
+        val c = open()
+        for (name in listOf("Abbrechen", "Fertig")) {
+            openGraph(c, "x")
+            hold(hasContentDescription(name))
+            val film = List(100) { Compositions.during { Thread.sleep(2); frame() } }
+            // the graph becomes ink first, and then all of it is composed at once
+            val begin = film.indexOfFirst { it.all > HANDFUL }
+            val heavy = film.withIndex().filter { (i, ran) -> i > begin + 2 && ran.all > HANDFUL }
+            assertTrue("$name: ${film.map { it.all }}\n${heavy.joinToString("\n") { (i, ran) -> "frame $i\n$ran" }}", heavy.isEmpty())
+            end()
+            assertTrue("$name: it is there", toolbar().isNotEmpty())
+            compose.mainClock.advanceTimeBy(6_000)
+        }
+    }
+
     // ---------------------------------------------------------------- the toolbar
 
     /** What is drawn of the toolbar: its buttons and settings and where they are, also of one that fades. */
@@ -236,5 +253,8 @@ internal class WiredComingE2ETest : WiredEditorBase() {
         /** What fades is laid out so far beside its place, and drawn there. */
         const val ASIDE = 10_000f
         const val SHELL = "feature.editor.EditorScaffold"
+
+        /** So many small parts may be composed in one frame of a movement. */
+        const val HANDFUL = 20
     }
 }

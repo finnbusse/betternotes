@@ -22,6 +22,9 @@ class Compositions : CompositionTracer {
     /** How often [scope] ran, whatever line it begins at. */
     fun of(scope: String): Int = runs.filterKeys { it.substringBefore(" (") == scope }.values.sum()
 
+    /** How often anything of the app ran. */
+    val all: Int get() = runs.values.sum()
+
     override fun toString(): String = runs.entries.joinToString("\n") { "${it.value} x ${it.key}" }
 
     companion object {
