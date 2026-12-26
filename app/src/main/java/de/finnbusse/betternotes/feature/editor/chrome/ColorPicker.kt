@@ -192,7 +192,6 @@ private fun SaturationValuePanel(hsv: Hsv, onChange: (Hsv) -> Unit) {
         Modifier
             .fillMaxWidth()
             .height(168.dp)
-            .clip(RoundedCornerShape(20.dp))
             .semantics { contentDescription = description }
             .pointerInput(Unit) {
                 fun report(position: Offset) {
@@ -212,8 +211,10 @@ private fun SaturationValuePanel(hsv: Hsv, onChange: (Hsv) -> Unit) {
             },
     ) {
         val pure = Color(hsvToArgb(Hsv(hsv.hue, 1f, 1f)))
-        drawRect(Brush.horizontalGradient(listOf(Color.White, pure)))
-        drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color.Black)))
+        val corner = CornerRadius(20.dp.toPx())
+        drawRoundRect(Brush.horizontalGradient(listOf(Color.White, pure)), cornerRadius = corner)
+        drawRoundRect(Brush.verticalGradient(listOf(Color.Transparent, Color.Black)), cornerRadius = corner)
+        // At the edge it lies over it, whole, as the one of the hue does.
         val centre = Offset(hsv.saturation * size.width, (1f - hsv.value) * size.height)
         drawThumb(centre, Color(hsvToArgb(hsv)), 11.dp.toPx())
     }

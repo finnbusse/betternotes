@@ -181,7 +181,8 @@ internal fun SelectionBar(
                     SelectionBarMode.COLOR -> {
                         BnIconButton(R.drawable.ms_arrow_back, stringResource(R.string.action_back), { mode = SelectionBarMode.MAIN })
                         // on a phone the colours scroll beside the toggle
-                        Row(Modifier.weight(1f, fill = false).horizontalScroll(rememberScrollState())) {
+                        val scroll = rememberScrollState()
+                        Row(Modifier.weight(1f, fill = false).fadingEdges(scroll).horizontalScroll(scroll)) {
                             palette.forEach { color ->
                                 ColorSwatch(
                                     color = color,
