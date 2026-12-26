@@ -38,7 +38,9 @@ import de.finnbusse.betternotes.feature.editor.chrome.ChromeDefaults
 import de.finnbusse.betternotes.feature.editor.chrome.MeasurePillState
 import de.finnbusse.betternotes.feature.editor.graph.GraphBuilder
 import de.finnbusse.betternotes.feature.editor.graph.GraphDesk
+import de.finnbusse.betternotes.feature.editor.graph.GraphSession
 import de.finnbusse.betternotes.feature.editor.graph.KnobGuest
+import de.finnbusse.betternotes.feature.editor.graph.Turn
 import de.finnbusse.betternotes.feature.editor.render.BoxItem
 import de.finnbusse.betternotes.feature.editor.render.BoxPainter
 import de.finnbusse.betternotes.feature.editor.render.ImageCache
@@ -123,7 +125,12 @@ class CanvasEditorController internal constructor(
     internal val images = ImageCache(context, app.files, imageBudget())
     /** Shared with other controllers of the same document (see [SharedPages]). */
     internal val history: History = SharedPages.attach(this)
+    private var latestStep = history.latest
     private val historyListener: () -> Unit = {
+        if (history.latest != latestStep) {
+            latestStep = history.latest
+            graphs.session?.inkWritten()
+        }
         pagesStale = true // a page that was kept open for undo may go
         updateHistoryFlags()
     }
@@ -137,7 +144,12 @@ class CanvasEditorController internal constructor(
     internal val setSquare = SetSquares(SetSquareOnController(this), guests, pill)
     internal val print = PrintRows(this)
     internal val assists = StrokeAssists(setSquare.assist, print.assist)
-    internal val graphs = GraphBuilder(scope, guests, pill, { emit(EditorEvent.GraphDiscarded) }, { message(R.string.graph_not_inserted) })
+    internal val graphs = GraphBuilder(
+        scope, guests, pill,
+        onDiscarded = { isChange -> emit(EditorEvent.GraphDiscarded(isChange)) },
+        onRefused = { isChange -> message(if (isChange) R.string.graph_not_changed else R.string.graph_not_inserted) },
+        onSteps = { SharedPages.stepsChanged(docId) },
+    )
     internal val graphDesk = GraphDesk(this, graphs)
     internal val makeRoom = MakeRoom(
         this, guests, pill,
@@ -147,7 +159,7 @@ class CanvasEditorController internal constructor(
             override fun feel(tick: Tick) = this@CanvasEditorController.feel(tick)
         },
     )
-    internal val knobs = KnobGuest(this)
+    internal val knobs = KnobGuest(this).also { it.onType = { value -> graphDesk.finished.open(value) } }
     internal val input = CanvasInput(this)
     internal val requests = PageRequests(this)
     internal val renderer = CanvasRenderer(this)
@@ -298,6 +310,8 @@ class CanvasEditorController internal constructor(
             ps.engine?.let { app.pageStore.markChanged(it) }
         }
         if (ps.index == viewport.centerPage()) updatePageTextFlag()
+        // a stroke that has just been written changes no other
+        if (layer == null) graphs.look()
         if (steps > 0 || isDirty(d)) SharedPages.publish(SharedPages.Change(ps.id, if (isDirty(d)) d.copyOf() else EVERYWHERE.copyOf(), this, layer))
         updateHistoryFlags()
         // Whoever has finished the stroke knows where it was shown: in the overlay, or beside it ([InkStage]).
@@ -320,6 +334,7 @@ class CanvasEditorController internal constructor(
         refreshBoxes(ps)
         if (selectionState.slot === ps) selectionState.verify(ps)
         if (textEditor.editingSlot === ps && ps.boxes.none { it.id == textEditor.editingId }) textEditor.cancel()
+        if (change.dirty != null) graphs.look()
         invalidate()
     }
 
@@ -338,10 +353,19 @@ class CanvasEditorController internal constructor(
         applied(ps, change.dirty, 1)
     }
 
+    /** What the pages can take back, or do again. */
+    private fun hasPageStep(undo: Boolean) =
+        if (undo) history.canUndo || pageText.canUndoInSession || makeRoom.isWriting else history.canRedo || pageText.canRedoInSession
+
+    /** The steps of an open graph and the ink that was written meanwhile are one row. */
     internal fun updateHistoryFlags() {
-        mutableCanUndo.value = history.canUndo || pageText.canUndoInSession || makeRoom.isWriting
-        mutableCanRedo.value = history.canRedo || pageText.canRedoInSession
+        val graph = openGraph()
+        mutableCanUndo.value = hasPageStep(undo = true).let { graph?.canUndo(it) ?: it }
+        mutableCanRedo.value = hasPageStep(undo = false).let { graph?.canRedo(it) ?: it }
     }
+
+    /** The graph whose steps undo and redo go here: that of this canvas, or of the other half when it shows the same notebook. */
+    private fun openGraph(): GraphSession? = SharedPages.inWindow(this).firstOrNull { it.docId == docId && it.graphs.session != null }?.graphs?.session
 
     internal fun refreshBoxes(ps: PageSlot, force: Boolean = false) {
         val ep = ps.engine ?: return
@@ -1232,6 +1256,17 @@ class CanvasEditorController internal constructor(
         if (undo && input.takeBack()) return
         if (input.isBusy) input.cancelActive()
         if (undo && requests.takeBack()) return
+        if (looked == null) when (openGraph()?.let { if (undo) it.undo(hasPageStep(true)) else it.redo(hasPageStep(false)) }) {
+            null, Turn.PAGE -> Unit
+            Turn.GRAPH, Turn.NOTHING -> return updateHistoryFlags()
+        }
+        stepPages(undo, looked)
+        // its own ink may have been what was taken back
+        SharedPages.lookAtGraphs(docId)
+    }
+
+    /** The last step of the pages, or of what is typed on them. */
+    private fun stepPages(undo: Boolean, looked: RoomStep?) {
         // while page text is edited, undo/redo step through its typing
         if (pageText.stepInSession(undo)) return
         textEditor.finish()
@@ -1249,6 +1284,7 @@ class CanvasEditorController internal constructor(
                     else -> history.remove(entry)
                 }
                 updateHistoryFlags()
+                SharedPages.lookAtGraphs(docId)
             }
             return
         }
@@ -1271,7 +1307,7 @@ class CanvasEditorController internal constructor(
             // no window holds the page, so its engine undo stack is gone: forget it and take the next step
             history.dropPage(entry.pageId)
             updateHistoryFlags()
-            if (if (undo) history.canUndo else history.canRedo) step(undo)
+            if (if (undo) history.canUndo else history.canRedo) stepPages(undo, null)
             return
         }
         selectionState.clear()
@@ -1504,6 +1540,7 @@ class CanvasEditorController internal constructor(
     override fun selectAllOnCurrentPage() {
         requests.at(null) { ps, ep, _, _ ->
             selectionState.clear()
+            SharedPages.graphOn(docId, ps.id)?.makeWay()
             val n = engineCall { NativeEngine.selectAll(ep.handle, NativeEngine.KIND_ALL, dirty) } ?: 0
             if (n > 0) selectionState.refresh(ps, changed = false)
         }

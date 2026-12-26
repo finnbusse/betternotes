@@ -1,6 +1,7 @@
 package de.finnbusse.betternotes.feature.editor.canvas
 
 import de.finnbusse.betternotes.core.engine.EnginePage
+import de.finnbusse.betternotes.feature.editor.graph.GraphBuilder
 
 /**
  * Coordination between controllers that show the same document at the same time (in both halves of
@@ -90,6 +91,24 @@ internal object SharedPages {
             if (c !== but && c.docId == docId) c.knobs.drop()
         }
     }
+
+    /** The graph that is open in the window of [c], in whichever half of it: there is one at a time, as there is one keyboard. */
+    fun graphIn(c: CanvasEditorController): GraphBuilder? = inWindow(c).firstOrNull { it.graphs.session != null }?.graphs
+
+    /** The canvases in the window of [c], itself first. */
+    fun inWindow(c: CanvasEditorController): List<CanvasEditorController> {
+        val root = c.host?.rootView
+        return listOf(c) + controllers.filter { it !== c && root != null && it.host?.rootView === root }
+    }
+
+    /** Whoever has the ink of a graph on the page [pageId] open, in whichever window. */
+    fun graphOn(docId: String, pageId: String): GraphBuilder? = controllers.firstOrNull { it.docId == docId && it.graphs.hasInkOn(pageId) }?.graphs
+
+    /** Pages of [docId] have changed: see [GraphBuilder.look]. */
+    fun lookAtGraphs(docId: String) = controllers.toList().forEach { if (it.docId == docId) it.graphs.look() }
+
+    /** A graph in [docId] has gone a step, or is not open any more. */
+    fun stepsChanged(docId: String) = controllers.toList().forEach { if (it.docId == docId) it.updateHistoryFlags() }
 
     fun publish(change: Change) {
         for (c in controllers.toList()) {

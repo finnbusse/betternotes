@@ -379,16 +379,34 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
     }
 
     private fun beginErase(ps: PageSlot, page: Long, px: Float, py: Float) {
+        xy[0] = px; xy[1] = py
+        meetGraph(ps, 1)
+        if (!startErase(page)) { op = Op.TAP; return }
+        op = Op.ERASE
+        eraseMove(ps, 1)
+        c.setDrawing(true)
+    }
+
+    private fun startErase(page: Long): Boolean {
         val t = c.tools
         val mask = if (t.eraserHighlighterOnly) NativeEngine.KIND_HIGHLIGHT else NativeEngine.KIND_STROKE or NativeEngine.KIND_HIGHLIGHT
         val mode = if (t.eraserMode == EraserMode.PIXEL) NativeEngine.ERASE_PIXEL else NativeEngine.ERASE_STROKE
         erase = c.engineCall { NativeEngine.eraseBegin(page, mode, t.eraserRadius, mask) } ?: 0L
-        if (erase == 0L) { op = Op.TAP; return }
-        op = Op.ERASE
         eraseDirty.fill(Float.NaN)
-        xy[0] = px; xy[1] = py
-        eraseMove(ps, 1)
-        c.setDrawing(true)
+        return erase != 0L
+    }
+
+    /**
+     * The next [n] points of the eraser reach a graph that is open again: it closes first, and what is
+     * erased is the ink it has become. True when it did.
+     */
+    private fun meetGraph(ps: PageSlot, n: Int): Boolean {
+        val graph = SharedPages.graphOn(c.docId, ps.id) ?: return false
+        if (c.tools.eraserHighlighterOnly || graph.guest?.touches(xy, n, c.tools.eraserRadius) != true) return false
+        // what was erased before is a step of its own, or the graph would be a part of it
+        if (erase != 0L) endErase(ps)
+        graph.makeWay()
+        return true
     }
 
     private fun endErase(ps: PageSlot?) {
@@ -816,6 +834,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
     }
 
     private fun eraseMove(ps: PageSlot, n: Int) {
+        if (meetGraph(ps, n)) ps.engine?.let { startErase(it.handle) }
         val ok = c.engineCall { NativeEngine.eraseMove(erase, xy, n, d) } ?: false
         if (ok && c.isDirty(d)) {
             c.tiles.invalidate(ps.slot, d[0] - 1f, d[1] - 1f, d[2] + 1f, d[3] + 1f)
@@ -914,6 +933,13 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
     /** Selects with the lasso polygon [poly] (page pt, [count] points) ending at screen ([x], [y]). */
     private fun select(ps: PageSlot, poly: FloatArray, count: Int, x: Float, y: Float, tap: Boolean) {
         val ep = ps.engine ?: return
+        // the ink of a graph that is open again is selected as what it has become
+        SharedPages.graphOn(c.docId, ps.id)?.let { graph ->
+            val isRectangle = !tap && c.tools.lassoMode == LassoMode.RECTANGLE
+            val last = count - 1
+            val area = if (isRectangle) floatArrayOf(poly[0], poly[1], poly[2 * last], poly[1], poly[2 * last], poly[2 * last + 1], poly[0], poly[2 * last + 1]) else poly
+            if (graph.guest?.touches(area, if (isRectangle) 4 else count, 6f * c.density / c.viewport.scale, isArea = true) == true) graph.makeWay()
+        }
         val small = count < 3 || boundsDiagonal(poly, count) * c.viewport.scale < classifier.touchSlop * 2
         val n = if (tap || small) {
             c.engineCall { NativeEngine.selectAt(ep.handle, c.toPageX(ps, x), c.toPageY(ps, y), 6f * c.density / c.viewport.scale, NativeEngine.KIND_ALL, d) } ?: 0
@@ -1114,7 +1140,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
             c.selectionState.clear()
             return
         }
-        if (ps == null) return
+        if (ps == null) return c.graphDesk.finished.tapped(null, x, y)
         if (c.tools.active == Tool.TEXT) {
             textTap(ps, x, y)
             return
@@ -1124,7 +1150,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         val py = c.toPageY(ps, y)
         c.requests.on(ps) { ep ->
             val id = c.engineCall { NativeEngine.elementHit(ep.handle, px, py, 2f / vp.scale, NativeEngine.KIND_IMAGE or NativeEngine.KIND_TEXT) } ?: 0L
-            if (id != 0L) c.selectById(ps, id)
+            if (id != 0L) c.selectById(ps, id) else c.graphDesk.finished.tapped(ps, x, y)
         }
     }
 

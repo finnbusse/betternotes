@@ -266,16 +266,18 @@ internal class SelectionMoreActions(
     val onConvertToText: () -> Unit,
     val onSaveSticker: () -> Unit,
     val onShareImage: () -> Unit,
-    /** Axes are selected: further functions for them. */
-    val onAddFunction: (() -> Unit)? = null,
+    /** Axes are selected: further functions for them, or ([changesGraph]) all of the graph is still known and can be changed. */
+    val onGraph: (() -> Unit)? = null,
+    val changesGraph: Boolean = false,
 )
 
 @Composable
 internal fun SelectionMoreMenu(info: SelectionInfo, actions: SelectionMoreActions) {
     val hasInk = info.kinds and NativeEngine.KIND_STROKE != 0
     PopoverMenu(width = 264.dp) {
-        if (actions.onAddFunction != null) {
-            BnListGroup { MenuRow(stringResource(R.string.graph_add_function), icon = R.drawable.ic_axes_curve, onClick = actions.onAddFunction) }
+        if (actions.onGraph != null) {
+            val text = if (actions.changesGraph) R.string.graph_change else R.string.graph_add_function
+            BnListGroup { MenuRow(stringResource(text), icon = R.drawable.ic_axes_curve, onClick = actions.onGraph) }
         }
         if (hasInk) {
             BnListGroup {

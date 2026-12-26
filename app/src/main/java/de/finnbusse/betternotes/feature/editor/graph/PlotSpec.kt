@@ -229,6 +229,26 @@ internal data class PlotSheet(
     fun crossedBy(line: GraphLine): List<PlotCurve> =
         if (line is GraphLine.Function) curves.filter { it.kind == CurveKind.FUNCTION && it.line !== line } else emptyList()
 
+    /**
+     * What of it cannot be drawn at the values of now and comes back with others, for [inkText]: a cross
+     * whose place is gone, a tangent where the curve has none, a gap where it has no values. All else the
+     * ink says itself.
+     *
+     * @param hasValues whether a term has any between two x
+     */
+    fun kept(hasValues: (String, Double, Double) -> Boolean): String {
+        val functions = curves.filter { it.kind == CurveKind.FUNCTION }
+        fun numberOf(line: GraphLine?) = functions.indexOfFirst { it.line === line }
+        val words = ArrayList<KeptWord>()
+        for (m in marks) {
+            if (!m.cross.isThere) words += m.cross.word(::numberOf) ?: continue
+        }
+        for (c in curves) {
+            if (c.kind == CurveKind.TANGENT && !c.exists && c.place != null) words += KeptWord.Tangent(c.place, numberOf(c.line.function))
+            if (c.kind == CurveKind.FUNCTION) for (gap in c.gaps) if (!hasValues(c.term, gap.from, gap.to)) words += KeptWord.Gap(gap.from, gap.to, numberOf(c.line))
+        }
+        return KeptWords.write(words.filter { it.function >= 0 })
+    }
 
     private fun StringBuilder.frame() {
         line("origin", originX, originY)
@@ -284,8 +304,8 @@ internal data class PlotSheet(
         private const val THICKEST_PT = 1f
 
         /** The line of a tangent, and that of a cross. */
-        private const val TANGENT_PT = 0.9f
-        private const val MARK_PT = 1.1f
+        const val TANGENT_PT = 0.9f
+        const val MARK_PT = 1.1f
 
         /**
          * Ink is opaque. That leaves the byte that would say so free to tell the strokes of the names

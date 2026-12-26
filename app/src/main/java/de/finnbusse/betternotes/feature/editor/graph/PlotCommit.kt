@@ -7,15 +7,10 @@ import android.graphics.RectF
 import android.os.Build
 import android.os.SystemClock
 import android.util.Log
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.geometry.Offset
 import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.core.model.PaperTemplate
 import de.finnbusse.betternotes.feature.editor.canvas.CanvasEditorController
-import de.finnbusse.betternotes.feature.editor.canvas.PageGuests
 import de.finnbusse.betternotes.feature.editor.canvas.PageSlot
 import de.finnbusse.betternotes.feature.editor.canvas.PageView
 import de.finnbusse.betternotes.feature.editor.canvas.PrintedGrid
@@ -23,159 +18,13 @@ import de.finnbusse.betternotes.feature.editor.canvas.Tick
 import de.finnbusse.betternotes.feature.editor.canvas.inkInView
 import de.finnbusse.betternotes.feature.editor.canvas.printedLines
 import de.finnbusse.betternotes.feature.editor.canvas.takeTo
-import de.finnbusse.betternotes.feature.editor.chrome.MeasurePillState
 import de.finnbusse.betternotes.feature.editor.render.InkGround
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.roundToInt
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-
-/**
- * The graph that is being built on one canvas, from "Koordinatensystem" to "Einfügen" or
- * "Abbrechen". One per canvas; main thread.
- *
- * The editor makes a [GraphSession] and gives it to [start]; while [session] is not null the card
- * is there and shows it. [insert] makes ink of it, [cancel] throws it away. Nothing of it reaches
- * the page before [insert]: when the app is closed in between, the page is as it was.
- *
- * @param scope lives as long as the canvas, on the main thread without a delay (`Main.immediate`)
- * @param guests the things that lie on this canvas
- * @param pill the one that says measures on it
- * @param onDiscarded something was typed that is worth keeping: "Graph verworfen" is to be said,
- *   with a "Rückgängig" that calls [bringBack]
- * @param onRefused the page did not take the graph; that is to be said, the card stays
- */
-internal class GraphBuilder(
-    private val scope: CoroutineScope,
-    private val guests: PageGuests,
-    private val pill: MeasurePillState,
-    private val onDiscarded: () -> Unit,
-    private val onRefused: () -> Unit,
-    private val makeGuest: (GraphSession, PlotCanvas, PrintedGrid, PlotArea?, Boolean) -> PlotGuest =
-        { session, canvas, grid, drawn, exact -> PlotGuest(session, canvas, pill, grid, drawn, exact) },
-) {
-    /** A graph with all that is needed to show it again. */
-    private class Build(val session: GraphSession, val canvas: PlotCanvas, val grid: PrintedGrid, val drawn: PlotArea?, val exact: Boolean)
-
-    private var build: Build? = null
-    private var discarded: Build? = null
-    private var watching: Job? = null
-
-    /** What the card shows; null when there is none. */
-    var session: GraphSession? by mutableStateOf(null)
-        private set
-
-    /** The graph on the page; null when there is none. */
-    var guest: PlotGuest? by mutableStateOf(null)
-        private set
-
-    /** The page of the graph; null when there is none. */
-    val pageId: String? get() = build?.canvas?.pageId
-
-    /** There is something [bringBack] can bring back. */
-    val canBringBack: Boolean get() = discarded != null
-
-    /**
-     * Shows [session] on the page of [canvas]. A graph that is there already goes as with [cancel].
-     *
-     * @param grid the printed lines of the page
-     * @param drawn the axes the functions are added to, when they are ink already
-     * @param exact the pen is set to keep its colours (`!ToolState.adaptInk`)
-     */
-    fun start(session: GraphSession, canvas: PlotCanvas, grid: PrintedGrid, drawn: DrawnAxes? = null, exact: Boolean = false) {
-        cancel()
-        show(Build(session, canvas, grid, drawn?.area, exact))
-    }
-
-    private fun show(b: Build) {
-        val g = makeGuest(b.session, b.canvas, b.grid, b.drawn, b.exact)
-        g.onGone = { guests.remove(g) }
-        // the page is gone, and with it the place where the graph could come back to
-        g.onPageLost = {
-            if (guest === g) close()
-            if (discarded?.canvas?.pageId == b.canvas.pageId) discarded = null
-            guests.remove(g)
-        }
-        build = b
-        guest = g
-        session = b.session
-        guests.add(g)
-        g.sync()
-        // the card types into the session; what the hand does on the page has been shown by then
-        watching = scope.launch { snapshotFlow { PlotSheet.of(b.session, b.drawn, b.exact) }.collect { g.sync() } }
-    }
-
-    /**
-     * "Einfügen": the graph becomes ink in one undo step and lies exactly where its preview was. When
-     * somebody has leafed on in the meantime the page comes back to it. Nothing is selected
-     * afterwards. False when it cannot be inserted now, and then nothing has changed. Whoever calls it gives the hand its Confirm.
-     */
-    fun insert(): Boolean {
-        val b = build ?: return false
-        val g = guest ?: return false
-        if (!b.session.canInsert) return false
-        val spec = PlotSheet.of(b.session, b.drawn, b.exact)?.inkText() ?: return false
-        g.sync()
-        val ink = b.canvas.insert(spec)
-        if (ink == null) {
-            onRefused()
-            return false
-        }
-        close()
-        discarded = null
-        g.land(ink)
-        b.canvas.goTo(ink)
-        return true
-    }
-
-    /** The page [pageId] is needed: a graph is being built on it. It stays open however far somebody leafs on. */
-    fun holds(pageId: String): Boolean = this.pageId == pageId
-
-    /**
-     * "Abbrechen", Back, another page, reading: the graph goes. If more than some signs were typed
-     * [onDiscarded] is called and it can be brought back.
-     */
-    fun cancel() {
-        val b = build ?: return
-        val g = guest
-        close()
-        g?.leave()
-        discarded = b.takeIf { it.session.isWorthKeeping }
-        if (discarded != null) onDiscarded()
-    }
-
-    /** "Rückgängig" after [cancel]: card and graph are back as they were. False when there is nothing to come back. */
-    fun bringBack(): Boolean {
-        val b = discarded ?: return false
-        discarded = null
-        if (build != null) return false
-        show(b)
-        return true
-    }
-
-    /** The snackbar is gone: what was thrown away stays so. */
-    fun forget() {
-        discarded = null
-    }
-
-    /** The canvas closes. */
-    fun dispose() {
-        guest?.let(guests::remove)
-        close()
-        discarded = null
-    }
-
-    private fun close() {
-        watching?.cancel()
-        watching = null
-        build = null
-        guest = null
-        session = null
-    }
-}
 
 /**
  * Axes that are ink already and were found in the selection, for "Funktion ergänzen".

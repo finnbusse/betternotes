@@ -480,6 +480,7 @@ internal fun EditorScaffold(
     val showLabel = stringResource(R.string.library_show)
     val undoLabel = stringResource(R.string.action_undo)
     val graphDiscarded = stringResource(R.string.graph_discarded)
+    val changeDiscarded = stringResource(R.string.graph_change_discarded)
 
     fun message(text: String, show: (() -> Unit)? = null) {
         scope.launch {
@@ -584,7 +585,9 @@ internal fun EditorScaffold(
             when (event) {
                 is EditorEvent.OpenUri -> if (!openLink(context, event.uri)) message(linkFailed)
                 is EditorEvent.Message -> message(event.text, event.show)
-                EditorEvent.GraphDiscarded -> launch { offerDiscardedGraph(pane.controller, chrome, snackbar, graphDiscarded, undoLabel) }
+                is EditorEvent.GraphDiscarded -> launch {
+                    offerDiscardedGraph(pane.controller, chrome, snackbar, if (event.isChange) changeDiscarded else graphDiscarded, undoLabel)
+                }
                 is EditorEvent.ContextMenu -> {
                     val room = pane.controller.roomBelow(event)
                     // The long press may have made this pane the active one just now: the menu
@@ -1543,10 +1546,12 @@ internal fun EditorScaffold(
                         is ChromePopover.SelectionMore -> {
                             val info = rememberLastNonNull(selection)
                             if (info != null) {
+                                val graph = pageTools.rememberGraphRow(shown, isOpen = shown == open, graphLayout)
                                 SelectionMoreMenu(
                                     info = info,
                                     actions = SelectionMoreActions(
-                                        onAddFunction = pageTools.rememberAddFunction(shown, isOpen = shown == open, graphLayout),
+                                        onGraph = graph?.onClick,
+                                        changesGraph = graph?.isKnown == true,
                                         onToFront = { controller.reorderSelection(toFront = true) },
                                         onToBack = { controller.reorderSelection(toFront = false) },
                                         onConvertToText = {

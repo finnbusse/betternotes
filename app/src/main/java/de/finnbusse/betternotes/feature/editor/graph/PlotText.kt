@@ -73,11 +73,19 @@ internal data class SliderInk(
  * ([moving]) and the sliders ([sliders]). Together they are what [whole] is as ink, but for the knob
  * that is held and its name.
  */
-internal class PlotText private constructor(private val lines: List<Line>, val letter: Char, val value: Exact, val slider: SliderInk, val area: PlotArea) {
+internal class PlotText private constructor(
+    private val lines: List<Line>, val letter: Char, val value: Exact, val slider: SliderInk, val area: PlotArea,
+    private val places: PullPlaces?,
+) {
     private enum class Kind { HEAD, AXES, LET, STILL, MOVING, SLIDER, SLIDER_PART, KEPT, REST }
 
-    /** One line; [of] is the slider it belongs to, and [avoided] keeps writing away from the curve it draws. */
-    private class Line(val text: String, val kind: Kind, val of: Char? = null, val avoided: String? = null)
+    /** What follows the values: the crosses and tangents with a line, what is missing in a graph, what has no line yet, and the words for what is not there. */
+    private enum class Part { MARK, TANGENT, GAPS, MORE, WORDS }
+
+    /** One line; [of] is the slider it belongs to. The [part] with [number] says what it is at the moment, and [text] what it was. */
+    private class Line(val text: String, val kind: Kind, val of: Char? = null, val part: Part? = null, val number: Int = 0)
+
+    private val values: Map<Char, Exact> = lines.filter { it.kind == Kind.LET }.mapNotNull { l -> Exact.read(l.text.substringAfterLast(' '))?.let { l.of!! to it } }.toMap()
 
     /** The other sliders of the graph. */
     val others: List<SliderInk> = lines.filter { it.kind == Kind.SLIDER && it.of != letter }.mapNotNull { SliderInk.read(it.text) }
@@ -99,7 +107,7 @@ internal class PlotText private constructor(private val lines: List<Line>, val l
         ?.let { LetterRole.of(Formula.of(it), letter).isWhole } ?: false
 
     /** All of it with the slider at [rest], as it becomes ink. */
-    fun whole(rest: KnobRest): String = text { line -> line.text.takeIf { line.of != letter } ?: changed(line, rest) }
+    fun whole(rest: KnobRest): String = text { changed(it, rest) }
 
     /**
      * Axes, writing and the curves the letter does not move. Numbers give way to the curves as they are
@@ -109,16 +117,16 @@ internal class PlotText private constructor(private val lines: List<Line>, val l
         when (line.kind) {
             Kind.HEAD, Kind.AXES, Kind.STILL, Kind.REST -> line.text
             Kind.LET -> changed(line, rest)
-            Kind.MOVING -> line.avoided
+            Kind.MOVING -> changed(line, rest)?.let(::avoided)
             Kind.SLIDER, Kind.SLIDER_PART, Kind.KEPT -> null
         }
     }
 
     /** The curves the letter moves, with their crosses and names, at [rest]; null when it moves none. */
-    fun moving(rest: KnobRest): String? = if (lines.none { it.kind == Kind.MOVING }) null else text { line ->
+    fun moving(rest: KnobRest): String? = if (lines.none { it.kind == Kind.MOVING && it.text.isNotEmpty() }) null else text { line ->
         when (line.kind) {
-            Kind.HEAD, Kind.MOVING, Kind.REST -> line.text
-            Kind.LET -> changed(line, rest)
+            Kind.HEAD, Kind.REST -> line.text
+            Kind.LET, Kind.MOVING -> changed(line, rest)
             else -> null
         }
     }
@@ -127,7 +135,7 @@ internal class PlotText private constructor(private val lines: List<Line>, val l
     fun sliders(rest: KnobRest): String = text { line ->
         when (line.kind) {
             Kind.HEAD, Kind.LET, Kind.SLIDER_PART -> changed(line, rest)
-            Kind.SLIDER -> alone(changed(line, rest))
+            Kind.SLIDER -> alone(changed(line, rest)!!)
             else -> null
         }
     } + "without $letter ring\nwithout $letter name\n"
@@ -136,7 +144,7 @@ internal class PlotText private constructor(private val lines: List<Line>, val l
     fun named(rest: KnobRest): String = text { line ->
         when {
             line.kind == Kind.HEAD || line.kind == Kind.LET -> changed(line, rest)
-            line.kind == Kind.SLIDER && line.of == letter -> alone(changed(line, rest))
+            line.kind == Kind.SLIDER && line.of == letter -> alone(changed(line, rest)!!)
             else -> null
         }
     }
@@ -151,13 +159,25 @@ internal class PlotText private constructor(private val lines: List<Line>, val l
         for (l in lines) line(l)?.let { append(it).append('\n') }
     }
 
-    /** What a line of the slider or the value of the letter is at [rest]; every other line stays as it is. */
-    private fun changed(line: Line, rest: KnobRest): String = when {
+    /** What a line is at [rest], one for a [Part] also several or none; every other than these, the slider and the value of the letter stays as it is. */
+    private fun changed(line: Line, rest: KnobRest): String? = when {
+        line.part != null -> partOf(line, places!!.at(values + (letter to rest.value)))
         line.of != letter -> line.text
         line.kind == Kind.LET -> "let $letter ${rest.value.term}"
         line.kind == Kind.SLIDER -> slider.at(rest).words()
         else -> SliderInk.partMoved(line.text, rest.zero)
     }
+
+    private fun partOf(line: Line, now: PullPlaces.Now): String? = when (line.part!!) {
+        Part.MARK -> now.marks[line.number]?.let { place ->
+            val (word, argb, width, what) = line.text.split(' ', limit = 4)
+            "$word $argb $width $place; ${what.substringAfter("; ")}"
+        }
+        Part.TANGENT -> line.text.takeIf { now.tangents[line.number] }
+        Part.GAPS -> now.gaps[line.number].joinToString("\n")
+        Part.MORE -> now.more.joinToString("\n")
+        Part.WORDS -> if (now.words.isEmpty()) null else "keep ${now.words}"
+    }?.takeIf { it.isNotEmpty() }
 
     companion object {
         /** What the engine wants to know before it draws any part of a graph. */
@@ -167,18 +187,28 @@ internal class PlotText private constructor(private val lines: List<Line>, val l
 
         /**
          * Takes [text] apart for the slider of [letter]; null when there is none in it. [letters] says which
-         * letters of a term stand for numbers (`NativeEngine.plotLetters`).
+         * letters of a term stand for numbers (`NativeEngine.plotLetters`). With [places] its crosses go with
+         * the curves; without, they keep their x.
          */
-        fun read(text: String, letter: Char, letters: (term: String) -> String): PlotText? {
+        fun read(text: String, letter: Char, letters: (term: String) -> String, places: PullPlaces? = null): PlotText? {
             val lines = ArrayList<Line>()
             var slider: SliderInk? = null
             var value: Exact? = null
             var area: PlotArea? = null
             var behind = Kind.REST
             var of: Char? = null
+            var graphs = 0
+            var tangents = 0
+            var marks = 0
+            var isInGraph = false
+            var isInCurves = false
             for (l in text.lineSequence()) {
                 if (l.isBlank()) continue
                 val word = l.substringBefore(' ')
+                if (places != null && isInGraph && word != "gap") lines += Line("", Kind.MOVING, part = Part.GAPS, number = graphs++)
+                if (word != "gap") isInGraph = word == "graph"
+                if (places != null && isInCurves && word != "gap" && word !in CURVES && word !in MARKS) lines += Line("", Kind.MOVING, part = Part.MORE)
+                if (word != "gap") isInCurves = word in CURVES || word in MARKS
                 if (word == "gap") {
                     // a gap belongs to the line before it; where a curve only keeps writing away it has none
                     lines += Line(l, if (behind == Kind.SLIDER) Kind.SLIDER_PART else behind, of)
@@ -194,10 +224,13 @@ internal class PlotText private constructor(private val lines: List<Line>, val l
                         if (w.size > 2 && w[2] in SLIDER_PARTS) Line(l, Kind.SLIDER_PART, w[1][0]) else Line(l, Kind.REST)
                     }
                     in CURVES, in MARKS, "name" -> {
-                        val moves = letter in letters(termOf(l) ?: "")
-                        Line(l, if (moves) Kind.MOVING else Kind.STILL, avoided = if (moves) avoided(l) else null)
+                        val part = if (places == null) null else if (word in MARKS) Part.MARK else if (word == "tangent") Part.TANGENT else null
+                        val number = if (part == Part.MARK) marks++ else if (part == Part.TANGENT) tangents++ else 0
+                        val moves = letter in letters(termOf(l) ?: "") || part == Part.MARK && places!!.moves(number)
+                        Line(l, if (moves) Kind.MOVING else Kind.STILL, part = part.takeIf { moves }, number = number)
                     }
-                    "keep" -> Line(l, Kind.KEPT)
+                    // it is written anew, behind everything else
+                    "keep" -> if (places == null) Line(l, Kind.KEPT) else continue
                     else -> Line(l, Kind.REST)
                 }
                 if (word == "area") area = l.split(' ').drop(1).mapNotNull { it.toFloatOrNull() }.takeIf { it.size == 4 }?.let { PlotArea(it[0], it[1], it[2], it[3]) }
@@ -207,7 +240,8 @@ internal class PlotText private constructor(private val lines: List<Line>, val l
                 of = line.of
                 lines += line
             }
-            return PlotText(lines, letter, value ?: return null, slider ?: return null, area ?: return null)
+            if (places != null) lines += Line("", Kind.KEPT, part = Part.WORDS)
+            return PlotText(lines, letter, value ?: return null, slider ?: return null, area ?: return null, places)
         }
 
         private val SLIDER_PARTS = setOf("slider", "ring", "name", "tick", "number")
@@ -221,8 +255,10 @@ internal class PlotText private constructor(private val lines: List<Line>, val l
             else -> null
         }
 
-        /** The line that keeps writing away as if [line] were drawn; null for a name, which keeps nothing away. */
-        private fun avoided(line: String): String? {
+        /** What keeps writing away as if [lines] were drawn; null for a name, which keeps nothing away, and for a gap, of which the curve is there. */
+        private fun avoided(lines: String): String? = lines.split('\n').mapNotNull(::avoidedOne).joinToString("\n").ifEmpty { null }
+
+        private fun avoidedOne(line: String): String? {
             val word = line.substringBefore(' ')
             return when (word) {
                 "graph", "derivative", "tangent" -> line.split(' ', limit = 5).let { w -> "avoid${if (word == "graph") "" else "-$word"} ${w[2]} ${w[4]}" }

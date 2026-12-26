@@ -86,6 +86,9 @@ class History {
     /** Called after every change (several controllers of one document share a history). */
     val listeners = ArrayList<() -> Unit>()
 
+    /** The number of the step that was done last. */
+    internal val latest: Int get() = count
+
     val canUndo: Boolean get() = undo.isNotEmpty()
     val canRedo: Boolean get() = redo.isNotEmpty()
 

@@ -74,15 +74,3 @@ internal interface PlotCanvas {
 
 /** Ink that was just added: where it is on the page (pt), and the first revision of the page that has it. */
 internal class InsertedInk(val left: Float, val top: Float, val right: Float, val bottom: Float, val revision: Long)
-
-/** The ink of a graph that is open again, as the pages show it. */
-internal interface OpenInk {
-    /** Nothing in view shows it any more, so another picture can be drawn in its place. That stays so until it is closed. */
-    val isOut: Boolean
-
-    /** It was closed, and the pages show it themselves wherever they are in view. */
-    val isBack: Boolean
-
-    /** Takes out of what is drawn next on [canvas] (screen) where the pages show it themselves. */
-    fun clipOut(canvas: Canvas)
-}

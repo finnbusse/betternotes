@@ -43,6 +43,27 @@ internal class KnobInkTest : KnobPage() {
     }
 
     @Test
+    fun crossesGoWithTheirPlacesAndComeBackWithThem() {
+        // f(x) = a·x² − 2 with a cross on its low point and one where it meets g(x) = b·x
+        val crosses = "mark ff1b4fd8 1.1 0; a*x^(2)-2\nmark ff1b4fd8 1.1 -1.535183758488; a*x^(2)-2\n"
+        open(spec = spec().replace("name ff1b4fd8", crosses + "name ff1b4fd8"))
+        fun marks() = text().lines().filter { it.startsWith("mark") }.map { it.split(' ')[3].removeSuffix(";").toDouble() }
+        val before = marks()
+        assertEquals(2, before.size)
+        take(ticks = -3.5f)
+        lift()
+        assertEquals("a is negative", -2f, value(), 0.01f)
+        assertEquals("nothing is low, and the curves do not meet", emptyList<Double>(), marks())
+        assertTrue(text(), "keep t1@0 s1/2@0.1" in text())
+        take(ticks = 3.5f)
+        lift()
+        assertEquals(1.5f, value(), 0.01f)
+        assertEquals(before.size, marks().size)
+        for (i in before.indices) assertEquals(before[i], marks()[i], 1e-3)
+        assertFalse("keep" in text())
+    }
+
+    @Test
     fun beyondItsEndTheLineGrowsWhereThereIsRoom() {
         open()
         take(ticks = 2.3f)

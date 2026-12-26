@@ -35,6 +35,19 @@ internal class GraphDesk(private val c: CanvasEditorController, val graphs: Grap
     /** Where the page goes as soon as the card is there. */
     private var first: PageView? = null
 
+    /** The graphs that are ink already. */
+    val finished = FinishedGraphs(c, graphs, ::isPhoneWindow)
+
+    init {
+        graphs.onShow = { pageId ->
+            val glide = glide
+            if (glide?.pageId == pageId) glide.showOther() else this.glide = null
+        }
+    }
+
+    /** A window as narrow as that of a phone: everything can be hit from a little farther away. */
+    private fun isPhoneWindow(): Boolean = c.context.resources.configuration.smallestScreenWidthDp < TABLET_FROM_DP
+
     /** What covers the canvas as long as the card is there, the card too; null without one. A pill keeps clear of it. */
     var taken: List<Rect>? by mutableStateOf(null)
         private set
@@ -101,7 +114,7 @@ internal class GraphDesk(private val c: CanvasEditorController, val graphs: Grap
         val tools = c.tools
         val session = GraphSession(
             NativePlotEngine, tools.pen.color, tools.pen.width, tools.penPalette, InkContrast.paperOf(ps.entity),
-            decimal = if (DecimalFormatSymbols.getInstance().decimalSeparator == '.') '.' else ',',
+            decimalSign(),
             adaptInk = tools.adaptInk, drawn = axes?.functions, originX = originX, originY = originY,
             tickX = axes?.tickX ?: CENTIMETRE, tickY = axes?.tickY ?: CENTIMETRE, range = range,
             unitX = if (axes == null) TickUnit.ONE else axes.unitX, unitY = if (axes == null) TickUnit.ONE else axes.unitY,
@@ -158,15 +171,20 @@ internal class GraphDesk(private val c: CanvasEditorController, val graphs: Grap
         c.makeRoom.reposition()
     }
 
-    private companion object {
+    companion object {
+        /** What the numbers of a new graph are written with. */
+        fun decimalSign(): Char = if (DecimalFormatSymbols.getInstance().decimalSeparator == '.') '.' else ','
+
+        private const val TABLET_FROM_DP = 600
+
         /** A window that is turned and a divider that is dragged have their size once it was the same for so long. */
-        const val SETTLE_MS = 96L
+        private const val SETTLE_MS = 96L
 
         /** By then the page has come to where it was going. */
-        const val MOVE_MS = 2_000L
+        private const val MOVE_MS = 2_000L
 
         /** So long a graph waits for its page. */
-        const val PAGE_MS = 1_000L
-        const val FRAME_MS = 16L
+        private const val PAGE_MS = 1_000L
+        private const val FRAME_MS = 16L
     }
 }

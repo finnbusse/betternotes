@@ -31,8 +31,8 @@ class PlotCommitTest {
     private var discarded = 0
     private var refused = 0
     private val engine = CountingOutlines()
-    private val builder = GraphBuilder(scope, guests, pill, { discarded++ }, { refused++ }) { session, canvas, grid, drawn, exact ->
-        PlotGuest(session, canvas, pill, grid, drawn, exact, AtOnce, AtOnce, engine)
+    private val builder = GraphBuilder(scope, guests, pill, { discarded++ }, { refused++ }) { g ->
+        PlotGuest(g.session, g.canvas, pill, g.grid, g.drawn, g.exact, AtOnce, AtOnce, engine)
     }
 
     @Before

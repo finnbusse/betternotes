@@ -47,10 +47,10 @@ class CurvePlacesTest {
     fun crossingsKnowTheOtherCurve() {
         val found = places("x^(2)", "x+2", "4")
         assertEquals(listOf(-2.0, -1.0, 2.0), found.places.filter { it.isA(PlaceKind.CROSSING) }.map { it.x })
-        assertEquals(-1.0, found.nth(PlaceKind.CROSSING, 0, 0)!!.x, 0.0)
-        assertEquals("2 is on both", listOf(1, 1), listOf(0, 1).map { found.numberOf(found.places.last { p -> p.isA(PlaceKind.CROSSING) }, PlaceKind.CROSSING, it) })
-        assertNull(found.nth(PlaceKind.CROSSING, 1, 2))
-        assertEquals(0.0, found.nearest(PlaceKind.LOW, -1, 4.0)!!.x, 0.0)
+        assertEquals(-1.0, found.of(PlaceKind.CROSSING, 0)[0].x, 0.0)
+        assertEquals("2 is on both", listOf(1, 1), listOf(0, 1).map { found.of(PlaceKind.CROSSING, it).indexOf(found.places.last { p -> p.isA(PlaceKind.CROSSING) }) })
+        assertNull(found.of(PlaceKind.CROSSING, 1).getOrNull(2))
+        assertEquals(0.0, found.of(PlaceKind.LOW, -1).single().x, 0.0)
         assertNull(found.at(0.3, 0.1))
     }
 

@@ -303,7 +303,7 @@ internal object PlotPlace {
  * again when it closes. Whoever moves or zooms the page in between has decided where it lies: from
  * then on it stays there. One is made each time the card opens. Main thread.
  */
-internal class PageGlide(private val c: CanvasEditorController, private val pageId: String) {
+internal class PageGlide(private val c: CanvasEditorController, val pageId: String) {
     private var before: PageView? = null
 
     /** Where the page lies unless somebody moves it; null while it glides in a canvas that has got another size. */
@@ -422,6 +422,13 @@ internal class PageGlide(private val c: CanvasEditorController, private val page
         val wasClear = last != null && taken?.let { isClear(session, it, last) } == true
         if (wasClear && isMoved) beginHere()
         if (wasClear || isPhone) show(session, animate)
+    }
+
+    /** The card shows another graph of the page: it has to be seen just as if the card had come for it. */
+    fun showOther() {
+        taken = null
+        range = null
+        wasClear = null
     }
 
     /** Somebody looks for the graph on another page: it comes into view again. */

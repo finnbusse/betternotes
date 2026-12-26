@@ -46,7 +46,7 @@ internal class GraphOnCanvasTest : BackdropCanvas() {
     private val guests = PageGuests({ false }, {})
     private val pill = MeasurePillState()
     private val scope = CoroutineScope(Dispatchers.Unconfined)
-    private val graphs = GraphBuilder(scope, guests, pill, {}, {}) { s, c, g, drawn, exact -> PlotGuest(s, c, pill, g, drawn, exact, AtOnce, AtOnce) }
+    private val graphs = GraphBuilder(scope, guests, pill, {}, {}) { g -> PlotGuest(g.session, g.canvas, pill, g.grid, g.drawn, g.exact, AtOnce, AtOnce) }
 
     /** Opens a graph with its card on a window of the size of the test. */
     private fun onScreen(compact: Boolean, block: AndroidComposeUiTest<ComponentActivity>.(GraphDesk, GraphRoom) -> Unit) {

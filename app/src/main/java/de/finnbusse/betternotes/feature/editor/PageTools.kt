@@ -81,14 +81,21 @@ internal class PageTools(
         }
     }
 
-    /** Further functions for the axes in the selection, as long as the [menu] that offers them [isOpen]. */
+    /** What the row for a graph in the selection does: all of it can be changed when the app still knows it, others only get further functions. */
+    class GraphRow(val isKnown: Boolean, val onClick: () -> Unit)
+
+    /** The row for the axes in the selection, as long as the [menu] that offers it [isOpen]; null when there are none. */
     @Composable
-    fun rememberAddFunction(menu: Any, isOpen: Boolean, layout: GraphLayout): (() -> Unit)? {
+    fun rememberGraphRow(menu: Any, isOpen: Boolean, layout: GraphLayout): GraphRow? {
         // some milliseconds, once for each menu that opens
-        val axes = remember(menu) { canvas?.takeIf { isOpen }?.graphDesk?.drawnAxes() } ?: return null
-        return {
-            chrome.popover = null
-            canvas?.graphDesk?.add(axes, layout.room.isPhone)
+        return remember(menu) {
+            val desk = canvas?.takeIf { isOpen }?.graphDesk ?: return@remember null
+            val graph = desk.finished.selected()
+            val axes = if (graph == null) desk.drawnAxes() ?: return@remember null else null
+            GraphRow(isKnown = graph != null) {
+                chrome.popover = null
+                if (graph != null) desk.finished.change(graph) else desk.add(axes!!, layout.room.isPhone)
+            }
         }
     }
 

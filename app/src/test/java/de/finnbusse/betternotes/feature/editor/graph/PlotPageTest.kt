@@ -200,7 +200,7 @@ internal class PlotPageTest : BackdropCanvas() {
         for ((paper, name) in listOf(PaperColors.WHITE to "plot_10_done", PaperColors.INK to "plot_10_done_dark")) {
             open(paper)
             write("notes_head")
-            val builder = GraphBuilder(scope, guests, pill, {}, {}) { s, c, g, drawn, exact -> PlotGuest(s, c, pill, g, drawn, exact, AtOnce, AtOnce) }
+            val builder = GraphBuilder(scope, guests, pill, {}, {}) { g -> PlotGuest(g.session, g.canvas, pill, g.grid, g.drawn, g.exact, AtOnce, AtOnce) }
             val session = session(paper)
             builder.start(session, page, grid)
             session.two()
@@ -348,7 +348,7 @@ internal class PlotPageTest : BackdropCanvas() {
 
     // --------------------------------------------------------------------- the place
 
-    private val graphs = GraphBuilder(scope, guests, pill, {}, {}) { s, c, g, drawn, exact -> PlotGuest(s, c, pill, g, drawn, exact, AtOnce, AtOnce) }
+    private val graphs = GraphBuilder(scope, guests, pill, {}, {}) { g -> PlotGuest(g.session, g.canvas, pill, g.grid, g.drawn, g.exact, AtOnce, AtOnce) }
     private val desk by lazy { GraphDesk(h.controller, graphs) }
 
     /** What lies above the page of a phone: the pills at the top, the page number, and the card from [top] dp on. */
