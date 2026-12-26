@@ -948,6 +948,8 @@ internal fun EditorScaffold(
         val anchor = dockState.anchor
         val pagePanelOpen = pagePanelShown(chrome.pagePanelOpen, windowWidth, chrome.focusMode)
         val pagePanel = rememberPagePanelLayout(pagePanelOpen, windowWidth)
+        // Beside the panel a window can have as little room for its bars as a compact one.
+        val narrow = windowWidth - pagePanel.targetSpace < CompactWidth
         val margin = if (compact) ChromeDefaults.CompactMargin else ChromeDefaults.Margin
         val topChrome = ChromeDefaults.Margin + ChromeDefaults.PillHeight + ChromeDefaults.Gap
         // The room a toolbar at the top or bottom takes with any tool, also while it is collapsed:
@@ -1065,7 +1067,7 @@ internal fun EditorScaffold(
                                 stacked = split?.isStacked == true,
                             ),
                             onAdd = ::addNotebook,
-                            compact = compact,
+                            narrow = narrow,
                             pair = split?.tabPair,
                             lift = lift?.takeIf { split.axis != null && (tabs.size > 1 || split.state.isSplit) },
                         )
@@ -1082,6 +1084,7 @@ internal fun EditorScaffold(
                         onPages = { if (compact) chrome.sheet = ChromeSheet.Pages else showPages(!chrome.pagePanelOpen) },
                         onOverflow = { chrome.toggle(ChromePopover.Overflow(it)) },
                         compact = compact,
+                        narrow = narrow,
                         overflowOpen = chrome.popover is ChromePopover.Overflow,
                         pagesOpen = pagePanelOpen,
                     )
@@ -1562,6 +1565,7 @@ internal fun EditorScaffold(
                             ),
                             splitOpen = isSplit,
                             compact = compact,
+                            narrow = narrow,
                             paged = !infinite,
                             paperEditable = pages.any { it.pdfAsset == null },
                             scrollMode = document?.scrollMode ?: ScrollMode.VERTICAL,

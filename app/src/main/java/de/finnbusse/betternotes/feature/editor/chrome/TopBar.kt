@@ -72,8 +72,8 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
 /**
- * Top-left pill: back, the open documents ([TabStrip]) and "+" to open another one. On a phone
- * ([compact]) there is room for one name: the other open documents are the first ones behind "+".
+ * Top-left pill: back, the open documents ([TabStrip]) and "+" to open another one. Where it is
+ * [narrow] there is room for one name: the other open documents are the first ones behind "+".
  */
 @Composable
 internal fun DocumentPill(
@@ -84,7 +84,7 @@ internal fun DocumentPill(
     actions: TabActions,
     onAdd: () -> Unit,
     modifier: Modifier = Modifier,
-    compact: Boolean = false,
+    narrow: Boolean = false,
     pair: TabPair? = null,
     lift: TabLiftState? = null,
 ) {
@@ -98,8 +98,7 @@ internal fun DocumentPill(
                 actions = actions,
                 modifier = Modifier.weight(1f, fill = false),
                 pair = pair,
-                maxTabWidth = if (compact) CompactTabWidth else TabMaxWidth,
-                onlyActive = compact,
+                onlyActive = narrow,
                 lift = lift,
             )
             BnIconButton(R.drawable.ms_add, stringResource(R.string.editor_tab_open), onAdd)
@@ -136,7 +135,7 @@ internal fun Modifier.fadingEdges(state: ScrollableState): Modifier = this
         }
     }
 
-/** Top-right pill: undo / redo (hold to repeat) and the document actions. */
+/** Top-right pill: undo / redo (hold to repeat) and the document actions; what has no room where it is [compact] or [narrow] is in the menu. */
 @Composable
 internal fun ActionsPill(
     canUndo: Boolean,
@@ -148,6 +147,7 @@ internal fun ActionsPill(
     onOverflow: (anchor: Rect) -> Unit,
     compact: Boolean,
     modifier: Modifier = Modifier,
+    narrow: Boolean = compact,
     overflowOpen: Boolean = false,
     pagesOpen: Boolean = false,
 ) {
@@ -168,8 +168,8 @@ internal fun ActionsPill(
                 Modifier.repeatOnHold(canRedo, onRedo),
                 enabled = canRedo,
             )
+            if (!narrow) BnIconButton(R.drawable.ms_mic, stringResource(R.string.editor_audio), onAudio)
             if (!compact) {
-                BnIconButton(R.drawable.ms_mic, stringResource(R.string.editor_audio), onAudio)
                 // Neutral disc while the page panel is open, like the overflow button.
                 QuietToggleButton(R.drawable.ms_grid_view, stringResource(R.string.editor_pages), selected = pagesOpen, onClick = onPages)
             }
@@ -233,15 +233,16 @@ internal fun OverflowMenu(
     readMode: Boolean = false,
     pageText: Boolean = false,
     splitOpen: Boolean = false,
+    narrow: Boolean = compact,
 ) {
     var more by remember { mutableStateOf(false) }
     BackHandler(enabled = more) { more = false }
     StepContent(more, depth = { if (it) 1 else 0 }, sized = true) { rare ->
         PopoverMenu {
             if (rare) {
-                RareOptions(actions, compact, paged, scrollMode, fingerDrawing, pageText, onBack = { more = false })
+                RareOptions(actions, narrow, paged, scrollMode, fingerDrawing, pageText, onBack = { more = false })
             } else {
-                OverflowTiles(actions, compact, paged, paperEditable, bookmarked, splitOpen)
+                OverflowTiles(actions, compact, narrow, paged, paperEditable, bookmarked, splitOpen)
                 BnListGroup {
                     MenuRow(
                         stringResource(R.string.editor_read_mode),
@@ -264,21 +265,20 @@ internal fun OverflowMenu(
     }
 }
 
-/** Never more than six: narrow windows have no room for pages and recordings in the top bar, wide ones do. */
+/** Never more than six: [narrow] windows have no room for recordings in the top bar, [compact] ones none for the pages either, wide ones do. */
 @Composable
 private fun OverflowTiles(
     actions: OverflowActions,
     compact: Boolean,
+    narrow: Boolean,
     paged: Boolean,
     paperEditable: Boolean,
     bookmarked: Boolean,
     splitOpen: Boolean,
 ) {
     val tiles = buildList<@Composable RowScope.() -> Unit> {
-        if (compact) {
-            if (paged) add { MenuTile(R.drawable.ms_grid_view, stringResource(R.string.editor_pages), actions.onPages) }
-            add { MenuTile(R.drawable.ms_mic, stringResource(R.string.audio_recordings), actions.onAudio) }
-        }
+        if (compact && paged) add { MenuTile(R.drawable.ms_grid_view, stringResource(R.string.editor_pages), actions.onPages) }
+        if (narrow) add { MenuTile(R.drawable.ms_mic, stringResource(R.string.audio_recordings), actions.onAudio) }
         add {
             MenuTile(R.drawable.ms_search, stringResource(R.string.editor_menu_find_short), actions.onFind, description = stringResource(R.string.editor_menu_find))
         }
@@ -310,8 +310,8 @@ private fun OverflowTiles(
                     )
                 }
             }
-            add { MenuTile(R.drawable.ms_fullscreen, stringResource(R.string.editor_menu_focus), actions.onFocusMode) }
         }
+        if (!narrow) add { MenuTile(R.drawable.ms_fullscreen, stringResource(R.string.editor_menu_focus), actions.onFocusMode) }
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         tiles.chunked(if (tiles.size == 4) 2 else 3).forEach { row ->
@@ -324,7 +324,7 @@ private fun OverflowTiles(
 @Composable
 private fun RareOptions(
     actions: OverflowActions,
-    compact: Boolean,
+    narrow: Boolean,
     paged: Boolean,
     scrollMode: ScrollMode,
     fingerDrawing: Boolean,
@@ -358,7 +358,7 @@ private fun RareOptions(
             )
         }
         MenuRow(stringResource(R.string.editor_menu_zoom_fit), icon = R.drawable.ms_fit_width, onClick = whenRead(actions.onZoomToFit))
-        if (compact) MenuRow(stringResource(R.string.editor_menu_focus), icon = R.drawable.ms_fullscreen, onClick = whenRead(actions.onFocusMode))
+        if (narrow) MenuRow(stringResource(R.string.editor_menu_focus), icon = R.drawable.ms_fullscreen, onClick = whenRead(actions.onFocusMode))
         // Until a pen has been seen, fingers always draw (the canvas cannot know otherwise):
         // show that effective state and keep the switch disabled.
         MenuRow(

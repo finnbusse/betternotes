@@ -90,6 +90,7 @@ private class TabEntry(val key: String, val docId: String, val coverColor: Int, 
  * one is opened or closed. Two notebooks that are on screen at once come first and hang together as
  * one capsule, in the order in which they lie.
  *
+ * @param onlyActive there is room for one name: that has all of it, and is never cut by the end of the strip
  * @param lift takes a tab out of the strip; null where a long press only opens its menu
  */
 @Composable
@@ -100,7 +101,6 @@ internal fun TabStrip(
     actions: TabActions,
     modifier: Modifier = Modifier,
     pair: TabPair? = null,
-    maxTabWidth: Dp = TabMaxWidth,
     onlyActive: Boolean = false,
     lift: TabLiftState? = null,
 ) {
@@ -171,7 +171,7 @@ internal fun TabStrip(
                         IntArray(labels.size) { at ->
                             val active = at == index
                             val name = measurer.measure(labels[at], if (active) wide else slim, maxLines = 1).size.width
-                            (LabelEdge + if (active && open.size > 1) CrossEdge else LabelEdge).roundToPx() + name.coerceIn(leastWidth(labels[at]).roundToPx(), maxTabWidth.roundToPx())
+                            (LabelEdge + if (active && open.size > 1) CrossEdge else LabelEdge).roundToPx() + name.coerceIn(leastWidth(labels[at]).roundToPx(), TabMaxWidth.roundToPx())
                         },
                         TabGap.roundToPx(),
                     )
@@ -202,7 +202,11 @@ internal fun TabStrip(
                 joined = if (entry.side == SplitSide.START) Corner.END else if (entry.side == SplitSide.END) Corner.START else Corner.NONE,
                 width = { cross ->
                     if (shares != null && at < 2) shares.at(stripWidth, at).let { LabelWidth(it, it, shares.hasCross(stripWidth)) }
-                    else LabelWidth(leastWidth(label(entry)).roundToPx(), maxTabWidth.roundToPx(), cross)
+                    else {
+                        val most = if (onlyActive) stripWidth - (LabelEdge + if (cross) CrossEdge else LabelEdge).roundToPx() else TabMaxWidth.roundToPx()
+                        val least = leastWidth(label(entry)).roundToPx()
+                        LabelWidth(least, most.coerceIn(least, TabMaxWidth.roundToPx()), cross)
+                    }
                 },
                 stateText = if (pair != null && entry.side != null) stringResource(entry.side.named(actions.stacked, SideName)) else null,
                 onClick = {
@@ -338,9 +342,6 @@ private val CrossEdge = 42.dp
 
 /** Widest label of a tab. */
 internal val TabMaxWidth = 180.dp
-
-/** The same on a phone, where name, close button and "+" share the row with the actions. */
-internal val CompactTabWidth = 96.dp
 
 /** To this a name can be cut off: enough for a short word, never a fragment. A tab is as wide until its name is known. */
 private val TabMinWidth = 64.dp

@@ -44,6 +44,8 @@ class TabStripTest {
     private var active by mutableStateOf(names.last())
     private var tabs by mutableStateOf(names)
 
+    private var onlyActive by mutableStateOf(false)
+
     private fun show() {
         compose.setContent {
             BetterNotesTheme {
@@ -52,6 +54,7 @@ class TabStripTest {
                         title = active,
                         activeDocId = active,
                         tabs = tabs.mapIndexed { at, name -> OpenTab(name, at, name, DocumentType.NOTEBOOK, 0) },
+                        onlyActive = onlyActive,
                         actions = TabActions(onRename = {}, onSwitch = { id, _ -> active = id }, onClose = { id, _ -> tabs = tabs - id }, onMenu = { _, _, _ -> }),
                     )
                 }
@@ -142,6 +145,19 @@ class TabStripTest {
         width = 600.dp
         compose.waitForIdle()
         assertInSight("Physik LK")
+    }
+
+    @Test
+    fun theOnlyNameThereIsRoomForIsNotCutByTheEndOfTheStrip() {
+        onlyActive = true
+        active = "Erdkunde: Plattentektonik"
+        for (dp in listOf(400, 230, 144, 122)) {
+            width = dp.dp
+            if (dp == 400) show() else compose.waitForIdle()
+            val at = place(active)!!
+            assertTrue("at $dp dp: $at in $strip", at.left >= strip.left && at.right <= strip.right + 0.5f)
+            assertTrue("at $dp dp it has all of it: $at in $strip", at.width >= minOf(strip.width, with(compose.density) { 220.dp.toPx() }) - 2f)
+        }
     }
 
     @Test
