@@ -338,8 +338,9 @@ engine but drawn by Kotlin; payload formats are in `core/model/ElementPayloads.k
   `ShellCompositionTest` counts it: a stroke composes nothing at all.
 - **An editor that opens composes what is seen, once.** What may float over the page and is not there makes neither
   a transition nor its content (`FloatingVisibility`). What the database answers right after the first frame (title, number of pages)
-  is read by the part that shows it. The tabs are measured once (`TabStrip`). The toolbar is composed for the room it has when the page panel rests:
-  while the panel glides `ToolbarDock` only places it, and folds it anew where it has another length. `OpeningCostTest` holds the numbers: opening a
+  is read by the part that shows it. The tabs come with the cross of the open one and nothing of them grows; their names
+  are only measured where not all of them have room (`TabStrip`). The toolbar is composed for the room it has when the
+  page panel rests: while the panel glides `ToolbarDock` only places it, and folds it anew where it has another length. `OpeningCostTest` holds the numbers: opening a
   notebook, one with 200 pages and a PDF, going to another tab, the page panel coming and going.
 - The page panel shows what a save changed on the page the pen is on (`drawnPageId`) once the pen has
   rested for two seconds or has gone on to another page, one picture for all the saves until then,

@@ -290,7 +290,8 @@ Pressed states morph their shape (comes with the `shapes` parameters of the Mate
 - Selection shows a contextual pill right above/below the selection bounds. A bar that does not fit
   fades out where it goes on, on both sides.
 - **The open tab is always in sight**, whatever makes the strip narrower, and a tab that is in sight does
-  not move when it is tapped. In a narrow window the only name has all the room there is, and
+  not move when it is tapped. The tabs a strip begins with are there with the cross of the open one, and nothing
+  of them grows. In a narrow window the only name has all the room there is, and
   where it could not be read beside its cross, the notebook is closed by the menu.
 - When the pen touches down, secondary chrome dims; it returns on pen-up without jumping.
 - **Tools never move under the pen.** Where the toolbar lies and how big it is depends on the window
