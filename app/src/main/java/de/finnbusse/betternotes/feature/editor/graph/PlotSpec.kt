@@ -376,7 +376,7 @@ internal data class PlotSheet(
             val by = ink?.line?.takeIf { it.ticks == slider.line.ticks }?.let { it.from - slider.line.from } ?: 0
             return PlotLetter(
                 slider.letter, slider.value, slider.line, slider.place?.x, slider.place?.y, ink?.argb ?: session.pen, ink?.width,
-                ink?.stretchX ?: 1.0, ink?.stretchY ?: 1.0, ink?.parts.orEmpty().map { SliderInk.partMoved(it, by) },
+                ink?.stretchX ?: 1.0, ink?.stretchY ?: 1.0, ink?.parts?.takeUnless { slider.isWholeAgain }.orEmpty().map { SliderInk.partMoved(it, by) },
             )
         }
     }

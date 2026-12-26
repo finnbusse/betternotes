@@ -887,7 +887,11 @@ private class LineHand(
                 haptics.tick()
                 session.openColors(line)
             }
-            else -> session.setCursor(line, if (line.typed == null) 0 else shown.set.value.gapAt(shown.formulaX(down.position.x), shown.above(down.position.y)))
+            else -> {
+                // the letter under the finger has its slider again, whatever was rubbed out of that
+                if (line is GraphLine.Function) gripAt(shown, down.position.x, down.position.y)?.letter?.let(session::makeWhole)
+                session.setCursor(line, if (line.typed == null) 0 else shown.set.value.gapAt(shown.formulaX(down.position.x), shown.above(down.position.y)))
+            }
         }
     }
 

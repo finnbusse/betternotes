@@ -25,7 +25,7 @@ internal class GraphMemo(
     class Line(val line: GraphLine, val formula: Formula?, val drawn: Formula?, val argb: Int, val exact: ExactPlace? = null)
 
     @Immutable
-    class Letter(val letter: Char, val value: Exact, val line: SliderLine, val place: SliderPlace?, val isChosen: Boolean)
+    class Letter(val letter: Char, val value: Exact, val line: SliderLine, val place: SliderPlace?, val isChosen: Boolean, val isWholeAgain: Boolean = false)
 
     /** Nobody would call going from here to [other] a step: only the cursor differs, or where the page has laid a slider. */
     fun isLike(other: GraphMemo): Boolean =
@@ -42,14 +42,14 @@ internal class GraphMemo(
 
     private fun drawing(): List<Any?> = lines.map { line ->
         val drawn = line.drawn?.let(FormulaNumber::tidied)
-        val used = letters.filter { it.letter in drawn?.letters.orEmpty() }.associate { it.letter to listOf(it.value, it.line, it.place) }
+        val used = letters.filter { it.letter in drawn?.letters.orEmpty() }.associate { it.letter to listOf(it.value, it.line, it.place, it.isWholeAgain) }
         val on = crosses.filter { it.line === line.line }.map { if (it.kind == null) it.x else listOf(it.kind, it.number, (it.other)?.letter, it.isThere) }.toSet()
         listOf(line.line::class, (line.line as? GraphLine.Function)?.letter, drawn?.signs, line.argb, line.exact?.x0, used, on)
     }
 
     private fun looksLike(a: Line, b: Line) = a.argb == b.argb && a.formula?.signs == b.formula?.signs && a.exact?.x0 == b.exact?.x0
 
-    private fun isLike(a: Letter, b: Letter) = a.value == b.value && a.line == b.line && placeByHand(a) == placeByHand(b)
+    private fun isLike(a: Letter, b: Letter) = a.value == b.value && a.line == b.line && a.isWholeAgain == b.isWholeAgain && placeByHand(a) == placeByHand(b)
     private fun placeByHand(letter: Letter) = letter.place?.takeIf { it.isByHand }
 
     /**
@@ -66,7 +66,7 @@ internal class GraphMemo(
      *     x -1 y h1                       a cross at −1, drawn (y) or not (n), on the first high point
      *     x 2.2656 y s1.3                 one where the line above crosses line 3
      *     x 0 n n1/2                      one whose place is away: the first of two zeros
-     *     l a 1.5 -3 3 1 280 -40 yh       value, line, tick and place of a letter; chosen, by hand
+     *     l a 1.5 -3 3 1 280 -40 yh       value, line, tick and place of a letter; chosen, by hand, whole again (w)
      */
     fun text(): String = buildString {
         append(VERSION)
@@ -94,7 +94,7 @@ internal class GraphMemo(
         for (l in letters) {
             append("l ").append(l.letter).append(' ').append(l.value.term).append(' ').append(l.line.from).append(' ').append(l.line.to).append(' ').append(l.line.tick.term)
             if (l.place != null) append(' ').append(l.place.x).append(' ').append(l.place.y)
-            append(' ').append(if (l.isChosen) "y" else "n").append(if (l.place?.isByHand == true) "h" else "").append('\n')
+            append(' ').append(if (l.isChosen) "y" else "n").append(if (l.place?.isByHand == true) "h" else "").append(if (l.isWholeAgain) "w" else "").append('\n')
         }
     }
 
@@ -165,7 +165,7 @@ internal class GraphMemo(
             // one value that is too large must not cost the whole graph
             val most = Exact.MOST.value.toBigDecimal()
             val value = words[2].toBigDecimal().coerceIn(-most, most)
-            return Letter(words[1].single(), Exact.read(value.toPlainString())!!, SliderLine(words[3].toInt(), words[4].toInt(), tick), place, 'y' in flags)
+            return Letter(words[1].single(), Exact.read(value.toPlainString())!!, SliderLine(words[3].toInt(), words[4].toInt(), tick), place, isChosen = 'y' in flags, isWholeAgain = 'w' in flags)
         }
     }
 }

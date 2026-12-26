@@ -914,7 +914,6 @@ internal class GraphSession(
 
     /** What it was when a finger took hold of something. */
     private var opened: GraphMemo? by mutableStateOf(null)
-    private var openedLeft: InkLeft? = null
 
     /** Something is held: a knob, a number, an end of an axis. Until it is let go no key answers and the slot stays as it is. */
     val isHeld: Boolean get() = opened != null
@@ -923,7 +922,6 @@ internal class GraphSession(
     private fun open() {
         beforeKey = null
         deletingIn = null
-        openedLeft = left
         opened = memo()
     }
 
@@ -1020,7 +1018,6 @@ internal class GraphSession(
         endPull()
         heldNow = null
         opened = null
-        left = openedLeft
         show(before)
     }
 
@@ -1136,7 +1133,7 @@ internal class GraphSession(
         },
         current.takeIf { it in mutableLines } ?: lineBefore?.takeIf { it in mutableLines } ?: current.function,
         unitX, unitY, range, originX, originY,
-        letters.values.map { GraphMemo.Letter(it.letter, it.value, it.line, it.place, it.isChosen) },
+        letters.values.map { GraphMemo.Letter(it.letter, it.value, it.line, it.place, it.isChosen, it.isWholeAgain) },
         crosses,
     )
 
@@ -1178,6 +1175,7 @@ internal class GraphSession(
         for (one in memo.letters) {
             val slider = letters.getOrPut(one.letter) { Slider(one.letter) }
             slider.isChosen = one.isChosen
+            slider.isWholeAgain = one.isWholeAgain
             put(slider, one.value, one.line)
             if (one.place != null) slider.place = one.place
         }
@@ -1246,13 +1244,12 @@ internal class GraphSession(
 
     /** What it was when it was opened. */
     private var start: GraphMemo = memo()
-    private var startLeft: InkLeft? = null
 
     /**
      * It is another graph than the one that was opened; a 1 in front of a factor and a + 0 are none. A
      * slider that is whole again is seen on the page, and so it has to become ink with its old value too.
      */
-    val isChanged: Boolean get() = !memo().means(start) || left !== startLeft
+    val isChanged: Boolean get() = !memo().means(start)
 
     /** So much was done that it can be brought back after "Abbrechen". The session itself is what to keep for that: nothing in it is lost. */
     val isWorthKeeping: Boolean get() = isChanged && (history.own > WORTH_KEEPING || !isReopened && typedSigns > WORTH_KEEPING)
@@ -1284,7 +1281,6 @@ internal class GraphSession(
         goTo(mutableLines.last())
         current.typed?.let { edit(current, it.at(it.signs.size)) }
         this.left = left
-        startLeft = left
         for (slider in letters.values) slider.stretch = left?.stretchOf(slider.letter) ?: 1f
         start = memo()
     }
@@ -1302,7 +1298,6 @@ internal class GraphSession(
         show(memo)
         // what the ink has lost belongs to its lines, and these are others
         left = left?.on(mutableLines)
-        startLeft = left
         start = before
         return true
     }
@@ -1373,9 +1368,10 @@ internal class GraphSession(
         show(before)
     }
 
-    /** Whoever pulls the letter of a slider in a line gets back what he has rubbed out of it. */
-    private fun makeWhole(letter: Char) {
-        left = left?.withWhole(letter)
+    /** Whoever taps or pulls the letter of a slider in a line gets back what he has rubbed out of it. */
+    fun makeWhole(letter: Char) {
+        if (left?.slider(letter)?.parts.isNullOrEmpty()) return
+        step { letters.getValue(letter).isWholeAgain = true }
     }
 
     private fun halvesOfPi(n: Int): String {
