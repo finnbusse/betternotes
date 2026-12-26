@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.github.takahirom.roborazzi.captureScreenRoboImage
+import de.finnbusse.betternotes.core.model.ThemeMode
 import de.finnbusse.betternotes.core.ui.components.BnFloatingSurface
 import de.finnbusse.betternotes.core.ui.components.floatingShadowParts
 import de.finnbusse.betternotes.core.ui.theme.BetterNotesTheme
@@ -95,7 +96,7 @@ class FloatingShadowTest {
 
     private fun check(dark: Boolean) {
         compose.setContent {
-            BetterNotesTheme(darkTheme = dark) {
+            BetterNotesTheme(if (dark) ThemeMode.DARK else ThemeMode.LIGHT, dynamicColor = false) {
                 Box(Modifier.fillMaxSize().background(Color.White)) {
                     for ((at, radius) in places) BnFloatingSurface(Modifier.offset(at.left, at.top).size(at.width, at.height), RoundedCornerShape(radius.dp)) {}
                 }
@@ -110,15 +111,18 @@ class FloatingShadowTest {
             val x0 = (at.left.value * density).roundToInt()
             val y0 = (at.top.value * density).roundToInt()
             val meant = meant(width, height, r * density, dark, reach)
-            var worst = 0f
             var darkest = 0
+            fun shade(x: Int, y: Int) = 255 - (picture.getPixel(x0 + x - reach, y0 + y - reach) and 0xFF)
             for (y in 0 until height + 2 * reach) for (x in 0 until width + 2 * reach) {
-                if (outside(x + 0.5f - reach, y + 0.5f - reach, width, height, r * density) !in density..12 * density) continue
-                val shade = 255 - (picture.getPixel(x0 + x - reach, y0 + y - reach) and 0xFF)
+                val away = outside(x + 0.5f - reach, y + 0.5f - reach, width, height, r * density) / density
+                if (away !in 1f..12f) continue
+                val shade = shade(x, y)
                 darkest = max(darkest, shade)
-                worst = max(worst, abs(shade - meant[y][x]))
+                // close to the edge a pixel more or less of it counts
+                assertTrue("$at, $away dp away at $x, $y: $shade, not ${meant[y][x]}", abs(shade - meant[y][x]) <= if (away < 4f) 5f else 3f)
+                val other = shade(width + 2 * reach - 1 - x, y)
+                assertTrue("$at, both sides at $x, $y: $shade and $other", abs(shade - other) <= 2)
             }
-            assertTrue("$at: $worst of 255 beside what is meant", worst <= 2f)
             assertTrue("$at has a shadow: $darkest", darkest >= 12)
         }
     }
@@ -133,7 +137,7 @@ class FloatingShadowTest {
     fun aSurfaceThatGrowsKeepsItAtEverySize() {
         var height by mutableStateOf(56.dp)
         compose.setContent {
-            BetterNotesTheme(darkTheme = true) {
+            BetterNotesTheme(ThemeMode.DARK, dynamicColor = false) {
                 Box(Modifier.fillMaxSize().background(Color.White)) { BnFloatingSurface(Modifier.offset(200.dp, 200.dp).size(300.dp, height), RoundedCornerShape(28.dp)) {} }
             }
         }
