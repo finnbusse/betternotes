@@ -100,8 +100,20 @@ class History {
         entry.number = ++count
         undo += entry
         if (undo.size > MAX) undo.removeAt(0)
+        forgetOld(entry.pageId)
         redo.clear()
         changed()
+    }
+
+    /** The engine keeps so many steps of each page. What is older on [pageId] cannot be taken back any more, and is no step. */
+    private fun forgetOld(pageId: String) {
+        var steps = 0
+        for (i in undo.indices.reversed()) {
+            val e = undo[i]
+            if (!e.isOn(pageId)) continue
+            steps += e.steps
+            if (steps > PAGE_MAX && i < undo.lastIndex) undo.removeAt(i)
+        }
     }
 
     fun push(pageId: String, steps: Int) {
@@ -186,6 +198,7 @@ class History {
         val last = undo.lastOrNull()
         if (last != null && last.isOn(pageId) && last.number > marked) {
             undo[undo.size - 1] = Entry(pageId, last.steps + steps).also { it.number = last.number }
+            forgetOld(pageId)
             redo.clear()
             changed()
         } else {
@@ -224,6 +237,9 @@ class History {
 
     private companion object {
         const val MAX = 500
+
+        /** `UNDO_LIMIT` of the engine. */
+        const val PAGE_MAX = 100
     }
 }
 

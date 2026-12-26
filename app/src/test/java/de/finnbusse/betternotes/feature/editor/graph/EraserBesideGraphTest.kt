@@ -18,7 +18,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import org.robolectric.shadows.ShadowChoreographer
 
 /**
  * While the eraser is on its way something else becomes a step of undo on the same page. Each of them is one,
@@ -47,14 +46,8 @@ internal class EraserBesideGraphTest : KnobPage() {
         // the harness dates the strokes it writes ahead of the clock
         h.advance(9000)
         rest()
-        ShadowChoreographer.setPaused(false)
-        val page = h.slot().id
-        h.close()
-        waitUntil(message = "the page is closed") { h.advance(16); !app.pageStore.isOpen(page) }
-        harness = null
-        harness = CanvasHarness(app, docId, waitForPage = false)
-        ShadowChoreographer.setPaused(true)
-        waitUntil(message = "the page") { h.advance(16); h.slot().engine != null && knobs.spotsOf(h.slot()).size == 2 }
+        reopen()
+        waitUntil(message = "the sliders") { h.advance(16); knobs.spotsOf(h.slot()).size == 2 }
         h.advance(1000)
         rest()
         assertFalse("nothing to undo", h.controller.canUndo.value)

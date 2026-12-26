@@ -73,4 +73,19 @@ class HistoryTest {
         history.extendLast("new", 1)
         assertEquals(listOf("new 2", "new 2"), undone())
     }
+
+    /** The engine keeps a hundred steps of every page. A press that takes nothing back would only look broken. */
+    @Test
+    fun whatTheEngineHasForgottenIsNoStepAnyMore() {
+        history.push("elsewhere", 1)
+        repeat(98) { history.push("page", 1) }
+        history.push("elsewhere", 1)
+        history.push("page", 3)
+        history.extendLast("page", 2)
+        assertEquals(listOf("page 5", "elsewhere 1") + List(95) { "page 1" } + "elsewhere 1", undone())
+        // one that is larger than that stays, as far as it can be taken back
+        history.push("page", 1)
+        history.push("page", 300)
+        assertEquals(listOf("page 300"), undone())
+    }
 }

@@ -11,6 +11,7 @@ import de.finnbusse.betternotes.feature.editor.canvas.PrintedGrid
 import de.finnbusse.betternotes.feature.editor.canvas.Tick
 import de.finnbusse.betternotes.feature.editor.canvas.warmUpNativeGraphics
 import de.finnbusse.betternotes.feature.editor.chrome.MeasurePillState
+import java.lang.management.ManagementFactory
 import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -226,6 +227,58 @@ class PlotTouchTest {
         assertEquals(after, session.slider('a').value.term)
     }
 
+    /** Pulls the knob of a by [px] and leaves the finger there. */
+    private fun PlotGuest.pullKnob(session: GraphSession, px: Float) {
+        val (x, y) = session.knob('a')
+        assertTrue(take(x to y))
+        var way = 0f
+        while (way < px) {
+            way = minOf(way + 5f, px)
+            page.now += 16
+            move(x + way, y)
+            guests.step(.016f)
+        }
+    }
+
+    /** The numbers of the axes have their places for the curves of now. */
+    private fun areNumbersInPlace(session: GraphSession) = letters("axes").lastOrNull() == session.slider('a').value.term
+
+    @Test
+    fun theNumbersOfTheAxesGiveWayAsSoonAsTheFingerRests() {
+        val session = testSession(range = GraphRange(-3, 3, -3, 3)).press("x² + a")
+        val g = guest(session)
+        // between two tenths: when it rests the knob goes to one of them, and the curve with it
+        for (px in listOf(1.33f, 1.37f, .84f)) {
+            g.pullKnob(session, px * CM * page.scale)
+            engine.asked.clear()
+            val from = page.now
+            var ms = 0L
+            page.frames(guests, 400) { if (ms == 0L && areNumbersInPlace(session)) ms = page.now - from }
+            assertTrue("after $ms ms", ms in 100..160)
+            g.letGo(cancelled = true)
+            page.wait(guests, 1_000)
+        }
+    }
+
+    @Test
+    fun theNumbersOfTheAxesGiveWayWhenItIsLetGoHoweverLongTheFingerHasRested() {
+        val session = testSession(range = GraphRange(-3, 3, -3, 3)).press("x² + a")
+        val g = guest(session)
+        for (rest in 0..320 step 16) {
+            g.pullKnob(session, 1.33f * CM * page.scale)
+            engine.asked.clear()
+            page.frames(guests, rest)
+            g.letGo()
+            page.frames(guests, 32)
+            assertTrue("a rest of $rest ms", areNumbersInPlace(session))
+            assertFalse(session.isHeld)
+            page.wait(guests, 2_000)
+            session.undo(page = false)
+            g.sync()
+            page.wait(guests, 1_000)
+        }
+    }
+
     @Test
     fun aPullThatIsTakenAwayWasNeverThere() {
         val session = testSession(range = GraphRange(-3, 3, -3, 3)).press("x² + a")
@@ -331,5 +384,31 @@ class PlotTouchTest {
         other.sync()
         page.frames(guests)
         assertEquals(listOf("1"), letters("slider"))
+    }
+
+    // -------------------------------------------------------------------- an eraser near it
+
+    /** An eraser asks with every event as long as it has not met the graph. */
+    @Test
+    fun anEraserLearnsWhatItTouchesAndLeavesNoGarbageBehind() {
+        val session = testSession(range = GraphRange(-3, 3, -3, 3)).press("x² + 1")
+        val g = guest(session)
+        fun touches(x: Float, y: Float) = g.touches(floatArrayOf(session.originX + x * CM, session.originY - y * CM), 1, 4f)
+        val threads = ManagementFactory.getThreadMXBean() as com.sun.management.ThreadMXBean
+        val me = Thread.currentThread().id
+        repeat(3) {
+            assertTrue("the curve", touches(1f, 2f))
+            assertFalse("between curve and axis", touches(-2f, 2f))
+        }
+        val from = threads.getThreadAllocatedBytes(me)
+        repeat(200) { touches(-2f, 2f) }
+        val bytes = (threads.getThreadAllocatedBytes(me) - from) / 200
+        assertTrue("$bytes bytes for each", bytes < 8_000)
+        // it is where it is drawn, also when it has just been carried
+        session.moveOrigin(session.originX + 60f, session.originY)
+        g.sync()
+        page.wait(guests, 1_000)
+        assertTrue("the curve elsewhere", touches(1f, 2f))
+        assertFalse(touches(-2f, 2f))
     }
 }

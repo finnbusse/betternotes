@@ -466,8 +466,9 @@ engine but drawn by Kotlin; payload formats are in `core/model/ElementPayloads.k
   says so right after `claim`. `GestureClassifier` then keeps the pointer and every event of it, and
   asks `decide` once it has gone 8 dp, 14 dp when it would draw. Not meant: the page scrolls from
   there without a jump, or a stroke begins with all points since the touch, their times and pressures
-  included (`UndecidedClaimTest` compares it with the stroke of a page without a guest). The pen is never
-  asked twice, and where nothing is claimed no point is kept.
+  included (`UndecidedClaimTest` compares it with the stroke of a page without a guest). As on paper, whatever
+  comes down beside it later than 260 ms is the hand and no second finger. Of a rest two events are kept
+  (`KeptEvents`). The pen is never asked twice, and where nothing is claimed no point is kept.
 - **The sliders of finished graphs** are ink, and a finger can pull them (`graph/KnobGuest.kt`, one per
   canvas). Which a page has is asked of the engine off the main thread after every change of it
   (`refreshBoxes`, `NativeEngine.plotKnobs`); `KnobGuest` is a guest only while an open page has one, so a page
@@ -483,7 +484,13 @@ engine but drawn by Kotlin; payload formats are in `core/model/ElementPayloads.k
   closed or comes from another state), and what happens in another window goes through `SharedPages.dropPulls`. `drop`
   returns when nothing of it is on its way any more: the value is the one before, or the one that was
   let go. Only the arrival of the pen does not wait for the engine. New code that opens a graph on a
-  page or replaces its ink calls `drop` too: a page has one open graph at most.
+  page or replaces its ink calls `drop` too: a page has one open graph at most. So does code that selects
+  something: a graph that becomes ink takes the selection of its page away.
+- **An eraser and the steps of others.** While the pen erases, all of it is one step of the engine, which grows only as
+  long as nothing else is done to the page. Whatever becomes a step meanwhile, or takes one back (`applied`, `KnobGuest`, undo in
+  another window), calls `SharedPages.partErase` first: what was erased until then is a step of its own, and the
+  next point of the pen begins another one where the last one was, so nothing of its way is left out. A value that was let go just
+  before is ink before the eraser begins (`SharedPages.finishValues`). *Tests:* `EraserBesideGraphTest`.
 - What a keyboard has to know of it: `KnobGuest.isHeld` (no key answers), `isBlocked` (a key is
   held, no knob answers) and `onType` (this value is to be typed).
 - **A graph that is open** is a `GraphSession` (what it is), a `PlotGuest` (what of it is on the page and what
@@ -498,8 +505,9 @@ engine but drawn by Kotlin; payload formats are in `core/model/ElementPayloads.k
 - **Ink is the only file of a graph.** A tap on a finished curve, "Graph ändern" of a selection and a tap on the
   value of a slider read it back (`FinishedGraphs`, `NativeEngine.plotAt` into `GraphInk`): functions, colours, units, letters,
   sliders, crosses, and what has been rubbed out of it (`InkLeft`), which goes back as it was unless that curve or
-  axis was changed. While it is open its ink stays on the page (`InkOnPage`, `plotLift`): only the tiles
-  of this canvas are drawn without it, one by one, the free places and the lines of writing leave it out, and the overlay clips out where a tile still has it (`PlotInTiles`, as
+  axis was changed. A slider is whole again once its letter was pulled in the line, also with the value it had. While it is
+  open its ink stays on the page (`InkOnPage`, `plotLift`): only the tiles of this canvas are drawn without it, one by one,
+  the free places and the lines of writing leave it out, and the overlay clips out where a tile still has it (`PlotInTiles`, as
   for a pull). `replace` puts all changes back in one step of undo; what is unchanged is written nowhere.
 - **Undo while a graph is open** is one row: the steps of the graph and the ink written meanwhile, in the order
   in which they were done (`GraphHistory`), and then what the page had before. `CanvasEditorController.step` asks the

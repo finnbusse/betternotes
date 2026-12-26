@@ -123,6 +123,9 @@ internal class KnobGuest(
     private val drawings = Drawings(background)
     private val known = HashMap<PageSlot, Known>()
     private val looking = HashSet<PageSlot>()
+
+    /** Pages that are to be looked at when the finger is gone. */
+    private val later = HashSet<PageSlot>()
     private var hold: Hold? = null
     private var look: KnobLook? = null
     private var lookOn: PageSlot? = null
@@ -148,15 +151,21 @@ internal class KnobGuest(
 
     // --------------------------------------------------------------------------- which sliders there are
 
-    /** The ink of [ps] may be another one: looks for its sliders as soon as nobody writes. */
+    /** The ink of [ps] may be another one: looks for its sliders as soon as nobody writes or holds one of them. */
     fun look(ps: PageSlot) {
+        if (hold != null) {
+            later += ps
+            return
+        }
         if (!looking.add(ps)) return
         c.scope.launch {
             try {
-                do {
-                    delay(QUIET_MS)
-                    c.isDrawing.first { !it }
-                } while (hold != null)
+                delay(QUIET_MS)
+                c.isDrawing.first { !it }
+                if (hold != null) {
+                    later += ps
+                    return@launch
+                }
                 val page = ps.engine ?: return@launch
                 val now = known[ps]
                 if (now == null || now.revision != revisionOf(page)) {
@@ -414,6 +423,9 @@ internal class KnobGuest(
         c.requestFrame()
         c.host?.invalidateOverlay()
         come()
+        val due = later.toList()
+        later.clear()
+        due.forEach(::look)
     }
 
     /** The knob goes to where it stands from now on, and everything is drawn for that. */
