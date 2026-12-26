@@ -6,18 +6,22 @@ import android.view.HapticFeedbackConstants
 import android.widget.EditText
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.R
+import de.finnbusse.betternotes.core.data.PdfBackground
 import de.finnbusse.betternotes.core.data.safety.ArrivalNotes
 import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.core.model.DocumentType
 import de.finnbusse.betternotes.core.model.ElementJson
 import de.finnbusse.betternotes.core.model.ImagePayload
+import de.finnbusse.betternotes.core.model.PageSpec
 import de.finnbusse.betternotes.core.model.PaperColors
+import de.finnbusse.betternotes.core.model.PaperTemplate
 import de.finnbusse.betternotes.core.model.PenConfig
 import de.finnbusse.betternotes.core.model.ScrollMode
 import de.finnbusse.betternotes.core.model.Tool
 import de.finnbusse.betternotes.feature.editor.EditorEvent
 import de.finnbusse.betternotes.testing.Backdrops
 import de.finnbusse.betternotes.testing.Devices
+import de.finnbusse.betternotes.testing.RealInk
 import java.io.File
 import kotlin.math.abs
 import kotlinx.coroutines.launch
@@ -360,6 +364,40 @@ internal class SelectionToPageE2ETest : SelectionPages() {
         undo()
         select()
         assertPlace("one step", before[0], before[1], before[2], before[3])
+    }
+
+    /** Between two pages of a book, where the paper is a picture, and on a phone, where a page is wider than half the view. */
+    @Test
+    @Config(qualifiers = Devices.PHONE)
+    fun inABookOnAPhone() {
+        Backdrops.fakePdf(app, Backdrops.FakePdf { _, index, canvas -> Backdrops.printedPage(canvas, bar = index == 1) })
+        open(pages = 1) {
+            runBlocking { repeat(2) { app.pages.addPage(docId, position = it + 1, spec = PageSpec(595f, 842f, PaperTemplate.BLANK, PaperColors.WHITE), pdf = PdfBackground("buch.pdf", it)) } }
+        }
+        lookBetween(index = 2, scale = 0.6f)
+        waitUntil(message = "the pages of the book") { h.advance(16); h.slot(1).engine != null && h.slot(2).engine != null }
+        val id = page(1) { page -> RealInk.line(page, NativeEngine.BRUSH_BALLPOINT, 0xFFD02020.toInt(), 4f, 200f, 760f, 300f, 790f) }
+        lasso()
+        h.advance(20_000)
+        select(id, index = 1)
+        val time = NativeEngine.elementTime(h.slot(1).engine!!.handle, id)
+        take()
+        pullTo(2, 300f, 45f)
+        assertSame(h.slot(2), travel.target)
+        drop()
+        assertEquals(listOf(0, 0, 1), counts())
+        assertEquals("the ink it had", 0xFFD02020.toInt(), NativeEngine.selectionStrokeStyle(h.slot(2).engine!!.handle, FloatArray(4)))
+        assertEquals(time, NativeEngine.elementTime(h.slot(2).engine!!.handle, NativeEngine.elementIds(h.slot(2).engine!!.handle)[0]))
+        undo()
+        assertEquals(listOf(0, 1, 0), counts())
+    }
+
+    /** Writes on the page [index]; the element that was made. */
+    private fun page(index: Int, write: (Long) -> Unit): Long {
+        val handle = h.slot(index).engine!!.handle
+        write(handle)
+        c.applied(h.slot(index), floatArrayOf(0f, 0f, 595f, 842f), 1)
+        return NativeEngine.elementIds(handle).last()
     }
 
     /** On the disk it goes back to where it was, and so it does on the screen. */

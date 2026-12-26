@@ -15,8 +15,12 @@ import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.core.engine.NativeEngine
+import de.finnbusse.betternotes.core.model.DocumentType
 import de.finnbusse.betternotes.core.model.ElementJson
 import de.finnbusse.betternotes.core.model.ImagePayload
+import de.finnbusse.betternotes.core.model.PageSpec
+import de.finnbusse.betternotes.core.model.PaperColors
+import de.finnbusse.betternotes.core.model.PaperTemplate
 import de.finnbusse.betternotes.feature.editor.canvas.Affine
 import de.finnbusse.betternotes.feature.editor.canvas.CanvasEditorController
 import de.finnbusse.betternotes.feature.editor.canvas.CanvasHostView
@@ -353,6 +357,40 @@ internal class SplitSelectionE2ETest : SplitMotionBase() {
         arrived()
         assertEquals(listOf(listOf(2), listOf(2)), counts())
         assertTrue(Affine.isIdentity(above.controller.sel.live))
+    }
+
+    /** A board has no end: what comes there lies where it was let go. On a page it lies inside of that. */
+    @Test
+    fun ontoAWhiteboardAndFromThere() {
+        val board = { runBlocking { app.library.createDocument(DocumentType.WHITEBOARD, "Tafel", spec = PageSpec(595f, 842f, PaperTemplate.BLANK, PaperColors.WHITE)).id } }
+        two(second = { board() })
+        val (left, right) = canvases()
+        val from = take(left)
+        pull(from + grip, steps = 2)
+        val at = placeOf(right).center + Offset(placeOf(right).width * 0.3f, 150f)
+        pull(at + grip)
+        letGo()
+        arrived()
+        assertEquals(listOf(listOf(2), listOf(2)), counts())
+        assertEquals(1, messages("Kopie in Tafel"))
+        val b = right.controller.sel.bounds.copyOf()
+        val ps = right.controller.slots[0]
+        val seen = placeOf(right).topLeft + Offset(right.controller.toScreenX(ps, (b[0] + b[2]) / 2), right.controller.toScreenY(ps, (b[1] + b[3]) / 2))
+        assertEquals("not moved away from the finger", 0f, (seen - at).getDistance(), 2f)
+        compose.onNodeWithContentDescription(text(R.string.action_undo)).performClick()
+        rest()
+        assertEquals(listOf(listOf(2), listOf(0)), counts())
+        compose.onNodeWithContentDescription(text(R.string.action_redo)).performClick()
+        rest()
+
+        // and from the board to the edge of the page
+        pull(take(right) - grip, steps = 2)
+        pull(placeOf(left).topLeft + Offset(left.controller.toScreenX(left.controller.slots[0], 590f), left.controller.toScreenY(left.controller.slots[0], 500f)) - grip)
+        letGo()
+        arrived()
+        assertEquals(listOf(listOf(4), listOf(2)), counts())
+        val there = left.controller.sel.bounds
+        assertTrue("inside of the page: ${there.toList()}", there[2] <= 595.5f && there[2] > 590f)
     }
 
     private companion object {
