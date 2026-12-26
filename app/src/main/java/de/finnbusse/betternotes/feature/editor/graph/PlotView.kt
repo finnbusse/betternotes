@@ -160,12 +160,14 @@ internal object PlotView {
      * @param gaps what is seen between the pills
      */
     fun near(stage: PlotStage, scene: PlotScene, gaps: List<Reach> = emptyList()): PageView {
-        val alone = scaleOf(stage, need(scene, emptyList(), stage.isNarrow))
+        val axes = need(scene, emptyList(), stage.isNarrow)
+        val alone = scaleOf(stage, axes)
         val all = need(scene, scene.sliders, stage.isNarrow)
         val first = need(scene, listOfNotNull(scene.first), stage.isNarrow)
-        // when not all sliders fit, the one that counts most comes first
+        // when not all sliders fit, the one that counts most comes first; for one that would be out of sight even then the page does not move
         val fitting = listOf(all, first).firstNotNullOfOrNull { need -> scaleWithSliders(stage, need, alone)?.let { need to it } }
-        val (need, most) = fitting ?: (first to min(alone, forSliders(stage)))
+        val good = min(alone, forSliders(stage))
+        val (need, most) = fitting ?: if (isKnobSeen(stage, scene, first, good)) first to good else axes to alone
         val least = min(most, forSliders(stage))
 
         if (scene.rows.isNotEmpty()) {
@@ -201,6 +203,10 @@ internal object PlotView {
         val just = min(tight(stage).height / (need.bottom - need.top), free(stage, need).width / (need.right - need.left))
         return min(good, just).takeIf { it >= min(good, FOR_ALL_SLIDERS) }
     }
+
+    /** The knob of the first slider is above the keyboard when the page lies as far up as [need] lets it. */
+    private fun isKnobSeen(stage: PlotStage, scene: PlotScene, need: Need, scale: Float): Boolean =
+        tight(stage).let { it.top + ((scene.first ?: return true).center.y - need.top) * scale <= it.bottom }
 
     /** Upper edges the page can have at [scale], from the lowest one upwards: the lower more of what is above the graph is seen. */
     private fun places(stage: PlotStage, scene: PlotScene, need: Need, scale: Float): List<Float> {

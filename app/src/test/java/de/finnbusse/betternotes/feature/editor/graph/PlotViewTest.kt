@@ -136,6 +136,27 @@ class PlotViewTest {
         assertEquals(112f, large.top + (scene.graph.top - 11.22f) * 6f, 0.01f)
     }
 
+    /** The page is full, and the first free place for the sliders is far down: while a recording runs they cannot be seen beside the axes, and the title is not pushed under its bar for them. */
+    @Test
+    fun thePageStaysForSlidersThatAreOutOfSightAnyway() {
+        val free = PlotStage(0f, 1311f, 44f, 92f, 971 - KeyboardForm(1707.dp, 971.dp, 24.dp).heightInWindow(1).value, false, 595f)
+        val recording = free.copy(barBottom = 168f)
+        val title = InkRow(80f, 108f, listOf(Reach(54f, 230f), Reach(485f, 521f)))
+        val boxes = listOf(484f, 535f).map { SliderSpots.box(SliderLine(-3, 3), 361f, it) }
+        val alone = PlotScene(graph(389f, 229.5f, GraphRange(-4, 4, -3, 3)), rows = listOf(title, InkRow(135f, 158f)))
+        val scene = PlotScene(alone.graph, boxes, boxes.last(), alone.rows)
+        val still = PlotView.near(recording, alone)
+        assertTrue("$still", still.top + title.top * still.scale >= recording.barBottom)
+        assertEquals("it stays where it was before the letters came", still, PlotView.near(recording, scene))
+        // without the bar there is room for them
+        val view = PlotView.near(free, scene)
+        assertTrue("$view", view.top + boxes.last().bottom * view.scale <= free.bottom)
+        // and one whose knob can be seen has the page go up for it
+        val near = SliderSpots.box(SliderLine(-3, 3), 361f, 365f)
+        val seen = PlotView.near(recording, PlotScene(alone.graph, listOf(near) + boxes, near, alone.rows))
+        assertTrue("$seen", seen.top + near.center.y * seen.scale < recording.bottom)
+    }
+
     /** Hardly a gap is between two lines, and there is no room for a whole one more: the pills hide all but the tails of one. */
     @Test
     fun ofLinesThatTouchTheLeastIsCut() {

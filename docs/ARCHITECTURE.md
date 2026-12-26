@@ -477,7 +477,7 @@ engine but drawn by Kotlin; payload formats are in `core/model/ElementPayloads.k
   the graph. No line may be cut by the pills, and no word by a pill beside it (`GraphRoom.gaps`) or by the side of the window;
   what is higher than a line of writing, a picture or a printed grid, may go on behind the pills. For that the page moves a
   little to the side and gets smaller, down to 45 dp a centimetre, on a phone by a tenth at most. For sliders that would
-  not be seen otherwise it goes down to 28 dp.
+  not be seen otherwise it goes down to 28 dp; for one that is out of sight even then it does not move.
   When an axis or a slider needs room later (`makeWay`), the page moves as little as it has to, unless that would cut what was whole. Whoever moves the page in between has
   decided where it lies. After "Fertig" it goes back only so far that a new graph is still in view (`PlotView.back`). It never goes while a finger or the pen is down. Everything that gives the
   canvas another room goes through `CanvasEditorController.changeRoom`, which tells the desk before and
