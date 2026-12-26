@@ -263,7 +263,7 @@ Pressed states morph their shape (comes with the `shapes` parameters of the Mate
 - Black paper on the dark backdrop has a hairline edge (`CanvasColors.pageEdge`); there a shadow
   shows nothing.
 - What lies on the paper (glass, handles, dashed lines) follows the paper, what floats above it (pill,
-  card, grip) follows the theme. On white paper in the dark theme the set square is printed in ink
+  keyboard, grip) follows the theme. On white paper in the dark theme the set square is printed in ink
   and the pill on it is dark.
 - One measure is said at a time, in the measure pill, and never below the hand.
 - What comes onto the paper with a tap lies where nothing is: beside ink, images and whatever else lies
@@ -275,10 +275,11 @@ Pressed states morph their shape (comes with the `shapes` parameters of the Mate
   the room between them become large only under a finger, on a ground of paper, and what they would touch gives way.
 - A finger that scrolls comes first. A knob takes it only when it goes clearly sideways, and rests before
   where the page itself moves sideways. The pen always writes, on a knob too.
-- The page moves only for something that would not be seen otherwise, and goes back when the card it
-  made way for is gone.
+- The page moves only for something that would not be seen otherwise, and goes back when the keyboard it
+  made way for is gone. It moves once and never under a hand, and whoever moves it himself has decided:
+  then it stays.
 - A button that cannot do its work yet is grey and says why when it is tapped, at the place where
-  something is missing ("Einfügen" on the card of a graph).
+  something is missing ("Fertig" on the formula keyboard).
 - A highlighter along printed text lies on the line. Nothing else says so: no frame around the line,
   no buzz, no message. In doubt a stroke is what the hand drew.
 

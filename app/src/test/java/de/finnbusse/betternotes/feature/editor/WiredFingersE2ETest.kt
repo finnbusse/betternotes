@@ -2,8 +2,10 @@ package de.finnbusse.betternotes.feature.editor
 
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.core.model.AppSettings
@@ -388,18 +390,17 @@ internal class WiredFingersE2ETest : WiredEditorBase() {
     @Test
     fun aGraphIsInsertedOnceHoweverOftenThatIsTapped() {
         val c = open()
-        fun tapTwice(text: String) {
-            awaitNode(hasText(text))
-            val act = compose.onNodeWithText(text).fetchSemanticsNode().let { node -> generateSequence(node) { it.parent }.firstNotNullOf { it.config.getOrNull(SemanticsActions.OnClick)?.action } }
+        fun tapTwice(what: SemanticsMatcher) {
+            val act = awaitNode(what).fetchSemanticsNode().let { node -> generateSequence(node) { it.parent }.firstNotNullOf { it.config.getOrNull(SemanticsActions.OnClick)?.action } }
             compose.runOnUiThread { repeat(2) { act() } }
             rest()
         }
         shapes(c)
-        tapTwice("Koordinatensystem")
+        tapTwice(hasText("Koordinatensystem"))
         waitUntil(message = "the keyboard") { c.graphs.session != null }
         rest()
-        assertEquals("one keyboard", 1, compose.onAllNodesWithText("Fertig").fetchSemanticsNodes().size)
-        tapTwice("Fertig")
+        assertEquals("one keyboard", 1, compose.onAllNodesWithContentDescription("Fertig").fetchSemanticsNodes().size)
+        tapTwice(hasContentDescription("Fertig"))
         assertNull(c.graphs.session)
         val one = everything(c)
         assertTrue(one > 0)

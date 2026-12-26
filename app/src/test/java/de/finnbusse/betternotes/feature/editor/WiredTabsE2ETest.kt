@@ -71,26 +71,58 @@ internal class WiredTabsE2ETest : WiredEditorBase() {
         }
     }
 
+    /** It is offered where one is then, and comes back with its notebook. */
     @Test
-    fun aGraphThatWasTypedStaysBehind() {
+    fun aGraphThatWasTypedComesBackWithItsNotebook() {
         setUp()
         writtenNotebook(2)
         val c = host()
         val before = written()
         openGraph(c, "0,5x")
+        val kept = c.graphDesk.kept()!!.toList()
         val other = tab("Vokabeln", b.id)
-        compose.onNodeWithText("Graph verworfen").assertDoesNotExist()
+        awaitNode(hasText("Graph verworfen"))
         compose.onNode(SemanticsMatcher.expectValue(SemanticsProperties.PaneTitle, "Formeltastatur")).assertDoesNotExist()
         assertNull(other.graphs.session)
         assertFalse(other.graphs.canBringBack)
         assertEquals(0, everything(other))
         assertEquals("nothing was written", before, written())
 
+        compose.onNodeWithText("Rückgängig").performClick()
+        val again = arrivedAt(a.id)
+        waitUntil(message = "the graph is back") { again.graphs.session != null }
+        rest()
+        assertEquals("the same lines at the same place", kept, again.graphDesk.kept()!!.toList())
+        compose.onNodeWithText("Graph verworfen").assertDoesNotExist()
+        assertFalse("nothing of it is ink yet", again.history.canUndo)
+        assertEquals(before, written())
+    }
+
+    /** Nobody wants it back: after the snackbar it is gone for good. */
+    @Test
+    fun aGraphThatIsNotWantedBackIsForgotten() {
+        setUp()
+        val c = host()
+        openGraph(c, "0,5x")
+        tab("Vokabeln", b.id)
+        awaitNode(hasText("Graph verworfen"))
+        compose.mainClock.advanceTimeBy(10_000)
+        rest()
+        compose.onNodeWithText("Graph verworfen").assertDoesNotExist()
         val again = tab("Mechanik", a.id)
         assertNull(again.graphs.session)
         compose.onNodeWithText("Graph verworfen").assertDoesNotExist()
-        assertFalse(again.history.canUndo)
-        assertEquals(before, written())
+        assertTrue(written().all { it.isEmpty() })
+    }
+
+    /** Less than what anybody types again without a word is not worth one. */
+    @Test
+    fun aGraphOfTwoSignsIsNotOffered() {
+        setUp()
+        val c = host()
+        openGraph(c, "2x")
+        tab("Vokabeln", b.id)
+        compose.onNodeWithText("Graph verworfen").assertDoesNotExist()
     }
 
     /** It was thrown away, and the snackbar is still there when the tab is chosen: the other one has nothing to bring back. */
@@ -99,7 +131,7 @@ internal class WiredTabsE2ETest : WiredEditorBase() {
         setUp()
         val c = host()
         openGraph(c, "0,5x")
-        click("Abbrechen")
+        tapKey("Abbrechen")
         awaitNode(hasText("Graph verworfen"))
         val other = tab("Vokabeln", b.id)
         compose.onNodeWithText("Graph verworfen").assertDoesNotExist()

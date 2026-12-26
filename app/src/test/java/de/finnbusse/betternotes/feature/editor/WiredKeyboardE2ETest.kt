@@ -4,7 +4,6 @@ import android.os.SystemClock
 import android.view.KeyCharacterMap
 import android.view.KeyEvent
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -121,19 +120,22 @@ internal class WiredKeyboardE2ETest : WiredEditorBase() {
     }
 
     @Test
-    fun undoIsMeantForThePageAndLeavesTheKeyboard() {
+    fun undoTakesBackTheLastThingWhateverItWas() {
         val c = open()
         line(c)
         openGraph(c)
         write("2x")
-        key(KeyEvent.KEYCODE_Z, 0, ctrl)
+        // he writes on beside it, and types on
+        pen(left(), 500f, 360f, 700f, 366f)
         rest()
-        assertEquals("the line of the pen is taken back", 0, strokes(c))
-        assertEquals("2x", formula(c))
-        key(KeyEvent.KEYCODE_Z, 0, ctrl or shift)
-        rest()
-        assertEquals(1, strokes(c))
-        assertEquals("2x", formula(c))
+        write("+")
+        fun back() = key(KeyEvent.KEYCODE_Z, 0, ctrl).also { rest() }
+        fun again() = key(KeyEvent.KEYCODE_Z, 0, ctrl or shift).also { rest() }
+        val seen = mutableListOf(formula(c) to strokes(c))
+        repeat(5) { back(); seen += formula(c) to strokes(c) }
+        assertEquals("the ink from before the graph is the last to go", listOf("2x+" to 2, "2x" to 2, "2x" to 1, "2" to 1, "" to 1, "" to 0), seen)
+        repeat(4) { again() }
+        assertEquals("2x" to 2, formula(c) to strokes(c))
         write("+1")
         assertEquals("and it goes on", "2x+1", formula(c))
     }
@@ -146,11 +148,10 @@ internal class WiredKeyboardE2ETest : WiredEditorBase() {
         write("0,5x")
         compose.onNodeWithContentDescription("Einheiten").performClick()
         rest()
-        assertTrue(compose.onAllNodesWithContentDescription("Einheiten").fetchSemanticsNodes().isEmpty())
+        assertTrue(c.graphs.session!!.typesUnits)
         key(KeyEvent.KEYCODE_ESCAPE)
         rest()
-        assertTrue("first the units", c.graphs.session != null)
-        compose.onNodeWithContentDescription("Einheiten").assertExists()
+        assertFalse("first the units", c.graphs.session!!.typesUnits)
         key(KeyEvent.KEYCODE_ESCAPE)
         rest()
         assertNull("then the keyboard", c.graphs.session)

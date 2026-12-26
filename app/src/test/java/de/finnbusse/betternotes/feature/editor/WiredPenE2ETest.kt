@@ -11,6 +11,7 @@ import de.finnbusse.betternotes.testing.HandwrittenPage
 import de.finnbusse.betternotes.testing.HandwrittenPage.STEP
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -174,8 +175,11 @@ internal class WiredPenE2ETest : WiredEditorBase() {
         assertEquals("where the pen was", s.originX - s.tickX, ink[0], 1.5f)
         assertEquals("the graph lies still", origin, s.originX to s.originY)
         assertEquals("and is still being built", s, c.graphs.session)
-        click("Fertig")
+        // beside the pen a key takes the hand for a palm
+        pause()
+        tapKey("Fertig")
         rest()
+        assertNull(c.graphs.session)
         assertTrue("what was written is there beside it", id in ids(page(c).handle))
         c.undo()
         rest()

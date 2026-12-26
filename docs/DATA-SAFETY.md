@@ -979,6 +979,18 @@ change when the finger lets go, in the log like any other. Whatever ends the pul
 leaves the page byte for byte as it was; undo and redo of a new value lead to exactly the content
 before and after it. A process that ends meanwhile loses the pull and nothing else. *Tests:* `KnobEndsTest`, `KnobInkTest`.
 
+### A graph that is being typed
+
+Until "Fertig" nothing of a graph is on its page: a save, an export, a backup and the log do not know of it. What
+was typed is not lost for that. The state of the app that the system keeps has the graph as text
+(`GraphShelf`, `KeptGraph`): lines, cursor, values and places of the sliders, axes, colours, page. When the system has ended the
+app, the notebook opens with the keyboard as it was, without a word. When somebody goes to
+another tab, closes its half, reads, or cancels, the graph goes, and if there was more on it than one types again without
+thinking, a snackbar offers it where one is then ("Graph verworfen", "Rückgängig"); that opens its
+notebook again if need be. An app that is ended by force or crashes loses it, like an open
+selection. "Fertig" is one change and one step of undo, in the log like any other. When the page does not take it, the
+keyboard stays with all that is in it. *Tests:* `WiredProcessDeathE2ETest`, `WiredTabsE2ETest`, `GraphStepsTest`.
+
 ### Text that is being typed
 
 An open text box or page text goes into the log as a *draft* 0.7 seconds after a key at the latest

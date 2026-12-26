@@ -289,7 +289,8 @@ internal fun FormulaLines(
             blink.value = true
             // it stays while a finger pushes it, and for whoever wants nothing to move
             if (isPushed || scope.coroutineContext[MotionDurationScale]?.scaleFactor == 0f) awaitCancellation()
-            while (true) {
+            // and it stands still when nobody types for a while: then the tablet can sleep between two frames
+            repeat(BLINKS) {
                 delay(BLINK_MS)
                 blink.value = !blink.value
             }
@@ -922,6 +923,9 @@ private val RollInset = 12.dp
 private val MarkWidth = 2.dp
 
 private const val BLINK_MS = 500L
+
+/** Thirty seconds of them. An even number: it ends in sight. */
+private const val BLINKS = 60
 private const val PaleOnDark = .42f
 private const val PaleOnLight = .5f
 

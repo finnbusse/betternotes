@@ -8,8 +8,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
@@ -226,7 +226,7 @@ internal class WiredSplitE2ETest : WiredEditorBase() {
         rest()
         assertEquals(0, strokes(other.controller))
         assertTrue(c.graphs.session != null)
-        click("Fertig")
+        tapKey("Fertig")
         rest()
         assertTrue("it is on the page it was made for", strokes(c) > 10)
         assertEquals(0, everything(other.controller))
@@ -235,19 +235,20 @@ internal class WiredSplitE2ETest : WiredEditorBase() {
 
     // ---------------------------------------------------------------- a half is closed
 
+    /** The graph is offered in the notebook that is left, as when another tab was chosen. */
     private fun assertGone(kept: CanvasEditorController, closed: String) {
         waitForCanvases(1)
         rest()
         assertTrue("the other one stays as it is", canvases().single().controller.docId == kept.docId)
         keyboard().assertDoesNotExist()
-        compose.onNodeWithText("Graph verworfen").assertDoesNotExist()
+        awaitNode(hasText("Graph verworfen"))
         val page = runBlocking { app.pages.getFirstPage(closed)!!.id }
         runBlocking { app.pageStore.flushAll() }
         assertEquals("nothing was written", emptyList<Any>(), app.files.pageFiles(closed, page).filter { it.length() > 0L && ink(it.path) > 0 })
         // and it can be gone on with
         val c = canvases().single().controller
         openGraph(c, "x")
-        click("Fertig")
+        tapKey("Fertig")
         rest()
         assertTrue(strokes(c) > 10)
     }
@@ -295,7 +296,7 @@ internal class WiredSplitE2ETest : WiredEditorBase() {
         assertSame("the keyboard stays", keyboard, keyboardPlace())
         capture("half_beside_closed")
         assertClear("alone", canvases().single())
-        click("Fertig")
+        tapKey("Fertig")
         rest()
         assertTrue(strokes(c) > 10)
         assertEquals("the keyboard is gone", c.viewport.width / 2f, middle(c), 1f)
@@ -317,9 +318,10 @@ internal class WiredSplitE2ETest : WiredEditorBase() {
         pause()
         val height = c.viewport.ty
         assertTrue("the page was moved: from $lay to $height", lay - height > 100f)
-        click("Abbrechen")
+        tapKey("Abbrechen")
         rest()
-        assertEquals(height, c.viewport.ty, 1f)
+        val reach = FloatArray(2).also { c.viewport.tyRange(c.viewport.scale, it) }
+        assertEquals("as far up as the notebook goes without a keyboard", height.coerceAtLeast(reach[0]), c.viewport.ty, 1f)
         assertEquals(c.viewport.width / 2f, middle(c), 1f)
     }
 

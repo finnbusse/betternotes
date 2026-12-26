@@ -321,7 +321,7 @@ internal class PageToolsScreenshotTest {
         open("Analysis II", 6, paper = paper, dark = dark) { maths(it, "notes_head") }
         graph("x² − 3", isMoved = true)
         capture("graph$look")
-        click(hasText("Fertig"))
+        click(hasContentDescription("Fertig"))
         rest()
         // and what he writes about it
         maths(slot.engine!!.handle, "notes_rest")

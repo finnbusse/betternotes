@@ -204,6 +204,8 @@ class SchoolDayTest {
             budget.atLeast("$what: is drawn", drawn[Count.DRAW_OVERLAY], 10)
             return frame to all
         }
+        val scaleOfPage = controller.viewport.scale
+        val xOfPage = controller.viewport.tx
         val level = line("nothing", 100f, 700f, 50 * mm, 0f, perFrame = 3.0, whole = 60.0)
         val slanted = line("nothing, slanted", 100f, 700f, 35 * mm, -35 * mm, perFrame = 3.0, whole = 60.0)
 
@@ -221,6 +223,16 @@ class SchoolDayTest {
         tablet.wait("the keyboard of a graph") { controller.graphs.session != null }
         VirtualDay.advance(5_000)
         val graph = controller.graphs.session!!
+        // beside the keyboard the page is larger, and so is a line on it: it is measured at the size of the others
+        controller.viewport.run {
+            val y = controller.pageTop(controller.slots[0]) + graph.originY
+            ty += (scale - scaleOfPage) * y
+            scale = scaleOfPage
+            tx = xOfPage
+        }
+        controller.onViewportChanged()
+        controller.onViewportSettled()
+        VirtualDay.advance(5_000)
         line("over the axes", graph.originX - 25 * mm, graph.originY - 20f, 50 * mm, 0f, level.first * 1.1, level.second * 1.1)
         budget.check()
     }
@@ -279,7 +291,7 @@ class SchoolDayTest {
         rest("a page with the set square on it")
         controller.scope.launch { controller.graphDesk.start(barBottom = 0f, isNarrow = false) }
         tablet.wait("the keyboard of a graph") { controller.graphs.session != null }
-        rest("a graph and its card")
+        rest("a graph and its keyboard")
         controller.graphs.cancel()
         controller.setSquare.putAway()
         val slot = controller.slots[0]

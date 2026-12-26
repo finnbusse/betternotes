@@ -31,6 +31,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -39,7 +40,7 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** Where the set square, the graph and making room come to lie: beside what is written, beside each other and beside the keyboard. */
+/** Where the set square, the graph and making room come to lie: beside what is written, beside each other and clear of the keyboard. */
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(qualifiers = "de-w1280dp-h800dp-land-xhdpi")
@@ -103,25 +104,26 @@ internal class WiredPlacesE2ETest : WiredEditorBase() {
     @Test
     fun anAxisThatGrowsBelowTheKeyboardComesOutAgain() {
         val c = open()
+        val before = c.where()
         openGraph(c, "x")
-        val at = c.handle(AxisEnd.RIGHT)
+        val at = c.handle(AxisEnd.BOTTOM)
         val was = c.where()
-        assertTrue(at.x < c.keyboard().left)
-        finger(left(), at.x, at.y, at.x + 190f * c.density, at.y, lift = false)
+        assertTrue(at.y < c.keyboard().top)
+        val to = at.y + 40f * c.density
+        finger(left(), at.x, at.y, at.x, to, lift = false)
         rest()
         assertEquals("still below the finger", was, c.where())
-        assertTrue("${c.onScreen(c.axes())} is below ${c.keyboard()}", c.onScreen(c.axes()).right > c.keyboard().left)
-        hand.send(left(), MotionEvent.ACTION_UP, FINGER, at.x + 190f * c.density to at.y)
+        assertTrue("${c.onScreen(c.axes())} is below ${c.keyboard()}", c.onScreen(c.axes()).bottom > c.keyboard().top - 12 * c.density)
+        hand.send(left(), MotionEvent.ACTION_UP, FINGER, at.x to to)
         rest()
+        assertEquals(-5, c.graphs.session!!.range.bottom)
         assertSeen(c)
-        assertTrue("room for its name", c.keyboard().left - c.handle(AxisEnd.RIGHT).x >= 12 * c.density)
-        assertEquals("as large as before", was[0], c.where()[0])
-        // whoever has laid it there by hand can pull it out as well
+        assertTrue("room for a finger", c.keyboard().top - c.handle(AxisEnd.BOTTOM).y >= 12 * c.density)
         pause()
         capture("graph_grown")
-        click("Abbrechen")
+        tapKey("Abbrechen")
         rest()
-        assertEquals("back where it was", was, c.where())
+        assertEquals("back where it was", before, c.where())
     }
 
     // ---------------------------------------------------------------- where it is free
@@ -141,14 +143,12 @@ internal class WiredPlacesE2ETest : WiredEditorBase() {
     /** Between two lines there is only room for a small one, and none farther down. */
     @Test
     fun aGraphBecomesSmallerBeforeItLiesOnWriting() {
-        val (c, _) = openWritten(which = HandwrittenPage.rows.filter { it <= 3 || it >= 14 })
+        val (c, _) = openWritten(which = HandwrittenPage.rows.filter { it <= 3 || it >= 12 })
         c.view(below = 84f)
-        val was = c.where()
         openGraph(c)
         capture("graph_between")
         assertEquals("nothing is written there", 0, c.inkBelow(c.axes()))
         assertNotEquals(GraphRange(-5, 5, -4, 4), c.graphs.session!!.range)
-        assertEquals("the page stays", was, c.where())
         assertSeen(c)
     }
 
@@ -163,17 +163,9 @@ internal class WiredPlacesE2ETest : WiredEditorBase() {
             assertFalse("$axes is below the glass", c.setSquare.square!!.covers(axes.left, axes.top, axes.right, axes.bottom))
         }
         assertApart()
-        click("Abbrechen")
-        putSetSquareAway(c)
-        // the other way round, on a page that has room for both beside the keyboard once the graph is pushed up
-        c.view(scale = 1.05f)
-        openGraph(c)
-        val axes = c.onScreen(c.axes())
-        finger(left(), axes.left + 40f, axes.center.y + 60f, axes.left + 40f, axes.center.y + 60f - 130 * c.density)
+        tapKey("Abbrechen")
         rest()
-        laySetSquare(c)
-        capture("square_beside_graph")
-        assertApart()
+        assertNotNull("the glass stays", c.setSquare.square)
     }
 
     /** Its tip and its edges end some millimetres before a drawing, where that is possible. */
@@ -195,10 +187,12 @@ internal class WiredPlacesE2ETest : WiredEditorBase() {
 
     // ---------------------------------------------------------------- making room beside the keyboard
 
+    /** On a phone that lies down the keyboard stands beside the page. */
     @Test
+    @Config(qualifiers = "de-w915dp-h412dp-land-xhdpi")
     fun theGripKeepsClearOfTheKeyboard() {
         val (c, _) = openWritten(which = HandwrittenPage.rows.filter { it <= 23 })
-        c.view()
+        c.view(scale = 1.3f)
         openGraph(c)
         val y = c.toPageY(c.slots[0], c.keyboard().center.y)
         val gap = (0..22).map { line(it) + 7.8f }.minBy { abs(it - y) }
@@ -207,9 +201,9 @@ internal class WiredPlacesE2ETest : WiredEditorBase() {
         val grip = c.makeRoom.grip
         assertTrue("${grip.x} is beside ${c.keyboard()}", grip.x < c.keyboard().left - 12 * c.density)
         assertTrue("and near to it", grip.x > c.keyboard().left - 60 * c.density)
-        // above the keyboard there is all of the page
+        // without it there is all of the page
         val was = grip.x
-        click("Abbrechen")
+        tapKey("Abbrechen")
         rest()
         assertTrue("${grip.x} goes out again", grip.x > was + 100 * c.density)
     }
@@ -253,33 +247,6 @@ internal class WiredPlacesE2ETest : WiredEditorBase() {
         assertEquals("as it lay there", turn, c.setSquare.square!!.pose[2], 0.01f)
         assertSame("the other one is gone", c.setSquare.square, c.guests.find(SetSquare::class.java))
         capture("square_fetched")
-    }
-
-    @Test
-    fun theRowOfTheGraphLeadsToTheGraph() {
-        val (c, _) = openWritten(which = listOf(1, 3))
-        openGraph(c)
-        c.view(page = 2)
-        shapes(c)
-        click("Koordinatensystem")
-        waitUntil(message = "the empty axes come here") { c.graphs.pageId == c.slots[2].id }
-        rest()
-        assertSeen(c)
-        assertNull("nothing was thrown away that is worth a word", c.graphs.takeIf { it.canBringBack })
-        type("0,5x")
-        val session = c.graphs.session
-        c.view(page = 0)
-        shapes(c)
-        click("Koordinatensystem")
-        rest()
-        assertSame("what was typed stays", session, c.graphs.session)
-        assertSeen(c)
-        // in view it only closes the menu
-        val was = c.where()
-        shapes(c)
-        click("Koordinatensystem")
-        rest()
-        assertEquals(was, c.where())
     }
 
     /** The page has just come into view and is still read from the disk. */

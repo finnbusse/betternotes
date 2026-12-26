@@ -101,7 +101,7 @@ internal class WiredUndoE2ETest : WiredEditorBase() {
                 click("Koordinatensystem")
                 waitUntil(message = "the keyboard") { c.graphs.session != null }
                 rest()
-                click("Fertig")
+                tapKey("Fertig")
             },
         )
         for ((name, step) in steps) {

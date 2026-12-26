@@ -3,12 +3,12 @@ package de.finnbusse.betternotes.feature.editor
 import android.app.Application
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
 import androidx.compose.runtime.saveable.SaveableStateRegistry
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.app.AppContainer
 import de.finnbusse.betternotes.core.data.safety.DiskImage
@@ -18,6 +18,10 @@ import de.finnbusse.betternotes.feature.editor.canvas.CanvasEditorController
 import de.finnbusse.betternotes.feature.editor.canvas.MakeRoom
 import de.finnbusse.betternotes.feature.editor.canvas.RoomCommit
 import de.finnbusse.betternotes.feature.editor.canvas.RoomStage
+import de.finnbusse.betternotes.feature.editor.graph.AxisEnd
+import de.finnbusse.betternotes.feature.editor.graph.GraphLine
+import de.finnbusse.betternotes.feature.editor.graph.press
+import de.finnbusse.betternotes.feature.editor.graph.seen
 import de.finnbusse.betternotes.testing.HandwrittenPage
 import de.finnbusse.betternotes.testing.HandwrittenPage.STEP
 import de.finnbusse.betternotes.testing.TestApp
@@ -67,10 +71,8 @@ internal class WiredProcessDeathE2ETest : WiredEditorBase() {
         runBlocking { assertTrue(app.pageStore.flushAll()) }
         compose.setContent {
             shown?.let { (container, registry) ->
-                key(container) {
-                    CompositionLocalProvider(LocalSaveableStateRegistry provides registry) {
-                        TestApp(container) { EditorScreen(a.id, null, onBack = {}, onSwitchDocument = {}) }
-                    }
+                CompositionLocalProvider(LocalSaveableStateRegistry provides registry) {
+                    TestApp(container) { EditorScreen(a.id, null, onBack = {}, onSwitchDocument = {}) }
                 }
             }
         }
@@ -93,6 +95,7 @@ internal class WiredProcessDeathE2ETest : WiredEditorBase() {
         // nothing of the old one may still write when the files are put back
         val old = canvases().map { it.controller }
         shown = null
+        compose.waitForIdle()
         waitUntil(message = "the end") { old.all { it.makeRoom.isIdle } }
         library.restart { image.put() }
         app = library.app
@@ -114,7 +117,7 @@ internal class WiredProcessDeathE2ETest : WiredEditorBase() {
         click("Koordinatensystem")
         waitUntil(message = "the keyboard") { c.graphs.session != null }
         rest()
-        wholeOrNothing(c) { click("Fertig") }
+        wholeOrNothing(c) { tapKey("Fertig") }
     }
 
     @Test
@@ -378,36 +381,60 @@ internal class WiredProcessDeathE2ETest : WiredEditorBase() {
         assertEquals("what was not let go of was not moved", was, picture(page(restore(c)).handle))
     }
 
+    /** The same lines with the cursor and the values where they were, at the same place, and without a word about it. */
     @Test
-    fun restoredWhileAGraphWasBuiltThereIsNoCard() {
-        val (c, _) = begin(HandwrittenPage.rows.filter { it < 20 })
-        c.view(0, HandwrittenPage.line(10))
-        shapes(c)
-        click("Koordinatensystem")
-        waitUntil(message = "the keyboard") { c.graphs.session != null }
+    fun restoredWhileAGraphWasBuiltOneTypesOn() {
+        val (c, _) = begin(HandwrittenPage.rows.filter { it < 12 })
+        c.view(0, HandwrittenPage.line(2))
+        val before = c.viewport.run { listOf(scale, tx, ty) }
+        openGraph(c)
+        val session = c.graphs.session!!
+        compose.runOnUiThread {
+            session.press("a x² − 3").addFunction()
+            session.press("0 , 5 x")
+            session.moveCursor(-1)
+            session.setRange(AxisEnd.RIGHT, 3)
+        }
         rest()
         val was = picture(page(c).handle)
-        assertEquals("what was not inserted is not there", was, picture(page(restore(c)).handle))
+        val kept = c.graphDesk.kept()!!.toList()
+        val again = processEnds(c)
+        waitUntil(message = "the graph is back") { again.graphs.session != null }
+        rest()
+        assertEquals(kept, again.graphDesk.kept()!!.toList())
+        assertEquals("what was not inserted is not there", was, picture(page(again).handle))
+        compose.onNodeWithText("Graph verworfen").assertDoesNotExist()
+        // typed on at the same place
+        again.graphs.session!!.press("7")
+        assertEquals("0,57x", seen((again.graphs.session!!.lines[1] as GraphLine.Function).formula))
+        tapKey("Abbrechen")
+        rest()
+        val at = again.viewport.run { listOf(scale, tx, ty) }
+        for (i in before.indices) assertEquals("where it was before all of this, $before and $at", before[i], at[i], if (i == 0) 0.001f else 3f)
     }
 
     /** The system ends the process in the background and brings the notebook back. */
-    private fun restore(c: CanvasEditorController): CanvasEditorController {
+    private fun processEnds(c: CanvasEditorController): CanvasEditorController {
         // the place is noted a moment after the view has come to rest
         waitUntil(message = "the place is noted") { runBlocking { app.library.getDocument(a.id)!!.viewState }?.isNotEmpty() == true }
-        val index = c.viewport.centerPage()
-        val seen = c.viewport.run { listOf(scale, tx, ty) }
         val kept = shown!!.second.performSave()
         runBlocking { c.flush() }
         val image = image("in-the-background")
         start(image)
         open(kept)
-        val again = left().controller
+        return left().controller
+    }
+
+    private fun restore(c: CanvasEditorController): CanvasEditorController {
+        val index = c.viewport.centerPage()
+        val seen = c.viewport.run { listOf(scale, tx, ty) }
+        val again = processEnds(c)
         assertFalse("no glass", again.setSquare.isOn)
         assertNull("nor one that goes", again.setSquare.square)
         assertNull("no graph", again.graphs.session)
         assertFalse("no line", again.makeRoom.grip.isShown)
         assertTrue("nothing lies on the page", again.guests.isEmpty)
-        assertEquals("no keyboard", 0, compose.onAllNodesWithText("Fertig").fetchSemanticsNodes().size)
+        assertEquals("no keyboard", 0, compose.onAllNodesWithContentDescription("Fertig").fetchSemanticsNodes().size)
         assertEquals("the page that was seen", index, again.viewport.centerPage())
         val at = again.viewport.run { listOf(scale, tx, ty) }
         for (i in seen.indices) assertEquals("where it was, $seen and $at", seen[i], at[i], if (i == 0) 0.001f else 3f)

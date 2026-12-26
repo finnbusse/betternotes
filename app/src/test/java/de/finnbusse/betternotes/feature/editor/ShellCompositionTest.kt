@@ -17,7 +17,6 @@ import de.finnbusse.betternotes.feature.editor.canvas.Pt
 import de.finnbusse.betternotes.feature.editor.canvas.SetSquare
 import de.finnbusse.betternotes.feature.editor.canvas.trace
 import de.finnbusse.betternotes.feature.editor.graph.AxisEnd
-import de.finnbusse.betternotes.feature.editor.graph.PlotArea
 import de.finnbusse.betternotes.feature.editor.graph.press
 import de.finnbusse.betternotes.testing.Compositions
 import de.finnbusse.betternotes.testing.Devices
@@ -272,8 +271,7 @@ internal class ShellCompositionTest : SplitViewTestBase() {
         rest()
         // the page is moved by a finger beside the axes, and the keyboard stays above it
         val top = c.viewport.ty
-        val area = PlotArea.of(session.originX, session.originY, session.tickX, session.tickY, session.range)
-        val beside = c.toScreenY(c.slots[0], area.bottom) + 60 * c.density
+        val beside = c.toScreenY(c.slots[0], session.originY)
         assertShellStays("the page in 30 frames") { pull(40f * c.density, beside, 0f, -3f) }
         assertTrue("$top -> ${c.viewport.ty}", c.viewport.ty < top - 20)
         assertTrue(c.graphs.session === session)

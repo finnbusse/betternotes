@@ -123,7 +123,7 @@ internal class WiredDiskE2ETest : WiredEditorBase() {
         click("Koordinatensystem")
         waitUntil(message = "the keyboard") { c.graphs.session != null }
         rest()
-        click("Fertig")
+        tapKey("Fertig")
         rest()
         val now = picture(page(c).handle)
         assertTrue("a line and a graph more", now.size > all + 1)

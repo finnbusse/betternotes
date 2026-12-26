@@ -137,7 +137,7 @@ internal class WiredReadingE2ETest : WiredEditorBase() {
         capture("back_from_reading")
         // it can be built on and be inserted
         type("x")
-        click("Fertig")
+        tapKey("Fertig")
         rest()
         assertTrue(strokes(c) > 10)
     }

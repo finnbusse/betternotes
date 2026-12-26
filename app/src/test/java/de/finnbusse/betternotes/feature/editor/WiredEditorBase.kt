@@ -9,6 +9,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -284,6 +285,12 @@ internal abstract class WiredEditorBase : SplitViewTestBase() {
     @OptIn(ExperimentalTestApi::class)
     protected fun press(keys: List<Key>) {
         compose.onRoot().performKeyInput { for (key in keys) pressKey(key) }
+        compose.waitForIdle()
+    }
+
+    /** A finger taps the key [name] of the formula keyboard. */
+    protected fun tapKey(name: String) {
+        awaitNode(hasContentDescription(name)).performClick()
         compose.waitForIdle()
     }
 

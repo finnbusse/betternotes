@@ -439,8 +439,29 @@ engine but drawn by Kotlin; payload formats are in `core/model/ElementPayloads.k
   without one a stroke costs a single comparison more. Both are in `CanvasHooks.kt`,
   one `PageGuests` and one `StrokeAssists` for each canvas. What they have to say goes into the one
   `MeasurePill` of that canvas. What the screen has to know of the three tools (rows of the menus,
-  the card of the graph and the room it takes, their keys) is in `PageTools.kt`; `EditorScreen` only
+  the keyboard of the graph and what it leaves of the canvas) is in `PageTools.kt`; `EditorScreen` only
   asks it.
+- **The formula keyboard belongs to the window**, not to a notebook: one `FormulaKeyboard` over both
+  halves (`FormulasOf`), typing into the `GraphSession` of the canvas that builds a graph. The screen
+  knows it by its `FormulaKeyboardState`. `covers` is the room it takes and changes in one step when it
+  begins to come or to go; it is a lower inset (at the right on a phone that lies) like that of the keyboard of
+  the system, and the larger one of the two counts. So a page, a panel and a snackbar are laid out once.
+  `edge` is how far it has come and is read while drawing only: what stands above it (`Modifier.above`, the page panel) moves
+  with it and nothing is laid out for that (`ShellCompositionTest`). Toolbar and page number fade and keep their
+  place.
+- **The page beside it.** `GraphRoom` says what is free of the canvas (`PlotStage`), `PlotView` (pure) at which
+  scale and place the graph, its sliders and a whole line above it are seen best, and `GraphDesk` takes
+  the page there with one glide and back again (`PageGlide`). Whoever moves the page in between has
+  decided where it lies. It never goes while a finger or the pen is down. Everything that gives the
+  canvas another room goes through `CanvasEditorController.changeRoom`, which tells the desk before and
+  after (`placing`, `placed`): a page nobody has moved is not moved by that. The place that is kept for a
+  notebook is the one from before the keyboard (`viewBefore`).
+- **Undo beside an open graph** is one row (`GraphHistory`): its own steps and the ink that was written since it
+  is open, the last one first, then what was on the page before. `CanvasEditorController.step` asks the
+  session first; `History.onAdded` tells it of new ink.
+- **A graph that is not "Fertig"** is in no page. `GraphShelf` belongs to the way through the app
+  (`EditorLayoutState`) and has it as text (`KeptGraph`) when its notebook is left or the system ends the app, see
+  DATA-SAFETY.md.
 - **A touch can be meant for a guest perhaps.** Where only the way of a finger can tell, `PageGuest.isUndecided`
   says so right after `claim`. `GestureClassifier` then keeps the pointer and every event of it, and
   asks `decide` once it has gone 8 dp, 14 dp when it would draw. Not meant: the page scrolls from

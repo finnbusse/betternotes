@@ -13,6 +13,7 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.feature.editor.canvas.CanvasEditorController
+import de.finnbusse.betternotes.feature.editor.canvas.CanvasHostView
 import de.finnbusse.betternotes.feature.editor.graph.PlotArea
 import de.finnbusse.betternotes.testing.HandwrittenPage.STEP
 import de.finnbusse.betternotes.testing.HandwrittenPage.line
@@ -30,13 +31,22 @@ import kotlin.math.abs
 private const val UPRIGHT = "de-w412dp-h915dp-port-xhdpi"
 private const val LYING = "de-w915dp-h412dp-land-xhdpi"
 
-/** The keyboard of a graph on a phone, held upright and lying: the page makes way for it and goes back to where it was. */
+/** The formula keyboard on a phone, held upright and lying: the page makes way for it and goes back to where it was. */
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(qualifiers = UPRIGHT)
 internal class WiredPhoneE2ETest : WiredEditorBase() {
     private fun keyboard() = compose.onNode(SemanticsMatcher.expectValue(SemanticsProperties.PaneTitle, "Formeltastatur"))
-    private fun keyboardPlace(): Rect = keyboard().fetchSemanticsNode().boundsInWindow
+    private fun keyboardPlace(): Rect = keyboard().fetchSemanticsNode().boundsInWindow.let { all ->
+        // of a window that lies down it has the right part only
+        val beside = left().controller.graphDesk.keyboardBeside ?: return@let all
+        all.copy(left = place(left()).left + beside)
+    }
+
+    private fun place(view: CanvasHostView): Rect {
+        val at = IntArray(2).also(view::getLocationInWindow)
+        return Rect(at[0].toFloat(), at[1].toFloat(), (at[0] + view.width).toFloat(), (at[1] + view.height).toFloat())
+    }
 
     /** The axes from end to end, px of the window. */
     private fun axes(c: CanvasEditorController): Rect {
@@ -75,7 +85,7 @@ internal class WiredPhoneE2ETest : WiredEditorBase() {
             assertTrue("its last line is seen", c.toScreenY(c.slots[0], task[3] - STEP) > pills())
             assertTrue("from its beginning on: ${c.toScreenX(c.slots[0], task[0])}", c.toScreenX(c.slots[0], task[0]) >= 0f)
             assertSeenBeside("a page $scale dp per pt", c, pills())
-            click("Abbrechen")
+            tapKey("Abbrechen")
             rest()
         }
     }
@@ -85,12 +95,11 @@ internal class WiredPhoneE2ETest : WiredEditorBase() {
         val (c, _) = openWritten()
         c.view(0, line(9), below = 80f, scale = 1.17f)
         val was = c.where()
-        val density = c.density
         openGraph(c, "0,5x")
         capture("phone_card")
         val keyboard = keyboardPlace()
-        assertEquals("as wide as the window", c.viewport.width - 16 * density, keyboard.width, 2f)
-        assertEquals("at its lower edge", c.viewport.height - 8 * density, keyboard.bottom, 2f)
+        assertEquals("as wide as the window", c.viewport.width.toFloat(), keyboard.width, 1f)
+        assertEquals("at its lower edge", c.viewport.height.toFloat(), keyboard.bottom, 1f)
         compose.onNodeWithContentDescription("Formen").assertDoesNotExist()
         assertSeenBeside("upright", c, pills())
         assertFalse("the page has made way", was.contentEquals(c.where()))
@@ -107,7 +116,7 @@ internal class WiredPhoneE2ETest : WiredEditorBase() {
         assertTrue("the last page ends at $end, the keyboard begins at ${keyboard.top}", end <= keyboard.top)
         pause()
 
-        click("Abbrechen")
+        tapKey("Abbrechen")
         rest()
         assertNull(c.graphs.session)
         keyboard().assertDoesNotExist()
@@ -117,7 +126,7 @@ internal class WiredPhoneE2ETest : WiredEditorBase() {
         // the same without a hand on the page
         c.view(0, line(9), below = 80f, scale = 1.17f)
         openGraph(c, "0,5x")
-        click("Abbrechen")
+        tapKey("Abbrechen")
         rest()
         assertArrayEquals("back where it was", was, c.where(), 0.5f)
         capture("phone_cancelled")
@@ -125,7 +134,7 @@ internal class WiredPhoneE2ETest : WiredEditorBase() {
         waitUntil(message = "the keyboard") { c.graphs.session != null }
         rest()
         assertSeenBeside("brought back", c, pills())
-        click("Abbrechen")
+        tapKey("Abbrechen")
         rest()
         assertArrayEquals("and back again", was, c.where(), 0.5f)
         assertFalse(c.history.canUndo)
@@ -140,10 +149,10 @@ internal class WiredPhoneE2ETest : WiredEditorBase() {
         openGraph(c, "0,5x")
         capture("phone_lying_card")
         val keyboard = keyboardPlace()
-        assertTrue("at the right edge: $keyboard", c.viewport.width - keyboard.right in 0f..12 * c.density && keyboard.left > c.viewport.width / 2)
+        assertTrue("at the right edge: $keyboard", keyboard.right == c.viewport.width.toFloat() && keyboard.left > c.viewport.width / 2)
         assertTrue("all of it is in the window: $keyboard", keyboard.top >= 0f && keyboard.bottom <= c.viewport.height)
         assertSeenBeside("lying", c, 0f)
-        click("Abbrechen")
+        tapKey("Abbrechen")
         rest()
         keyboard().assertDoesNotExist()
         assertArrayEquals("back where it was", was, c.where(), 0.5f)
@@ -186,7 +195,7 @@ internal class WiredPhoneE2ETest : WiredEditorBase() {
             assertEquals("what was typed is there", 1, term(c)!!.count { it == 'x' })
         }
         assertEquals("as large as it was", was[0], c.where()[0], 0.01f)
-        click("Fertig")
+        tapKey("Fertig")
         rest()
         assertTrue(strokes(c) > 10)
         assertArrayEquals("back where it was before all of this", start, c.where(), 2f)
