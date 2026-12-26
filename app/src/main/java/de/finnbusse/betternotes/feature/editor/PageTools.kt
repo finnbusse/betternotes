@@ -1,7 +1,6 @@
 package de.finnbusse.betternotes.feature.editor
 
 import android.os.SystemClock
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
@@ -213,12 +212,12 @@ internal fun EditorController.roomBelow(event: EditorEvent.ContextMenu): MakeRoo
  * there no slider of a finished graph can be pulled, and while a key is held nothing on the page.
  *
  * @param activate the notebook on that side is the one somebody works on: they type there
- * @param isCovered something was opened above it, and Back belongs to that ([onUncover])
+ * @param isCovered something was opened above it, and Back belongs to that
  */
 @Composable
 internal fun FormulasOf(
     tools: PageTools, panes: List<SplitPane>, keyboard: FormulaKeyboardState, room: GraphRoom,
-    activate: (SplitSide) -> Unit, rejectsPalms: () -> Boolean, isCovered: Boolean, onUncover: () -> Unit,
+    activate: (SplitSide) -> Unit, rejectsPalms: () -> Boolean, isCovered: Boolean,
 ) {
     val open = tools.graphing
     SideEffect {
@@ -242,8 +241,7 @@ internal fun FormulasOf(
         pen = { penAt(last.stylus) },
         rejectsPalms = rejectsPalms,
     )
-    // registered after the Back of the keyboard, so it is asked before it
-    BackHandler(enabled = open != null && isCovered, onUncover)
+        takesBack = !isCovered,
     val activateNow by rememberUpdatedState(activate)
     LaunchedEffect(open, panes) {
         val side = panes.firstOrNull { it.controller === open }?.side ?: return@LaunchedEffect

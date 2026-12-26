@@ -81,6 +81,9 @@ internal class EditorChromeState(private val layout: EditorLayoutState = EditorL
     var toolBeforeReading by mutableStateOf<Tool?>(null)
     val readMode: Boolean get() = toolBeforeReading != null
 
+    /** Goes a step back inside the page panel, where pages are being chosen or another view of it is open; null when there is none to go. */
+    var pagesBack by mutableStateOf<(() -> Unit)?>(null)
+
     /** The stylus hint is shown at most once per editor session. */
     var stylusHintShown = false
 

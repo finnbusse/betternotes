@@ -342,6 +342,8 @@ internal fun PageOverviewContent(
     onTransferred: (PageTransfer, String) -> Unit = { _, _ -> },
     /** The current view needs more width than the narrow panel (paper chooser, contents). */
     onNeedsRoom: (Boolean) -> Unit = {},
+    /** What Back does in here is something else now; null: nothing, it is about the whole overview. */
+    onBackChange: ((() -> Unit)?) -> Unit = {},
     /** Whose pages these are, where two notebooks are in sight. */
     name: String? = null,
 ) {
@@ -353,7 +355,7 @@ internal fun PageOverviewContent(
     // Selection, dialogs and inner views belong to one notebook: the other pane of the split view
     // starts with none of them.
     key(docId) {
-        NotebookOverview(docId, pages, currentIndex, onJump, onExport, modifier, initialSelection, contents, initialContents, layout, onTransferred, onNeedsRoom, pickPdf) { heading(name) }
+        NotebookOverview(docId, pages, currentIndex, onJump, onExport, modifier, initialSelection, contents, initialContents, layout, onTransferred, onNeedsRoom, onBackChange, pickPdf) { heading(name) }
     }
 }
 
@@ -391,6 +393,7 @@ private fun NotebookOverview(
     layout: OverviewLayout,
     onTransferred: (PageTransfer, String) -> Unit,
     onNeedsRoom: (Boolean) -> Unit,
+    onBackChange: ((() -> Unit)?) -> Unit,
     onPickPdf: (docId: String, position: Int) -> Unit,
     name: @Composable () -> Unit,
 ) {
@@ -473,8 +476,12 @@ private fun NotebookOverview(
     }
     LaunchedEffect(mode) { onNeedsRoom(mode != OverviewMode.Grid) }
     // Back first leaves the inner views and the selection, then closes the overview.
-    BackHandler(enabled = mode != OverviewMode.Grid || selection != null) {
-        if (mode != OverviewMode.Grid) mode = OverviewMode.Grid else selection = null
+    val hasInside = mode != OverviewMode.Grid || selection != null
+    val goBack = { if (mode != OverviewMode.Grid) mode = OverviewMode.Grid else selection = null }
+    BackHandler(enabled = hasInside, goBack)
+    DisposableEffect(hasInside) {
+        onBackChange(goBack.takeIf { hasInside })
+        onDispose { onBackChange(null) }
     }
 
     fun transfer(target: DocumentEntity) {

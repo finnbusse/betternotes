@@ -292,6 +292,7 @@ internal fun PageOverviewPanel(
     modifier: Modifier = Modifier,
     name: String? = null,
     keyboard: FormulaKeyboardState = rememberFormulaKeyboardState(),
+    onBackChange: ((() -> Unit)?) -> Unit = {},
 ) {
     if (!layout.visible) return
     val app = LocalAppContainer.current
@@ -356,6 +357,7 @@ internal fun PageOverviewPanel(
                 },
                 onTransferred = onTransferred,
                 onNeedsRoom = { layout.needsRoom = it },
+                onBackChange = onBackChange,
                 name = name,
             )
         }

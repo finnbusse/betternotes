@@ -313,6 +313,7 @@ internal fun hasRealKeyboard(): Boolean = LocalConfiguration.current.let {
  * @param rejectsPalms the setting of the app, asked at every touch
  * @param inset height of the bar of the system at the lower edge; the keyboard stands under it too
  */
+ * @param takesBack false while something lies above it that goes first
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun FormulaKeyboard(
@@ -326,11 +327,12 @@ internal fun FormulaKeyboard(
     rejectsPalms: () -> Boolean = { true },
     inset: Dp = with(LocalDensity.current) { WindowInsets.navigationBars.getBottom(this).toDp() },
     hasRealKeyboard: Boolean = hasRealKeyboard(),
+    takesBack: Boolean = true,
 ) {
     SideEffect { state.serves(session, onDone, onCancel) }
     val shown = rememberLastNonNull(session)
     val scope = rememberCoroutineScope()
-    PredictiveBackHandler(session != null) { gesture ->
+    PredictiveBackHandler(session != null && takesBack) { gesture ->
         try {
             gesture.collect { event ->
                 // it only leans down when it would go; a step inside has nothing to show before

@@ -64,6 +64,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isShiftPressed
@@ -834,6 +835,7 @@ internal fun EditorScaffold(
                     true
                 }
                 split?.leaveChooser() == true -> true
+                chrome.pagesBack?.invoke() != null -> true
                 cropping -> {
                     controller.finishCrop(false)
                     true
@@ -878,7 +880,9 @@ internal fun EditorScaffold(
         scope.launch { offerTransferUndo(snackbar, app.pages, transfer, text, undoLabel, actionFailed) }
     }
 
-    val escapes = derived { split?.isInTheWay == true || chrome.popover != null || chrome.findOpen || textEdit != null || cropping || selection != null || chrome.focusMode || chrome.readMode }
+    // What lies above the keyboard for formulas goes before that does, with Back as with Escape.
+    val isCovered = derived { split?.isInTheWay == true || chrome.popover != null || chrome.findOpen || textEdit != null || cropping || selection != null || chrome.pagesBack != null }
+    val escapes = isCovered || chrome.focusMode || chrome.readMode
     BackHandler(enabled = escapes) { shortcut(EditorShortcut.ESCAPE) }
 
     // ----------------------------------------------------------------- layout
@@ -917,8 +921,9 @@ internal fun EditorScaffold(
             .focusRequester(focus)
             .focusable()
             .onPreviewKeyEvent { event ->
-                // a field of text has the keys for itself
-                if (textEdit == null && !chrome.findOpen && formulaKeyboard.onKey(event)) return@onPreviewKeyEvent true
+                // a field of text has the keys for itself, on the page and wherever else one is typed in
+                val isTyped = textEdit != null || chrome.findOpen || view.onCheckIsTextEditor()
+                if (!isTyped && !(isCovered && event.key == Key.Escape) && formulaKeyboard.onKey(event)) return@onPreviewKeyEvent true
                 if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 val action = shortcutFor(event.key, event.isCtrlPressed, event.isShiftPressed, textEdit != null)
                 action != null && shortcut(action)
@@ -1376,6 +1381,7 @@ internal fun EditorScaffold(
                 onTransferred = ::announceTransfer,
                 name = title.takeIf { hasTwo },
                 keyboard = formulaKeyboard,
+                onBackChange = { chrome.pagesBack = it },
             )
         }
 
@@ -1386,8 +1392,7 @@ internal fun EditorScaffold(
                 pageTools, panes, formulaKeyboard, graphRoom,
                 activate = { split?.activate(it) },
                 rejectsPalms = { settings.palmRejection },
-                isCovered = chrome.popover != null || chrome.findOpen || textEditing || cropping,
-                onUncover = { shortcut(EditorShortcut.ESCAPE) },
+                isCovered = isCovered,
             )
         }
         BringBackGraphs(pageTools, panes, shelf, snackbar, graphWords, onSwitchDocument)
