@@ -291,6 +291,8 @@ class TypedTextSafetyTest {
 
     private fun settled() {
         waitUntil(message = "flow settled") { h!!.idle(); !c.pageText.busy && c.pages.value.none { p -> c.pageText.wants(p.id) } }
+        // the disk has its own time: what has moved is written before anything else does
+        runBlocking { app.pageStore.awaitMoved() }
         h!!.advance(800)
         Thread.sleep(30)
     }

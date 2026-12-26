@@ -98,7 +98,8 @@ internal class CanvasHarness(val app: AppContainer, val docId: String, activity:
     init {
         warmUpNativeGraphics()
         this.activity.setContentView(view)
-        waitUntil(message = "page loaded") { view.width > 0 && controller.slots.isNotEmpty() && (controller.slots[0].engine != null || !waitForPage) }
+        // the page may be read before the notebook is, and lies where it belongs only then
+        waitUntil(message = "page loaded") { view.width > 0 && controller.slots.isNotEmpty() && (controller.isOpened && controller.slots[0].engine != null || !waitForPage) }
     }
 
     /** Stores settings and waits until the canvas works with them (it is told a moment after they have changed). */
