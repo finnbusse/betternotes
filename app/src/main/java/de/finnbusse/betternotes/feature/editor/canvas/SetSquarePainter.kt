@@ -32,6 +32,10 @@ internal class SetSquareLook {
     var y = 0f
     var turn = 0f
 
+    /** Where its cross stands, seen from the zero mark: mm to the right along the long edge, and mm towards the tip. */
+    var crossX = 0f
+    var crossY = SetSquareShape.CROSS_MM
+
     /** dp per mm of the page now, and when the zoom last rested: for that one the print is made. */
     var k = 1f
     var printK = 1f
@@ -63,6 +67,8 @@ internal class SetSquareLook {
         x = o.x
         y = o.y
         turn = o.turn
+        crossX = o.crossX
+        crossY = o.crossY
         k = o.k
         printK = o.printK
         paper = o.paper
@@ -422,7 +428,7 @@ internal class SetSquarePainter(private val density: Float) {
         val a = CROSS_ALPHA * s[PrintSteps.FIVES] * all
         if (a > SEEN) {
             canvas.save()
-            canvas.translate(0f, -SetSquareShape.CROSS_MM * mm)
+            canvas.translate(look.crossX * mm, -look.crossY * mm)
             canvas.rotate(-look.turn)
             crossLine.color = PageGuide.faded(ink, a)
             canvas.drawPath(cross, crossLine)

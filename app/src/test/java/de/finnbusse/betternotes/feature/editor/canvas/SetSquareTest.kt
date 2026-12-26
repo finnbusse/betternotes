@@ -7,6 +7,7 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
+import androidx.compose.ui.geometry.Offset
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.core.model.PaperColors
@@ -70,6 +71,42 @@ class SetSquareTest {
     private fun SetSquareDesk.picture() = CallsCanvas(Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)).also { guests.draw(it); guests.drawWithInk(it) }
 
     // ---------------------------------------------------------------- coming and going
+
+    /** On a phone that lies the glass is higher than what the bars leave: its tip is behind them, and the cross is not. */
+    @Test
+    fun theCrossIsWhereItCanBeTouched() = SetSquareDesk.lying(folder.root).use { d ->
+        val chrome = SetSquareDesk.chromeLying(2f)
+        d.squares.set(true, chrome)
+        d.settle()
+        val usual = d.glass(0f, SetSquareShape.CROSS_MM)
+        assertTrue("between the ring and the tip it would be behind a bar", chrome.any { it.contains(Offset(usual.first, usual.second)) })
+        val cross = checkNotNull(d.square.spoken?.cross)
+        assertTrue("$cross", chrome.none(cross::overlaps) && cross.top >= 0f && cross.bottom <= d.height)
+        val (x, y) = d.glass(SetSquareShape.INNER_CROSS_X_MM, SetSquareShape.INNER_CROSS_Y_MM)
+        assertEquals(x, cross.center.x, .1f)
+        assertEquals(y, cross.center.y, .1f)
+
+        // it stays there, turned and moved, and nothing is where it is not
+        d.turnAndLetGo(30f)
+        val (tx, ty) = d.glass(SetSquareShape.INNER_CROSS_X_MM, SetSquareShape.INNER_CROSS_Y_MM)
+        assertEquals(tx, checkNotNull(d.square.spoken?.cross).center.x, .1f)
+        assertEquals(ty, checkNotNull(d.square.spoken?.cross).center.y, .1f)
+        val (ux, uy) = d.glass(0f, SetSquareShape.CROSS_MM)
+        d.guests.claim(ux, uy, PointerKind.FINGER)
+        d.guests.end(ux, uy, 0f, 0f, tap = true, cancelled = false)
+        assertTrue(d.squares.isOn)
+        assertTrue(d.guests.claim(tx, ty, PointerKind.FINGER))
+        d.guests.end(tx, ty, 0f, 0f, tap = true, cancelled = false)
+        assertFalse(d.squares.isOn)
+        d.settle()
+
+        // with nothing in its way it stands where one knows it
+        d.squares.set(true)
+        d.settle()
+        val (cx, cy) = d.glass(0f, SetSquareShape.CROSS_MM)
+        assertEquals(cx, checkNotNull(d.square.spoken?.cross).center.x, .1f)
+        assertEquals(cy, checkNotNull(d.square.spoken?.cross).center.y, .1f)
+    }
 
     @Test
     fun theSwitchLaysItWhereNothingIsWritten() = desk(1f).use { d ->
