@@ -954,6 +954,8 @@ internal class SelectionArrival(
         }
         copied(page, copies)
         to.applied(target, dirty, 1)
+        // the line around it has done what it was drawn for, and undo beside it goes on where it was
+        c.input.dropLoop()
         arrived()
         to.emit(EditorEvent.Message(to.context.getString(R.string.selection_copied, to.document.value?.title?.ifBlank { null } ?: to.context.getString(R.string.editor_untitled))))
     }
