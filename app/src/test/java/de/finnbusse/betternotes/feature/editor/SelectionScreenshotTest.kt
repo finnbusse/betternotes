@@ -2,6 +2,7 @@ package de.finnbusse.betternotes.feature.editor
 
 import android.os.Looper
 import android.view.MotionEvent
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
@@ -120,6 +121,8 @@ internal class SelectionScreenshotTest : SplitPictures() {
     }
 
     private fun frames(count: Int) = repeat(count) {
+        // on a device this happens before every frame; here nobody does it while nothing composes, and the pill would be left behind
+        Snapshot.sendApplyNotifications()
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16))
         compose.mainClock.advanceTimeByFrame()
     }
