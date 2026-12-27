@@ -24,6 +24,9 @@ internal class PendingGesture(val slot: PageSlot, val tool: Tool, val kind: Poin
     var n = 0
     val path = Path()
     var tap = false
+
+    /** See [LiveStroke.cutOff]. */
+    var cutOff = false
     var endX = 0f
     var endY = 0f
     private var left = 0f
@@ -79,13 +82,22 @@ internal class WetInkPainter(private val c: CanvasEditorController) {
     /** The same in px of the canvas view. */
     private val around = RectF()
 
-    fun draw(canvas: Canvas, w: WetStroke) {
+    /** [lifted]: it hangs above the page like everything that is selected, also over the edge of it. */
+    fun draw(canvas: Canvas, w: WetStroke, lifted: Boolean = false) {
         if (w.isEmpty) return
         canvas.save()
-        val s = toPage(canvas, w.slot)
+        val s = toPage(canvas, w.slot, clips = !lifted)
         w.bounds(ink)
         val alpha = (w.argb ushr 24) and 0xFF
-        if (w.highlighter) {
+        if (w.highlighter && lifted) {
+            // as the engine draws it for its picture: one can see through it
+            if (limitToInk(canvas, s)) {
+                layer.alpha = LIFTED_ALPHA
+                canvas.saveLayer(limits, layer)
+                contours(canvas, w, w.argb)
+                canvas.restore()
+            }
+        } else if (w.highlighter) {
             if (limitToInk(canvas, s)) highlight(canvas, w)
         } else {
             tone.set(w.slot.ground, w.argb, w.exact, ink.left, ink.top, ink.right, ink.bottom)
@@ -221,17 +233,17 @@ internal class WetInkPainter(private val c: CanvasEditorController) {
 
     private fun contours(canvas: Canvas, w: WetStroke, argb: Int) {
         fill.color = argb or OPAQUE
-        for (p in w.chunks) canvas.drawPath(p, fill)
+        for (i in w.chunks.indices) canvas.drawPath(w.chunks[i], fill)
         canvas.drawPath(w.current, fill)
         canvas.drawPath(w.tail, fill)
     }
 
-    /** Page coordinates for what follows, on the page only; returns the px per pt. */
-    private fun toPage(canvas: Canvas, ps: PageSlot): Float {
+    /** Page coordinates for what follows, on the page only when it [clips]; returns the px per pt. */
+    private fun toPage(canvas: Canvas, ps: PageSlot, clips: Boolean = true): Float {
         val s = c.viewport.scale
         canvas.translate(c.toScreenX(ps, 0f), c.toScreenY(ps, 0f))
         canvas.scale(s, s)
-        if (!ps.infinite) canvas.clipRect(0f, 0f, ps.entity.width, ps.entity.height)
+        if (clips && !ps.infinite) canvas.clipRect(0f, 0f, ps.entity.width, ps.entity.height)
         return s
     }
 
@@ -244,6 +256,9 @@ internal class WetInkPainter(private val c: CanvasEditorController) {
 
     private companion object {
         const val OPAQUE = 0xFF shl 24
+
+        /** `renderSelection` draws the highlighter with half of its strength. */
+        const val LIFTED_ALPHA = 128
 
         /** The smoothed edge reaches less than a pixel beyond the outline; clips are cut at whole pixels. */
         const val EDGE_PX = 2f

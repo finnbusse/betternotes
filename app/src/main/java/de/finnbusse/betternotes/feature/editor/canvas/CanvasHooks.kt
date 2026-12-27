@@ -366,6 +366,12 @@ internal class LiveStroke {
     var replayed = false
 
     /**
+     * It was not the hand that ended it: the system has taken the pen away, or the app went on to
+     * something else. What was drawn stays, and nothing else follows from it.
+     */
+    var cutOff = false
+
+    /**
      * A helper leads the stroke (`NativeEngine.strokeSetGuide`): it becomes no shape, and no other
      * helper touches it. One that lets go of it takes this back; the stroke is the hand's again.
      */
@@ -389,6 +395,7 @@ internal class LiveStroke {
         this.startedAtMs = startedAtMs
         this.glassMmPerPt = glassMmPerPt
         guided = false
+        cutOff = false
         moved(pts, count)
     }
 
@@ -476,7 +483,7 @@ internal class StrokeAssists(private vararg val all: StrokeAssist) {
         }
     }
 
-    /** The pen rests; true = a helper has dealt with it or leads the stroke, and the canvas makes no shape of it. */
+    /** The pen rests; true = a helper has dealt with it or leads the stroke. */
     fun hold(stage: Int): Boolean {
         if (!live) return false
         val l = leader
@@ -527,6 +534,83 @@ internal class StrokeAssists(private vararg val all: StrokeAssist) {
     private fun lead(index: Int, begun: Int) {
         leader = all[index]
         for (k in 0 until begun) if (k != index) all[k].cancelled(stroke)
+    }
+}
+
+/**
+ * Something that is shown above the pages for a moment and goes by itself: ink that fades, a line that closes.
+ * It only shows what is done already. Its time is that of the frames, and drawing it allocates nothing.
+ */
+internal interface OverlayEffect {
+    /** It lies below all that was written since, and not above it with the selection. */
+    val isBelowInk: Boolean
+
+    /** The next frame shows the same as this one: it waits for something. */
+    val isStill: Boolean get() = false
+
+    /** The next frame shows it as it is at [now] (uptime ms); false: it is over. */
+    fun animate(now: Long): Boolean
+
+    /** Draws it in px of the canvas view. */
+    fun draw(canvas: Canvas)
+
+    /** What it stands for is not true any more: the content of [ps] was changed by more than new ink. */
+    fun isAbout(ps: PageSlot): Boolean
+
+    /** The tiles of [layer] on the area [l], [t], [r], [b] (page pt) of [ps] are to go on showing what they show. */
+    fun holds(ps: PageSlot, layer: Int, l: Float, t: Float, r: Float, b: Float): Boolean = false
+}
+
+/**
+ * The effects of one canvas, in the order in which they began. [frames] asks for frames, in which [animate] is
+ * called; [redraw] has the overlay drawn again, and the pages with it when tiles were held or are held no more.
+ */
+internal class OverlayEffects(private val frames: () -> Unit, private val redraw: (pages: Boolean) -> Unit) {
+    private val running = ArrayList<OverlayEffect>(2)
+
+    val isRunning: Boolean get() = running.isNotEmpty()
+
+    fun shows(effect: OverlayEffect): Boolean = effect in running
+
+    fun start(effect: OverlayEffect) {
+        running += effect
+        redraw(false)
+        frames()
+    }
+
+    fun animate(now: Long) {
+        var changes = false
+        for (i in running.indices.reversed()) {
+            val effect = running[i]
+            if (!effect.animate(now)) {
+                running.removeAt(i)
+                changes = true
+            } else if (!effect.isStill) {
+                changes = true
+            }
+        }
+        if (changes) redraw(false)
+    }
+
+    /** All of them end now, or those that are about [ps]: what they were on their way to is there. */
+    fun end(ps: PageSlot? = null) {
+        if (running.isEmpty()) return
+        val before = running.size
+        for (i in running.indices.reversed()) if (ps == null || running[i].isAbout(ps)) running.removeAt(i)
+        if (running.size != before) redraw(true)
+    }
+
+    fun end(effect: OverlayEffect) {
+        if (running.remove(effect)) redraw(true)
+    }
+
+    fun draw(canvas: Canvas, belowInk: Boolean) {
+        for (i in running.indices) if (running[i].isBelowInk == belowInk) running[i].draw(canvas)
+    }
+
+    fun holds(ps: PageSlot, layer: Int, l: Float, t: Float, r: Float, b: Float): Boolean {
+        for (i in running.indices) if (running[i].holds(ps, layer, l, t, r, b)) return true
+        return false
     }
 }
 

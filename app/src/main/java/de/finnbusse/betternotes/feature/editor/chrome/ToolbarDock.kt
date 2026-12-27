@@ -13,7 +13,6 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitTouchSlopOrCancellation
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.CircleShape
@@ -28,14 +27,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
-import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -43,6 +41,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
@@ -307,8 +306,34 @@ internal fun rememberDockRoom(anchor: ToolbarAnchor, along: Dp): DockRoom {
     return remember { DockRoom(rooms) }
 }
 
-/** How long a toolbar is at an edge: what it is placed by there (see [restingOffset]), and with the tool of the moment. */
-internal class DockLength(val placed: Dp, val seen: Dp)
+/**
+ * How long a toolbar is at an edge: what it is placed by there (see [restingOffset]), and with the tool of the
+ * moment. [row] is how long its quick settings are where they have a pill of their own.
+ */
+internal data class DockLength(val placed: Dp, val seen: Dp, val row: Dp = 0.dp)
+
+/** How long a toolbar is in a [room]: at the top or bottom, and at a side. */
+private class DockFit(val room: DpSize, private val along: DockLength, private val upright: DockLength) {
+    fun at(edge: ToolbarAnchor): DockLength = if (edge.isVertical) upright else along
+
+    fun isLike(other: DockFit): Boolean = along == other.along && upright == other.upright
+}
+
+/**
+ * What hangs in a dock. It is composed for a room and stays as it is there when that becomes another one
+ * in which it is as long: the edge of the page panel moves it, and nothing of it is new.
+ */
+private class Hanging(private val content: @Composable (DockFit) -> Unit) {
+    private var fit: DockFit? = null
+    var composed: @Composable () -> Unit = {}
+        private set
+
+    /** It hangs in the room of [now] from here on; what it is composed for. */
+    fun into(now: DockFit): DockFit = fit?.takeIf { it.isLike(now) } ?: now.also {
+        fit = it
+        composed = { content(it) }
+    }
+}
 
 /** What a toolbar in a [ToolbarDock] knows of its place. */
 internal class Docked(
@@ -347,53 +372,87 @@ internal fun ToolbarDock(
     onTaken: () -> Unit = {},
     content: @Composable (Docked) -> Unit,
 ) {
-    // The toolbar is placed by its distance from the left, whatever the direction of reading.
-    BoxWithConstraints(modifier.fillMaxSize(), contentAlignment = AbsoluteAlignment.TopLeft) {
-        val density = LocalDensity.current
-        val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-        val scope = rememberCoroutineScope()
-        val haptics = rememberChromeHaptics()
-        val motion = MaterialTheme.motionScheme
-        val container = IntSize(constraints.maxWidth, constraints.maxHeight)
-        val marginPx = with(density) { margin.roundToPx() }
-        // Its own speed never takes it over its neighbours.
-        val swing = with(density) { ChromeDefaults.Gap.toPx() }
-        val topPx = with(density) { topReserved.roundToPx() }
-        val bottomPx = with(density) { bottomReserved.roundToPx() }
+    val density = LocalDensity.current
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val scope = rememberCoroutineScope()
+    val haptics = rememberChromeHaptics()
+    val motion = MaterialTheme.motionScheme
+    // The room it has just now, and how long it is there: for the finger, and otherwise only read while laying out.
+    var container by remember { mutableStateOf(IntSize.Zero) }
+    val fitted = remember { arrayOf(DockFit(DpSize.Zero, DockLength(0.dp, 0.dp), DockLength(0.dp, 0.dp))) }
+    val marginPx = with(density) { margin.roundToPx() }
+    // Its own speed never takes it over its neighbours.
+    val swing = with(density) { ChromeDefaults.Gap.toPx() }
+    val topPx = with(density) { topReserved.roundToPx() }
+    val bottomPx = with(density) { bottomReserved.roundToPx() }
 
-        val availableWidth = maxWidth - margin * 2
-        val fullHeight = maxHeight
-        fun roomHeight(anchor: ToolbarAnchor) = if (anchor.isVertical) fullHeight - topReserved - bottomReserved else fullHeight
-        fun lengthAt(anchor: ToolbarAnchor) = length(anchor, availableWidth, roomHeight(anchor))
+    // It turns as one button: what is let go at a side before it has folded does that first.
+    val folding = remember { Folding(collapsed) }
+    val laid = remember { arrayOf(state.anchor) }
+    if (folding.isFolded || laid[0].isVertical == state.anchor.isVertical) laid[0] = state.anchor
+    val anchor = laid[0]
+    val turns = anchor != state.anchor
+    val folds = collapsed || turns || state.isDragging
+    folding.Follow(folds)
+    // Folded by a tap it goes to the middle of its edge and comes back from there. Let go it
+    // unfolds where it lands: then there is one way for it, not one to the middle and one back.
+    val landed = remember { booleanArrayOf(false) }
+    if (collapsed) landed[0] = false
 
-        // It turns as one button: what is let go at a side before it has folded does that first.
-        val folding = remember { Folding(collapsed) }
-        val laid = remember { arrayOf(state.anchor) }
-        if (folding.isFolded || laid[0].isVertical == state.anchor.isVertical) laid[0] = state.anchor
-        val anchor = laid[0]
-        val turns = anchor != state.anchor
-        val folds = collapsed || turns || state.isDragging
-        folding.Follow(folds)
-        // Folded by a tap it goes to the middle of its edge and comes back from there. Let go it
-        // unfolds where it lands: then there is one way for it, not one to the middle and one back.
-        val landed = remember { booleanArrayOf(false) }
-        if (collapsed) landed[0] = false
-        fun placed(edge: ToolbarAnchor, collapsed: Float): Int =
-            with(density) { lerp(lengthAt(edge).placed.toPx(), ChromeDefaults.PillHeight.toPx(), collapsed).roundToInt() }
-        fun placedNow(edge: ToolbarAnchor): Int = placed(edge, if (landed[0]) 0f else 1f - folding.open)
+    fun roomHeight(edge: ToolbarAnchor, height: Dp) = if (edge.isVertical) height - topReserved - bottomReserved else height
+    fun placed(edge: ToolbarAnchor, collapsed: Float): Int =
+        with(density) { lerp(fitted[0].at(edge).placed.toPx(), ChromeDefaults.PillHeight.toPx(), collapsed).roundToInt() }
+    fun placedNow(edge: ToolbarAnchor): Int = placed(edge, if (landed[0]) 0f else 1f - folding.open)
+    fun rest(edge: ToolbarAnchor, size: IntSize, placed: Int): IntOffset =
+        restingOffset(edge, container, size, marginPx, topPx, bottomPx, rtl, placed)
 
-        fun rest(edge: ToolbarAnchor, size: IntSize, placed: Int): IntOffset =
-            restingOffset(edge, container, size, marginPx, topPx, bottomPx, rtl, placed)
-        val currentRest by rememberUpdatedState { edge: ToolbarAnchor, size: IntSize -> rest(edge, size, placedNow(edge)) }
-        val currentContainer by rememberUpdatedState(container)
-        val currentRtl by rememberUpdatedState(rtl)
-        val currentOnAnchorChange by rememberUpdatedState(onAnchorChange)
-        val currentOnTaken by rememberUpdatedState(onTaken)
-        DisposableEffect(state) { onDispose { state.drop() } }
+    val currentRest by rememberUpdatedState { edge: ToolbarAnchor, size: IntSize -> rest(edge, size, placedNow(edge)) }
+    val currentRtl by rememberUpdatedState(rtl)
+    val currentOnAnchorChange by rememberUpdatedState(onAnchorChange)
+    val currentOnTaken by rememberUpdatedState(onTaken)
+    val currentOnBounds by rememberUpdatedState(onBounds)
+    DisposableEffect(state) { onDispose { state.drop() } }
+    val held = Modifier
+        .onGloballyPositioned { currentOnBounds(it.boundsInRoot()) }
+        .pointerInput(state, inUse) {
+            if (!inUse) return@pointerInput
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                val taken = awaitTouchSlopOrCancellation(down.id) { change, _ -> change.consume() } ?: return@awaitEachGesture
+                state.take(down.position, taken.position, container, currentRtl, scope, motion.fastSpatialSpec())
+                landed[0] = true
+                currentOnTaken()
+                val tracker = VelocityTracker()
+                tracker.addPosition(taken.uptimeMillis, state.fingerAt)
+                var kept = false
+                try {
+                    while (true) {
+                        val change = awaitPointerEvent().changes.firstOrNull { it.id == taken.id }
+                        if (change == null || change.isConsumed) break
+                        if (state.follow(change.position, container, currentRtl)) haptics.snap()
+                        tracker.addPosition(change.uptimeMillis, state.fingerAt)
+                        change.consume()
+                        if (change.changedToUpIgnoreConsumed()) {
+                            kept = true
+                            break
+                        }
+                    }
+                } finally {
+                    if (state.isDragging) {
+                        state.letGo(kept, tracker.calculateVelocity().let { Offset(it.x, it.y) }, currentRest, scope, motion.defaultSpatialSpec())
+                        if (kept) {
+                            haptics.snap()
+                            currentOnAnchorChange(state.anchor)
+                        }
+                    }
+                }
+            }
+        }
 
+    val hanging = Hanging { fit ->
         ToolbarAnchor.entries.forEach { edge ->
             val landing = Modifier.layout { measurable, _ ->
-                val seen = (if (collapsed) ChromeDefaults.PillHeight else lengthAt(edge).seen).roundToPx()
+                val seen = (if (collapsed) ChromeDefaults.PillHeight else fit.at(edge).seen).roundToPx()
                 val across = ChromeDefaults.PillHeight.roundToPx()
                 val size = if (edge.isVertical) IntSize(across, seen) else IntSize(seen, across)
                 val place = measurable.measure(Constraints.fixed(size.width, size.height))
@@ -401,56 +460,32 @@ internal fun ToolbarDock(
             }
             AnimatedVisibility(state.dragAnchor == edge, landing, enter = fadeIn(motion.fastEffectsSpec()), exit = fadeOut(motion.fastEffectsSpec())) { LandingPlace() }
         }
-
-        val toolbar = Modifier
-            .onGloballyPositioned { onBounds(it.boundsInRoot()) }
-            .pointerInput(state, inUse) {
-                if (!inUse) return@pointerInput
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false)
-                    val taken = awaitTouchSlopOrCancellation(down.id) { change, _ -> change.consume() } ?: return@awaitEachGesture
-                    state.take(down.position, taken.position, currentContainer, currentRtl, scope, motion.fastSpatialSpec())
-                    landed[0] = true
-                    currentOnTaken()
-                    val tracker = VelocityTracker()
-                    tracker.addPosition(taken.uptimeMillis, state.fingerAt)
-                    var kept = false
-                    try {
-                        while (true) {
-                            val change = awaitPointerEvent().changes.firstOrNull { it.id == taken.id }
-                            if (change == null || change.isConsumed) break
-                            if (state.follow(change.position, currentContainer, currentRtl)) haptics.snap()
-                            tracker.addPosition(change.uptimeMillis, state.fingerAt)
-                            change.consume()
-                            if (change.changedToUpIgnoreConsumed()) {
-                                kept = true
-                                break
-                            }
-                        }
-                    } finally {
-                        if (state.isDragging) {
-                            state.letGo(kept, tracker.calculateVelocity().let { Offset(it.x, it.y) }, currentRest, scope, motion.defaultSpatialSpec())
-                            if (kept) {
-                                haptics.snap()
-                                currentOnAnchorChange(state.anchor)
-                            }
-                        }
-                    }
-                }
-            }
         val placedFor by rememberUpdatedState { length: Int -> if (turns || state.isDragging) length else placedNow(anchor) }
-        val height = roomHeight(anchor)
-        val docked = remember(anchor, availableWidth, height, folds, folding) { Docked(anchor, availableWidth, height, folds, folding) { placedFor(it) } }
-        Layout({ Box(toolbar) { content(docked) } }) { measurables, constraints ->
-            val hanging = measurables.first().measure(constraints.copy(minWidth = 0, minHeight = 0))
-            layout(constraints.maxWidth, constraints.maxHeight) {
-                val tools = state.tools
-                val farthest = IntOffset(
-                    container.width - marginPx - tools.width,
-                    container.height - (if (state.anchor.isVertical) bottomPx else marginPx) - tools.height,
-                )
-                hanging.placeWithLayer(state.place(currentRest(state.anchor, tools.size), farthest, swing))
-            }
+        val width = fit.room.width - margin * 2
+        val height = roomHeight(anchor, fit.room.height)
+        val docked = remember(anchor, width, height, folds, folding) { Docked(anchor, width, height, folds, folding) { placedFor(it) } }
+        Box(held) { content(docked) }
+    }
+    SubcomposeLayout(modifier.fillMaxSize()) { constraints ->
+        container = IntSize(constraints.maxWidth, constraints.maxHeight)
+        val room = DpSize(constraints.maxWidth.toDp(), constraints.maxHeight.toDp())
+        fun lengthAt(edge: ToolbarAnchor) = length(edge, room.width - margin * 2, roomHeight(edge, room.height))
+        val fit = hanging.into(DockFit(room, lengthAt(ToolbarAnchor.BOTTOM), lengthAt(ToolbarAnchor.START)))
+        fitted[0] = fit
+        val hangs = subcompose(Unit, hanging.composed)
+        // Measured as it was composed: nothing in it is laid out again either while the room changes.
+        val most = Constraints(maxWidth = fit.room.width.roundToPx(), maxHeight = fit.room.height.roundToPx())
+        val landings = hangs.dropLast(1).map { it.measure(most) }
+        val toolbar = hangs.last().measure(most)
+        layout(constraints.maxWidth, constraints.maxHeight) {
+            // Everything here is placed by its distance from the left, whatever the direction of reading.
+            for (landing in landings) landing.place(0, 0)
+            val tools = state.tools
+            val farthest = IntOffset(
+                container.width - marginPx - tools.width,
+                container.height - (if (state.anchor.isVertical) bottomPx else marginPx) - tools.height,
+            )
+            toolbar.placeWithLayer(state.place(rest(state.anchor, tools.size, placedNow(state.anchor)), farthest, swing))
         }
     }
 }

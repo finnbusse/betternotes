@@ -17,16 +17,21 @@ import de.finnbusse.betternotes.core.model.ElementJson
 import de.finnbusse.betternotes.core.model.ImagePayload
 import de.finnbusse.betternotes.feature.editor.InkAdaption
 import de.finnbusse.betternotes.feature.editor.SelectionInfo
+import de.finnbusse.betternotes.feature.editor.canvas.SelectionLooks.Companion.isLike
 import de.finnbusse.betternotes.feature.editor.render.BoxItem
+import de.finnbusse.betternotes.feature.editor.render.GroundBands
 import de.finnbusse.betternotes.feature.editor.render.InkContrast
 import de.finnbusse.betternotes.feature.editor.render.InkGround
 import de.finnbusse.betternotes.feature.editor.render.RichText
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.Callable
 import java.util.concurrent.Executors
+import java.util.concurrent.Future
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 /**
  * The current selection: engine state mirror, floating sprite (selected ink rendered once and
@@ -58,6 +63,10 @@ internal class SelectionState(private val c: CanvasEditorController) {
 
     /** Transform of the drag in progress (page pt). */
     val live = Affine.identity()
+
+    /** What was let go is on its way to where it lies. */
+    private val glide = Glide()
+    private val shown = FloatArray(6)
 
     /**
      * The selection frame: the rect [frame] in frame space, placed on the page by [frameM]. It
@@ -93,6 +102,13 @@ internal class SelectionState(private val c: CanvasEditorController) {
 
     /** What the sprite was (or is being) rendered on: lifted ink looks like the ink in the tiles. */
     private var spriteGround = InkGround.NONE
+
+    /** How it looks while it is pulled over another page, and the pictures for that which are being made. */
+    private val looks = SelectionLooks({ c.motionAllowed() }, ::requestLook)
+    private var comes: Future<LiftedInk?>? = null
+
+    /** What the page it is pulled over looks like; null over its own one. */
+    private var over: InkGround? = null
     private val executor = Executors.newSingleThreadExecutor { r -> Thread(r, "bn-selection").apply { isDaemon = true } }
     private val main = Handler(Looper.getMainLooper())
 
@@ -121,9 +137,20 @@ internal class SelectionState(private val c: CanvasEditorController) {
     private val fullRect = FloatArray(4)
     private val inverse = FloatArray(6)
 
+    /** The corners of a line, a triangle or another shape with straight sides that is selected alone. */
+    val corners = ShapeHandles(c)
+    private val wetInk by lazy { WetInkPainter(c) }
+
     private val d = FloatArray(4)
     private val tmp = FloatArray(8)
     private val tmp6 = FloatArray(6)
+
+    /** The turning handle (px), and the direction that leads out of the frame to it; see [placeFrame]. */
+    private var turnX = 0f
+    private var turnY = 0f
+    private var outX = 0f
+    private var outY = 0f
+    private var cornersPx = FloatArray(0)
     private val matrix = Matrix()
     private val m9 = FloatArray(9)
     private val rectF = RectF()
@@ -159,9 +186,10 @@ internal class SelectionState(private val c: CanvasEditorController) {
 
     /**
      * Re-reads the engine selection of [ps] (after select*, paste, duplicate, commits). [changed]: what
-     * is selected may look different from what the tiles show. [new]: nothing has shown it yet.
+     * is selected may look different from what the tiles show. [new]: nothing has shown it yet, or the
+     * tiles have been without it since the state [from] of the page.
      */
-    fun refresh(ps: PageSlot, announce: Boolean = true, changed: Boolean = true, new: Boolean = false) {
+    fun refresh(ps: PageSlot, announce: Boolean = true, changed: Boolean = true, new: Boolean = false, from: Long? = null) {
         revision++
         val ep = ps.engine ?: return reset()
         // page text is part of the page: never selected, moved or lassoed with the ink on it
@@ -186,7 +214,7 @@ internal class SelectionState(private val c: CanvasEditorController) {
         val sameElements = keepFrame && same
         keepFrame = false
         if (!same) {
-            since = c.engineCall { NativeEngine.pageBoxesRevision(ep.handle) } ?: 0L
+            since = from ?: c.engineCall { NativeEngine.pageBoxesRevision(ep.handle) } ?: 0L
             this.changed = 0L
             lifted = new && hasInk
             c.skipSelected(ps, lifted)
@@ -211,7 +239,9 @@ internal class SelectionState(private val c: CanvasEditorController) {
             if (item?.image != null) singleImageId = item.id
             if (item?.text != null) singleTextId = item.id
         }
+        corners.read(ps, if (ids.size == 1 && hasInk) ids[0] else 0L)
         requestSprite()
+        if (changed) looks.renew()
         publish()
         c.invalidate()
         if (announce) SharedPages.publish(SharedPages.Change(ps.id, null, c))
@@ -235,6 +265,209 @@ internal class SelectionState(private val c: CanvasEditorController) {
         if (kinds == NativeEngine.KIND_TEXT) strokeColor = texts.map { it.color }.distinct().singleOrNull()
     }
 
+    // ------------------------------------------------------------------ to another page and back
+
+    /** How it looks now, for whoever shows it on its way to another page. */
+    fun picture(): SelectionPicture? {
+        val ps = slot ?: return null
+        val ep = ps.engine ?: return null
+        val boxes = ps.boxes.filter { it.element.sel }
+        val ink = sprite?.let { if (it.shape == null) it.on(ps, ep, since, changed) else pictureNow(ps, ep) }
+        // it is let go in the moment it comes over that page: so short a while one can wait for it
+        val look = looks.last { ground -> comes?.get()?.let { SelectionLook(ground, it) } }
+        return SelectionPicture(c, ps, ids, ink, boxes, ps.ground, look, frame.copyOf(), frameM.copyOf(), corners.places, since.takeIf { lifted })
+    }
+
+    /** The picture of a shape that has been changed a moment ago, and is wanted elsewhere already. */
+    private fun pictureNow(ps: PageSlot, ep: EnginePage): LiftedInk? {
+        val rect = RectF(bounds[0] - 2f, bounds[1] - 2f, bounds[2] + 2f, bounds[3] + 2f)
+        val scale = spriteScale(rect)
+        val marks = kinds and NativeEngine.KIND_HIGHLIGHT != 0
+        val picture = executor.submit<Bitmap?> {
+            renderSprite(ep, rect, scale, ps.ground, if (marks) NativeEngine.RENDER_ONLY_HIGHLIGHT else NativeEngine.RENDER_ONLY_INK)
+        }.get() ?: return null
+        return LiftedInk(ps, ep, picture.takeIf { marks }, picture.takeIf { !marks }, rect, scale, since, changed)
+    }
+
+    /**
+     * What is selected goes elsewhere: this canvas has no selection any more, but the page keeps it, and
+     * is drawn without it until whoever took it ([picture]) says that it shows there again.
+     */
+    fun handOver() {
+        revision++
+        lifted = false
+        sprite = null
+        forget()
+    }
+
+    /** It lies on its page as before, but is selected in the other half of the window from now on. */
+    fun giveAway() {
+        val ps = slot ?: return
+        val ep = ps.engine ?: return reset()
+        revision++
+        if (lifted) {
+            lifted = false
+            sprite?.let { leaving += it.on(ps, ep, since, c.engineCall { NativeEngine.pageRevision(ep.handle) } ?: 0L) }
+            sprite = null
+            c.skipSelected(ps, false)
+            invalidateSelected(ps)
+        }
+        forget()
+    }
+
+    /**
+     * The elements [ids] of the page [ps], which look like [picture] moved by [m], are selected from now
+     * on, and [way] is what is left of their way to there. [since] is the first state of the page with
+     * them selected if the tiles have been drawn without them since then, null if the tiles show them.
+     * [isBack]: it is the page they came from.
+     */
+    fun take(ps: PageSlot, ids: LongArray, picture: SelectionPicture, m: FloatArray, way: Glide, since: Long?, isBack: Boolean = false) {
+        val ep = ps.engine ?: return
+        if (slot != null) clear()
+        var from = since
+        val now = c.engineCall { NativeEngine.selectionIds(ep.handle) } ?: LongArray(0)
+        if (!now.sortedArray().contentEquals(ids.sortedArray())) {
+            // something else was selected there meanwhile
+            from = null
+            c.engineCall { NativeEngine.selectIds(ep.handle, ids, d) }
+        }
+        if (since != null && from == null) {
+            c.skipSelected(ps, false)
+            c.tiles.invalidate(ps.slot, -Float.MAX_VALUE, -Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE)
+        }
+        refresh(ps, new = from != null, from = from)
+        if (slot !== ps) {
+            // they are not there any more
+            c.skipSelected(ps, false)
+            return c.invalidate()
+        }
+        picture.frame.copyInto(frame)
+        Affine.concat(m, picture.frameM, frameM)
+        val look = picture.look
+        ((if (isBack) null else look?.ink) ?: picture.sprite)?.on(ps, ep, this.since, changed)?.let {
+            Affine.concat(m, it.place, it.place)
+            lift(it)
+        }
+        if (isBack && look != null) looks.comeHomeFrom(look)
+        glide.follow(way)
+        publish()
+        redraw()
+    }
+
+    private fun redraw() {
+        if (glide.isRunning || looks.isTurning) c.requestFrame()
+        c.host?.invalidateOverlay()
+    }
+
+    /** What is selected lies at its place, and is shown at [off] of that first. */
+    private fun glideFrom(off: FloatArray) {
+        glide.begin(off, c.viewport.scale, c.motionAllowed())
+        redraw()
+    }
+
+    /** The pages went on under what hangs on the finger. */
+    fun moved() = redraw()
+
+    /** What hangs on the finger is over the page [page] now, or (null) over none: it looks as it will there. */
+    fun isOver(page: PageSlot?) {
+        val ps = slot ?: return
+        val ground = page?.takeIf { it !== ps }?.ground
+        if (ground === over) return
+        over = ground
+        looks.turnTo(ground?.takeUnless { looksRightOn(it, ps) }?.let { InkGround(it.overall, null, it.adapts) })
+        redraw()
+    }
+
+    private fun looksAsAtHome() {
+        over = null
+        looks.rest()
+    }
+
+    /** Whether it looks on plain paper like that of [other] as it does on its page: that is of the same tone where it lies. */
+    private fun looksRightOn(other: InkGround, ps: PageSlot): Boolean {
+        val ground = ps.ground
+        if (!ground.isLike(other)) return false
+        val backdrop = ground.backdrop?.takeIf { adaption == InkAdaption.AUTOMATIC } ?: return true
+        val bands = GroundBands.within(backdrop, InkContrast.band(ground.paper), bounds[0], bounds[1], bounds[2], bounds[3]) { true }
+        val there = InkContrast.band(other.overall)
+        return GroundBands.darkest(bands) == there && GroundBands.lightest(bands) == there
+    }
+
+    /** Has its look on [ground] made for [then]. Only neutral ink has another one there than at home. */
+    private fun requestLook(ground: InkGround, then: (SelectionLook) -> Unit) {
+        val ps = slot ?: return
+        val ep = ps.engine ?: return
+        comes = null
+        if (!hasInk || !ground.adapts || adaption != InkAdaption.AUTOMATIC) return then(SelectionLook(ground, null))
+        comes = makePictures(ps, ep, ground) {
+            if (it == null) return@makePictures
+            then(SelectionLook(ground, it))
+            redraw()
+        }
+    }
+
+    /** Nothing has taken it: it goes back to where it lies. */
+    fun flyHome() {
+        looksAsAtHome()
+        val off = placed(FloatArray(6))
+        Affine.identity(live)
+        glideFrom(off)
+        publish()
+        c.invalidate()
+    }
+
+    /**
+     * It was let go on its own page, and lies there where [m] takes it. It is shown at [off] of that
+     * first. The frame goes with it, or only by [back] when it was [scaled]: it is larger then.
+     */
+    fun settle(m: FloatArray, off: FloatArray, scaled: Boolean = false, back: FloatArray = m) {
+        val ps = slot
+        if (ps == null || Affine.isIdentity(m) || !move(m, back)) return flyHome()
+        if (scaled) Affine.mapBounds(scaleLocal, frame[0], frame[1], frame[2], frame[3], frame)
+        Affine.identity(live)
+        looksAsAtHome()
+        glideFrom(off)
+        // re-read bounds; the moved sprite stays until the new one is rendered
+        refresh(ps)
+    }
+
+    /** One step for undo: [m] on the page and on the picture of its ink, [framed] on the frame. */
+    fun move(m: FloatArray, framed: FloatArray = m): Boolean {
+        val ps = slot ?: return false
+        val ep = ps.engine ?: return false
+        if (c.engineCall { NativeEngine.selectionTransform(ep.handle, m, d) } != true) return false
+        sprite?.let { Affine.concat(m, it.place, it.place) }
+        Affine.concat(framed, frameM, frameM)
+        keepFrame = true
+        c.engineCall { NativeEngine.selectionBounds(ep.handle, bounds) }
+        c.applied(ps, d, 1)
+        return true
+    }
+
+    /** Where the selection is shown, from where it lies, into [out]. */
+    private fun placed(out: FloatArray): FloatArray = Affine.concat(glide.at(out), live, out)
+
+    /** True while it is on its way to where it lies, one of its corners moves or it changes how it looks. */
+    fun step(dt: Float): Boolean {
+        val corner = stepCorner(dt)
+        val turns = looks.step(dt)
+        if (turns) c.host?.invalidateOverlay()
+        val goesOn = corner || turns
+        if (!glide.isRunning) return goesOn
+        glide.step(dt)
+        c.host?.invalidateOverlay()
+        return glide.isRunning || goesOn
+    }
+
+    private fun stepCorner(dt: Float): Boolean {
+        val ps = slot ?: return false
+        val comes = corners.isOnItsWay
+        if (!corners.step(dt)) return false
+        if (comes && !corners.isOnItsWay) cornerIsHome(ps)
+        c.host?.invalidateOverlay()
+        return true
+    }
+
     /** Clears the engine selection and the local state. */
     fun clear() {
         val ps = slot ?: return
@@ -248,6 +481,16 @@ internal class SelectionState(private val c: CanvasEditorController) {
     fun reset(deleted: Boolean = false) {
         revision++
         if (deleted) drop() else leave()
+        forget()
+    }
+
+    private fun forget() {
+        if (transforming) c.travel.end()
+        c.travel.hush()
+        glide.stop()
+        looks.forget()
+        comes = null
+        over = null
         slot?.let { c.refreshBoxes(it, force = true) }
         slot = null
         ids = LongArray(0)
@@ -260,6 +503,7 @@ internal class SelectionState(private val c: CanvasEditorController) {
         count = 0
         singleImageId = 0L
         singleTextId = 0L
+        corners.forget()
         spriteGen++
         Affine.identity(live)
         transforming = false
@@ -289,6 +533,7 @@ internal class SelectionState(private val c: CanvasEditorController) {
         val ps = slot ?: return
         if (!lifted) return
         lifted = false
+        if (corners.isAway) corners.beHome(ps)
         sprite?.let { s ->
             ps.engine?.let { ep -> s.until = c.engineCall { NativeEngine.pageBoxesRevision(ep.handle) } ?: 0L }
             leaving += s
@@ -350,28 +595,42 @@ internal class SelectionState(private val c: CanvasEditorController) {
         val ground = ps.ground
         spriteGround = ground
         val ep = ps.engine ?: return
-        if (!hasInk) return
+        // a shape that is being changed is drawn as it is now
+        if (!hasInk || corners.isAway) return
+        makePictures(ps, ep, ground) {
+            if (gen != spriteGen || slot !== ps) return@makePictures
+            if (it != null) lift(it) else if (sprite == null) leave() // no picture of all of it: the tiles show it
+        }
+    }
+
+    /** Makes pictures of the selected ink as it looks on [ground], off the main thread; [then] gets them there, null when they do not show all of it. */
+    private fun makePictures(ps: PageSlot, ep: EnginePage, ground: InkGround, then: (LiftedInk?) -> Unit): Future<LiftedInk?> {
         val rect = RectF(bounds[0] - 2f, bounds[1] - 2f, bounds[2] + 2f, bounds[3] + 2f)
-        val scale = min(c.viewport.scale, MAX_SPRITE_PX / max(rect.width(), rect.height()))
+        val scale = spriteScale(rect)
         val hasHighlight = kinds and NativeEngine.KIND_HIGHLIGHT != 0
         val hasStrokes = kinds and NativeEngine.KIND_STROKE != 0
         val from = since
         val latest = changed
         spritesAtWork++
-        executor.execute {
-            val highlight = if (hasHighlight) renderSprite(ep, rect, scale, ground, NativeEngine.RENDER_ONLY_HIGHLIGHT) else null
-            val ink = if (hasStrokes) renderSprite(ep, rect, scale, ground, NativeEngine.RENDER_ONLY_INK) else null
-            main.post {
-                spritesAtWork--
-                if (gen != spriteGen || slot !== ps) return@post
-                if (hasHighlight == (highlight != null) && hasStrokes == (ink != null)) {
-                    lift(LiftedInk(ps, ep, highlight, ink, rect, scale, from, latest))
-                } else if (sprite == null) {
-                    leave() // no picture of all of it: the tiles show it
+        return executor.submit(
+            Callable {
+                val all = try {
+                    val highlight = if (hasHighlight) renderSprite(ep, rect, scale, ground, NativeEngine.RENDER_ONLY_HIGHLIGHT) else null
+                    val ink = if (hasStrokes) renderSprite(ep, rect, scale, ground, NativeEngine.RENDER_ONLY_INK) else null
+                    if (hasHighlight == (highlight != null) && hasStrokes == (ink != null)) LiftedInk(ps, ep, highlight, ink, rect, scale, from, latest) else null
+                } catch (e: OutOfMemoryError) {
+                    null
                 }
-            }
-        }
+                main.post {
+                    spritesAtWork--
+                    then(all)
+                }
+                all
+            },
+        )
     }
+
+    private fun spriteScale(rect: RectF) = min(c.viewport.scale, MAX_SPRITE_PX / max(rect.width(), rect.height()))
 
     /** One layer ([only]) of the selected ink on [rect] as a picture, null when nothing was drawn. On the sprite thread. */
     private fun renderSprite(ep: EnginePage, rect: RectF, scale: Float, ground: InkGround, only: Int): Bitmap? {
@@ -401,7 +660,12 @@ internal class SelectionState(private val c: CanvasEditorController) {
 
     // ------------------------------------------------------------------ publishing
 
+    /** What is known outside says that it is being changed: nobody asks where it is until that is over. */
+    private var isAway = false
+
     fun publish() {
+        if (slot != null && transforming && isAway) return
+        isAway = slot != null && transforming
         val ps = slot ?: return c.publishSelection(null)
         Affine.concat(live, frameM, frameLive)
         Affine.mapBounds(frameLive, displayLeft(), frame[1], displayRight(), frame[3], d)
@@ -434,10 +698,11 @@ internal class SelectionState(private val c: CanvasEditorController) {
     private val handleRadius get() = 22f * c.density
     private val rotateOffset get() = 30f * c.density
 
-    /** Handle under the screen point, [SelectionGeometry.BODY] inside, or NONE. */
-    fun hit(sx: Float, sy: Float): Int {
+    /** Handle under the screen point, [SelectionGeometry.BODY] inside, or NONE. A [pen] is more exact than a finger. */
+    fun hit(sx: Float, sy: Float, pen: Boolean = false): Int {
         val ps = slot ?: return SelectionGeometry.NONE
         if (cropping) return hitCrop(ps, sx, sy)
+        if (corners.isOn) return hitShape(ps, sx, sy, pen)
         // hit-test in the (possibly rotated) frame space, scaled to screen px
         if (!Affine.invert(frameM, frameInv)) return SelectionGeometry.NONE
         val k = c.viewport.scale * Affine.meanScale(frameM)
@@ -456,8 +721,30 @@ internal class SelectionState(private val c: CanvasEditorController) {
         return h
     }
 
+    /** Nothing shows how large the box around a shape is: it is held at its corners, at its line and inside. */
+    private fun hitShape(ps: PageSlot, sx: Float, sy: Float, pen: Boolean): Int {
+        val at = FloatArray(2 * corners.count)
+        for (i in 0 until corners.count) {
+            at[2 * i] = c.toScreenX(ps, corners.x(i))
+            at[2 * i + 1] = c.toScreenY(ps, corners.y(i))
+        }
+        val reach = (if (pen) PEN_REACH_DP else FINGER_REACH_DP) * c.density
+        val held = ShapeCorners.hit(at, sx, sy, reach, max(reach, strokeWidth / 2 * c.viewport.scale))
+        if (corners.isClosed) {
+            placeFrame(ps, frameM)
+            val turn = kotlin.math.hypot(sx - turnX, sy - turnY)
+            if (turn <= handleRadius && (held < 0 || turn < kotlin.math.hypot(sx - at[2 * held], sy - at[2 * held + 1]))) return SelectionGeometry.ROTATE
+        }
+        return when (held) {
+            ShapeCorners.NONE -> SelectionGeometry.NONE
+            ShapeCorners.BODY -> SelectionGeometry.BODY
+            else -> SelectionGeometry.SHAPE_CORNER + held
+        }
+    }
+
     fun beginDrag(h: Int, sx: Float, sy: Float) {
         val ps = slot ?: return
+        if (corners.isOnItsWay) cornerIsHome(ps)
         handle = h
         transforming = true
         startX = c.toPageX(ps, sx)
@@ -479,7 +766,13 @@ internal class SelectionState(private val c: CanvasEditorController) {
             startAngle = SelectionGeometry.angleOf(startCx, startCy, startX, startY)
             lastSnapped = true
         }
-        c.setDrawing(true)
+        if (h == SelectionGeometry.BODY) c.travel.begin(sx, sy, startX, startY)
+        if (!c.isDrawing.value) c.setDrawing(true)
+        if (h >= SelectionGeometry.SHAPE_CORNER) {
+            // no line is written that the pill could disturb: it comes and goes as beside the set square
+            c.pill.still = false
+            corners.hold(ps, h - SelectionGeometry.SHAPE_CORNER, startX, startY)
+        }
         publish()
     }
 
@@ -494,12 +787,16 @@ internal class SelectionState(private val c: CanvasEditorController) {
             return
         }
         when {
-            handle == SelectionGeometry.BODY -> Affine.translate(px - startX, py - startY, live)
+            handle == SelectionGeometry.BODY -> c.travel.pull(sx, sy, live)
             handle == SelectionGeometry.ROTATE -> {
                 val angle = SelectionGeometry.rotationAngle(startCx, startCy, startAngle, px, py, SNAP_DEG, snapped)
                 Affine.rotate(angle, startCx, startCy, live)
                 if (snapped[0] && !lastSnapped) c.feel(Tick.SNAP)
                 lastSnapped = snapped[0]
+            }
+            handle >= SelectionGeometry.SHAPE_CORNER -> {
+                corners.pull(ps, px, py)
+                showShape(ps)
             }
             singleTextId != 0L && (handle == SelectionGeometry.LEFT || handle == SelectionGeometry.RIGHT) -> {
                 // the width is measured in frame space: after a committed move or rotation the
@@ -518,7 +815,6 @@ internal class SelectionState(private val c: CanvasEditorController) {
                 Affine.concat(live, frameInv, live)
             }
         }
-        publish()
         c.host?.invalidateOverlay()
     }
 
@@ -530,12 +826,14 @@ internal class SelectionState(private val c: CanvasEditorController) {
         if (ps == null || !wasTransforming) return
         if (cropping) return
         val ep = ps.engine
+        if (handle >= SelectionGeometry.SHAPE_CORNER) return dropCorner(ps, cancelled)
+        if (handle == SelectionGeometry.BODY) {
+            if (!cancelled && ep != null && !Affine.isIdentity(live)) return c.travel.drop(placed(FloatArray(6)))
+            c.travel.end()
+        }
         if (cancelled || ep == null) {
-            Affine.identity(live)
             textWidth = 0f
-            publish()
-            c.invalidate()
-            return
+            return flyHome()
         }
         if (singleTextId != 0L && textWidth > 0f) {
             commitTextWidth(ps)
@@ -543,26 +841,51 @@ internal class SelectionState(private val c: CanvasEditorController) {
             return
         }
         if (!Affine.isIdentity(live)) {
-            val committed = live.copyOf()
-            val ok = c.engineCall { NativeEngine.selectionTransform(ep.handle, committed, d) } ?: false
-            if (ok) {
-                sprite?.let { Affine.concat(committed, it.place, it.place) }
-                Affine.identity(live)
-                if (handle == SelectionGeometry.BODY || handle == SelectionGeometry.ROTATE) {
-                    Affine.concat(committed, frameM, frameM)
-                } else {
-                    Affine.mapBounds(scaleLocal, frame[0], frame[1], frame[2], frame[3], frame)
-                }
-                keepFrame = true
-                c.applied(ps, d, 1)
-                // re-read bounds; the moved sprite stays until the new one is rendered
-                refresh(ps)
-                return
-            }
+            // what was turned or drawn out so far that its middle is not on the page any more comes back
+            val back = c.travel.backOnto(ps, live)
+            val m = Affine.concat(back, live)
+            val off = FloatArray(6)
+            if (!Affine.invert(m, off)) return flyHome()
+            Affine.concat(placed(tmp6), off, off)
+            return if (handle == SelectionGeometry.ROTATE) settle(m, off) else settle(m, off, scaled = true, back = back)
         }
-        Affine.identity(live)
+        flyHome()
+    }
+
+    // ------------------------------------------------------------------ the corners of a shape
+
+    /** The shape as it changes takes the place of its picture, and of the ink in the tiles. */
+    private fun showShape(ps: PageSlot) {
+        val ep = ps.engine ?: return
+        val shape = corners.ink ?: return
+        if (sprite?.shape === shape) return
+        spriteGen++
+        lift(LiftedInk(ps, ep, null, null, RectF(bounds[0] - 2f, bounds[1] - 2f, bounds[2] + 2f, bounds[3] + 2f), c.viewport.scale, since, changed, shape))
+    }
+
+    private fun dropCorner(ps: PageSlot, cancelled: Boolean) {
+        val shape = corners.ink
+        val ep = ps.engine
+        if (!cancelled && ep != null && shape != null && corners.give(ps, d)) {
+            // it is seen as it was drawn until there is a picture of it
+            shape.bounds(area)
+            changed = c.engineCall { NativeEngine.pageRevision(ep.handle) } ?: 0L
+            sprite = LiftedInk(ps, ep, null, null, RectF(area.left - 2f, area.top - 2f, area.right + 2f, area.bottom + 2f), c.viewport.scale, since, changed, shape)
+            corners.letGo(stays = true)
+            c.applied(ps, d, 1)
+            return refresh(ps)
+        }
+        corners.letGo(stays = !cancelled || !corners.isAway)
+        if (!corners.goHome(c.motionAllowed())) cornerIsHome(ps)
         publish()
         c.invalidate()
+    }
+
+    /** The shape lies as it does on the page: a picture of it takes over from what was drawn. */
+    private fun cornerIsHome(ps: PageSlot) {
+        if (!corners.isAway) return
+        corners.beHome(ps)
+        requestSprite()
     }
 
     private fun commitTextWidth(ps: PageSlot) {
@@ -690,20 +1013,30 @@ internal class SelectionState(private val c: CanvasEditorController) {
         for (i in leaving.indices) if (leaving[i].isOpen) drawLifted(canvas, leaving[i])
     }
 
-    /** Draws [s] where the tiles below lack it; all of it while it is being [dragged] to somewhere else. */
-    private fun drawLifted(canvas: Canvas, s: LiftedInk, dragged: Boolean = false) {
+    /** Draws [s] where the tiles below lack it; all of it, moved by [m], while it is on its way to somewhere else. [marks]: how much one sees of the highlighters in it. */
+    private fun drawLifted(canvas: Canvas, s: LiftedInk, m: FloatArray? = null, alpha: Float = 1f, marks: Float = alpha) {
         val ps = s.slot
         s.forEachLayer { layer, picture ->
+            spritePaint.alpha = (255 * if (layer == TileGrid.LAYER_HIGHLIGHT) marks else alpha).roundToInt()
             canvas.save()
             s.area(area)
-            if (!dragged && c.renderer.cutToView(ps, area)) c.renderer.clipOutTiles(canvas, ps, layer, area, s::isIn)
+            if (m == null && c.renderer.cutToView(ps, area)) c.renderer.clipOutTiles(canvas, ps, layer, area, s::isIn)
             canvas.translate(c.toScreenX(ps, 0f), c.toScreenY(ps, 0f))
             canvas.scale(c.viewport.scale, c.viewport.scale)
-            if (dragged) concat(canvas, live)
+            if (m != null) concat(canvas, m)
             concat(canvas, s.place)
-            canvas.drawBitmap(picture, null, s.rect, spritePaint)
+            if (picture != null) canvas.drawBitmap(picture, null, s.rect, spritePaint) else s.shape?.let { drawShape(canvas, ps, it) }
             canvas.restore()
         }
+        spritePaint.alpha = 255
+    }
+
+    /** Draws [shape] on a [canvas] in pt of the page. */
+    private fun drawShape(canvas: Canvas, ps: PageSlot, shape: WetStroke) {
+        val s = 1f / c.viewport.scale
+        canvas.scale(s, s)
+        canvas.translate(-c.toScreenX(ps, 0f), -c.toScreenY(ps, 0f))
+        wetInk.draw(canvas, shape, lifted = true)
     }
 
     private fun concat(canvas: Canvas, m: FloatArray) {
@@ -711,49 +1044,81 @@ internal class SelectionState(private val c: CanvasEditorController) {
         canvas.concat(matrix)
     }
 
+    /** What is selected has a frame around it; one shape has dots at its corners instead. */
+    val hasFrame: Boolean get() = !corners.isOn
+
+    /** It hangs on the finger or flies, and is seen above both halves of the window ([SelectionTravel.drawAbove]). */
+    val isCarried: Boolean
+        get() = slot != null && !cropping && c.travel.above != null && (glide.isRunning || c.travel.isOn && !Affine.isIdentity(live))
+
     fun draw(canvas: Canvas) {
         val ps = slot ?: return
         // what lies under the selection changed (it was dropped on an image, the paper is another
         // one): its ink is shown for that; while it is dragged it keeps the look it was lifted with
-        if (!cropping) {
-            if (ps.ground !== spriteGround && !transforming && !groundHeld(ps)) requestSprite()
-            sprite?.let { drawLifted(canvas, it, dragged = !Affine.isIdentity(live)) }
+        if (!cropping && ps.ground !== spriteGround && !transforming && !groundHeld(ps)) requestSprite()
+        if (cropping) {
+            canvas.save()
+            canvas.translate(c.toScreenX(ps, 0f), c.toScreenY(ps, 0f))
+            canvas.scale(c.viewport.scale, c.viewport.scale)
+            drawCrop(canvas, ps, c.viewport.scale)
+            canvas.restore()
+            return
         }
+        val original = c.travel.original
+        if (original > 0f) {
+            sprite?.let { drawLifted(canvas, it, alpha = original) }
+            drawBoxes(canvas, ps, null, original, ps.ground)
+        }
+        if (!isCarried) drawCarried(canvas)
+    }
+
+    /** What is selected with its frame, where it is shown now. */
+    fun drawCarried(canvas: Canvas) {
+        val ps = slot ?: return
+        placed(shown)
+        val moves = !Affine.isIdentity(shown)
+        val seen = looks.seen
+        if (moves) {
+            placeFrame(ps, Affine.concat(shown, frameM, frameLive))
+            if (seen < 1f) c.travel.paper.draw(canvas, tmp, (looks.before?.ground ?: ps.ground).overall, 1f - seen)
+            c.travel.paper.draw(canvas, tmp, (looks.now?.ground ?: ps.ground).overall, seen)
+        }
+        if (corners.isAway) corners.draw(ps)
+        // both looks have the same outlines, so the new one covers the old one more and more; a highlighter covers nothing
+        if (seen < 1f) drawLook(canvas, ps, looks.before, moves, 1f, 1f - seen)
+        drawLook(canvas, ps, looks.now, moves, seen, seen)
+        // a copy and its frame come together, and a line that still closes round it is the frame
+        if ((!lifted || sprite != null) && !c.gestures.isClosing) drawChrome(canvas, ps)
+    }
+
+    /** Draws what is selected as it looks at home, or in another [look]. */
+    private fun drawLook(canvas: Canvas, ps: PageSlot, look: SelectionLook?, moves: Boolean, alpha: Float, marks: Float) {
+        sprite?.let { drawLifted(canvas, look?.ink ?: it, shown.takeIf { moves || corners.isAway }, alpha, marks) }
+        drawBoxes(canvas, ps, shown, alpha, look?.ground ?: ps.ground)
+    }
+
+    private fun drawBoxes(canvas: Canvas, ps: PageSlot, m: FloatArray?, alpha: Float, ground: InkGround) {
+        if (ps.boxes.isEmpty()) return
         val s = c.viewport.scale
         canvas.save()
         canvas.translate(c.toScreenX(ps, 0f), c.toScreenY(ps, 0f))
         canvas.scale(s, s)
-        if (cropping) {
-            drawCrop(canvas, ps, s)
-            canvas.restore()
-            return
-        }
-        concat(canvas, live)
-        for (item in ps.boxes) {
+        if (m != null) concat(canvas, m)
+        for (i in ps.boxes.indices) {
+            val item = ps.boxes[i]
             if (!item.element.sel || item.id == c.textEditor.editingId) continue
-            c.boxPainter.draw(canvas, c.docId, item, s, if (item.element.dim) DIM_ALPHA else 1f, blocking = false, placeholderColor = c.colors.placeholder, ground = ps.ground)
+            c.boxPainter.draw(canvas, c.docId, item, s, if (item.element.dim) DIM_ALPHA * alpha else alpha, blocking = false, placeholderColor = c.colors.placeholder, ground = ground)
         }
         canvas.restore()
-        // a copy and its frame come together
-        if (!lifted || sprite != null) drawChrome(canvas, ps)
     }
 
     private fun drawChrome(canvas: Canvas, ps: PageSlot) {
         val dp = c.density
-        val l = displayLeft()
-        val r = displayRight()
-        Affine.concat(live, frameM, frameLive)
-        Affine.mapCorners(frameLive, l, frame[1], r, frame[3], tmp)
-        for (i in 0 until 4) {
-            tmp[2 * i] = c.toScreenX(ps, tmp[2 * i])
-            tmp[2 * i + 1] = c.toScreenY(ps, tmp[2 * i + 1])
-        }
-        val paper = ps.ground.overall
-        line.color = c.colors.inkOn(paper)
-        line.strokeWidth = 1.25f * dp
-        path.rewind()
-        path.moveTo(tmp[0], tmp[1]); path.lineTo(tmp[2], tmp[3]); path.lineTo(tmp[4], tmp[5]); path.lineTo(tmp[6], tmp[7]); path.close()
-        canvas.drawPath(path, line)
+        Affine.concat(shown, frameM, frameLive)
+        placeFrame(ps, frameLive)
+        val paper = (looks.ground ?: ps.ground).overall
+        if (corners.isOn) return drawCorners(canvas, ps, paper)
+        drawFrame(canvas, tmp, path, line, c.colors.inkOn(paper), dp)
         if (transforming && handle == SelectionGeometry.BODY) return
         val big = kotlin.math.hypot(tmp[2] - tmp[0], tmp[3] - tmp[1]) > handleRadius * 3 && kotlin.math.hypot(tmp[6] - tmp[0], tmp[7] - tmp[1]) > handleRadius * 3
         val textBox = singleTextId != 0L
@@ -766,28 +1131,51 @@ internal class SelectionState(private val c: CanvasEditorController) {
                 handleDot(canvas, (tmp[2 * i] + tmp[2 * j]) / 2f, (tmp[2 * i + 1] + tmp[2 * j + 1]) / 2f, paper)
             }
         }
-        // rotate handle above the top edge midpoint, along the edge normal
-        val mx = (tmp[0] + tmp[2]) / 2f
-        val my = (tmp[1] + tmp[3]) / 2f
+        drawTurn(canvas, paper, rotateOffset)
+    }
+
+    /** Puts the corners of the frame, which [m] places on the page, into [tmp] (px), and where the turning handle is. */
+    private fun placeFrame(ps: PageSlot, m: FloatArray) {
+        Affine.mapCorners(m, displayLeft(), frame[1], displayRight(), frame[3], tmp)
+        for (i in 0 until 4) {
+            tmp[2 * i] = c.toScreenX(ps, tmp[2 * i])
+            tmp[2 * i + 1] = c.toScreenY(ps, tmp[2 * i + 1])
+        }
+        // above the middle of the top edge, along the edge normal
         val ex = tmp[2] - tmp[0]
         val ey = tmp[3] - tmp[1]
         val len = max(1e-3f, kotlin.math.hypot(ex, ey))
-        val nx = ey / len
-        val ny = -ex / len
-        val rx = mx + nx * rotateOffset
-        val ry = my + ny * rotateOffset
-        canvas.drawLine(mx, my, rx, ry, line)
-        handleDot(canvas, rx, ry, paper)
+        outX = ey / len
+        outY = -ex / len
+        turnX = (tmp[0] + tmp[2]) / 2f + outX * rotateOffset
+        turnY = (tmp[1] + tmp[3]) / 2f + outY * rotateOffset
     }
 
-    private fun handleDot(canvas: Canvas, x: Float, y: Float, paper: Int) {
-        val dp = c.density
-        fill.color = c.colors.handleOn(paper)
-        canvas.drawCircle(x, y, 5.5f * dp, fill)
+    /** The turning handle at the end of a stem that is [long] px. */
+    private fun drawTurn(canvas: Canvas, paper: Int, long: Float) {
         line.color = c.colors.inkOn(paper)
-        line.strokeWidth = 1.5f * dp
-        canvas.drawCircle(x, y, 5.5f * dp, line)
+        line.strokeWidth = PageHandle.RING_DP * c.density
+        canvas.drawLine(turnX - outX * long, turnY - outY * long, turnX, turnY, line)
+        handleDot(canvas, turnX, turnY, paper)
     }
+
+    /** A shape has a dot at each corner and no frame. The stem of its turning handle ends at its line. */
+    private fun drawCorners(canvas: Canvas, ps: PageSlot, paper: Int) {
+        val n = corners.count
+        if (cornersPx.size != 2 * n) cornersPx = FloatArray(2 * n)
+        for (i in 0 until n) {
+            cornersPx[2 * i] = c.toScreenX(ps, Affine.mapX(shown, corners.x(i), corners.y(i)))
+            cornersPx[2 * i + 1] = c.toScreenY(ps, Affine.mapY(shown, corners.x(i), corners.y(i)))
+        }
+        val isHeld = transforming && handle != SelectionGeometry.ROTATE
+        if (corners.isClosed && !isHeld && !corners.isAway) {
+            val way = ShapeCorners.wayTo(cornersPx, turnX, turnY, -outX, -outY)
+            drawTurn(canvas, paper, if (way.isNaN()) rotateOffset else way)
+        }
+        for (i in 0 until n) handleDot(canvas, cornersPx[2 * i], cornersPx[2 * i + 1], paper, corners.held(i))
+    }
+
+    private fun handleDot(canvas: Canvas, x: Float, y: Float, paper: Int, held: Float = 0f) = drawDot(canvas, x, y, fill, line, c.colors, paper, c.density, held)
 
     private fun drawCrop(canvas: Canvas, ps: PageSlot, s: Float) {
         val item = cropItem ?: return
@@ -825,9 +1213,37 @@ internal class SelectionState(private val c: CanvasEditorController) {
 
     companion object {
         const val MAX_SPRITE_PX = 2048f
+
+        /** The line of the frame. */
+        const val FRAME_DP = 1.25f
         const val SNAP_DEG = 4f
         const val MIN_SIZE = 4f
         const val MIN_TEXT_WIDTH = 24f
         const val DIM_ALPHA = 0.25f
+
+        /** So near to a corner or to the line of a shape one holds it. */
+        private const val FINGER_REACH_DP = 24f
+        private const val PEN_REACH_DP = 14f
+
+        /** A handle at ([x], [y]) px on [paper], drawn with [fill] and [line]; [held] is 1 in the hand. */
+        fun drawDot(canvas: Canvas, x: Float, y: Float, fill: Paint, line: Paint, colors: CanvasColors, paper: Int, density: Float, held: Float = 0f) {
+            val r = PageHandle.radius(PageHandle.REST_DP, held) * density
+            fill.color = colors.handleOn(paper)
+            canvas.drawCircle(x, y, r, fill)
+            line.color = colors.inkOn(paper)
+            line.strokeWidth = PageHandle.RING_DP * density
+            canvas.drawCircle(x, y, r, line)
+        }
+
+        /** The frame of a selection, whose [corners] are in px; [path] and [line] are its tools. */
+        fun drawFrame(canvas: Canvas, corners: FloatArray, path: Path, line: Paint, color: Int, density: Float) {
+            line.color = color
+            line.strokeWidth = FRAME_DP * density
+            path.rewind()
+            path.moveTo(corners[0], corners[1])
+            for (i in 1 until 4) path.lineTo(corners[2 * i], corners[2 * i + 1])
+            path.close()
+            canvas.drawPath(path, line)
+        }
     }
 }

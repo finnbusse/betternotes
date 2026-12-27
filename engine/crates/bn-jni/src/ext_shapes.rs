@@ -23,6 +23,14 @@ native!(fn shapePoints(env, handle: jlong, id: jlong) -> jfloatArray = std::ptr:
     float_array(env, &coords)
 });
 
+native!(fn shapeBrush(_env, handle: jlong, id: jlong) -> jint = -1; {
+    Ok(page(handle)?.stroke_ink(id as u64).map_or(-1, |(brush, _)| brush as jint))
+});
+
+native!(fn shapeColor(_env, handle: jlong, id: jlong) -> jint = 0; {
+    Ok(page(handle)?.stroke_ink(id as u64).map_or(0, |(_, argb)| argb as jint))
+});
+
 native!(fn shapeSnap(env, handle: jlong, id: jlong, points: JFloatArray<'l>, index: jint, grid: JFloatArray<'l>, out: JFloatArray<'l>) -> jint = 0; {
     let page = page(handle)?;
     let coords = read_points(env, &points)?;

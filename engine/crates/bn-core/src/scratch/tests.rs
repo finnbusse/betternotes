@@ -5,10 +5,12 @@ use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 
 use super::corpus::*;
+use super::everyday;
 use super::*;
 use crate::geom::{vec2, Affine};
 use crate::model::{Element, ShapeKind, StrokeData, STROKE_POLYLINE};
-use crate::render::fill_contours;
+use crate::page::PageView;
+use crate::render::{fill_contours, render_selection_over, RENDER_ONLY_INK};
 use crate::render_tests::{time_ms, viewport, write_png};
 use crate::session::StrokeSession;
 use crate::shapes::{line_shape, shape_samples, spanned_shape};
@@ -16,27 +18,27 @@ use crate::stroke::Contours;
 use crate::testutil::{handwriting, stored, stroke_data, temp_dir, Rng};
 
 /// When the scratch begins, epoch ms.
-const NOW: i64 = 1_750_000_000_000;
+pub const NOW: i64 = 1_750_000_000_000;
 /// Millimetres on the glass per pt at which most tests are drawn: a page at about its size.
-const GLASS: f32 = 0.35;
+pub const GLASS: f32 = 0.35;
 /// A hand that scratches.
-const FAST: Hand = Hand { speed: 280.0, rate: 240.0, jitter: 0.02 };
+pub const FAST: Hand = Hand { speed: 280.0, rate: 240.0, jitter: 0.02 };
 
 /// A new page. None of them is ever saved, so all of them can have the same path: the corpus
 /// needs hundreds of thousands.
-fn empty_page() -> Arc<Page> {
+pub fn empty_page() -> Arc<Page> {
     static PATH: OnceLock<PathBuf> = OnceLock::new();
     Page::open(PATH.get_or_init(|| temp_dir("scratch").join("p.bnp"))).expect("open")
 }
 
 /// Adds a stroke drawn along `path` (mm on the glass) `age` ms before [`NOW`].
-fn add(page: &Page, brush: Brush, path: &[Vec2], hand: Hand, glass: f32, age: i64, rng: &mut Rng) -> u64 {
+pub fn add(page: &Page, brush: Brush, path: &[Vec2], hand: Hand, glass: f32, age: i64, rng: &mut Rng) -> u64 {
     let samples = hand.draw(path, glass, rng);
     page.add_stroke(|id| Stroke::new(StrokeData { created_ms: NOW - age, ..stroke_data(id, brush, 0.5 / glass, samples) })).0
 }
 
 /// Writes `strokes` a while before [`NOW`], one after the other, at the pace of writing.
-fn write_all(page: &Page, strokes: &[Vec<Vec2>], hand: Hand, glass: f32, rng: &mut Rng) -> Vec<u64> {
+pub fn write_all(page: &Page, strokes: &[Vec<Vec2>], hand: Hand, glass: f32, rng: &mut Rng) -> Vec<u64> {
     let hand = Hand { speed: 60.0, jitter: 0.02, ..hand };
     strokes
         .iter()
@@ -45,7 +47,7 @@ fn write_all(page: &Page, strokes: &[Vec<Vec2>], hand: Hand, glass: f32, rng: &m
         .collect()
 }
 
-fn ids(page: &Page) -> Vec<u64> {
+pub fn ids(page: &Page) -> Vec<u64> {
     page.view().elements.iter().map(|e| e.id()).collect()
 }
 
@@ -54,7 +56,7 @@ fn bytes(page: &Page) -> Vec<u8> {
 }
 
 /// A scratch over the area `over` (mm).
-fn scratch_over(over: Rect, rng: &mut Rng) -> Vec<Vec2> {
+pub fn scratch_over(over: Rect, rng: &mut Rng) -> Vec<Vec2> {
     let scribble = Scribble { w: over.width() + 3.0, h: over.height(), runs: 9, round: 0.3, ragged: 0.02, arc: 0.0, back: false };
     moved(&scribble.path(rng), over.center())
 }
@@ -118,7 +120,7 @@ const WRITING: &str = "writing";
 const MAX_TURNS: f32 = 16.0;
 
 /// Mean length of the runs of a scratch, mm: its way between two reversals.
-fn mean_run(scratch: &[Vec2]) -> f32 {
+pub fn mean_run(scratch: &[Vec2]) -> f32 {
     let steps: Vec<Vec2> = even(scratch, 0.2).windows(6).map(|w| w[5] - w[0]).collect();
     let mut heading = steps[0];
     let mut runs = 1;
@@ -144,7 +146,8 @@ fn play_corpus(rounds: usize, seed: u64) -> Table {
             let hand = Hand { speed, rate: pick(&[60.0, 120.0, 240.0], rng), jitter: rng.range(0.0, 0.1) };
             play(&mut table, SCRATCHES, &scene, hand, glass, rng);
         }
-        for scene in drawings(rng) {
+        let drawn = drawings(rng);
+        for scene in drawn.into_iter().chain(everyday::strokes(rng)) {
             // Fast enough for a scratch whenever a hand can be: the ink has to decide.
             let way: f32 = scene.stroke.windows(2).map(|w| w[0].distance(w[1])).sum();
             let speed = (way / rng.range(0.4, 1e-3 * MAX_DURATION - 0.1)).clamp(90.0, 800.0);
@@ -201,6 +204,23 @@ fn check(table: &Table) {
 #[test]
 fn only_scratches_erase() {
     check(&play_corpus(80, 77));
+}
+
+/// The drawings that a random corpus rarely comes across.
+#[test]
+fn what_looks_most_like_a_scratch_stays() {
+    let mut rng = Rng(3);
+    // Forty hands: each writes the words a little differently.
+    for scene in (70..110).flat_map(|seed| everyday::closest(&mut Rng(seed))) {
+        for (speed, rate, glass) in [(90.0, 120.0, 0.35), (120.0, 60.0, 0.2), (160.0, 240.0, 0.7)] {
+            for jitter in [0.0, 0.03, 0.08] {
+                let mut table = Table::new();
+                play(&mut table, DRAWINGS, &scene, Hand { speed, rate, jitter }, glass, &mut rng);
+                let tally = &table[&(DRAWINGS, scene.name)];
+                assert_eq!(tally.erased, 0, "{} at {speed} mm/s and {glass} mm/pt", scene.name);
+            }
+        }
+    }
 }
 
 #[test]
@@ -577,6 +597,38 @@ fn two_undo_steps_lead_back_over_the_scratch_as_ink() {
 }
 
 #[test]
+fn what_goes_is_drawn_alone_and_as_it_was() {
+    let mut rng = Rng(5);
+    let (page, word, scratch) = word_and_scratch(&mut rng);
+    let viewport = viewport(page.view().elements.iter().fold(Rect::EMPTY, |all, e| all.union(&e.bounds())), 2.0);
+    let picture = |view: &PageView| {
+        let mut pixels = vec![0u8; (viewport.width * viewport.height * 4) as usize];
+        render_selection_over(view, &viewport, RENDER_ONLY_INK, None, &mut pixels).expect("render").then_some(pixels)
+    };
+    let mut going = word.clone();
+    going.push(scratch);
+    page.select_ids(&going);
+    let before = picture(&page.view()).expect("the word and the scratch are there");
+    page.selection_clear();
+    // across the word, but not what the scratch lies on: it belongs to somebody else
+    let across = [vec2(0.0, 0.0), vec2(90.0, 50.0)].iter().filter_map(|&p| Sample::at(p)).collect();
+    page.add_stroke(|id| Stroke::new(stroke_data(id, Brush::Highlighter, 14.0, across)));
+
+    assert!(page.taken_away(page.revision()).is_none(), "the latest step brought something");
+    assert!(page.scratch_out(scratch, GLASS).0 > 0);
+    let revision = page.revision();
+    let taken = page.taken_away(revision).expect("something has gone");
+    assert_eq!(taken.elements.iter().map(|e| e.id()).collect::<Vec<_>>(), going);
+    assert!(picture(&taken).expect("a picture") == before);
+
+    page.undo().expect("undo");
+    assert!(page.taken_away(revision).is_none(), "it is back");
+    assert!(page.taken_away(page.revision()).is_none(), "undo took nothing away");
+    page.redo().expect("redo");
+    assert!(page.taken_away(revision).is_none(), "that is another moment");
+}
+
+#[test]
 fn erased_strokes_leave_the_selection() {
     let mut rng = Rng(6);
     let (page, word, scratch) = word_and_scratch(&mut rng);
@@ -739,6 +791,40 @@ fn scratching_from_two_threads_erases_once() {
     }
 }
 
+/// Deciding may take a while, and the page goes on meanwhile.
+#[test]
+fn a_plan_takes_what_is_still_there() {
+    let mut rng = Rng(17);
+    let (page, word, scratch) = word_and_scratch(&mut rng);
+    let samples: usize =
+        page.view().elements.iter().filter_map(|e| e.as_stroke()).filter(|s| s.id != scratch).map(|s| s.samples.len()).sum();
+    let (work, area) = page.scratch_near(scratch, GLASS);
+    assert_eq!(work, samples);
+    let ink = page.view().stroke(scratch).expect("scratch").path_bounds();
+    assert_eq!(area.union(&ink.inflate(6.0 / GLASS)), area, "what is printed around it says what it is");
+    let plan = page.scratch_plan(scratch, GLASS, None);
+    let mut sorted = word.clone();
+    sorted.sort_unstable();
+    assert_eq!(plan, sorted);
+    assert_eq!(ids(&page).len(), word.len() + 1, "a plan changes nothing");
+
+    // Something else is written, and it stays.
+    let later = add(&page, Brush::Fountain, &[vec2(20.0, 80.0), vec2(40.0, 90.0)], FAST, GLASS, 0, &mut rng);
+    assert_eq!(page.scratch_erase(scratch, &plan).0, word.len());
+    assert_eq!(ids(&page), vec![later]);
+    assert_eq!(page.scratch_erase(scratch, &plan).0, 0, "once");
+    page.undo().expect("the scratch");
+    page.undo().expect("the line");
+
+    // Without the scratch there is nothing to do, and without its ink neither.
+    page.undo().expect("the ink of the scratch");
+    assert_eq!(page.scratch_erase(scratch, &plan).0, 0);
+    assert_eq!(ids(&page).len(), word.len());
+    page.redo().expect("the ink of the scratch");
+    assert_eq!(page.scratch_erase(scratch, &[]).0, 0);
+    assert_eq!(page.scratch_erase(scratch, &[word[0], 4711]).0, 1);
+}
+
 #[test]
 #[ignore = "benchmark: cargo test -p bn-core --release -- --ignored --nocapture bench"]
 fn bench_scratch_erase() {
@@ -761,7 +847,10 @@ fn bench_scratch_erase() {
         );
         let scratch = add(&page, Brush::Fountain, &scratch_over(area, &mut rng), FAST, GLASS, 0, &mut rng);
         for (what, id) in [("writing", letter), ("a scratch over nothing", shaded)] {
-            println!("scratchErase, {what}, {count} strokes: {:.1} us", 1e3 * time_ms(200, || assert_eq!(page.scratch_out(id, GLASS).0, 0)));
+            println!(
+                "scratchErase, {what}, {count} strokes: {:.1} us",
+                1e3 * time_ms(200, || assert_eq!(page.scratch_out(id, GLASS).0, 0))
+            );
         }
         let mut erased = 0;
         let both = time_ms(50, || {
@@ -769,6 +858,37 @@ fn bench_scratch_erase() {
             assert!(erased > 0 && page.undo().is_some());
         });
         println!("scratchErase of {erased} strokes and undo, {count} strokes: {both:.2} ms");
+    }
+    // As much as is looked at, one line over the other, and a scribble as long as a hand makes one.
+    for count in [100, 500, 1_900] {
+        let page = empty_page();
+        let mut words = Vec::new();
+        while words.len() < count {
+            let line = (words.len() / 40) as f32;
+            words.extend(write("nase heiter", vec2(20.0 + (17.0 * line) % 90.0, 30.0 + (7.0 * line) % 40.0), 3.5, &mut rng));
+        }
+        words.truncate(count);
+        write_all(&page, &words, FAST, GLASS, &mut rng);
+        let area = bounds(&words);
+        let scribble = Scribble { w: area.width() + 3.0, h: area.height(), runs: 25, round: 0.3, ragged: 0.02, arc: 0.0, back: false };
+        let id = add(
+            &page,
+            Brush::Fountain,
+            &moved(&scribble.path(&mut rng), area.center()),
+            Hand { speed: 1_500.0, ..FAST },
+            GLASS,
+            0,
+            &mut rng,
+        );
+        let plan = page.scratch_plan(id, GLASS, None);
+        let near = time_ms(30, || assert!(page.scratch_near(id, GLASS).0 >= plan.len()));
+        let decide = time_ms(30, || assert_eq!(page.scratch_plan(id, GLASS, None).len(), plan.len()));
+        let both = time_ms(30, || assert!(page.scratch_erase(id, &plan).0 == plan.len() && page.undo().is_some()));
+        println!(
+            "{} of {count} strokes in one place, {} samples: scratchNear {near:.3} ms, scratchPlan {decide:.2} ms, scratchErase and undo {both:.2} ms",
+            plan.len(),
+            page.scratch_near(id, GLASS).0
+        );
     }
 }
 

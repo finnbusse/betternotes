@@ -1,7 +1,7 @@
 //! The dots of "i", "j" and the umlauts. They lie above the letters, where a scratch does not
 //! come by, but nobody wants to keep them without their letters.
 
-use super::{Line, Trace, PROBE_STEP};
+use super::{Ink, Line, Made, Trace, PROBE_STEP};
 use crate::geom::{Rect, Vec2};
 use crate::model::{kind, ElementList, Stroke};
 
@@ -17,13 +17,13 @@ const MAX_DELAY: i64 = 10_000;
 const OUTSIDE_LETTERS: f32 = 0.1;
 
 /// Ids of the dots whose letter is among `letters`, the strokes that go. Strokes begun after
-/// `newest` do not count. `mm` is the length of a millimetre on the glass in page units.
-pub fn dots_of(letters: &[(&Stroke, Trace)], elements: &ElementList, newest: i64, mm: f32) -> Vec<u64> {
-    let mut ink = Vec::new();
-    letters.iter().for_each(|(_, trace)| ink.extend(trace.straight_pieces(mm)));
-    let height = height_of_letters(&ink, Vec2 { x: 0.0, y: 1.0 });
-    let area = letters.iter().fold(Rect::EMPTY, |all, (stroke, _)| all.union(&stroke.path_bounds())).inflate(ABOVE * height);
-    let latest = letters.iter().map(|(stroke, _)| stroke.created_ms).max().map_or(newest, |last| last.saturating_add(MAX_DELAY));
+/// `newest` do not count, and neither does what is `made` by the app. `mm` is the length of a
+/// millimetre on the glass in page units.
+pub fn dots_of(letters: &[&Ink], elements: &ElementList, newest: i64, made: &Made, mm: f32) -> Vec<u64> {
+    let lines: Vec<Line> = letters.iter().flat_map(|ink| &ink.pieces).copied().collect();
+    let height = height_of_letters(&lines, Vec2 { x: 0.0, y: 1.0 });
+    let area = letters.iter().fold(Rect::EMPTY, |all, ink| all.union(&ink.stroke.path_bounds())).inflate(ABOVE * height);
+    let latest = letters.iter().map(|ink| ink.stroke.created_ms).max().map_or(newest, |last| last.saturating_add(MAX_DELAY));
 
     let is_dot = |stroke: &&Stroke| {
         let bounds = stroke.path_bounds();
@@ -32,9 +32,9 @@ pub fn dots_of(letters: &[(&Stroke, Trace)], elements: &ElementList, newest: i64
     let around = elements
         .iter()
         .filter_map(|e| e.as_stroke())
-        .filter(|s| s.kind_bit() == kind::STROKE && s.created_ms <= newest && s.bounds().intersects(&area));
+        .filter(|s| s.kind_bit() == kind::STROKE && s.created_ms <= newest && s.bounds().intersects(&area) && !made.has(s));
     let (dots, others): (Vec<&Stroke>, Vec<&Stroke>) = around.partition(is_dot);
-    let goes = |id: u64| letters.iter().any(|(letter, _)| letter.id == id);
+    let goes = |id: u64| letters.iter().any(|ink| ink.stroke.id == id);
     let dots: Vec<&Stroke> = dots.into_iter().filter(|dot| dot.created_ms <= latest && !goes(dot.id)).collect();
     if dots.is_empty() {
         return Vec::new();

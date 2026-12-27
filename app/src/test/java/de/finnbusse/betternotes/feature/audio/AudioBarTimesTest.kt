@@ -85,6 +85,43 @@ class AudioBarTimesTest {
         }
     }
 
+    /** Beside the formula keyboard of a phone that lies, a second row would take a fifth of the page. */
+    @Test
+    fun inALowWindowThePlayerHasOneRowWhereverItsLineCanBeHeld() {
+        var isLow by mutableStateOf(true)
+        var expected = 0.dp
+        compose.setContent {
+            BetterNotesTheme {
+                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
+                    Box(Modifier.width(width)) {
+                        AudioBarContent(AudioState.Playing(RecordingEntity("a", "d", null, "Lecture", "a.m4a", 0, long, 1), 7_000, playing = true), "d", AudioBarActions(), isLow = isLow)
+                    }
+                    expected = audioBarHeight(recording = false, width, isLow)
+                }
+            }
+        }
+        for ((w, scale, rows) in listOf(Triple(487.dp, 1f, 1), Triple(487.dp, 1.3f, 1), Triple(460.dp, 1f, 1), Triple(540.dp, 2f, 1), Triple(400.dp, 1f, 2), Triple(487.dp, 2f, 2))) {
+            width = w
+            fontScale = scale
+            for (duration in listOf(95_000L, 4_265_000L)) {
+                long = duration
+                compose.waitForIdle()
+                val name = "$w, font x$scale, ${formatClock(duration)}"
+                val times = compose.onNodeWithText(formatClock(duration), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+                val pause = compose.onNodeWithContentDescription("Pause", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+                assertEquals(name, rows == 1, times.center.y in pause.top..pause.bottom)
+                assertEquals("$name: so much is known before", if (rows == 1) 64.dp else 112.dp, expected)
+                if (rows == 1) assertTrue("$name: a line of ${line.width}", line.width >= with(compose.density) { 48.dp.toPx() })
+                assertTrue("$name: nothing is outside", compose.onNodeWithContentDescription("Close player", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.right <= with(compose.density) { w.toPx() })
+            }
+        }
+        isLow = false
+        width = 487.dp
+        fontScale = 1f
+        compose.waitForIdle()
+        assertEquals("where there is height the line is long", 112.dp, expected)
+    }
+
     @Test
     fun theRoomIsThatOfTheLastDigitOfALongRecording() {
         assertEquals("00:00", widestClock(95_000))

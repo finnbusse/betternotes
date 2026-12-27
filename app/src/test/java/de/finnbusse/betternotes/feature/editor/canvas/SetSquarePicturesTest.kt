@@ -280,6 +280,27 @@ class SetSquarePicturesTest {
         }
     }
 
+    /** On a phone that lies its tip is behind the bars: the cross is within the ring. In front, zoomed out and on dark paper. */
+    @Test
+    fun onAPhoneThatLies() {
+        for ((name, paper, zoom) in listOf(Triple("telefon_liegt", PaperColors.WHITE, 1f), Triple("telefon_liegt_dunkel", PaperColors.INK, 1f), Triple("telefon_liegt_klein", PaperColors.WHITE, .5f))) {
+            SetSquareDesk.lying(folder.root, paper = paper).use { d ->
+                d.squares.set(true, SetSquareDesk.chromeLying(2f))
+                d.settle()
+                // two fingers make the page smaller, and its zero mark stays where it is
+                val pose = d.square.pose
+                d.top += pose[1] * d.scale * (1 - zoom)
+                d.scale *= zoom
+                d.left = (d.width - 595 * d.scale) / 2
+                val part = Bitmap.createBitmap(d.width, d.height, Bitmap.Config.ARGB_8888)
+                val on = Canvas(part)
+                d.draw(on, 0xFF161513.toInt())
+                for (bar in SetSquareDesk.chromeLying(2f)) on.drawRoundRect(bar.left, bar.top, bar.right, bar.bottom, 56f, 56f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF2B2926.toInt() })
+                save(name, part)
+            }
+        }
+    }
+
     /** Six moments of putting it away: by the cross, and pushed off the page. */
     @Test
     fun putAway() {

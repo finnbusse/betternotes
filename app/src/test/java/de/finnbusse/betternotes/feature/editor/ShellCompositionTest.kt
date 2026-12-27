@@ -126,15 +126,20 @@ internal class ShellCompositionTest : SplitViewTestBase() {
         compose.onNodeWithContentDescription(delete).assertIsDisplayed()
         val bounds = c.selection.value!!.bounds
         val bar = barBounds(delete)
-        assertShellStays("a drag") { writeSlowly(trace(200f, 200f, 200f, 330f)) }
+        assertShellStays("a drag") { writeSlowly(trace(200f, 200f, 200f, 270f)) }
         assertNotEquals(bounds, c.selection.value!!.bounds)
         rest()
         // The bar is back, and it is where the selection is now.
         compose.onNodeWithContentDescription(delete).assertIsDisplayed()
-        assertTrue(barBounds(delete).top > bar.top + 50f)
+        val now = barBounds(delete)
+        assertNotEquals(bar.top, now.top)
+        assertTrue("$now above ${c.selection.value!!.bounds}", c.selection.value!!.bounds.top - now.bottom in 0f..80f)
         assertShellStays("the page scrolls under the selection") {
             repeat(20) { c.viewport.panBy(0f, -4f); c.onViewportChanged(); compose.waitForIdle() }
         }
+        val at = c.viewport.ty
+        assertShellStays("the pages move on at the edge it is pulled to") { contact(500f, 500f, 0f, MotionEvent.TOOL_TYPE_STYLUS, dy = 200f) { compose.waitForIdle() } }
+        assertTrue("$at -> ${c.viewport.ty}", c.viewport.ty < at - 100f)
     }
 
     private fun barBounds(button: String): Rect = compose.onNodeWithContentDescription(button).fetchSemanticsNode().boundsInRoot

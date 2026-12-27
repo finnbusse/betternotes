@@ -1608,3 +1608,46 @@ fn what_saving_costs() {
         println!("{count} strokes ({} samples each): file {} bytes, encode {encode:?}, save median {:?} worst {:?}", samples / count, bytes.len(), times[7], times[14]);
     }
 }
+
+#[test]
+fn a_copy_of_a_page_has_the_text_that_is_being_typed() {
+    let path = page_path("log-draft-copy");
+    let copy = path.with_file_name("copy");
+    let page = Page::open(&path).expect("open");
+    let (box_a, emptied) = (text(&page, "old"), text(&page, "emptied"));
+    page.save().expect("save");
+    assert!(!page.save_open_text(&copy).expect("nothing is typed"));
+    page.set_draft(box_a, Some("old".into()), 0.0);
+    page.set_draft(emptied, Some(String::new()), 0.0);
+    page.set_draft(999, Some("no such box".into()), 0.0);
+    assert!(!page.save_open_text(&copy).expect("nothing that would be another text"));
+    assert!(!copy.exists());
+
+    page.set_draft(box_a, Some("typed".into()), 44.0);
+    let (file, undo) = (std::fs::read(&path).expect("file"), page.undo_depth_for_tests());
+    assert!(page.save_open_text(&copy).expect("a text is open"));
+    let found = Page::open(&copy).expect("open the copy");
+    assert_eq!((payload(&found, box_a).as_deref(), payload(&found, emptied).as_deref()), (Some("typed"), Some("emptied")));
+    let height = found.view().elements.iter().find_map(|e| e.as_box().filter(|b| b.id == box_a).map(|b| b.h));
+    assert_eq!((height, found.health()), (Some(44.0), Health::Ok));
+
+    // The page itself, its file and what comes back after the app was killed stay as they are.
+    assert_eq!((payload(&page, box_a).as_deref(), page.is_dirty(), page.undo_depth_for_tests()), (Some("old"), false, undo));
+    assert_eq!(std::fs::read(&path).expect("file"), file);
+    page.log_changes(true).expect("log");
+    killed(page);
+    let page = Page::open(&path).expect("open again");
+    assert_eq!(payload(&page, box_a).as_deref(), Some("typed"));
+
+    // What is on its way to another page is still here, as in the page file.
+    page.set_draft(box_a, Some("before".into()), 0.0);
+    page.move_begin();
+    assert!(page.set_box_payload(box_a, "moved".into()));
+    page.move_end();
+    assert!(page.save_open_text(&copy).expect("what is moving is not written yet"));
+    assert_eq!(payload(&Page::open(&copy).expect("open the copy"), box_a).as_deref(), Some("before"));
+    page.move_done();
+    assert!(!page.save_open_text(&copy).expect("it has its final text"));
+    page.set_draft(box_a, Some("more".into()), 0.0);
+    assert!(page.save_open_text(&path.with_file_name("no such folder").join("copy")).is_err());
+}

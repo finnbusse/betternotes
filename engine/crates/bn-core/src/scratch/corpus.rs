@@ -692,11 +692,11 @@ fn corner_points(path: &[Vec2], angle: f32) -> Vec<Vec2> {
     points
 }
 
-fn ring(w: f32, h: f32) -> Vec<Vec2> {
+pub fn ring(w: f32, h: f32) -> Vec<Vec2> {
     (0..=72).map(|i| i as f32 * TAU / 72.0).map(|a| vec2(0.5 * w * a.cos(), 0.5 * h * a.sin())).collect()
 }
 
-fn frame(w: f32, h: f32) -> Vec<Vec2> {
+pub fn frame(w: f32, h: f32) -> Vec<Vec2> {
     [(-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5), (-0.5, -0.5)].iter().map(|&(x, y)| vec2(x * w, y * h)).collect()
 }
 

@@ -328,6 +328,12 @@ impl StrokeSession {
         contours.to_wire()
     }
 
+    /// The line of the shape the stroke has become, `[x, y]` for each of its points; closed shapes
+    /// end where they begin. Empty for a stroke that is no shape (`NativeEngine.strokeShapeLine`).
+    pub fn shape_line(&self) -> Vec<f32> {
+        self.current_shape().map_or_else(Vec::new, |shape| shapes::shape_polyline(&shape).iter().flat_map(|p| [p.x, p.y]).collect())
+    }
+
     /// Forces shape mode: the stroke becomes the shape `shape` (a `SHAPE_*` code) spanned from
     /// its first to its latest sample.
     pub fn set_shape(&mut self, shape: i32) -> Result<()> {

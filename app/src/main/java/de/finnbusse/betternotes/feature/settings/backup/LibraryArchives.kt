@@ -4,6 +4,7 @@ import de.finnbusse.betternotes.app.AppContainer
 import de.finnbusse.betternotes.core.Count
 import de.finnbusse.betternotes.core.Meter
 import de.finnbusse.betternotes.core.data.DocumentFiles
+import de.finnbusse.betternotes.core.data.safety.FilesBefore
 import de.finnbusse.betternotes.core.data.db.SearchKind
 import de.finnbusse.betternotes.feature.settings.backup.ServerBackup.Companion.DOCUMENT_FILES
 import de.finnbusse.betternotes.feature.settings.backup.ServerBackup.Companion.LIBRARY_PREFIX
@@ -48,7 +49,7 @@ internal class LibraryArchives(
     )
 
     /** Fingerprints of every notebook and of the library part; only files that changed are read ([LibraryScan]). */
-    fun localPlan(scan: LibraryScan, saved: Boolean): Plan {
+    suspend fun localPlan(scan: LibraryScan): Plan = LibraryMoment(app).use { moment ->
         val db = app.db.openHelper.readableDatabase
         val ids = ArrayList<String>()
         db.query("SELECT id FROM documents ORDER BY id").use { c -> while (c.moveToNext()) ids += c.getString(0) }
@@ -59,9 +60,11 @@ internal class LibraryArchives(
 
         val bytes = HashMap<String, Long>()
         val notebooks = ids.mapNotNull { id ->
-            val fingerprinter = Fingerprinter()
-            manager.observeRows(documentSelection(id, emptyList()), fingerprinter)
-            val content = scan.lookAtNotebook(app.files, id)
+            val (fingerprinter, content) = moment.look {
+                val rows = Fingerprinter()
+                manager.observeRows(documentSelection(id, emptyList()), rows)
+                rows to scan.lookAtNotebook(app.files, id, moment.files)
+            }
             content.items.forEach { fingerprinter.addFile(it.name, it.hash) }
             fingerprinter.document?.let { notebookOf(it, fingerprinter.finish(), damaged = content.damaged + lostFiles(scan, id, fingerprinter)) }
                 ?.also { bytes[it.archive] = content.bytes }
@@ -73,8 +76,8 @@ internal class LibraryArchives(
         val library = libraryOf(rows.finish(manager.settingsJson()), stickers.damaged)
         bytes[library.archive] = stickers.bytes
         scan.retainSeen()
-        val unsaved = if (saved) emptySet() else ids.filterTo(HashSet(), app.pageStore::hasUnsavedChanges)
-        return Plan(notebooks, library, folders, tags, unsaved, bytes)
+        val unsaved = if (moment.isSaved) emptySet() else ids.filterTo(HashSet(), app.pageStore::hasUnsavedChanges)
+        Plan(notebooks, library, folders, tags, unsaved, bytes)
     }
 
     /**
@@ -85,12 +88,12 @@ internal class LibraryArchives(
     private fun lostFiles(scan: LibraryScan, id: String, rows: Fingerprinter) = scan.lost(File(app.files.docsRoot, id), "$DOCUMENT_FILES/$id", rows.neededFiles)
 
     /** Writes the archive of one notebook to [target]. Returns null when the notebook is gone. */
-    fun buildNotebook(id: String, target: File, scan: LibraryScan): RemoteDocument? {
-        val built = build(target, scan, look = { scan.lookAtNotebook(app.files, id) }) { files -> documentSelection(id, files) }
+    suspend fun buildNotebook(id: String, target: File, scan: LibraryScan): RemoteDocument? {
+        val built = build(target, scan, look = { before -> scan.lookAtNotebook(app.files, id, before) }) { files -> documentSelection(id, files) }
         return built.rows.document?.let { notebookOf(it, built.fingerprint, damaged = built.damaged + lostFiles(scan, id, built.rows)) }
     }
 
-    fun buildLibrary(target: File, scan: LibraryScan): RemoteArchive {
+    suspend fun buildLibrary(target: File, scan: LibraryScan): RemoteArchive {
         val settings = manager.settingsJson()
         val built = build(target, scan, look = { scan.lookAtStickers(app.files) }, settings, ::librarySelection)
         return libraryOf(built.fingerprint, built.damaged)
@@ -98,30 +101,38 @@ internal class LibraryArchives(
 
     private class Built(val fingerprint: String, val rows: Fingerprinter, val damaged: List<String>)
 
+    /** What goes into an archive, before it is written; [observer] has seen the [rows]. */
+    private class Found(val content: LibraryScan.Content, val selection: BackupManager.ArchiveSelection, val rows: BackupManager.Rows, val observer: Fingerprinter)
+
     /**
      * Writes an archive of what [look] finds. When a file cannot be read, or its bytes are not
      * those that were seen before, everything is looked at again and the archive is built once more.
      */
-    private fun build(
+    private suspend fun build(
         target: File,
         scan: LibraryScan,
-        look: () -> LibraryScan.Content,
+        look: (FilesBefore.Session) -> LibraryScan.Content,
         settings: String? = null,
         select: (List<Pair<String, File>>) -> BackupManager.ArchiveSelection,
-    ): Built {
+    ): Built = LibraryMoment(app).use { moment ->
         var failure: IOException? = null
         repeat(2) {
-            val content = look()
-            val fingerprinter = Fingerprinter(onFileRead, onBytes)
+            val found = moment.look(drop = { it.rows.drop() }) {
+                val content = look(moment.files)
+                val selection = select(content.files)
+                val observer = Fingerprinter(onFileRead, onBytes)
+                Found(content, selection, manager.readRows(selection, observer), observer)
+            }
             try {
-                Meter.spend(Count.ARCHIVE_BYTES) { target.outputStream().use { manager.writeArchive(it, select(content.files), fingerprinter) } }
+                Meter.spend(Count.ARCHIVE_BYTES) { target.outputStream().use { manager.writeArchive(it, found.selection, found.rows, found.observer, before = moment.files) } }
                 Meter.sink?.add(Count.ARCHIVE_BYTES, target.length())
-                val fingerprint = fingerprinter.finish(settings)
-                if (scan.agrees(content, fingerprinter.fileHashes)) return Built(fingerprint, fingerprinter, content.damaged)
+                val fingerprint = found.observer.finish(settings)
+                if (scan.agrees(found.content, found.observer.fileHashes)) return@use Built(fingerprint, found.observer, found.content.damaged)
             } catch (e: IOException) {
                 failure = e
+                found.rows.drop()
             }
-            scan.distrust(content)
+            scan.distrust(found.content)
         }
         throw failure ?: IOException("files keep changing")
     }

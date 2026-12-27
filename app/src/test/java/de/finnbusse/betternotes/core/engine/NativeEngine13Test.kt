@@ -91,7 +91,7 @@ class NativeEngine13Test {
 
     @Test
     fun theLibraryIsTheOneOfThisVersion() {
-        assertEquals(15, NativeEngine.ABI)
+        assertEquals(17, NativeEngine.ABI)
         assertEquals(NativeEngine.ABI, NativeEngine.abiVersion())
     }
 
@@ -178,9 +178,19 @@ class NativeEngine13Test {
         val word = word(page, 100f, 200f, timeMs = 1_000)
         val runs = FloatArray(18) { i -> if (i % 2 == 0) (if (i % 4 == 0) 94f else 178f) else 190.5f + i / 2 }
         val scratch = draw(page, samples(*runs), timeMs = 60_000)
-        assertEquals("a letter is no scratch", 0, NativeEngine.scratchErase(page, word[4], trueSize, dirty))
+        val area = FloatArray(4)
+        fun plan(stroke: Long, under: IntArray?) = NativeEngine.scratchPlan(page, stroke, trueSize, under, 100, 40, 90f, 185f, 1f)
+        assertEquals("a letter is no scratch", 0, NativeEngine.scratchNear(page, word[4], trueSize, area))
+        assertEquals(0, plan(word[4], null).size)
+        assertTrue("as many samples as there are to look at", NativeEngine.scratchNear(page, scratch, trueSize, area) > 10 * word.size)
+        assertTrue("where they lie: ${area.toList()}", area[0] < 95f && area[1] < 191f && area[2] > 177f && area[3] > 199f)
+        val plan = plan(scratch, null)
+        assertEquals("nothing has changed yet", word.size + 1, NativeEngine.pageElementCount(page, NativeEngine.KIND_ALL))
+        assertEquals("nothing to scratch out", 0, NativeEngine.scratchErase(page, scratch, LongArray(0), dirty))
         assertNothingDirty()
-        assertEquals(word.size, NativeEngine.scratchErase(page, scratch, trueSize, dirty))
+        assertEquals(word.toList().sorted(), plan.toList())
+        assertArrayEquals("on a white sheet as well", plan, plan(scratch, IntArray(100 * 40) { -1 }))
+        assertEquals(word.size, NativeEngine.scratchErase(page, scratch, plan, dirty))
         assertTrue(dirty[0] < 95f && dirty[2] > 177f)
         assertEquals(0, NativeEngine.pageElementCount(page, NativeEngine.KIND_ALL))
         assertTrue(NativeEngine.undo(page, dirty))
@@ -225,6 +235,10 @@ class NativeEngine13Test {
         val points = checkNotNull(NativeEngine.shapePoints(page, line))
         assertArrayEquals("the two ends", floatArrayOf(100f, 100f), points.copyOf(2), 0f)
         assertEquals(4, points.size)
+        assertEquals(NativeEngine.BRUSH_SHAPE, NativeEngine.shapeBrush(page, line))
+        assertEquals(0xFF102030.toInt(), NativeEngine.shapeColor(page, line))
+        assertEquals("nothing with this id", -1, NativeEngine.shapeBrush(page, 4711))
+        assertEquals(0, NativeEngine.shapeColor(page, 4711))
 
         // Its second end is dragged to a place where it is nearly horizontal.
         points[2] = 220f

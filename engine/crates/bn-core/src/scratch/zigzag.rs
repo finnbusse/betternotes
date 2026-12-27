@@ -168,6 +168,13 @@ impl Zigzag {
         }
     }
 
+    /// The spacing as in a row of letters that lean as the runs do: the way from one run to the next
+    /// along [`Zigzag::row`], relative to how high they are across it.
+    pub fn spacing_in_row(&self) -> f32 {
+        let upright = self.row().dot(self.axis.perp());
+        self.spacing / (upright * upright)
+    }
+
     /// Box around all runs.
     pub fn bounds(&self) -> Rect {
         self.runs.iter().fold(Rect::EMPTY, |all, run| all.union(&run.bounds))

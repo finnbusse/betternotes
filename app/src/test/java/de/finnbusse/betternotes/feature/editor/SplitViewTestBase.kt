@@ -156,7 +156,7 @@ internal abstract class SplitViewTestBase(effects: CoroutineContext = EmptyCorou
     protected fun text(id: Int) = compose.activity.getString(id)
 
     /** A contact of [tool] at window point ([x], [y]) moving by ([dx], [dy]), sent to the window. */
-    protected fun contact(x: Float, y: Float, dx: Float, tool: Int, touchMajor: Float = 4f, dy: Float = 0f) {
+    protected fun contact(x: Float, y: Float, dx: Float, tool: Int, touchMajor: Float = 4f, dy: Float = 0f, eachSample: () -> Unit = {}) {
         val down = SystemClock.uptimeMillis()
         var t = down
         val source = if (tool == MotionEvent.TOOL_TYPE_STYLUS) InputDevice.SOURCE_STYLUS or InputDevice.SOURCE_TOUCHSCREEN else InputDevice.SOURCE_TOUCHSCREEN
@@ -174,6 +174,7 @@ internal abstract class SplitViewTestBase(effects: CoroutineContext = EmptyCorou
         for (i in 1..10) {
             t += 8
             send(event(MotionEvent.ACTION_MOVE, i / 10f))
+            eachSample()
         }
         t += 8
         send(event(MotionEvent.ACTION_UP, 1f))

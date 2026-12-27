@@ -13,17 +13,17 @@ use crate::model::Stroke;
 
 /// The pen turned at a line when on both sides this share of the turns is as close to it as
 /// this, in mm.
-const GUIDED_SHARE: f32 = 0.8;
+pub const GUIDED_SHARE: f32 = 0.8;
 pub const GUIDED_REACH: f32 = 0.8;
 /// A hand that shades in a hurry stops up to so many mm short of the line. That share of the turns
 /// is enough then, if there is a field between the lines that is being filled: the scribble has at
 /// least this share of its height. A scratch over one line of a text in a box has less.
-const SHORT_OF: f32 = 3.0;
-const FILLED_SHARE: f32 = 0.6;
-const FIELD_SHARE: f32 = 0.2;
+pub const SHORT_OF: f32 = 3.0;
+pub const FILLED_SHARE: f32 = 0.6;
+const FIELD_SHARE: f32 = 0.16;
 /// Lines of drawings are at least this long, mm. The strokes of tall letters hardly are, and never
 /// on both sides of a scratch.
-const DRAWN_LINE: f32 = 6.0;
+pub const DRAWN_LINE: f32 = 6.0;
 /// Letters turn back all the time, a line of a drawing gets on: after a way of [`LONG_LINE`] it is
 /// away from where it was by this share of the way.
 const GETS_ON: f32 = 0.6;
@@ -69,6 +69,15 @@ pub fn guides(lines: &[&Stroke], zigzag: &Zigzag, mm: f32) -> bool {
     turns.share(GUIDED_SHARE, |turn, _| guiding.iter().any(|stroke| is_at(stroke, turn)))
         || turns.share(FILLED_SHARE, |turn, outwards| guiding.iter().any(|stroke| is_before(stroke, turn, outwards)))
             && zigzag.height >= FIELD_SHARE * height_of_field(&drawn, zigzag)
+}
+
+/// True when the pen turned at one of `lines` on one side at least. That is enough where the app has
+/// drawn a graph: an area below it often has no line where it ends.
+pub fn guides_a_side(lines: &[&Stroke], zigzag: &Zigzag, mm: f32) -> bool {
+    let turns = Turns::new(zigzag);
+    let is_at = |stroke: &Stroke, turn: &Turn| hits_stroke(stroke, turn.at, GUIDED_REACH * mm + turn.blur);
+    let long: Vec<&Stroke> = lines.iter().copied().filter(|stroke| extent_across(&[stroke], zigzag.axis) >= DRAWN_LINE * mm).collect();
+    (0..2).any(|side| turns.share_on(side, GUIDED_SHARE, |turn, _| long.iter().any(|stroke| is_at(stroke, turn))))
 }
 
 /// How much room there is between `lines` where the scribble is, across its runs. Without a
@@ -138,23 +147,25 @@ fn gets_on(stroke: &Stroke, step: f32) -> bool {
 }
 
 /// The turns of a zigzag, each with the direction the pen came from the inside.
-struct Turns(Vec<(Turn, Vec2)>);
+pub struct Turns(Vec<(Turn, Vec2)>);
 
 impl Turns {
-    fn new(zigzag: &Zigzag) -> Turns {
+    pub fn new(zigzag: &Zigzag) -> Turns {
         let first_way = (zigzag.turns[1].at - zigzag.turns[0].at).dot(zigzag.axis);
         let sides = [zigzag.axis * -first_way.signum(), zigzag.axis * first_way.signum()];
         Turns(zigzag.turns.iter().zip(sides.into_iter().cycle()).map(|(turn, outwards)| (*turn, outwards)).collect())
     }
 
     /// True when on both sides at least `share` of the turns, and at least one, pass `test`.
-    fn share(&self, share: f32, test: impl Fn(&Turn, Vec2) -> bool) -> bool {
-        let passed: Vec<bool> = self.0.iter().map(|(turn, outwards)| test(turn, *outwards)).collect();
-        (0..2).all(|side| {
-            let turns = passed.iter().skip(side).step_by(2);
-            let count = turns.clone().filter(|passed| **passed).count();
-            count > 0 && count as f32 >= share * turns.count() as f32
-        })
+    pub fn share(&self, share: f32, test: impl Fn(&Turn, Vec2) -> bool) -> bool {
+        (0..2).all(|side| self.share_on(side, share, &test))
+    }
+
+    /// The same for one side: that of the first turn (0) or the other one (1).
+    fn share_on(&self, side: usize, share: f32, test: impl Fn(&Turn, Vec2) -> bool) -> bool {
+        let turns = self.0.iter().skip(side).step_by(2);
+        let count = turns.clone().filter(|(turn, outwards)| test(turn, *outwards)).count();
+        count > 0 && count as f32 >= share * turns.count() as f32
     }
 }
 

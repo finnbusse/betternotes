@@ -229,8 +229,8 @@ internal data class KeyboardForm(
     /** The height of one where there are two lines of them. */
     val letterHigh: Dp get() = letters.cellHeight * words
 
-    /** Width of the surface. */
-    val surface: Dp = if (shape == KeyboardShape.SIDE) min(SIDE, width) else width
+    /** Width of the surface. At the side of a narrow window it leaves a third of that to the page, as long as a finger finds the caps. */
+    val surface: Dp = if (shape == KeyboardShape.SIDE) min(min(SIDE, width), max(width * 2 / 3, NARROWEST)) else width
 
     /** Above the lines and below the keys. */
     val padding: Dp = if (!isWide) 8.dp else if (height < HIGH) 12.dp else 16.dp
@@ -465,8 +465,11 @@ internal data class KeyboardForm(
         private val BESIDE = 1279.dp
         private val HIGH = 900.dp
 
-        /** Width of the keyboard at the side. */
+        /** Width of the keyboard at the side, … */
         private val SIDE = 396.dp
+
+        /** … and the least it can have: caps of 40 dp, 46 from one to the next. */
+        private val NARROWEST = 332.dp
         private val EDGE = 16.dp
         private val TO_KEYS = 24.dp
         private val TO_SLOT = 8.dp

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What was selected goes where it is pulled, and the corners of a shape. -->
+<resources>
+    <!-- After a selection was let go over another notebook. %1$s: its title. -->
+    <string name="selection_copied">Copy in %1$s</string>
+    <!-- Said by TalkBack after a selection was let go over another page. %1$d: the number of the page. -->
+    <string name="selection_moved">Now on page %1$d</string>
+    <!-- Shown when undo or redo would move what was pulled to another page, but that page cannot be used any more. -->
+    <string name="selection_page_elsewhere">The page is in another notebook now</string>
+    <string name="selection_page_deleted">The page is deleted</string>
+
+    <!-- Said by TalkBack when the end of a line was pulled. %1$s: how long it is ("6.3 cm"), %2$d: its angle to the lines of the page. -->
+    <plurals name="shape_end_spoken">
+        <item quantity="one">%1$s, %2$d degree</item>
+        <item quantity="other">%1$s, %2$d degrees</item>
+    </plurals>
+    <!-- The same at the corner of a triangle. %1$s and %2$s: the two sides there ("6.3 cm"), %3$d: the angle between them. -->
+    <plurals name="shape_corner_spoken">
+        <item quantity="one">%1$s and %2$s, %3$d degree</item>
+        <item quantity="other">%1$s and %2$s, %3$d degrees</item>
+    </plurals>
+</resources>

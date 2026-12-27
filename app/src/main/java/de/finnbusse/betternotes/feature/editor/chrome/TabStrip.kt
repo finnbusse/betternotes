@@ -5,6 +5,7 @@ import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
@@ -14,8 +15,8 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -63,6 +64,7 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.filterNot
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -136,14 +138,19 @@ internal fun TabStrip(
         LaunchedEffect(lift, list) { lift.scrollAtEnds(edge, haptics::tick) }
     }
 
-    // Tabs glide when they change places. When one only becomes wider the others keep close to it.
+    // Tabs glide when they change places. When one only becomes wider the others keep close to it, and until
+    // they have come from the library nothing has been seen that could glide.
     val keys = entries.map { it.key }
-    var settled by remember { mutableStateOf(keys) }
+    var settled by remember(tabs.isEmpty()) { mutableStateOf(keys) }
     LaunchedEffect(keys) {
         delay(GLIDE_MS)
         settled = keys
     }
     val glides = settled != keys
+    // What comes with them is there at once, the cross of the open one, too.
+    val seen = remember { booleanArrayOf(false) }
+    val comes = !seen[0]
+    SideEffect { seen[0] = tabs.isNotEmpty() }
 
     val untitled = stringResource(R.string.editor_untitled)
     fun label(entry: TabEntry): String {
@@ -155,7 +162,7 @@ internal fun TabStrip(
 
     // How wide the two names of a pair would like to be, whichever of them is the active one.
     var stripWidth by remember { mutableIntStateOf(0) }
-    val measurer = rememberTextMeasurer()
+    val measurer = rememberTextMeasurer(NAMES)
     val wide = MaterialTheme.typography.labelLargeEmphasized
     val slim = MaterialTheme.typography.labelLarge
     val names = pair?.let { listOf(label(entries[0]), label(entries[1])) }
@@ -181,7 +188,7 @@ internal fun TabStrip(
                 }
             }
         }
-        KeepInSight(list, lift, WantedTab(activeDocId, index, isKnown = tabs.any { it.docId == activeDocId }), places)
+        KeepInSight(list, lift, WantedTab(activeDocId, index, entries.size, isKnown = tabs.any { it.docId == activeDocId }), places)
     }
 
     LazyRow(
@@ -202,6 +209,7 @@ internal fun TabStrip(
                 label = label(entry),
                 active = active,
                 closable = active && (pair != null || open.size > 1),
+                comes = comes,
                 joined = if (entry.side == SplitSide.START) Corner.END else if (entry.side == SplitSide.END) Corner.START else Corner.NONE,
                 width = { cross ->
                     if (shares != null && at < 2) shares.at(stripWidth, at).let { LabelWidth(it, it, shares.hasCross(stripWidth)) }
@@ -230,15 +238,15 @@ internal fun TabStrip(
                 modifier = Modifier
                     // On its way into the pair or in it a tab lies above those that make room for it.
                     .zIndex(if (entry.side != null) 1f else 0f)
-                    .animateItem(motion.defaultEffectsSpec(), if (glides) motion.defaultSpatialSpec() else null, motion.fastEffectsSpec())
+                    .animateItem(if (comes) null else motion.defaultEffectsSpec(), if (glides) motion.defaultSpatialSpec() else null, motion.fastEffectsSpec())
                     .then(if (entry.side == SplitSide.END && others) Modifier.padding(end = AfterPair) else Modifier),
             )
         }
     }
 }
 
-/** The tab that has to be in sight. Until it [isKnown], come from the library, nothing has been seen that could move. */
-private data class WantedTab(val docId: String, val index: Int, val isKnown: Boolean)
+/** The tab that has to be in sight, one of [count]. Until it [isKnown], come from the library, nothing has been seen that could move. */
+private data class WantedTab(val docId: String, val index: Int, val count: Int, val isKnown: Boolean)
 
 /**
  * Brings the [wanted] tab into sight by the shortest way: with one movement when another one was
@@ -252,24 +260,47 @@ private fun KeepInSight(list: LazyListState, lift: TabLiftState?, wanted: Wanted
     val latest by rememberUpdatedState(wanted to places)
     val spring = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
     val edge = with(LocalDensity.current) { FadeEdge.roundToPx() }
+    val cross = with(LocalDensity.current) { CrossEdge.roundToPx() }
     LaunchedEffect(list, lift, edge) {
         var shown: WantedTab? = null
-        snapshotFlow { latest to list.layoutInfo.viewportSize.width }.collectLatest { (latest, room) ->
+        var isAtIt = false
+        fun way(tab: WantedTab, lying: Lazy<TabPlaces>, room: Int) =
+            lying.value.wayTo(tab.index, list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset, room, edge.coerceAtMost(room / 3)).toFloat()
+        // Where all the tabs have room, or this one lies far from both ends, nobody has to measure all the names.
+        fun isClear(tab: WantedTab, room: Int): Boolean {
+            if (!list.canScrollForward && !list.canScrollBackward) return true
+            val lies = list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == tab.index } ?: return false
+            return (tab.index == 0 || lies.offset >= edge + cross) && lies.offset + lies.size + cross + edge <= room
+        }
+        snapshotFlow {
+            Triple(latest, list.layoutInfo.viewportSize.width, list.canScrollForward || list.canScrollBackward)
+        }.filterNot { (latest, room) ->
+            // While the strip opens it grows in every frame, and in nearly all of them there is nothing to do.
             val (tab, lying) = latest
-            if (room == 0 || tab.index < 0) return@collectLatest
-            fun way() = lying.value.wayTo(tab.index, list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset, room, edge.coerceAtMost(room / 3)).toFloat()
-            snapshotFlow { list.isScrollInProgress || lift?.lifted != null }.first { !it }
-            val isChosen = shown != null && shown != tab
-            if (tab.isKnown) shown = tab
-            if (way() == 0f) return@collectLatest
-            if (isChosen) list.glideBy(way(), spring) else list.scrollBy(way())
-            // The strip ends where the cross of its last tab has come to by now.
-            withTimeoutOrNull(GLIDE_MS) {
-                while (way() > 0f) {
-                    snapshotFlow { list.canScrollForward }.first { it }
-                    if (list.isScrollInProgress) break
-                    list.scrollBy(way())
+            room == 0 || tab.index < 0 || tab == shown && !isAtIt && (isClear(tab, room) || way(tab, lying, room) == 0f)
+        }.collectLatest { (latest, room) ->
+            val (tab, lying) = latest
+            fun way() = way(tab, lying, room)
+            isAtIt = true
+            try {
+                snapshotFlow { list.isScrollInProgress || lift?.lifted != null }.first { !it }
+                val isChosen = shown != null && shown != tab
+                // With the tabs the strip begins with nothing moves.
+                if (shown == null) snapshotFlow { list.layoutInfo.totalItemsCount }.first { it == tab.count }
+                val isDone = shown == null && isClear(tab, room) || way() == 0f
+                if (tab.isKnown) shown = tab
+                if (isDone) return@collectLatest
+                if (isChosen) list.glideBy(way(), spring) else list.scrollBy(way())
+                // The strip ends where the cross of its last tab has come to by now.
+                withTimeoutOrNull(GLIDE_MS) {
+                    while (way() > 0f) {
+                        snapshotFlow { list.canScrollForward }.first { it }
+                        if (list.isScrollInProgress) break
+                        list.scrollBy(way())
+                    }
                 }
+            } finally {
+                isAtIt = false
             }
         }
     }
@@ -344,6 +375,9 @@ internal fun shareOut(room: Int, first: Int, last: Int, least: Int): IntArray = 
 /** Tells the second one of two tabs of the same notebook from the first. */
 private const val TWICE = "#2"
 
+/** So many names are measured only once: those of a full strip, slim and wide. */
+private const val NAMES = 32
+
 /** Longer than a tab glides. */
 private const val GLIDE_MS = 700L
 
@@ -374,6 +408,8 @@ private val JoinedCorner = 6.dp
 /**
  * A tab. Its cross comes and goes with a room of its own behind the name, which stays where it is.
  * A tab that was lifted leaves its place empty behind it.
+ *
+ * @param comes it is only just being shown: nobody has seen it otherwise, so nothing of it moves
  */
 @Composable
 private fun TabChip(
@@ -381,6 +417,7 @@ private fun TabChip(
     label: String,
     active: Boolean,
     closable: Boolean,
+    comes: Boolean,
     joined: Corner,
     width: Density.(cross: Boolean) -> LabelWidth,
     stateText: String?,
@@ -407,13 +444,13 @@ private fun TabChip(
             entry.side != null -> well
             else -> well.copy(alpha = 0f)
         },
-        motion.fastEffectsSpec(),
+        if (comes) snap() else motion.fastEffectsSpec(),
         label = "tab",
     )
     val color = animateColorAsState(if (active) scheme.onSurface else scheme.onSurfaceVariant, motion.fastEffectsSpec(), label = "tabLabel")
     // Lifted or home again, the card says the same at the same place: nothing has to fade.
     val shown = if (isAway) 0f else 1f
-    val cross = animateFloatAsState(if (closable) 1f else 0f, motion.fastSpatialSpec(), label = "tabCross")
+    val cross = animateFloatAsState(if (closable) 1f else 0f, if (comes) snap() else motion.fastSpatialSpec(), label = "tabCross")
     val crosses by remember { derivedStateOf { cross.value > 0f } }
     val start = animateDpAsState(if (joined == Corner.START) JoinedCorner else RoundCorner, motion.fastSpatialSpec(), label = "tabStart")
     val end = animateDpAsState(if (joined == Corner.END) JoinedCorner else RoundCorner, motion.fastSpatialSpec(), label = "tabEnd")
@@ -425,10 +462,11 @@ private fun TabChip(
     val puts = sides.map { side -> CustomAccessibilityAction(stringResource(side.named(stacked, if (active || entry.side != null) LayOnSide else OpenOnSide))) { onPut(side); true } }
     Layout(
         content = {
-            Text(
+            // Its colour is on its way while one goes from tab to tab: read only while drawing.
+            BasicText(
                 label,
                 style = if (active) MaterialTheme.typography.labelLargeEmphasized else MaterialTheme.typography.labelLarge,
-                color = color.value,
+                color = { color.value },
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.graphicsLayer { alpha = shown },

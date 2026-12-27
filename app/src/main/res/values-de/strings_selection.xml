@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Ausgewähltes geht dorthin, wohin man es zieht; und die Ecken einer Form. -->
+<resources>
+    <!-- Nachdem eine Auswahl über einem anderen Heft losgelassen wurde. %1$s: dessen Titel. -->
+    <string name="selection_copied">Kopie in %1$s</string>
+    <!-- Sagt TalkBack, nachdem eine Auswahl über einer anderen Seite losgelassen wurde. %1$d: die Nummer der Seite. -->
+    <string name="selection_moved">Jetzt auf Seite %1$d</string>
+    <!-- Wenn Rückgängig oder Wiederholen bewegen würde, was auf eine andere Seite gezogen wurde, und es diese Seite hier nicht mehr gibt. -->
+    <string name="selection_page_elsewhere">Die Seite ist jetzt in einem anderen Heft</string>
+    <string name="selection_page_deleted">Die Seite ist gelöscht</string>
+
+    <!-- Sagt TalkBack, wenn das Ende einer Linie gezogen wurde. %1$s: wie lang sie ist ("6,3 cm"), %2$d: ihr Winkel zu den Zeilen der Seite. -->
+    <plurals name="shape_end_spoken">
+        <item quantity="one">%1$s, %2$d Grad</item>
+        <item quantity="other">%1$s, %2$d Grad</item>
+    </plurals>
+    <!-- Dasselbe an der Ecke eines Dreiecks. %1$s und %2$s: die beiden Seiten dort ("6,3 cm"), %3$d: der Winkel dazwischen. -->
+    <plurals name="shape_corner_spoken">
+        <item quantity="one">%1$s und %2$s, %3$d Grad</item>
+        <item quantity="other">%1$s und %2$s, %3$d Grad</item>
+    </plurals>
+</resources>

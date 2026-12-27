@@ -280,6 +280,10 @@ fn it_leads_to_the_shape_as_the_pen_has_changed_it() {
             let p = pen + vec2(3.0, 2.0) * step as f32;
             let (_, _, shape) = feed(&mut held.session, &[Sample::quantized(p.x, p.y, 0.4, 0.2, 2_000.0).expect("finite")]);
             assert_eq!(shown(&held.session.morph(1.0)), shape, "{}", drawing.name);
+            // what is told of its line lies in the middle of what is seen of it
+            let line = Rect::from_points(held.session.shape_line().chunks(2).map(|p| vec2(p[0], p[1])));
+            let seen = Rect::from_points(shape.iter().flat_map(|contour| contour.chunks(2)).map(|p| vec2(p[0], p[1])));
+            assert!(line.center().distance(seen.center()) < 0.5, "{}: {line:?} in {seen:?}", drawing.name);
             let half = shown(&held.session.morph(0.5));
             assert!(half.iter().flatten().all(|v| v.is_finite()));
         }
@@ -294,6 +298,7 @@ fn strokes_that_were_not_recognised_have_no_way_to_a_shape() {
     feed(&mut session, &draw(&curve(|t| vec2(20.0 + 90.0 * t, 60.0 + 20.0 * (9.0 * t).sin()), 1.0), 200.0, &mut Rng(1)));
     assert_eq!(session.snap_shape(ALL_SHAPES), 0);
     assert!(session.morph(0.0).is_empty() && session.morph(1.0).is_empty(), "freehand");
+    assert!(session.shape_line().is_empty(), "freehand");
     session.set_shape(ShapeKind::Rectangle as i32).expect("shape");
     assert!(session.morph(0.5).is_empty(), "spanned by the shape tool");
 }

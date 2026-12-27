@@ -5,10 +5,12 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.core.model.DocumentType
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.Serializable
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -95,6 +97,48 @@ class HalfwayLinesTest {
         assertEquals(4, lines(from).size)
         assertEquals(listOf(duplicate), lines(to))
         assertFalse(file.exists())
+    }
+
+    /** What was selected was pulled there: the page was one of the notebook before, and is one afterwards. */
+    @Test
+    fun aPageThatWasThereBeforeStaysWithoutTheCopies() {
+        prepare()
+        val note = app.files.arrivals.read().getValue(to)
+        app.files.arrivals.coming(to, note.copy(stays = true))
+        val before = lines(from)
+        library.restart()
+        assertEquals(listOf(from, to), library.pageIds(doc))
+        assertEquals(before to emptyList<Long>(), lines(from) to lines(to))
+        assertFalse("nothing is on its way any more", file.exists())
+    }
+
+    /** The file as 1.3 reads it. */
+    @Serializable
+    private data class NoteBefore(val document: String, val from: String, val ids: List<Long>, val others: List<Long> = emptyList())
+
+    @Serializable
+    private data class ContentBefore(val pages: Map<String, NoteBefore> = emptyMap())
+
+    private fun readBefore() = SafetyFile.read(file, ContentBefore.serializer())!!.pages
+
+    /** 1.3 deletes a page for good that has nothing without the lines of a note. So it hears only of those that were made for them. */
+    @Test
+    fun theVersionBeforeIsToldNothingOfAPageThatStays() {
+        prepare()
+        val note = app.files.arrivals.read().getValue(to)
+        assertEquals("a page that was made for them", note.ids, readBefore().getValue(to).ids)
+        app.files.arrivals.coming("another", note)
+        app.files.arrivals.coming(to, note.copy(stays = true))
+        assertEquals(setOf("another"), readBefore().keys)
+        assertEquals(mapOf("another" to note, to to note.copy(stays = true)), app.files.arrivals.read())
+        app.files.arrivals.settled("another")
+        assertEquals(emptyMap<String, NoteBefore>(), readBefore())
+        assertEquals(setOf(to), app.files.arrivals.read().keys)
+        app.files.arrivals.coming(to, note)
+        assertEquals("one note for each page", mapOf(to to note), app.files.arrivals.read())
+        app.files.arrivals.settled(to)
+        assertFalse(file.exists())
+        assertNull(app.files.arrivals.read()[to])
     }
 
     @Test

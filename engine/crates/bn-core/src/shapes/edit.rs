@@ -8,15 +8,15 @@
 //! alone would make something else of them.
 //!
 //! A dragged corner catches where the shape becomes regular (an angle of the line, a right
-//! angle, equal sides) and at the printed grid, by the same rules as the set square
-//! ([`crate::snapping`]).
+//! angle at the corner or at one next to it, equal sides) and at the printed grid, by the same
+//! rules as the set square ([`crate::snapping`]).
 
 use std::sync::Arc;
 
 use super::construct::{arrow_head, default_barb, line_shape, shape_samples};
 use crate::error::{EngineError, Result};
 use crate::geom::{dvec2, vec2, DVec2, Rect, Vec2};
-use crate::model::{quantum, Element, Sample, ShapeKind, ShapeMeta, Stroke, StrokeData};
+use crate::model::{quantum, Brush, Element, Sample, ShapeKind, ShapeMeta, Stroke, StrokeData};
 use crate::page::{Page, DIRTY_MARGIN};
 use crate::snapping::{nearest, Catch, PaperGrid, Target, MM};
 use crate::stroke;
@@ -29,6 +29,10 @@ pub const CORNER_RIGHT_ANGLE: u32 = 2;
 pub const CORNER_EQUAL_SIDES: u32 = 4;
 /// The corner lies on the printed grid (`NativeEngine.CORNER_GRID`).
 pub const CORNER_GRID: u32 = 8;
+/// Right angle at the corner before (`NativeEngine.CORNER_RIGHT_BEFORE`).
+pub const CORNER_RIGHT_BEFORE: u32 = 16;
+/// Right angle at the corner after (`NativeEngine.CORNER_RIGHT_AFTER`).
+pub const CORNER_RIGHT_AFTER: u32 = 32;
 
 /// Angles to the page at which a line catches (degrees).
 const ANGLE_STEP: f64 = 15.0;
@@ -94,6 +98,9 @@ fn with_corners(stroke: &StrokeData, coords: &[f32]) -> Option<StrokeData> {
     Some(StrokeData { samples: shape_samples(&shape), shape: Some(shape), ..stroke.clone() })
 }
 
+/// Where a corner is caught, and what has caught it there (`CORNER_*`).
+type Caught = (DVec2, u32);
+
 /// A place where the shape becomes regular, as seen from a corner next to it.
 struct Place {
     at: DVec2,
@@ -121,16 +128,85 @@ fn next_direction(line: DVec2) -> (DVec2, f64) {
 enum Sides {
     /// The end of a line or an arrow, with the other end.
     End(DVec2),
-    /// A corner of a closed shape, with the corners before and after it.
-    Between(DVec2, DVec2),
+    /// A corner of a closed shape: the two corners before it, the nearer one first, and the two
+    /// after it. In a triangle the farther one is that on the other side.
+    Between([DVec2; 2], [DVec2; 2]),
+}
+
+/// The place next to `p` where the corner at `next` has a right angle between the sides to `p` and
+/// to `beyond`: straight across from there. `None` when a side is too short to tell.
+fn upright(p: DVec2, next: DVec2, beyond: DVec2) -> Option<Place> {
+    let (base, side) = (beyond - next, p - next);
+    let (up, length) = (base.perp(), base.length());
+    if [length, side.length()].into_iter().any(|length| length < MIN_SIDE) {
+        return None;
+    }
+    let (height, aside) = (side.dot(up) / length, side.dot(base) / length);
+    // At a level or an upright side it is exact to the last bit.
+    let at = next + up * (side.dot(up) / up.dot(up));
+    (height.abs() >= MIN_SIDE).then(|| Place {
+        at,
+        off: aside.abs().atan2(height.abs()).to_degrees(),
+        sway: (1.0 / side.length()).to_degrees(),
+    })
+}
+
+/// Where the ways straight across from the two sides next to a corner meet. `None` when they
+/// run alongside each other, as they always do in a triangle, or nearly so: they meet far away.
+fn both_upright([a, before]: [DVec2; 2], [b, after]: [DVec2; 2]) -> Option<DVec2> {
+    let (up_a, up_b) = ((before - a).perp(), (after - b).perp());
+    let across = up_a.cross(up_b);
+    let is_apart = across.abs() > 0.5 * up_a.length() * up_b.length();
+    is_apart.then(|| a + up_a * ((b - a).cross(up_b) / across))
+}
+
+/// Where a corner can go and keep what has caught it.
+enum Way {
+    /// Along a line through a point.
+    Straight(DVec2, DVec2),
+    /// On a circle around a point.
+    Round(DVec2, f64),
+}
+
+impl Way {
+    /// The point next to `near` where it crosses the line of the paper through `on`, which runs `along`.
+    fn crossing(&self, on: DVec2, along: DVec2, near: DVec2) -> Option<DVec2> {
+        let up = along.perp();
+        match *self {
+            Way::Straight(from, dir) => {
+                let rise = dir.dot(up);
+                (rise.abs() > 1e-6 * dir.length()).then(|| from + dir * ((on - from).dot(up) / rise))
+            }
+            Way::Round(middle, radius) => {
+                let height = (on - middle).dot(up);
+                let half = (radius * radius - height * height).sqrt();
+                let side = if (near - middle).dot(along) < 0.0 { -half } else { half };
+                half.is_finite().then(|| middle + up * height + along * side)
+            }
+        }
+    }
 }
 
 impl Sides {
+    /// The way on which the corner keeps `wish`, one of the `CORNER_*` bits; `at` is a point of it. `None` when it is held in one point.
+    fn way(&self, wish: u32, at: DVec2) -> Option<Way> {
+        match *self {
+            Sides::End(start) => Some(Way::Straight(start, at - start)),
+            Sides::Between([a, before], [b, after]) => match wish {
+                CORNER_RIGHT_BEFORE => Some(Way::Straight(a, (before - a).perp())),
+                CORNER_RIGHT_AFTER => Some(Way::Straight(b, (after - b).perp())),
+                CORNER_EQUAL_SIDES => Some(Way::Straight(a + (b - a) * 0.5, (b - a).perp())),
+                CORNER_RIGHT_ANGLE => Some(Way::Round(a + (b - a) * 0.5, 0.5 * (b - a).length())),
+                _ => None,
+            },
+        }
+    }
+
     /// What can catch the corner. The order matters to [`Sides::catch`].
     fn wishes(&self) -> &'static [u32] {
         match self {
             Sides::End(_) => &[CORNER_ANGLE],
-            Sides::Between(..) => &[CORNER_EQUAL_SIDES, CORNER_RIGHT_ANGLE],
+            Sides::Between(..) => &[CORNER_EQUAL_SIDES, CORNER_RIGHT_ANGLE, CORNER_RIGHT_BEFORE, CORNER_RIGHT_AFTER],
         }
     }
 
@@ -146,7 +222,9 @@ impl Sides {
                 let (dir, off) = next_direction(line);
                 Some(Place { at: start + dir * line.dot(dir), off, sway: (1.0 / length).to_degrees() })
             }
-            Sides::Between(a, b) => {
+            Sides::Between([a, before], _) if wish == CORNER_RIGHT_BEFORE => upright(p, a, before),
+            Sides::Between(_, [b, after]) if wish == CORNER_RIGHT_AFTER => upright(p, b, after),
+            Sides::Between([a, _], [b, _]) => {
                 let (base, to_a, to_b) = (b - a, a - p, b - p);
                 let middle = a + base * 0.5;
                 let from_middle = p - middle;
@@ -176,20 +254,20 @@ impl Sides {
         self.wishes().iter().filter(|wish| is_there(**wish)).fold(0, |bits, wish| bits | wish)
     }
 
-    /// The `CORNER_*` bits that hold a corner shown at `shown` while the pen is at `p`.
-    fn holding(&self, shown: DVec2, p: DVec2) -> u32 {
+    /// What holds a corner shown at `shown` when the pen is at `p`: one of its wishes that is true there and has not let go.
+    fn holds(&self, wish: u32, shown: DVec2, p: DVec2) -> bool {
         match *self {
             // Held at another angle than the one next to the pen: that one has to catch first.
-            Sides::End(start) if next_direction(shown - start).0 != next_direction(p - start).0 => 0,
-            _ => self.fulfilled(shown),
+            Sides::End(start) if next_direction(shown - start).0 != next_direction(p - start).0 => false,
+            _ => self.place(wish, p).is_some_and(|place| place.catches(true)),
         }
     }
 
-    /// Where the shape catches a corner at `p` and by what. `held` is what holds it now.
-    fn catch(&self, p: DVec2, held: u32) -> Option<(DVec2, u32)> {
+    /// Where the angle or the sides at the corner itself catch it at `p`, and which of them.
+    fn catch_here(&self, p: DVec2) -> Option<Caught> {
         let (mut at, mut caught) = (p, 0);
-        for &wish in self.wishes() {
-            if !self.place(wish, p).is_some_and(|place| place.catches(held & wish != 0)) {
+        for wish in [CORNER_ANGLE, CORNER_EQUAL_SIDES, CORNER_RIGHT_ANGLE] {
+            if !self.wishes().contains(&wish) || !self.place(wish, p).is_some_and(|place| place.catches(false)) {
                 continue;
             }
             // On the perpendicular already, the way to the circle does not leave it.
@@ -199,6 +277,45 @@ impl Sides {
             }
         }
         (caught != 0).then_some((at, caught))
+    }
+
+    /// Where the corners next to it catch a corner at `p`: both of them, or the nearer one.
+    fn catch_beside(&self, p: DVec2) -> Option<Caught> {
+        let Sides::Between(before, after) = *self else { return None };
+        let one = |wish: u32| self.place(wish, p).filter(|place| place.catches(false)).map(|place| (place.at, wish));
+        match (one(CORNER_RIGHT_BEFORE), one(CORNER_RIGHT_AFTER)) {
+            (Some(a), Some(b)) => match both_upright(before, after) {
+                Some(at) => Some((at, CORNER_RIGHT_BEFORE | CORNER_RIGHT_AFTER)),
+                None => Some(nearer(p, a, b)),
+            },
+            (a, b) => a.or(b),
+        }
+    }
+
+    /// Where the shape catches a corner at `p` and by what.
+    fn catch(&self, p: DVec2) -> Option<Caught> {
+        match (self.catch_here(p), self.catch_beside(p)) {
+            (Some(here), Some(beside)) => {
+                // One point where both come true, as at the last corner of a rectangle, is better than either. On a way
+                // the corner goes along with the pen, and is in such a point by chance only.
+                for (one, other) in [(beside, here), (here, beside)] {
+                    if self.way(one.1, one.0).is_none() && self.fulfilled(one.0) & other.1 == other.1 {
+                        return Some((one.0, one.1 | other.1));
+                    }
+                }
+                Some(nearer(p, here, beside))
+            }
+            (here, beside) => here.or(beside),
+        }
+    }
+}
+
+/// The one of two places that is nearer to `p`.
+fn nearer(p: DVec2, one: Caught, other: Caught) -> Caught {
+    if other.0.distance(p) < one.0.distance(p) {
+        other
+    } else {
+        one
     }
 }
 
@@ -216,22 +333,74 @@ fn printed_point(grid: &PaperGrid, p: DVec2, shown: Option<DVec2>) -> Option<DVe
     GRID_CATCH.pick(target(next), held.map(target), held.map_or(0.0, |held| held.distance(next)))
 }
 
-/// Where a corner at `p` catches, and what has caught it (`CORNER_*`).
-fn snap_corner(sides: &Sides, p: DVec2, grid: Option<&PaperGrid>, shown: Option<DVec2>) -> (DVec2, u32) {
-    let held = shown.map_or(0, |shown| sides.holding(shown, p));
-    let shape = sides.catch(p, held);
-    let printed = grid.and_then(|grid| printed_point(grid, p, shown)).map(|at| (at, CORNER_GRID | sides.fulfilled(at)));
+/// The place on the lines of the paper next to `at` where the shape keeps what has `caught` its corner there.
+fn printed_place(sides: &Sides, (at, caught): Caught, grid: &PaperGrid, shown: Option<DVec2>) -> Option<DVec2> {
+    // On paper with lines in one direction the line next to `near`: a point of it, and where it runs.
+    let line = |near: DVec2| match (grid.near_x(near.x), grid.near_y(near.y)) {
+        (Some(x), None) => Some((dvec2(x, 0.0), dvec2(0.0, 1.0))),
+        (None, Some(y)) => Some((dvec2(0.0, y), dvec2(1.0, 0.0))),
+        _ => None,
+    };
+    let (Some(way), Some(next)) = (sides.way(caught, at), line(at)) else {
+        return printed_point(grid, at, shown).filter(|both| sides.fulfilled(*both) & caught == caught);
+    };
+    let target = |(on, along): (DVec2, DVec2)| {
+        let cross = way.crossing(on, along, at)?;
+        Some(Target { at: cross, off: cross.distance(at), held: shown.is_some_and(|shown| shown.distance(cross) <= ON_TARGET) })
+    };
+    let held = shown.and_then(line).and_then(target).filter(|held| held.held);
+    let first = target(next).or(held)?;
+    GRID_CATCH.pick(first, held, held.map_or(0.0, |held| held.at.distance(first.at)))
+}
+
+/// Where a corner at `p` catches that nothing has caught yet.
+fn catch_corner(sides: &Sides, p: DVec2, grid: Option<&PaperGrid>) -> Option<Caught> {
+    let shape = sides.catch(p);
+    let Some(grid) = grid else { return shape };
+    // Where a line of the paper crosses the way on which the shape gets what it wants, both have it.
+    if let Some(both) = shape.and_then(|shape| printed_place(sides, shape, grid, None)) {
+        return Some((both, CORNER_GRID | sides.fulfilled(both)));
+    }
+    let printed = printed_point(grid, p, None).map(|at| (at, CORNER_GRID | sides.fulfilled(at)));
     match (shape, printed) {
-        (Some(shape), Some(printed)) if printed.1 & shape.1 != shape.1 => {
-            let shape_target = Target { at: shape, off: shape.0.distance(p), held: held & shape.1 == shape.1 };
-            let is_shown = shown.is_some_and(|shown| shown.distance(printed.0) <= ON_TARGET);
-            let printed_target = Target { at: printed, off: printed.0.distance(p), held: is_shown };
-            NEARER.pick(shape_target, Some(printed_target), shape.0.distance(printed.0)).unwrap_or(shape)
-        }
+        (Some(shape), Some(printed)) if printed.1 & shape.1 != shape.1 => Some(nearer(p, shape, printed)),
         // A printed point where the shape gets what it wants as well is the best there is.
-        (_, Some(printed)) => printed,
-        (Some(shape), None) => shape,
-        (None, None) => (p, 0),
+        (shape, printed) => printed.or(shape),
+    }
+}
+
+/// What has caught the corner shown at `shown` and still holds it when the pen is at `p`, and where it is then.
+fn held_corner(sides: &Sides, p: DVec2, grid: Option<&PaperGrid>, shown: DVec2) -> Option<Caught> {
+    let caught = sides.fulfilled(shown);
+    let holding = sides.wishes().iter().filter(|wish| caught & **wish != 0 && sides.holds(**wish, shown, p)).fold(0, |bits, wish| bits | wish);
+    let grid = grid.filter(|grid| printed_point(grid, shown, None).is_some_and(|at| at.distance(shown) <= ON_TARGET));
+    match holding.count_ones() {
+        0 => grid.and_then(|grid| printed_point(grid, p, Some(shown))).map(|at| (at, CORNER_GRID)),
+        1 => {
+            let at = sides.place(holding, p)?.at;
+            let both = grid.and_then(|grid| printed_place(sides, (at, holding), grid, Some(shown)));
+            Some(both.map_or((at, holding), |both| (both, CORNER_GRID | holding)))
+        }
+        // Two of them hold it in one point.
+        _ => Some((shown, caught | grid.map_or(0, |_| CORNER_GRID))),
+    }
+}
+
+/// Where a corner at `p` catches, and what has caught it (`CORNER_*`). What holds it at `shown` lets go later
+/// than it would catch, and gives way only to a place where the corner keeps that and gets more, or to one
+/// that is clearly nearer.
+fn snap_corner(sides: &Sides, p: DVec2, grid: Option<&PaperGrid>, shown: Option<DVec2>) -> Caught {
+    let next = catch_corner(sides, p, grid);
+    let held = shown.and_then(|shown| held_corner(sides, p, grid, shown));
+    let (Some(next), Some(held)) = (next, held) else { return held.or(next).unwrap_or((p, 0)) };
+    let both = next.1 & held.1;
+    if both == next.1 {
+        held
+    } else if both == held.1 {
+        next
+    } else {
+        let target = |at: Caught, is_held: bool| Target { at, off: at.0.distance(p), held: is_held };
+        NEARER.pick(target(held, true), Some(target(next, false)), held.0.distance(next.0)).unwrap_or(held)
     }
 }
 
@@ -241,6 +410,12 @@ impl Page {
     pub fn shape_points(&self, id: u64) -> Option<Vec<Vec2>> {
         let view = self.view();
         corners(view.stroke(id)?.shape.as_ref()?).map(<[Vec2]>::to_vec)
+    }
+
+    /// What the stroke `id` is drawn with: its brush and its stored colour, the alpha of which is
+    /// the tone of a pencil. `None` for a box and an unknown id.
+    pub fn stroke_ink(&self, id: u64) -> Option<(Brush, u32)> {
+        self.view().stroke(id).map(|stroke| (stroke.brush, stroke.argb))
     }
 
     /// Where the corner `index` of the shape `id` catches while it is dragged, and what has
@@ -258,10 +433,14 @@ impl Page {
         if coords.len() != 2 * count || !coords.iter().all(|v| v.is_finite()) {
             return Ok((pen, 0));
         }
-        let (Some(before), Some(after)) = (point((index + count - 1) % count), point((index + 1) % count)) else {
+        let away = |by: usize| point((index + by) % count).map(DVec2::from);
+        let (Some(after), Some(before)) = (away(1), away(count - 1)) else {
             return Ok((pen, 0));
         };
-        let sides = if count == 2 { Sides::End(after.into()) } else { Sides::Between(before.into(), after.into()) };
+        let sides = match (away(2), away(2 * count - 2)) {
+            (Some(beyond), Some(ahead)) if count > 2 => Sides::Between([before, ahead], [after, beyond]),
+            _ => Sides::End(after),
+        };
         match snap_corner(&sides, pen.into(), grid, shown.map(DVec2::from)) {
             (_, 0) => Ok((pen, 0)),
             (at, caught) => Ok((at.rounded(), caught)),
@@ -404,6 +583,7 @@ mod tests {
                     .0;
                 page.add_stroke(|id| Stroke::new(wavy_stroke(id, Brush::Felt, 5.0, 60.0, 1.5)));
                 page.select_ids(&[id]);
+                assert_eq!(page.stroke_ink(id), Some((brush, 0x9E12_3456)));
                 let count = page.shape_points(id).expect("corners").len();
                 for index in 0..count {
                     let before = page.view();
@@ -739,12 +919,82 @@ mod tests {
     }
 
     #[test]
+    fn a_corner_keeps_the_right_angles_next_to_it() {
+        // The right angle is at the foot, and the tip is pulled up and down.
+        let (foot, far) = (vec2(200.0, 740.0), vec2(320.0, 740.0));
+        for (points, index, bit) in [
+            ([foot, far, vec2(200.0, 660.0)], 2, CORNER_RIGHT_AFTER),
+            ([far, foot, vec2(200.0, 660.0)], 2, CORNER_RIGHT_BEFORE),
+            ([vec2(200.0, 660.0), foot, far], 0, CORNER_RIGHT_AFTER),
+        ] {
+            let drag = Drag::new(closed(ShapeKind::Triangle, &points), index, None);
+            for y in [500.0, 640.0, 820.0, 1000.0] {
+                let (at, caught) = drag.at(vec2(203.0, y));
+                assert_eq!((at, caught), (vec2(200.0, y), bit), "upright to the last bit");
+            }
+            let pen = vec2(214.0, 520.0);
+            assert_eq!(drag.at(pen), (pen, 0), "3.6 degrees off");
+            // Over the other corner of the base it is the angle there.
+            let (at, caught) = drag.at(vec2(318.0, 600.0));
+            assert_eq!((at, caught), (vec2(320.0, 600.0), CORNER_RIGHT_BEFORE + CORNER_RIGHT_AFTER - bit));
+            // Next to the foot there is no direction.
+            assert_eq!(drag.at(vec2(200.5, 739.0)).1 & bit, 0);
+        }
+
+        // Slanted ones as well.
+        let (a, b) = (vec2(100.0, 200.0), vec2(220.0, 240.0));
+        let up = -(b - a).normalized().perp();
+        let drag = Drag::new(closed(ShapeKind::Triangle, &[a, b, vec2(90.0, 90.0)]), 2, None);
+        let (at, caught) = drag.at(a + up * 150.0 + (b - a).normalized() * 4.0);
+        assert_eq!(caught, CORNER_RIGHT_AFTER);
+        assert!((angle(a, at, b) - 90.0).abs() < 1e-3);
+
+        // The last corner of a rectangle has three right angles, and lies where both sides meet.
+        let corners = [vec2(100.0, 100.0), vec2(300.0, 100.0), vec2(310.0, 215.0), vec2(100.0, 220.0)];
+        let drag = Drag::new(closed(ShapeKind::Polygon, &corners), 2, None);
+        let all = CORNER_RIGHT_BEFORE | CORNER_RIGHT_AFTER | CORNER_RIGHT_ANGLE;
+        assert_eq!(drag.at(vec2(303.0, 217.0)), (vec2(300.0, 220.0), all));
+        assert_eq!(drag.at(vec2(303.0, 260.0)), (vec2(300.0, 260.0), CORNER_RIGHT_BEFORE), "only one of them");
+        // Nearly alongside each other they would meet far away: it is one of them.
+        let corners = [vec2(100.0, 100.0), vec2(200.0, 100.0), vec2(203.0, 300.0), vec2(204.0, 500.0), vec2(100.0, 505.0)];
+        let drag = Drag::new(closed(ShapeKind::Polygon, &corners), 2, None);
+        let (at, caught) = drag.at(vec2(201.0, 300.0));
+        assert!(caught.count_ones() == 1 && at.distance(vec2(201.0, 300.0)) < 6.0, "{at:?} {caught}");
+    }
+
+    /// Whatever has caught a corner is so, and it is never carried far from the pen.
+    #[test]
+    fn what_has_caught_is_so_wherever_the_pen_is() {
+        let mut rng = Rng(77);
+        for round in 0..400 {
+            let count = 3 + round % 3;
+            let points: Vec<Vec2> = (0..count).map(|_| vec2(rng.range(0.0, 300.0), rng.range(0.0, 300.0))).collect();
+            let index = round % count;
+            let grid = [None, Some([0.0, 0.0, 14.17, 14.17]), Some([0.0, 3.0, 0.0, 25.5])][round % 3];
+            let drag = Drag::new(closed(ShapeKind::Polygon, &points), index, grid);
+            let next = |by: usize| points[(index + by) % count];
+            for _ in 0..50 {
+                let pen = vec2(rng.range(-50.0, 350.0), rng.range(-50.0, 350.0));
+                let (at, caught) = drag.at(pen);
+                let (after, before) = (next(1), next(count - 1));
+                let longest = pen.distance(after).max(pen.distance(before));
+                assert!(at.distance(pen) < 0.25 * longest + 13.0, "{} pt away, {caught}", at.distance(pen));
+                let is_right = |angle: f32| (angle - 90.0).abs() < 0.3;
+                assert!(caught & CORNER_RIGHT_ANGLE == 0 || is_right(angle(at, after, before)), "here: {}", angle(at, after, before));
+                assert!(caught & CORNER_RIGHT_AFTER == 0 || is_right(angle(after, at, next(2))), "after: {}", angle(after, at, next(2)));
+                assert!(caught & CORNER_RIGHT_BEFORE == 0 || is_right(angle(before, at, next(count - 2))), "before: {}", angle(before, at, next(count - 2)));
+                assert!(caught & CORNER_EQUAL_SIDES == 0 || (at.distance(after) - at.distance(before)).abs() < 0.03);
+            }
+        }
+    }
+
+    #[test]
     fn corners_catch_the_printed_grid() {
         let grid = [7.0, 3.0, 14.17, 14.17];
         let mm = MM as f32;
         let node = |i: f32, j: f32| vec2(7.0 + 14.17 * i, 3.0 + 14.17 * j);
         // A triangle that wants nothing itself there.
-        let triangle = closed(ShapeKind::Triangle, &[vec2(20.0, 20.0), vec2(300.0, 40.0), vec2(290.0, 150.0)]);
+        let triangle = closed(ShapeKind::Triangle, &[vec2(20.0, 20.0), vec2(250.0, 40.0), vec2(290.0, 150.0)]);
         let drag = Drag::new(triangle, 2, Some(grid));
         let (at, caught) = drag.at(node(20.0, 10.0) + vec2(1.0, -1.0) * mm);
         assert_eq!(caught, CORNER_GRID);
@@ -753,7 +1003,7 @@ mod tests {
         assert_eq!(drag.at(pen), (pen, 0), "1.56 mm away");
 
         // Ruled paper holds the height only.
-        let mut ruled = Drag::new(closed(ShapeKind::Triangle, &[vec2(20.0, 20.0), vec2(300.0, 40.0), vec2(290.0, 150.0)]), 2, None);
+        let mut ruled = Drag::new(closed(ShapeKind::Triangle, &[vec2(20.0, 20.0), vec2(250.0, 40.0), vec2(290.0, 150.0)]), 2, None);
         ruled.grid = Some(PaperGrid::from_array([0.0, 3.0, 0.0, 25.5]));
         assert_eq!(ruled.at(vec2(271.3, 157.0)), (vec2(271.3, 156.0), CORNER_GRID));
         // No grid at all.
@@ -776,6 +1026,14 @@ mod tests {
         let drag = Drag::new(line(vec2(140.0, 143.0), vec2(200.0, 230.0)), 1, Some(grid));
         assert_eq!(drag.at(vec2(252.0, 142.5)), (vec2(252.0, 143.0), CORNER_ANGLE));
         assert_eq!(drag.at(vec2(252.0, 140.5)), (vec2(252.0, 140.0), CORNER_GRID));
+        // On ruled paper an upright line ends on a printed one, and so does the side of a triangle.
+        let ruled = [0.0, 3.0, 0.0, 25.5];
+        let drag = Drag::new(line(vec2(143.0, 105.0), vec2(200.0, 230.0)), 1, Some(ruled));
+        assert_eq!(drag.at(vec2(145.0, 258.5)), (vec2(143.0, 258.0), CORNER_ANGLE | CORNER_GRID));
+        assert_eq!(drag.at(vec2(143.5, 256.0)), (vec2(143.0, 258.0), CORNER_ANGLE | CORNER_GRID));
+        let upright = closed(ShapeKind::Triangle, &[vec2(143.0, 105.0), vec2(300.0, 105.0), vec2(150.0, 230.0)]);
+        let drag = Drag::new(upright, 2, Some(ruled));
+        assert_eq!(drag.at(vec2(145.0, 256.0)), (vec2(143.0, 258.0), CORNER_RIGHT_AFTER | CORNER_GRID));
         // A right angle on the grid is one, whoever has caught it.
         let square = closed(ShapeKind::Triangle, &[vec2(28.0, 28.0), vec2(140.0, 140.0), vec2(100.0, 40.0)]);
         let drag = Drag::new(square, 2, Some(grid));
@@ -804,6 +1062,13 @@ mod tests {
         let path = slow(&|t| vec2(125.0, 100.0 + 90.0 * t), 0.5);
         assert_eq!(drag.changes(path.into_iter()), 2);
 
+        // The tip of a right triangle goes past the way straight up from its foot, on ruled paper as well.
+        for grid in [None, Some([0.0, 3.0, 0.0, 25.5])] {
+            let mut drag = Drag::new(closed(ShapeKind::Triangle, &[a, b, vec2(100.0, 100.0)]), 2, grid);
+            let path = slow(&|t| vec2(80.0 + 40.0 * t, 40.0), 0.5);
+            assert_eq!(drag.changes(path.into_iter()), 2, "{grid:?}");
+        }
+
         // Along a row of six grid points, 5 mm apart, away from every angle.
         let mut drag = Drag::new(line(vec2(-900.0, -1_900.0), vec2(0.0, 0.0)), 1, Some([0.0, 0.0, 14.17, 14.17]));
         let path = slow(&|t| vec2(7.0 + 14.17 * 6.0 * t, 1.0), 0.5);
@@ -813,6 +1078,68 @@ mod tests {
         let mut drag = Drag::new(line(vec2(0.0, 143.0), vec2(200.0, 230.0)), 1, Some([0.0, 0.0, 14.0, 14.0]));
         let path = slow(&|t| vec2(252.0, 142.6 - 2.2 * t), 0.2);
         assert_eq!(drag.changes(path.into_iter()), 1);
+    }
+
+    /// The pen rests for a second near an end or a corner, in a hand that trembles by 0.14 mm. What has caught it
+    /// stays: nothing springs to and fro, and nothing is felt again and again.
+    #[test]
+    fn what_has_caught_a_corner_rests_with_the_pen() {
+        let ruled = Some([0.0, 3.0, 0.0, 25.5]);
+        let mut rng = Rng(9);
+        let mut resting = |drag: &mut Drag, pen: Vec2| {
+            let path: Vec<Vec2> = (0..125).map(|_| pen + vec2(rng.range(-0.4, 0.4), rng.range(-0.4, 0.4))).collect();
+            drag.changes(path.into_iter())
+        };
+        // Slanted lines that end at a printed one, where the angle and the paper both want something.
+        for (end, start, pen) in [
+            (vec2(243.236, 400.718), vec2(340.075, 219.63), vec2(273.55, 434.2)),
+            (vec2(341.704, 230.129), vec2(261.893, 391.107), vec2(316.35, 208.3)),
+            (vec2(192.362, 393.66), vec2(376.252, 193.415), vec2(178.6, 380.0)),
+        ] {
+            assert_eq!(resting(&mut Drag::new(line(end, start), 0, ruled), pen), 0, "{end:?}");
+        }
+
+        // Anywhere, on every paper. What is left is where three wishes lie equally near.
+        let mut places = Rng(99);
+        for grid in [None, Some([0.0, 0.0, 14.17, 14.17]), ruled] {
+            for count in [2, 3, 4] {
+                let (total, mut restless) = (400, 0);
+                for _ in 0..total {
+                    let upright = [vec2(0.0, 0.0), vec2(0.0, -1.0), vec2(-1.0, -1.0), vec2(-1.0, 0.0)];
+                    let size = vec2(places.range(80.0, 260.0), places.range(60.0, 220.0));
+                    let turn = places.range(-3.0, 3.0) * places.unit().round();
+                    let points: Vec<Vec2> = upright[..count].iter().map(|p| vec2(300.0, 300.0) + vec2(p.x * size.x, p.y * size.y).rotated(turn)).collect();
+                    let kind = [ShapeKind::Line, ShapeKind::Triangle, ShapeKind::Polygon][count - 2];
+                    let mut drag = Drag::new(closed(kind, &points), 0, grid);
+                    let pen = points[0] + vec2(places.range(-45.0, 45.0), places.range(-45.0, 45.0));
+                    drag.changes((0..=40).map(|i| points[0].lerp(pen, i as f32 / 40.0)));
+                    restless += usize::from(resting(&mut drag, pen) > 2);
+                }
+                assert!(restless * 200 <= total, "{restless} of {total} places, {count} corners, {grid:?}");
+            }
+        }
+    }
+
+    /// On ruled paper the angle of a line is kept exactly where the line meets a printed one, not next to it.
+    #[test]
+    fn a_slanted_line_ends_on_a_printed_one() {
+        let grid = Some([0.0, 3.0, 0.0, 25.5]);
+        let start = vec2(100.0, 111.3);
+        for degrees in [15.0f32, 30.0, 45.0, 60.0, 75.0, 105.0, 135.0, 165.0] {
+            let dir = vec2(1.0, 0.0).rotated(degrees.to_radians());
+            let cross = start + dir * ((258.0 - start.y) / dir.y);
+            let drag = Drag::new(line(start, vec2(200.0, 230.0)), 1, grid);
+            let (at, caught) = drag.at(cross + dir * 2.0 + vec2(-dir.y, dir.x));
+            assert_eq!(caught, CORNER_ANGLE | CORNER_GRID, "{degrees} degrees");
+            assert!(at.distance(cross) < 0.01, "{degrees} degrees: {at:?}, not {cross:?}");
+        }
+        // The tip of a triangle with a right angle: where the circle over its base meets the printed line.
+        let (a, b) = (vec2(100.0, 300.0), vec2(300.0, 300.0));
+        let drag = Drag::new(closed(ShapeKind::Triangle, &[a, b, vec2(150.0, 100.0)]), 2, grid);
+        let cross = vec2(200.0 - (100.0f32 * 100.0 - 67.5 * 67.5).sqrt(), 232.5);
+        let (at, caught) = drag.at(cross + vec2(-1.0, -1.5));
+        assert_eq!(caught, CORNER_RIGHT_ANGLE | CORNER_GRID);
+        assert!(at.distance(cross) < 0.01, "{at:?}, not {cross:?}");
     }
 
     #[test]

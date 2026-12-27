@@ -388,6 +388,11 @@ private fun EraserOptions(state: ToolState, onUpdate: ((ToolState) -> ToolState)
         checked = state.eraserHighlighterOnly,
         onCheckedChange = { on -> onUpdate { it.copy(eraserHighlighterOnly = on) } },
     )
+    SwitchRow(
+        title = stringResource(R.string.gestures_scratch),
+        checked = state.scratchToErase,
+        onCheckedChange = { on -> onUpdate { it.copy(scratchToErase = on) } },
+    )
 }
 
 // ----------------------------------------------------------------------------------------- lasso

@@ -15,23 +15,33 @@ import java.io.IOException
  * something is on its way. Blocking.
  */
 class ArrivalNotes internal constructor(docsRoot: File) {
-    /** The elements [ids] of the page [from] go to another page of [document], on which there were the elements [others] before. */
+    /**
+     * The elements [ids] of the page [from] go to another page of [document], on which there were the
+     * elements [others] before. That page was made for them, unless it [stays] also without them.
+     */
     @Serializable
-    data class Note(val document: String, val from: String, val ids: List<Long>, val others: List<Long> = emptyList())
+    data class Note(val document: String, val from: String, val ids: List<Long>, val others: List<Long> = emptyList(), val stays: Boolean = false)
 
+    /**
+     * Both by the page they go to. 1.3 reads [pages] only, and takes a page there for one that was made for the lines
+     * and goes with them: one that [Note.stays] is not to be found there.
+     */
     @Serializable
-    internal data class Content(/** By the page they go to. */ val pages: Map<String, Note> = emptyMap())
+    internal data class Content(val pages: Map<String, Note> = emptyMap(), val staying: Map<String, Note> = emptyMap())
 
     private val file = File(docsRoot, FILE_NAME)
 
     /** What is on its way, by the page it goes to. */
     @Synchronized
-    fun read(): Map<String, Note> = SafetyFile.read(file, Content.serializer())?.pages.orEmpty()
+    fun read(): Map<String, Note> = SafetyFile.read(file, Content.serializer())?.let { it.pages + it.staying }.orEmpty()
+
+    @Throws(IOException::class)
+    private fun write(notes: Map<String, Note>) = SafetyFile.write(file, Content.serializer(), Content(notes.filterValues { !it.stays }, notes.filterValues { it.stays }))
 
     /** [note] is on its way to the page [to]. On the disk when this returns. */
     @Synchronized
     @Throws(IOException::class)
-    fun coming(to: String, note: Note) = SafetyFile.write(file, Content.serializer(), Content(read() + (to to note)))
+    fun coming(to: String, note: Note) = write(read() + (to to note))
 
     /** What was on its way to the page [to] is in one place only, wherever that is. */
     @Synchronized
@@ -39,7 +49,7 @@ class ArrivalNotes internal constructor(docsRoot: File) {
         val now = read()
         if (to !in now) return
         // a note that stays does no harm: the next start looks at both pages and finds nothing to do
-        if (now.size == 1) DurableFiles.delete(file) else runCatching { SafetyFile.write(file, Content.serializer(), Content(now - to)) }
+        if (now.size == 1) DurableFiles.delete(file) else runCatching { write(now - to) }
     }
 
     companion object {

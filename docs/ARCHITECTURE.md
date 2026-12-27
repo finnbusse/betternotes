@@ -161,7 +161,7 @@ database, so changing it follows fixed rules (`docs/DATA-SAFETY.md` has the reas
 The contract is the KDoc of `core/engine/NativeEngine.kt` and `NativePdf.kt`; the Rust side must
 implement every `external fun` there exactly (JNI class
 `de.finnbusse.betternotes.core.engine.NativeEngine` / `NativePdf`). `bn-jni/src/contract_tests.rs`
-compares names, parameter types, results and the ABI number (15) of both sides.
+compares names, parameter types, results and the ABI number (17) of both sides.
 
 Principles:
 - **Snapshots, not locks**: a page is an immutable snapshot (`Arc`) of a persistent element list;
@@ -175,7 +175,8 @@ Principles:
   ink, never lose it (`bn-core/src/feature_log_tests.rs`). Undo and redo of such a step are moves
   as well, with the page that gets the elements back in front. Whoever notes in `ArrivalNotes` what
   goes where before the first copy is written has the double taken away at the next start
-  (`HalfwayLines`); making room does.
+  (`HalfwayLines`). `RoomCommit` does all of this, for making room and for a selection that is pulled to
+  another page; there is no second way.
 - **Whatever changes a page is in its log**: every change is a `PageState::commit`, one undo step
   with one revision, and the log (`journal.rs`) writes the difference between two such states.
   A function that changes a page needs nothing of its own for that, only its case in
@@ -216,25 +217,46 @@ Rules of single features:
 - **Catching without state**: `setSquareSnap` and `shapeSnap` let go later than they catch, so
   nothing flickers at a threshold. The engine remembers nothing for that: both read from their
   `out` array what they returned last. Keep one array per gesture, separate from the input, and
-  always pass the raw pose or position of the fingers or pen, not the caught one. The rules are
-  in `bn-core/src/snapping.rs`. What is constructed is computed in `f64` (`geom::DVec2`) from
-  directions that are exact at quarter turns, so horizontal is horizontal to the last bit.
+  always pass the raw pose or position of the fingers or pen, not the caught one (`ShapeHandles`
+  does, for the corners of a selected shape). The rules are in `bn-core/src/snapping.rs`. A corner is asked twice
+  (`shapes/edit.rs`): what would catch it afresh, and what still holds it where it was shown. What holds gives way
+  only to a place that keeps it and has more, or to one clearly nearer. On paper with lines in one direction, both
+  come true where the way on which the angle is kept crosses the printed line, never beside it. What is constructed
+  is computed in `f64` (`geom::DVec2`) from directions that are exact at quarter turns, so horizontal is horizontal
+  to the last bit.
 - **Shapes glide, they do not jump**: `strokeMorph` shows a recognised stroke between the wet ink
   (`t = 0`) and the committed shape (`t = 1`), bit for bit the same geometry at both ends. Every
   vertex of either curve has a partner on the other one, corners first. It is a picture only: the
   stroke is the shape from the moment of recognition on.
-- **In doubt it stays ink**: `scratchErase` (`bn-core/src/scratch.rs`) removes ink that nobody
-  touched with an eraser, so it has to be sure twice. The *shape* of the stroke keeps writing out
+- **In doubt it stays ink**: `scratchPlan` (`bn-core/src/scratch.rs`) names ink that is removed
+  though nobody touched it with an eraser, so it has to be sure twice. The *shape* of the stroke keeps writing out
   (the runs of a scratch lie far closer together than the strokes of any "m"), the *ink below*
   keeps drawings out (hatching looks like a scratch, but it runs over lines or turns at an
-  outline or at the lines around a field; the letters of the words next to it are none). Steep
+  outline or at the lines around a field; the letters of the words next to it are none). What goes has
+  to fill the scribble: whoever scratches a word out does not go far beyond it, whoever shades a country or a
+  field with a label in it does. Steep
   runs as far apart as those of "www" count only when they are much taller than the letters
   below. Dots go with their letters. The price: a word that fills a cell of a table stays when
   the scratch ends before the lines on both sides, because shading the cell looks the same.
+  What the app has drawn (graphs, axes, crosses, sliders) is told from handmade shapes by its even
+  width and by the time all of its strokes share (`Made`): it never goes, not in part either, and a
+  scribble that ends at it is shading. In doubt a piece of a shape drawn by hand stays with it.
   The tests play over 90 kinds of counter examples at random sizes, speeds, sample rates and
   zooms, and none may erase anything. They are generated strokes, not recorded ones. Whoever
   changes a limit runs `confusion_table` in release mode with a new seed as well, and adds the
-  case that made the change necessary to `scratch/corpus.rs`.
+  case that made the change necessary to `scratch/corpus.rs`. Drawings whose words are as large as
+  the field around them (countries, cells, diagrams, leaves over branches) are in `scratch/sketches.rs`:
+  of them up to 3 in 100 may lose a word, and `sketches_at_length` counts them.
+- **A field may be printed**, on a PDF or an image, and the engine knows only ink. So `scratchPlan`
+  also takes a small picture of what lies under the scribble, and looks in it for long thin lines the pen
+  has turned at (`scratch/print.rs`). Printed words are no lines, and neither are the lines one writes on. 1.8 pixels per
+  millimetre on the glass are enough. The app takes them from the preview of the PDF page, and draws them where that is too coarse or
+  images lie there (`canvas/PrintBelow.kt`). A page that cannot be read says nothing, so ink stays.
+- **Scratching out is decided apart from being done**: `scratchNear` says in a microsecond that a
+  stroke is writing, and else how many samples of ink there are to look at, and where. `scratchPlan` takes about
+  half a millisecond for 1,000 of them (30 letters) on a fast computer, changes nothing and works on a snapshot, so
+  over a page full of ink it runs beside the main thread. `scratchErase` takes the strokes it is
+  given, as far as they are still there, in a tenth of a millisecond.
 - **Lines of ink**: `ink_lines` in `bn-core/src/handwriting.rs` is the one answer to "which strokes
   form a line"; `handwritingLines` (recognition) and everything that works by lines use it.
 - **Making room**: `spreadPlan` first settles what belongs together (lines with their dots,
@@ -288,11 +310,17 @@ ABI 13 was these functions up to `plotReadAxes`, `pageInkSince`, `pageCopyElemen
 can be changed independently. ABI 14 added what a finger on a curve needs (`plotPlaces` to
 `plotFit`), opening a plot again (`plotAt` to `plotReplace`) and `RENDER_SKIP_LIFTED`. ABI 15 added
 letters in terms with their values in front (`a=1.5|a*x^(2)`), `plotLetters`, and sliders with
-`plotKnobs`:
+`plotKnobs`. ABI 16 split scratching out into `scratchNear`, `scratchPlan` and `scratchErase` and
+added pictures of what goes (`renderTaken`) and the line of a shape (`strokeShapeLine`). ABI 17 added
+what a pulled corner is drawn with (`shapeBrush`, `shapeColor`), the right angles it keeps at the
+corners next to it (`CORNER_RIGHT_BEFORE`, `CORNER_RIGHT_AFTER`) and `pageSaveOpenText` (see the page
+log below):
 
 | Functions | `bn-jni/src/` | Behaviour |
 |---|---|---|
-| `strokeMorph`, `scratchErase` | `ext_gestures.rs` | `bn-core/src/shapes/morph.rs` (called by `StrokeSession::morph`), `scratch.rs` |
+| `strokeMorph`, `strokeShapeLine` | `ext_gestures.rs` | `bn-core/src/shapes/morph.rs` (called by `StrokeSession::morph`) |
+| `scratchNear`, `scratchPlan`, `scratchErase` | `ext_gestures.rs` | `bn-core/src/scratch.rs` (`scratch/`: the runs, contours, print, dots) |
+| `renderTaken` | `ext_gestures.rs` | the strokes the latest step has removed (`Page::taken_away`), drawn like a selection |
 | `spreadPlan`, `spreadApply` | `ext_room.rs` | `bn-core/src/spread.rs` (`spread/`: lines, signs, drawings, order of writing, columns) |
 | `shapePoints`, `shapeSnap`, `shapeOutline`, `shapeSetPoints` | `ext_shapes.rs` | `bn-core/src/shapes/edit.rs` (catching: `snapping.rs`) |
 | `setSquareCatch`, `setSquareSnap` | `ext_setsquare.rs` | `bn-core/src/setsquare.rs` (catching: `snapping.rs`) |
@@ -324,7 +352,8 @@ engine but drawn by Kotlin; payload formats are in `core/model/ElementPayloads.k
 - What the user asks for on a page that may still be loading (paste, text box, sticker, select
   all) goes through `PageRequests` (`canvas/PageRequests.kt`): done at once, or as soon as the page
   is open, once and at its place, and not at all when it is out of view by then. Pictures picked
-  outside the app and page text open their page at once (`loadNow`); ink waits in `CanvasInput`.
+  outside the app, page text and what is pulled to a page open it at once (`loadNow`); ink waits in `CanvasInput`
+  and goes onto the page as soon as whoever was opening it is done, or when the app is left (`flush`).
   A jump (`scrollToPage`) before the notebook is laid out goes before the stored place.
 - A save costs one page file and one commit: `DocumentDao.touchWithPage` changes the page row and
   the document row together. The open editor hears about it as new `modifiedAt`/`thumbVersion`
@@ -336,6 +365,13 @@ engine but drawn by Kotlin; payload formats are in `core/model/ElementPayloads.k
   by the part that shows it (`OwnScope`), through `derived { }` when only the answer matters, or
   while laying out and drawing (the place of the selection bar, the chrome stepping back).
   `ShellCompositionTest` counts it: a stroke composes nothing at all.
+- **An editor that opens composes what is seen, once.** What may float over the page and is not there makes neither
+  a transition nor its content (`FloatingVisibility`). What the database answers right after the first frame (title, number of pages)
+  is read by the part that shows it. The tabs come with the cross of the open one and nothing of them grows; their names
+  are only measured where not all of them have room (`TabStrip`). The toolbar is composed for the room it has when the
+  page panel rests: while the panel glides `ToolbarDock` only places it, and folds it anew where it has another length. `OpeningCostTest` holds the numbers: opening a
+  notebook, one with 200 pages and a PDF, going to another tab, the page panel coming and going. What is made late must
+  be there for whoever is quick: `FirstMomentsTest` presses buttons and writes in the first frames, and asks for another notebook in them.
 - The page panel shows what a save changed on the page the pen is on (`drawnPageId`) once the pen has
   rested for two seconds or has gone on to another page, one picture for all the saves until then,
   and one every 15 s if somebody writes on and on (`pagesOnceThePenRests`); everything else, the
@@ -381,6 +417,31 @@ engine but drawn by Kotlin; payload formats are in `core/model/ElementPayloads.k
   of the page a tile was drawn from (`Tile.view`) against the states in which the ink was selected
   (`pageBoxesRevision`). Pictures and texts are no ink: selecting them draws no tile. Every frame of
   selecting, changing, copying and undoing is compared in `SelectionFramesE2ETest`.
+- **A selection goes where it is pulled** (`canvas/SelectionTravel.kt`, one per canvas). While it hangs on
+  the finger nothing is composed, published or allocated per event (`SelectionPullCostE2ETest`): the
+  picture is moved, the page it would come to is looked up in the layout, and at an edge of the view the pages
+  move on (`EdgeScroll`, by the time of the frame). `drop` decides: on its own page it is moved, on another one of
+  the notebook `MakeRoom.carry` takes it there, into another notebook a copy is pasted, and what cannot go
+  flies home. Meanwhile it is a `SelectionPicture` in a `SelectionArrival`: the same picture that was in the
+  hand, handed over like all lifted ink, so no frame lacks the ink (`SelectionToPageE2ETest.itIsSeenAllTheWay`).
+  Over a page on which its ink is shown in another colour it has other pictures (`SelectionLooks`): they are made
+  once, off the main thread, when it comes there, and fade in; the arrival takes them along. Where no page of that
+  tone lies under it there is paper (`PaperBelow`). What is selected meanwhile, there or on the page it comes from,
+  stays so, and the page shows the ink at once (`SelectionMeanwhileE2ETest`).
+  At the end of the pages the finger can rest at the edge without a frame. Undo and redo have no picture:
+  there the tiles of both pages change in one frame, in both halves (`TilesAtOnce`, `RoomPages.passed`),
+  because a page full of ink is drawn slower than one it has gone from.
+- **Above both halves** lies one layer for it (`SplitAcross.kt`), because a half cuts off what reaches beyond
+  it. It draws what `SelectionTravel.isAbove` says of either canvas and is drawn again with the overlay of
+  that canvas (`CanvasHostView.invalidateOverlay`); it takes no touches. What asks for a frame there is seen
+  only in what the display shows: tests of the split window take their pictures with `PixelCopy` (`photo()`),
+  which draws again what was told to, and not everything.
+- **The corners of a shape** (`canvas/ShapeHandles.kt`): `shapePoints` says of the one selected element whether it
+  has any, however old it is; what was cut has none and keeps the frame. While a corner is pulled the page does not
+  change. `shapeOutline` gives the shape as wet ink, in the brush and tone `shapeBrush` and `shapeColor` name,
+  and it takes the place of the picture in the same `LiftedInk`; `shapeSetPoints` is the one undo step when it
+  is let go. Hits, angles and the place of the pill are pure (`ShapeCorners`, `PlaceOutside`, `ShapeCornersTest`).
+  While the pill is seen there the bar of the selection waits (`isSelectionMeasured`, `WiredCornerE2ETest`).
 - **Samples per event, geometry per frame**: a pen sends several events per frame. Each gives its
   samples to the engine at once (`strokeFeed`), so nothing drawn waits for a frame; outline, tone
   and the predicted tip are worked out once per frame (`CanvasInput.updateWetInk`, before wet ink
@@ -439,7 +500,9 @@ engine but drawn by Kotlin; payload formats are in `core/model/ElementPayloads.k
   the stroke is finished as if the pen had been lifted, on a page that is still loading as well;
   only a touch of less than 100 ms and 3 mm is dropped. A finger the system takes back was a gesture
   or the hand and leaves nothing (`GestureListener.onDrawCancel(written)`). Undo under the pen
-  finishes the stroke and takes back that one step, so redo has it.
+  finishes the stroke and takes back that one step, so redo has it. Such a stroke is ink and no more:
+  nothing follows from it that the hand has not finished (`LiveStroke.cutOff`), so a scribble the
+  system calls a mistake deletes nothing.
 - Audio replay: the chrome forwards `AudioController.state` to `EditorController.setReplay`; the
   canvas dims later ink via `NativeEngine.replaySet` and emits `EditorEvent.ReplaySeek` on taps.
 - `PageRasterizer` (`feature/editor/render`) draws whole pages for thumbnails and
@@ -447,12 +510,47 @@ engine but drawn by Kotlin; payload formats are in `core/model/ElementPayloads.k
 - **What lies on a page** and is no ink (set square, the axes of a graph, the line of making room) is a
   `PageGuest`. `CanvasInput` asks the guests before the selection, the renderer draws them into the
   overlay, and they get frames only while something of them moves. What leads the pen is a
-  `StrokeAssist` (the set square, then the printed lines: the first one that wants a stroke has it);
-  without one a stroke costs a single comparison more. Both are in `CanvasHooks.kt`,
+  `StrokeAssist` (the set square, then the printed lines, then `PenGestures`: the first one that wants
+  a stroke has it). Both are in `CanvasHooks.kt`,
   one `PageGuests` and one `StrokeAssists` for each canvas. What they have to say goes into the one
   `MeasurePill` of that canvas. What the screen has to know of the three tools (rows of the menus,
   the keyboard of the graph and what it leaves of the canvas) is in `PageTools.kt`; `EditorScreen` only
   asks it.
+- **What the pen does by itself** is one `StrokeAssist`, `canvas/PenGestures.kt`, behind the others: a
+  stroke that one of them has led is neither a scribble nor a shape nor a loop. While the pen writes it keeps the
+  way of the pen and nothing else (30 ns and no allocation per sample). `HoldDetector` tells it about two
+  rests: after 450 ms the stroke becomes a shape, or a loop that is none selects; 600 ms later, the pen still
+  resting, a shape with something older inside selects that. `CanvasInput.encircle` then takes the stroke
+  away, so there is no ink and no step, and the same pen pulls the selection until it is lifted. The tool never
+  changes: the next stroke beside the selection closes it and is written from its first point on.
+  `PenGesturesE2ETest`, `WiredGesturesE2ETest`; pulled among everything else that can be on a page
+  `PenAndPullE2ETest`, `PenAmongOthersE2ETest`, `PenPullsGraphE2ETest`.
+- **A line that has selected something can still be had.** Whoever meant a frame or a cloud presses undo, and
+  that must not cost him an older word. So the stroke stays open in the engine, unseen (`CanvasInput.Loop`). Undo right
+  after it closes the selection and commits the line as ink, as one step (`returnLoop`); from there on undo and redo
+  are as everywhere. Every step on a page of the notebook or of an open graph, in whichever half, ends that
+  (`onStepsChanged`), and so do the next catch, read mode, the page going, and a copy that has arrived in another
+  notebook. It is no step of the `History`, but
+  `hasPageStep` counts it. `PenGesturesTakenBackE2ETest`, `SplitPenPullE2ETest`.
+- **A scribble is a step of its own.** The stroke is committed like any other, then `scratchPlan` and
+  `scratchErase` take it with what lies below: undone once, the word is back and the scribble lies on it as
+  ink, undone twice, the scribble is gone too. It goes through `applied` like every change of a page, so log,
+  thumbnail, search and the other half need nothing of their own. Through more ink than 4,000 samples, or where a picture
+  of the print has to be drawn first, it is decided
+  beside the main thread and carried out on it: with what is still there by then, and not when the scribble was
+  undone or the page closed meanwhile. While lines go from one page of the notebook to another it waits for them
+  like undo does (`MakeRoom.defer`): until then they are not in the page they are seen on. What was selected in that moment
+  is looked at again, so that no frame stays around ink that is gone. What is said about the first one has its own
+  "Rückgängig" (`offerScratchedBack`): it is there while undo would come to that very step
+  (`CanvasEditorController.nextUndo`; not while text is typed or a graph has gone a step since), and takes back nothing
+  else (`takeBack`), whatever was only selected in between. `PenGesturesOnPrintE2ETest`, `PenMeanwhileE2ETest`.
+- **What fades, closes or glides by itself is an `OverlayEffect`** (`CanvasHooks.kt`): `ScratchFade`,
+  a picture of what went, made by the engine from the step (`renderTaken`), and `LoopClose`. The canvas draws it
+  in the overlay, asks for frames as long as it runs, and ends it when the pen comes back
+  (`CanvasEditorController.holdStill`), when its page goes and when motion is off. The picture stands in only where the tiles
+  do not have the change yet, so ink is never seen twice nor gone for a frame. The glide of a shape needs no
+  effect: `CanvasInput` feeds the wet stroke from `strokeMorph`, and a pen that moves on or lifts has
+  the shape itself at once.
 - **The formula keyboard belongs to the window**, not to a notebook: one `FormulaKeyboard` over both
   halves (`FormulasOf`), typing into the `GraphSession` of the canvas that builds a graph. The screen
   knows it by its `FormulaKeyboardState`. `covers` is the room it takes and changes in one step when it
@@ -474,10 +572,18 @@ engine but drawn by Kotlin; payload formats are in `core/model/ElementPayloads.k
 - **The page beside it.** `GraphRoom` says what is free of the canvas (`PlotStage`), `PlotView` (pure) at which
   scale and place the graph, its sliders and a whole line above it are seen best, and `GraphDesk` takes
   the page there with one glide and back again (`PageGlide`). `InkRows` reads the lines and their words off the ink above
-  the graph. No line may be cut by the pills, and no word by a pill beside it (`GraphRoom.gaps`) or by the side of the window;
+  the graph. No line may be cut by the pills, and no word by a pill beside it or by the side of the window;
   what is higher than a line of writing, a picture or a printed grid, may go on behind the pills. For that the page moves a
   little to the side and gets smaller, down to 45 dp a centimetre, on a phone by a tenth at most. For sliders that would
-  not be seen otherwise it goes down to 28 dp; for one that is out of sight even then it does not move.
+  not be seen otherwise it goes down to 28 dp, in a low window for a single one to three quarters of what the graph alone has;
+  for one that is out of sight even then it does not move.
+  What lies over the page at the top are the `covers` of the room: the row of the pills and, while somebody records or listens,
+  the bar below it. With both of them there is seldom a place that is right for every word: the page comes to the one where
+  the least is cut (`PlotView.amongRows`, `RowsUnderPills`), a fifth smaller at most and a tenth of the window aside, on a phone
+  never so that more of the table is seen beside it. That is thousands of places on the main thread as the keyboard sets off, so what a line
+  costs is worked out once for all of them at which it stands to the pills in the same way (`RowsUnderPillsTest`). A keyboard at the side goes down to
+  the lower edge, the page beside it only to the bar of the system (`GraphRoom.stage`): no handle and no knob lies in that.
+  Left and below the axes have a handle as long as there is room for four (`PlotGuest.isSmall`).
   When an axis or a slider needs room later (`makeWay`), the page moves as little as it has to, unless that would cut what was whole. Whoever moves the page in between has
   decided where it lies. After "Fertig" it goes back only so far that a new graph is still in view (`PlotView.back`). It never goes while a finger or the pen is down. Everything that gives the
   canvas another room goes through `CanvasEditorController.changeRoom`, which tells the desk before and
@@ -494,7 +600,10 @@ engine but drawn by Kotlin; payload formats are in `core/model/ElementPayloads.k
   A notebook that is still seen as it goes takes its graph along to the shelf: for the one that comes it is no canvas of the window any more (`CanvasEditorController.isLeaving`).
   `GraphShelf` belongs to the way through the app (`EditorLayoutState`) and has graphs as text (`KeptGraph`,
   `FinishedGraphs.saved`) when their notebooks are left or the system ends the app, one for each notebook; a text goes when
-  its graph is there again and not before. See DATA-SAFETY.md. *Tests:* `WiredGoneGraphE2ETest`.
+  its graph is there again and not before. One that was thrown away and is still offered as its notebook goes lies there too
+  (`DiscardedGraphs`), for a minute. Whoever says something in the place of what stands there calls `SnackbarHostState.makeWay`, and
+  whoever offers something back `SnackbarHostState.offer`, which comes again after that. The short messages of the editor
+  wait for each other, but not for such an offer (`interrupt`). See DATA-SAFETY.md. *Tests:* `WiredGoneGraphE2ETest`.
 - **A touch can be meant for a guest perhaps.** Where only the way of a finger can tell, `PageGuest.isUndecided`
   says so right after `claim`. `GestureClassifier` then keeps the pointer and every event of it, and
   asks `decide` once it has gone 8 dp, 14 dp when it would draw. Not meant: the page scrolls from
@@ -564,7 +673,8 @@ engine but drawn by Kotlin; payload formats are in `core/model/ElementPayloads.k
   is what differs from the paper around it; of a filled area only the edge and what stands in it
   count, or a coloured box would leave no place (`InkMap.addPdf`). `PlotPlace` asks it for the axes, first
   for the part of the page in view with ever smaller ones, then for the whole page; `SetSquares` for
-  the set square, first with 3 mm around all ink. The drawing and the search run on workers, some
+  the set square, first with 3 mm around all ink. Its cross stands above the ring, or, where that comes to lie behind the
+  chrome of a low window, within it (`SetSquares.isCrossInner`); it stays where it was when the glass was laid down. The drawing and the search run on workers, some
   milliseconds once per tap.
 - **Pages can glide on their own**: while making room adds a page, the layout has its new places
   already and the pages below are drawn where they are seen. Whoever needs to know what is under a
@@ -605,7 +715,10 @@ Additions in 1.2 for data safety (`docs/DATA-SAFETY.md`; additive):
   on another wraps that in `PageStore.moveContent` (and waits for `awaitMoved` before deleting a
   page). `pageSaveErased` (ABI 11) belongs to a save: `PageStore` calls it before `pageSave`, so that
   what was written and erased in between can be an earlier state. `PageStore.settleLogs` looks after the
-  logs an earlier process left; `flushAll` does it too.
+  logs an earlier process left; `flushAll` does it too. `pageSaveOpenText` (ABI 17) is for whoever copies
+  page files while the app is used: `PageStore.openTexts` after `flushAll` gives the pages somebody types on
+  just now with that text. `LibraryMoment` (`feature/settings/backup/`) puts that together with the pages
+  between which something moves (`FilesBefore`); no copy of the library reads page files past it.
 - `NativeEngine.diskCounters` (ABI 12): the bytes, forced writes and names that page files and page
   logs have cost since the process started. For measuring only.
 - `Meter` (`core/Meter.kt`): where the app says what it does (`Count`) and how long that kept a thread

@@ -176,8 +176,15 @@ private fun toolPillLength(layout: ToolbarLayout, vertical: Boolean, inline: Int
 internal fun toolbarLength(vertical: Boolean, maxWidth: Dp, maxHeight: Dp, state: ToolState, actions: ToolbarActions): DockLength {
     val layout = toolbarLayout(vertical, maxWidth, maxHeight, state)
     val seen = toolPillLength(layout, vertical, inlineItems(layout, vertical, state, actions).size)
-    return DockLength(layout.length, minOf(seen, if (vertical) maxHeight else maxWidth))
+    val row = if (vertical || layout.single) 0.dp else stripPillLength(stripItems(state, compact = false, actions = actions).size)
+    return DockLength(layout.length, minOf(seen, if (vertical) maxHeight else maxWidth), minOf(row, maxWidth - StripEdge * 2))
 }
+
+/** How long the pill is that the quick settings have for themselves, with so many [items]. */
+private fun stripPillLength(items: Int): Dp = ChromeDefaults.PillPadding * 2 + StripItemLength(false) * items
+
+/** What is at least beside the pill of the quick settings. */
+private val StripEdge = 12.dp
 
 /**
  * The floating tool pill of the design specimen: tools as icon buttons (the active one filled on
@@ -213,7 +220,7 @@ internal fun ToolPill(
     // Scrolling is only attached when the pill really is too long: a scroll container would
     // otherwise swallow the drags that move the toolbar.
     val toolsOverflow = toolPillLength(layout, vertical, inline.size) > available
-    val stripOverflow = ChromeDefaults.PillPadding * 2 + StripItemLength(false) * detached.size > maxWidth - 24.dp
+    val stripOverflow = stripPillLength(detached.size) > maxWidth - StripEdge * 2
 
     // Everything but the active tool; composed for as long as any of it is there.
     val unfolded = !collapsed || !folding.isFolded
@@ -299,7 +306,7 @@ internal fun ToolPill(
     val stripPill = @Composable {
         FloatingVisibility(
             detached.isNotEmpty(),
-            Modifier.padding(horizontal = 12.dp, vertical = StripGap),
+            Modifier.padding(horizontal = StripEdge, vertical = StripGap),
             origin = if (below) Alignment.TopCenter else Alignment.BottomCenter,
         ) {
             BnFloatingSurface {
@@ -308,7 +315,7 @@ internal fun ToolPill(
                         .padding(ChromeDefaults.PillPadding)
                         .then(
                             if (stripOverflow) {
-                                Modifier.widthIn(max = maxWidth - ChromeDefaults.PillPadding * 2 - 24.dp).horizontalScroll(rememberScrollState())
+                                Modifier.widthIn(max = maxWidth - ChromeDefaults.PillPadding * 2 - StripEdge * 2).horizontalScroll(rememberScrollState())
                             } else {
                                 Modifier
                             },

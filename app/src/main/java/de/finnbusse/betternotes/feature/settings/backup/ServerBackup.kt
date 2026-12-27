@@ -409,7 +409,7 @@ class ServerBackup internal constructor(
         workDir.apply { deleteRecursively(); mkdirs() }
         val scan = LibraryScan(app.libraryRecords, clock(), File(workDir, "empty").apply { createNewFile() }, onRead = { onFileRead?.invoke(it.path) }, onBytes = { check() })
         try {
-            val plan = withLibrary(state) { saved -> archives.localPlan(scan, saved) }
+            val plan = withLibrary(state) { archives.localPlan(scan) }
             // What was read is remembered whatever happens on the way to the server.
             app.libraryRecords.save()
             var before = startingIndex(client, folder, state, plan)
@@ -850,16 +850,15 @@ class ServerBackup internal constructor(
     }
 
     /**
-     * Runs [block] while no restore can replace the library, after saving the latest ink; it is
-     * told whether that worked for every page. Throws [Busy] when the library was replaced since
-     * [state] was read, or when a restore could not bring it to a whole state.
+     * Runs [block] while no restore can replace the library. Throws [Busy] when the library was replaced
+     * since [state] was read, or when a restore could not bring it to a whole state.
      */
-    private suspend fun <T> withLibrary(state: SyncState, block: suspend (saved: Boolean) -> T): T = app.upkeep.inTurn {
+    private suspend fun <T> withLibrary(state: SyncState, block: suspend () -> T): T = app.upkeep.inTurn {
         app.restoreLock.withLock {
             if (isReplaced(state.libraryGeneration)) throw Busy()
             holding = true
             try {
-                block(app.pageStore.flushAll())
+                block()
             } finally {
                 holding = false
             }

@@ -41,7 +41,7 @@ data class SelectionInfo(
     val count: Int,
     /** Bit mask of `NativeEngine.KIND_*` contained in the selection. */
     val kinds: Int,
-    /** Axis aligned bounds on screen; follows panning, zooming and live transforms. */
+    /** Axis aligned bounds on screen; follows panning and zooming. While it is [transforming] they are what they were before. */
     val bounds: Rect,
     /** True while the user drags, scales or rotates the selection; contextual UI should hide. */
     val transforming: Boolean = false,
@@ -122,6 +122,9 @@ sealed interface EditorEvent {
 
     /** During audio replay an element was tapped; seek the recording to [timeMs] (epoch ms). */
     data class ReplaySeek(val timeMs: Long) : EditorEvent
+
+    /** For the first time ink was scribbled through and is gone, with the step [step] of the document. */
+    data class ScratchedOut(val step: Int) : EditorEvent
 
     /** A stylus was used for the first time in this session. */
     data object StylusDetected : EditorEvent
@@ -253,6 +256,9 @@ open class EditorController {
 
     protected val mutableSelection = MutableStateFlow<SelectionInfo?>(null)
     open val selection: StateFlow<SelectionInfo?> get() = mutableSelection
+
+    /** A measure stands beside the selection where its bar would come: that waits until it has been read. Snapshot state. */
+    open val isSelectionMeasured: Boolean get() = false
 
     protected val mutableCanPaste = MutableStateFlow(false)
     open val canPaste: StateFlow<Boolean> get() = mutableCanPaste

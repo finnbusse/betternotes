@@ -23,7 +23,7 @@ use crate::util::*;
 
 /// Runs `draw` on the pixel memory of the direct `ByteBuffer` `dst` for a tile of the given
 /// size. The slice only exists for the duration of the call.
-fn with_tile<R>(
+pub(crate) fn with_tile<R>(
     env: &mut JNIEnv<'_>,
     dst: &JByteBuffer<'_>,
     width: jint,
@@ -50,7 +50,7 @@ fn with_tile<R>(
 /// Runs `body` with what the direct `ByteBuffer` `backdrop` holds for the page area `area`, or
 /// with `None` when it is null. The app never writes to a finished backdrop, so its bytes can be
 /// read in place.
-fn with_backdrop<R>(env: &mut JNIEnv<'_>, backdrop: &JByteBuffer<'_>, area: &Rect, body: impl FnOnce(&mut JNIEnv<'_>, Option<&Backdrop>) -> JniResult<R>) -> JniResult<R> {
+pub(crate) fn with_backdrop<R>(env: &mut JNIEnv<'_>, backdrop: &JByteBuffer<'_>, area: &Rect, body: impl FnOnce(&mut JNIEnv<'_>, Option<&Backdrop>) -> JniResult<R>) -> JniResult<R> {
     if backdrop.is_null() {
         return body(env, None);
     }
@@ -70,7 +70,7 @@ fn with_backdrop<R>(env: &mut JNIEnv<'_>, backdrop: &JByteBuffer<'_>, area: &Rec
 const EVERYWHERE: Rect = Rect { l: f32::NEG_INFINITY, t: f32::NEG_INFINITY, r: f32::INFINITY, b: f32::INFINITY };
 
 /// The page area of a tile and of the pixels around it (nothing for a tile the renderer refuses).
-fn tile_area(origin_x: jfloat, origin_y: jfloat, scale: jfloat, width: jint, height: jint) -> Rect {
+pub(crate) fn tile_area(origin_x: jfloat, origin_y: jfloat, scale: jfloat, width: jint, height: jint) -> Rect {
     Rect { l: origin_x, t: origin_y, r: origin_x + width as f32 / scale, b: origin_y + height as f32 / scale }.inflate(2.0 / scale)
 }
 
@@ -114,6 +114,11 @@ native!(fn pageDraft(env, handle: jlong, id: jlong, payload: JString<'l>, height
     let payload = if payload.is_null() { None } else { Some(string(env, &payload)?) };
     page(handle)?.set_draft(id as u64, payload, height);
     Ok(())
+});
+
+native!(fn pageSaveOpenText(env, handle: jlong, path: JString<'l>) -> jboolean = JNI_FALSE; {
+    let path = string(env, &path)?;
+    Ok(to_jboolean(page(handle)?.save_open_text(Path::new(&path)).map_err(fail)?))
 });
 
 native!(fn pageRecovery(_env, handle: jlong) -> jint = 0; {

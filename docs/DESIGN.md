@@ -116,7 +116,8 @@ containers, ink for the active state) – their defaults are more colourful than
 
 Rules:
 - Every icon-only control has a tooltip and content description (`BnIconButton` does it).
-- Touch targets ≥ 44dp (48dp on phones); pills 44–56dp high.
+- Touch targets ≥ 44dp (48dp on phones); pills 44–56dp high. Only the caps of the formula keyboard may be 46dp apart in a low
+  and narrow window, where the page needs the room (see "Editor specifics").
 - Prefer bottom sheets and anchored popovers over dialogs; dialogs only for confirmation and
   short text input. Sheets, menus and popovers: radius 28dp, `BnTheme.floating`/`pane` fill.
 - Lists never have dividers; group with `BnListGroup`.
@@ -197,10 +198,11 @@ Motion explains, it never decorates: it says where something came from, where it
 | `slowEffectsSpec` | a size that must not swing: a popover that gets another content, a card that becomes a page, a name that opens beside a number |
 | Canvas | `SpringAxis(420, 0.92)` for every move of the page, friction 4.2/s for a fling, `SpringAxis(700, 0.72)` for the pull disc |
 
-Two exceptions:
+Three exceptions:
 
 - During the back gesture the finger is the clock. Only there `tween(300, CubicBezierEasing(0.3f, 0f, 0.6f, 1f))`, because a sought spring would already be home at half the way.
 - A keyboard the app draws itself comes and goes like the one of the system, and that one has no spring. It takes the time and the curve the system's keyboard was last seen with on this device (`KeyboardCurve`), and until then `tween(285, CubicBezierEasing(0.2f, 0f, 0f, 1f))`. What moves inside it, and the page that makes room, keep their springs.
+- What goes over into the ink of a page is counted by the canvas in the time of its frames, not by a spring that would swing beyond the line: the glide of a shape 170 ms, a scribble that goes 160 ms, a line that closes round a selection 180 ms. All three end at once when the pen comes back.
 
 **Which change uses which**
 
@@ -224,11 +226,17 @@ Two exceptions:
 | Two notebooks change places | the sheets pass each other, the active one above, over the plain desk; the page numbers go at once and come when the sheets lie |
 | A tab is lifted | it comes loose where it is, and the way of the finger draws a card out of the bar. Over a half the page makes room at once, as soon as the finger lingers |
 | It is let go | over a half the card grows into the place of the page, with the speed of the finger; a page that lies there already takes it in. Anywhere else it goes home and is a tab again |
+| A selection is pulled | it hangs on the finger where it was gripped. The page it would come to has a fine line around it, which fades from one page to the next; near an edge the pages begin to move, faster the nearer it is. Over the other half it takes the size it will have there, and over paper of another tone the colour of its ink: one look fades into the other |
+| The selection is let go | on another page it glides inside if it reaches over the edge, on its own it lies where the finger left it as long as its middle is on the page. It stays selected. Where it cannot stay it flies home |
+| A corner of a shape is pulled | its dot grows as the handles beside the set square do, the shape follows in every frame, and the pill goes along outside of the shape. Taken back, the corner springs home |
 | A half asks for a notebook | the question comes in like a notebook; what is chosen fades in over it |
 | The name beside a page number | opens for two seconds and closes; the number does not move |
 | The knob of a slider on the page | grows and rises under the finger before it is known what the finger wants, hangs on it, and is small again 0.9 s after it. The curve is the real one in every frame and is never bent on the way |
 | The curve of an open graph | bends from one term into the next and never passes its goal; where one of them has gaps the old curve fades out before the new one comes. A number that is pulled fast is followed at once |
 | The point on a curve | grows under the finger and runs along the curve. At a zero, a peak or a crossing it holds, and the finger goes on underneath. Small points show where that will be |
+| A stroke becomes a shape | the line glides from where the hand drew it into its place, corners into corners. A pen that moves on is followed at once, a pen that lifts has the shape |
+| Ink is scribbled out | the word and the scribble fade together, as one picture; nothing around them flickers |
+| A line selects what it encircles | the ink pales while a dashed line draws in from it, whose gaps close as it becomes the frame of the selection |
 | A finished graph is tapped | the handles are there in the same frame, the keyboard comes when it was no double tap. The ink itself does not flicker |
 | The divider | both pages follow the finger, as in a pinch; let go it springs to a third, half or two thirds. A half that would close fades before one lets go |
 | Docked chrome moves to another edge | hangs on the finger; the page glides once, after release |
@@ -237,7 +245,7 @@ Two exceptions:
 
 Pressed states morph their shape (comes with the `shapes` parameters of the Material components).
 
-**Haptics.** One event, one haptic. *Tick*: a detent is passed, a choice changes. *Threshold*: letting go would now do something. *Toggle*: on / off. *Confirm*: it is done (page added, notebook in its folder). *Long press*: once, when the hold is recognised. On the canvas (`Tick`; the chrome has `ChromeHaptics`) two more: *Soft*: something is noticed, the pen meets an edge. *Reject*: it does not go on here. The knob of a slider is felt where it stands on a whole number or at its end and where its line goes no further; single steps are not.
+**Haptics.** One event, one haptic. *Tick*: a detent is passed, a choice changes. *Threshold*: letting go would now do something. *Toggle*: on / off. *Confirm*: it is done (page added, notebook in its folder). *Long press*: once, when the hold is recognised. On the canvas (`Tick`; the chrome has `ChromeHaptics`) two more: *Soft*: something is noticed, the pen meets an edge. *Reject*: it does not go on here. The pen is felt once when its stroke becomes a shape, once when what it scribbled through goes, and stronger (*long press*) when it holds what it has encircled. The knob of a slider is felt where it stands on a whole number or at its end and where its line goes no further; single steps are not. The corner of a shape is felt (*soft*) when it catches: an angle, equal sides, a printed line; not when it lets go. A selection that comes to another page is felt once, and so is one that cannot stay there.
 
 **Delight has five places and no more:** a notebook opens, a page is added by pulling, a pin goes in, a folder takes a notebook, a tool is picked up.
 
@@ -290,7 +298,8 @@ Pressed states morph their shape (comes with the `shapes` parameters of the Mate
 - Selection shows a contextual pill right above/below the selection bounds. A bar that does not fit
   fades out where it goes on, on both sides.
 - **The open tab is always in sight**, whatever makes the strip narrower, and a tab that is in sight does
-  not move when it is tapped. In a narrow window the only name has all the room there is, and
+  not move when it is tapped. The tabs a strip begins with are there with the cross of the open one, and nothing
+  of them grows. In a narrow window the only name has all the room there is, and
   where it could not be read beside its cross, the notebook is closed by the menu.
 - When the pen touches down, secondary chrome dims; it returns on pen-up without jumping.
 - **Tools never move under the pen.** Where the toolbar lies and how big it is depends on the window
@@ -303,7 +312,8 @@ Pressed states morph their shape (comes with the `shapes` parameters of the Mate
   toolbar is elsewhere or gives way to the formula keyboard (`RecordingPlace`). It leaves the toolbar its whole room: folded, or with a tool
   that has no settings, the bar stays where it is. Only in a narrow window, where a toolbar at the side
   reaches up to it, it steps aside. The search, running work, the page number and the pill at a
-  selection make room for the bar.
+  selection make room for the bar. In a window lower than 480dp the player has one row from 460dp on, elsewhere from 560dp:
+  a phone that lies has no height for a second one.
 - Beside a toolbar at the side a popover is as wide as the room that is left: it never lies on the tools.
 - What stands at the lower edge (page number, notices) stays 8dp from the edges of a narrow window
   and makes room for the hits of a search above the keyboard. The page number leaves its corner to the
@@ -343,6 +353,20 @@ Pressed states morph their shape (comes with the `shapes` parameters of the Mate
 - What lies on the paper (frame, handles, lasso, cursor, glass, dashed lines) follows the paper
   (`CanvasColors.inkOn`, `handleOn`), what floats above it (pill, keyboard, grip) follows the theme. On white paper in the dark theme the set square is printed in ink
   and the pill on it is dark.
+- What marks a page as a whole (the line around the one a selection would come to) lies outside of the paper, in the
+  ink of the ground: at the edge of white paper on the dark backdrop a line of either tone is not seen.
+- **Ink is always on paper.** What is pulled looks as it will on the page it would come to: black writing turns light
+  over a dark board, as it does when it lies there. Beside the pages, over the gap between two notebooks and where it reaches
+  over a page of another tone it has a piece of that paper under it. So it is seen everywhere, and nothing changes when it is
+  let go.
+- **A shape is held at its corners.** One line or arrow has a dot at each end, one triangle or polygon a dot at each
+  corner and the turning handle; no frame. Rectangles, ellipses, and everything selected together keep the frame. The line
+  itself, and the inside of a closed shape, moves it; the empty room beside a slanted line belongs to the page.
+  The middle of whatever is selected moves it, also when it is smaller than a fingertip.
+  The pill says what a pupil would measure there: at the end of a line its length and its angle to the rows of the page
+  ("6,3 cm · 37°"), at a corner both sides and the angle between them. It lies outside of the shape, on the side the
+  corner points to, and never below the hand. Let go, it can still be read for a moment, and the bar of the selection
+  comes after it, not over it; at once when the hand is back.
 - A sheet or a dialog that shows a list or groups keeps its height while one types or changes the group
   (the choice of a notebook, the stickers): nothing jumps under the finger.
 - A notebook opens where it was left, to the pixel, also when the page panel was opened or closed in
@@ -365,13 +389,26 @@ Pressed states morph their shape (comes with the `shapes` parameters of the Mate
 - The page moves only for something that would not be seen otherwise, and goes back together with the keyboard it
   made way for, as far as what has just been made there stays in sight. It moves once and never under a hand, and whoever moves it himself has decided:
   then it stays.
-- What is written above a graph is read whole or not at all: no line half behind the pills, no word cut by one of them. The
+- The formula keyboard stands at the side in a low window and leaves a third of it to the page. In a narrow one its caps
+  become narrower for that, down to 40dp with 46dp from one to the next, and not smaller.
+- What is written above a graph is read whole or not at all: no line half behind the pills or the bar of a recording, no word cut by one of them. The
   graph becomes a little smaller for it, never so small that it is hard to read. Where even that is not room enough, a line is cut
-  rather than the graph.
+  rather than the graph. On a phone the graph stays in the middle: a page that slips to the side shows more of the table and no more
+  of the task.
 - What comes and goes together is one movement: page and formula keyboard set off in the same frame, a message
   above it goes with its edge, and what only gives way fades where it is and as it is.
 - A button that cannot do its work yet is grey and says why when it is tapped, at the place where
   something is missing ("Fertig" on the formula keyboard).
+- **The pen is enough.** It scribbles out, makes clean shapes and selects what it encircles, and stays the pen
+  all the while: no tool changes and no button lights up. A rest makes the shape, resting on takes what is in it, and the
+  same hand can pull it away. A loop that is no shape selects with the first rest; an empty one stays a line.
+  Whoever wanted the line and not the selection presses undo: the line is there, and nothing older is gone.
+- **In doubt ink stays.** A scribble that goes too little is drawn once more; a word that goes against the will is
+  a fright. Hatching, underlining and shading stay, also in a printed field, and so does all of a graph or a slider.
+- A gesture is explained once, when it has happened for the first time, with "Rückgängig" beside it and the place where it can
+  be switched off. After that the fading says enough. That "Rückgängig" means the word that is gone, whatever has been
+  selected since; when something else was done it goes, and the rest can still be read. What happens meanwhile is said
+  at once, and this comes back after it.
 - A highlighter along printed text lies on the line. Nothing else says so: no frame around the line,
   no buzz, no message. In doubt a stroke is what the hand drew.
 
@@ -424,6 +461,8 @@ Two sheets of paper on one desk, not two windows.
   divider says. One above the other it lies beside both.
 - **The pen goes first.** While it writes, no half moves, fades or goes: what was begun is written to its end
   on an opaque page, and the halves go on when the pen has rested for half a second.
+- **What is pulled over the gap goes across.** In the same notebook it moves; into another one goes a copy, the original
+  is at its place again as soon as the finger is over there, and a message says so ("Kopie in Mathe LK").
 - A tick at every place where the divider can rest, a threshold where letting go would close a half.
 - The notebook that is alone beside an open question cannot be pushed out of the window.
 - Everything a finger can do here is offered to TalkBack as an action, and the arrow keys move the divider.

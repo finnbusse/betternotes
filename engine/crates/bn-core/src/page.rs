@@ -5,7 +5,7 @@
 //! published `Arc` and never wait for a mutation in progress; the only shared lock they touch
 //! is held for the duration of a pointer copy.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, RwLock};
@@ -489,6 +489,29 @@ impl Page {
         views.iter().rev().find(|view| view.id == id).cloned()
     }
 
+    /// The elements the latest step has taken off the page, as a view of nothing but them, in which
+    /// all of them are selected: what is needed to draw them while they go. None when the page is
+    /// not the one of `revision` any more, or the step took nothing away.
+    pub fn taken_away(&self, revision: u64) -> Option<PageView> {
+        let (before, now) = {
+            let state = lock(&self.state);
+            if state.revision != revision {
+                return None;
+            }
+            (state.undo.back()?.clone(), state.elements.clone())
+        };
+        let left: HashSet<u64> = now.iter().map(|e| e.id()).collect();
+        let elements: ElementList = before.iter().filter(|e| !left.contains(&e.id())).cloned().collect();
+        if elements.is_empty() {
+            return None;
+        }
+        let mut selection: Vec<u64> = elements.iter().map(|e| e.id()).collect();
+        selection.sort_unstable();
+        let id = PageView::next_id();
+        let (lifted, replay) = (Arc::default(), self.view().replay);
+        Some(PageView { id, boxes: id, elements, selection: Arc::new(selection), lifted, replay, knobs: Knobs::default() })
+    }
+
     /// Runs a mutation under the page lock and publishes the resulting view. A mutation that
     /// changed nothing publishes nothing.
     pub(crate) fn mutate<R>(&self, f: impl FnOnce(&mut PageState) -> R) -> R {
@@ -720,6 +743,34 @@ impl Page {
     /// which `wanted` says so.
     pub(crate) fn elements_with_open_text(&self, wanted: impl Fn(u64) -> bool) -> ElementList {
         lock(&self.state).with_open_text(wanted)
+    }
+
+    /// Writes the page to a file of its own at `to`, with the text that is being typed into its
+    /// boxes, for whoever copies page files while the app is used. Returns false, writing nothing,
+    /// when there is none: the page file has everything then once it is saved. A box that
+    /// was just emptied keeps what it had, and what is about to move is still where it was, as in
+    /// the page file ([`Page::move_begin`]). Nothing about the page changes, its text stays open,
+    /// and neither its file nor its log is touched. The folder has to be there; what is left of a
+    /// copy that failed is for the caller to delete.
+    pub fn save_open_text(&self, to: &Path) -> Result<bool> {
+        let content = {
+            let state = lock(&self.state);
+            if state.read_only {
+                return Ok(false);
+            }
+            state.for_disk().0
+        };
+        let is_new = |draft: &&Draft| {
+            let old = content.elements.iter().find(|e| e.id() == draft.id).and_then(|e| e.as_box());
+            !draft.payload.is_empty() && old.is_some_and(|b| b.payload != draft.payload)
+        };
+        let typed: Vec<Draft> = content.drafts.iter().filter(is_new).cloned().collect();
+        if typed.is_empty() {
+            return Ok(false);
+        }
+        let copy = journal::settle_drafts(Content { drafts: Arc::new(typed), ..content });
+        std::fs::write(to, storage::encode(&copy.elements, copy.next_id)).map_err(|e| storage::io_error(to, e))?;
+        Ok(true)
     }
 
     /// Content is about to move between this page and others. Every page has a file and a log of

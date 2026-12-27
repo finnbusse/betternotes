@@ -3,10 +3,12 @@ package de.finnbusse.betternotes.feature.editor
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.view.InputDevice
 import android.view.MotionEvent
+import android.view.PixelCopy
 import android.view.View
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -109,6 +111,13 @@ internal abstract class SplitMotionBase(motion: Float = 1f) : SplitViewTestBase(
     }
 
     protected fun shot(): Bitmap = Bitmap.createBitmap(window.width, window.height, Bitmap.Config.ARGB_8888).also { compose.runOnUiThread { window.draw(Canvas(it)) } }
+
+    /** The window as the display has it: with the corners the layers cut off, and only what was told to draw itself again has done so. */
+    protected fun photo(): Bitmap {
+        val bmp = Bitmap.createBitmap(window.width, window.height, Bitmap.Config.ARGB_8888)
+        PixelCopy.request(compose.activity.window, bmp, {}, Handler(Looper.getMainLooper()))
+        return bmp
+    }
 
     /** A finger moves the divider from where it is recognised as a pull. */
     protected val slop get() = android.view.ViewConfiguration.get(compose.activity).scaledTouchSlop + 1f

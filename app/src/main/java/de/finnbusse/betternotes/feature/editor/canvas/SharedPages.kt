@@ -128,7 +128,19 @@ internal object SharedPages {
     fun lookAtGraphs(docId: String) = controllers.toList().forEach { if (it.docId == docId) it.graphs.look() }
 
     /** A graph in [docId] has gone a step, or is not open any more. */
-    fun stepsChanged(docId: String) = controllers.toList().forEach { if (it.docId == docId) it.updateHistoryFlags() }
+    fun stepsChanged(docId: String) = controllers.toList().forEach { if (it.docId == docId) it.onStepsChanged() }
+
+    /** The last thing a pen did in [docId], in whichever window, was a line that has selected something: see [CanvasInput.returnLoop]. */
+    fun holdsLoop(docId: String): Boolean = controllers.any { it.docId == docId && it.input.holdsLoop }
+
+    /** That line is ink again; false when there is none. */
+    fun returnLoop(docId: String): Boolean = controllers.toList().any { it.docId == docId && it.returnLoop() }
+
+    /** That line does not come back any more. */
+    fun dropLoops(docId: String) = controllers.toList().forEach { if (it.docId == docId) it.input.dropLoop() }
+
+    /** There is such a line now, or it is there no more. */
+    fun loopChanged(docId: String) = controllers.toList().forEach { if (it.docId == docId) it.updateHistoryFlags() }
 
     fun publish(change: Change) {
         for (c in controllers.toList()) {

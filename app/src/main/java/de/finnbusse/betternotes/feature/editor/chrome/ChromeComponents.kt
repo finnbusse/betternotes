@@ -499,6 +499,8 @@ internal fun FloatingVisibility(
     }
     val shown = visible && !late
     state.targetState = shown
+    // Most of what may float over the page is not there most of the time.
+    if (state.isGone && state.isIdle && !waits && !late) return
     // Told first: turned round half way it goes on from there, and only then it is known whether anything is seen.
     val transition = rememberTransition(state, label = "floating")
     if (state.isGone && !waits && !late) return

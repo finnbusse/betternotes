@@ -88,4 +88,49 @@ class HistoryTest {
         history.push("page", 300)
         assertEquals(listOf("page 300"), undone())
     }
+
+    /**
+     * A step in the middle that cannot go back, as its lines are in another notebook: what was done there
+     * before it cannot be taken back either. What was done since can still be done again.
+     */
+    @Test
+    fun aStepThatCannotGoBackLeavesWhatWasTakenBackSince() {
+        history.push("old", 1)
+        history.push("elsewhere", 1)
+        step.target = "new"
+        history.pushRoom(step)
+        history.push("old", 2)
+        history.push("old", 3)
+        repeat(3) { history.popUndo() }
+        history.blocked(history.next(undo = false)!!, undone = true)
+        assertEquals(listOf("old 2", "old 3"), generateSequence { history.popRedo() }.map { "${it.pageId} ${it.steps}" }.toList())
+        assertEquals("what the engine cannot reach any more is no step", listOf("old 3", "old 2", "elsewhere 1"), undone())
+    }
+
+    /** The same the other way round: what came after it is out of reach, and what was done before it is not. */
+    @Test
+    fun aStepThatCannotComeAgainLeavesWhatWasDoneBeforeIt() {
+        history.push("old", 1)
+        step.target = "new"
+        history.pushRoom(step)
+        history.push("old", 2)
+        history.push("elsewhere", 1)
+        repeat(3) { history.popUndo() }
+        history.blocked(history.popRedo()!!, undone = false)
+        assertEquals(listOf("elsewhere"), generateSequence { history.popRedo() }.map { it.pageId }.toList())
+        assertEquals(listOf("elsewhere 1", "old 1"), undone())
+    }
+
+    /** The engine keeps a hundred steps of a page, and lines that went away from it were one of them. */
+    @Test
+    fun linesWentTooLongAgoToComeBack() {
+        history.push("old", 1)
+        step.target = "new"
+        history.pushRoom(step)
+        repeat(99) { history.push("old", 1) }
+        assertEquals("the first one is out of reach", 100, undone().size)
+        repeat(100) { history.popRedo() }
+        history.push("old", 1)
+        assertEquals("and now the lines", List(100) { "old 1" }, undone())
+    }
 }

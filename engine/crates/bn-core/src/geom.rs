@@ -349,6 +349,17 @@ impl Rect {
         self.l <= o.r && o.l <= self.r && self.t <= o.b && o.t <= self.b
     }
 
+    /// What the two rectangles have in common; empty when they do not overlap.
+    #[inline]
+    pub fn intersection(&self, o: &Rect) -> Rect {
+        let common = Rect { l: self.l.max(o.l), t: self.t.max(o.t), r: self.r.min(o.r), b: self.b.min(o.b) };
+        if common.is_empty() {
+            Rect::EMPTY
+        } else {
+            common
+        }
+    }
+
     /// True when `p` lies inside or on the border.
     #[inline]
     pub fn contains(&self, p: Vec2) -> bool {

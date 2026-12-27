@@ -183,11 +183,10 @@ internal class FinishedGraphs(private val c: CanvasEditorController, private val
     // --------------------------------------------------------------------------- when the system ends the app
 
     /**
-     * The graph that is open, as a small text for when its notebook is left or the system ends the app; null when
-     * none is. The page has nothing of it: it is what it was before the graph was opened.
+     * [graph], open here or thrown away a moment ago, as a small text for when its notebook is left or the system
+     * ends the app. The page has nothing of it: it is what it was before the graph was opened.
      */
-    fun saved(): String? {
-        val graph = graphs.graph ?: return null
+    fun saved(graph: OpenGraph): String {
         val s = graph.session
         val json = JSONObject().put(PAGE, graph.canvas.pageId).put(SESSION, s.saved()).put(EXACT, graph.exact)
             .put(PEN, s.pen).put(WIDTH, s.penWidth.toDouble()).put(TICKS, JSONArray(listOf(s.tickX.toDouble(), s.tickY.toDouble()))).put(ADAPTS, s.adaptInk)

@@ -1,5 +1,6 @@
 package de.finnbusse.betternotes.feature.editor.graph
 
+import android.app.Application
 import android.widget.EditText
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.core.data.StateRestored
@@ -41,7 +42,7 @@ import org.robolectric.shadows.ShadowChoreographer
 /** One half is in the middle of something, and something happens to its page: whatever was on the page is on it afterwards, once, and what the app keeps is what is seen. */
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(qualifiers = "de-w1280dp-h800dp-land-mdpi")
+@Config(application = Application::class, qualifiers = "de-w1280dp-h800dp-land-mdpi")
 internal class MeanwhileTest {
     private lateinit var library: SafeLibrary
     private val app get() = library.app
@@ -74,6 +75,17 @@ internal class MeanwhileTest {
     }
 
     private fun all(docId: String = this.docId): List<Pair<String, Sheet>> = library.pageIds(docId).map { it to sheet(docId, it) }
+
+    /** What is not the same: of a page with a graph most is, and a list of all of it says nothing. */
+    private fun difference(before: List<Pair<String, Sheet>>, after: List<Pair<String, Sheet>>): List<String> {
+        val pages = before.map { it.first }
+        if (pages != after.map { it.first }) return listOf("the pages $pages are ${after.map { it.first }}")
+        return before.zip(after).filter { (a, b) -> a != b }.map { (a, b) ->
+            val (was, now) = a.second to b.second
+            "page ${pages.indexOf(a.first)}: ${was.times.size} elements are ${now.times.size}, gone ${was.times - now.times.toSet()}, new ${now.times - was.times.toSet()}, " +
+                "graphs ${was.texts} are ${now.texts}, texts ${was.notes} are ${now.notes}"
+        }
+    }
 
     private fun open() {
         repeat(2) {
@@ -251,7 +263,8 @@ internal class MeanwhileTest {
             pass(200)
             val field = (0 until h.view.childCount).map { h.view.getChildAt(it) }.filterIsInstance<EditText>().single()
             field.append(" und mehr")
-            pass(200)
+            // so long that the box has handed it on
+            pass(900)
         }, { h.controller.textEditor.finish() }),
     )
 
@@ -380,8 +393,7 @@ internal class MeanwhileTest {
         if (graphs != event.copies && "rubs out" !in event.name) problems += "graph: $graphs instead of ${event.copies}"
         val notes = sheets.flatMap { it.notes }.filter { "Merksatz" in it }
         if (notes.size != event.copies) problems += "text: $notes"
-        // a backup has what is typed once the text is left, which leaving the app does
-        if (state.name == "a text is typed" && where != "in the backup" && notes.none { "und mehr" in it }) problems += "typed text is gone: $notes"
+        if (state.name == "a text is typed" && notes.none { "und mehr" in it }) problems += "typed text is gone: $notes"
         if (problems.isNotEmpty()) throw AssertionError("$where: $problems")
     }
 
@@ -418,8 +430,8 @@ internal class MeanwhileTest {
                     end()
                     library.restart { image.put() }
                     resetSettings(app)
-                    assertEquals("after the end of the app", before, all())
-                    if (gone != null) assertEquals("after the end of the app", gone, all(target))
+                    assertEquals("after the end of the app", emptyList<String>(), difference(before, all()))
+                    if (gone != null) assertEquals("after the end of the app", emptyList<String>(), difference(gone, all(target)))
                     check(state, event, wanted, "after the end of the app")
                     backup?.let { bytes ->
                         backup = null

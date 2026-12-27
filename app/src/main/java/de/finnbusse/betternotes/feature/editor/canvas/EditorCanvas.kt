@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.ime
@@ -25,7 +26,12 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.PointerInputModifierNode
 import androidx.compose.ui.platform.InspectorInfo
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import de.finnbusse.betternotes.app.LocalAppContainer
 import de.finnbusse.betternotes.core.model.PaperColors
@@ -158,9 +164,22 @@ fun EditorCanvas(
             // while a graph is open the others are ink
             if (!canvas.readOnly && canvas.graphs.session == null) KnobHandles(canvas.knobs.nodes)
             KnobBack(canvas.knobs)
+            SelectionWords(canvas.travel)
             MeasurePillHost(canvas.pill, canvas::pillObstacles)
         }
     }
+}
+
+/** Says what became of a selection that was let go. There is nothing here to be seen, and it takes no touches. */
+@Composable
+private fun SelectionWords(travel: SelectionTravel) {
+    val said = travel.spoken
+    Box(
+        Modifier.size(1.dp).semantics {
+            liveRegion = LiveRegionMode.Polite
+            if (said.isNotEmpty()) contentDescription = said
+        },
+    )
 }
 
 private val NoKeyboard = WindowInsets(0, 0, 0, 0)

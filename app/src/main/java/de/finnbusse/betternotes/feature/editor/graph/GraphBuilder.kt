@@ -209,7 +209,7 @@ internal class GraphBuilder(
         watching = scope.launch {
             // the keyboard types into the session; what the hand does on the page has been shown by then
             launch { snapshotFlow { PlotSheet.of(b.session, b.drawn, b.exact) }.collect { g.sync() } }
-            launch { snapshotFlow { b.session.canUndo() to b.session.canRedo() }.collect { onSteps() } }
+            launch { snapshotFlow { Triple(b.session.canUndo(), b.session.canRedo(), b.session.isLatest) }.collect { onSteps() } }
         }
     }
 

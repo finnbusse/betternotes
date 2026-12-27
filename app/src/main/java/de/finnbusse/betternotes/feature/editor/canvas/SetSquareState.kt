@@ -34,6 +34,10 @@ internal object SetSquareShape {
     /** The cross stands so far above the zero mark, between the ring and the tip. */
     const val CROSS_MM = 63.2f
 
+    /** The other place it can have, within the ring: so far beside the middle line and above the zero mark, free of what is printed there. */
+    const val INNER_CROSS_X_MM = 18f
+    const val INNER_CROSS_Y_MM = 26f
+
     const val PT_PER_MM = NativeEngine.SET_SQUARE_LENGTH / (2 * HALF_MM)
 
     /** How far the direction of an edge (`NativeEngine.SET_SQUARE_*_EDGE`) is turned from that of the long one. */

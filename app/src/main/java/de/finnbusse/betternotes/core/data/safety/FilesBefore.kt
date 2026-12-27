@@ -13,6 +13,9 @@ import java.util.concurrent.CopyOnWriteArrayList
  *
  * A copy that is being made is a [Session]. As long as there is one, whoever moves content calls
  * [keep] before the first of the files changes. Without one that costs nothing.
+ *
+ * What is being typed is not in the page files at all until it is left. The copy has it when it takes
+ * the pages with an open text from where they were written with it ([Session.take]).
  */
 class FilesBefore(private val dir: File) {
     private val sessions = CopyOnWriteArrayList<Session>()
@@ -25,11 +28,17 @@ class FilesBefore(private val dir: File) {
         for (s in sessions) s.keep(files)
     }
 
-    fun begin(): Session = Session(File(dir, "backup-pages-${System.nanoTime()}")).also { sessions += it }
+    @Synchronized
+    fun begin(): Session {
+        // of a copy during which the system has ended the app
+        if (sessions.isEmpty()) dir.listFiles { file -> file.name.startsWith(FOLDER) }?.forEach { it.deleteRecursively() }
+        return Session(File(dir, FOLDER + System.nanoTime())).also { sessions += it }
+    }
 
     /** The files of one copy. Close it when the copy is made. */
     inner class Session internal constructor(private val dir: File) : AutoCloseable {
         private val copies = HashMap<File, File>()
+        private var isClosed = false
 
         /** Goes up each time something moves. */
         @get:Synchronized
@@ -39,6 +48,7 @@ class FilesBefore(private val dir: File) {
         @Synchronized
         internal fun keep(files: List<File>) {
             moves++
+            if (isClosed) return
             for (file in files) {
                 if (file in copies || !file.isFile) continue
                 val copy = File(dir.apply { mkdirs() }, copies.size.toString())
@@ -60,7 +70,16 @@ class FilesBefore(private val dir: File) {
             return moves
         }
 
-        /** What was kept of [file]; null when it can be read itself. */
+        /**
+         * Lets [write] put other files in place of some of the library into a folder of this copy, by
+         * the file each stands for. One that was kept meanwhile stays: what moved is not on it any more.
+         */
+        fun take(write: (dir: File) -> Map<File, File>) {
+            val written = write(File(dir, "typed"))
+            synchronized(this) { for ((file, copy) in written) if (copies.putIfAbsent(file, copy) != null) copy.delete() }
+        }
+
+        /** What stands for [file] in this copy; null when it can be read itself. */
         @Synchronized
         fun of(file: File): File? = copies[file]
 
@@ -79,7 +98,14 @@ class FilesBefore(private val dir: File) {
 
         override fun close() {
             sessions -= this
-            synchronized(this) { dir.deleteRecursively() }
+            synchronized(this) {
+                isClosed = true
+                dir.deleteRecursively()
+            }
         }
+    }
+
+    private companion object {
+        const val FOLDER = "backup-pages-"
     }
 }

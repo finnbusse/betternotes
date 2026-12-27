@@ -186,7 +186,7 @@ choice of the names a power cut may leave between two operations),
   `…whatWasErasedRightBeforeTheAppWasKilledIsAnEarlierState`.
 - At once (`PageStore.flushAll`) when: the app is left (`Upkeep.onAppLeft`, section 18), an activity
   stops (`MainActivity.onStop`, the editor's `ON_STOP`, which also commits a text box that is being
-  edited), the system reports low memory
+  edited and opens the page for ink that still waits for it), the system reports low memory
   or that the app left the screen (`BetterNotesApp.onTrimMemory` / `onLowMemory`), before a
   document is duplicated, moved to the trash, exported, backed up or restored over.
 - When the last user of a page lets go of it (`PageStore.release`).
@@ -194,6 +194,11 @@ choice of the names a power cut may leave between two operations),
 A notebook that is replaced, closed or changes its place while the pen is on it keeps its controller
 until the stroke is finished, with animations and without (`SplitPaper.isWrittenOn`); what was in it
 before is saved at once. *Tests:* `SplitPenE2ETest`, `SplitPenWithoutMotionE2ETest`.
+
+Ink written on a page that is still being opened is in the memory only until the page is there. It goes onto it
+whoever opens it, also when something pulled there was quicker, and when the app is left or the notebook closed the
+page is opened for it. *Tests:* `PenMeanwhileE2ETest.inkThatWaitsForAPageIsWrittenWhenThePullHasOpenedIt`,
+`…whoLeavesTheAppHasItOnTheDisk`, `InterruptedInputE2ETest.whatIsWrittenWhileThePageLoadsStaysToo`.
 
 `flushAll()` returns `true` only when everything that was in memory is on disk, including pages
 that were released a moment earlier. *Test:*
@@ -347,6 +352,8 @@ interruption leaves something harmless:
 | Duplicate a page | files first, rows afterwards (one transaction) | files without rows whose content is in the library a second time: removed at the next start |
 | Duplicate a notebook | everything into `docs/.copy-<doc>`, synced, renamed to its place, then the rows (one transaction) | before the rename: no notebook, the next start removes it; after it: as for a page |
 | Lines to a new page (making room), undo and redo of it | a note of what goes where (`.arriving.json`), the row of the new page, the copies in its file, then the page they leave; the note goes when both files are saved | what is still on its old page has not moved: the next start takes the copies away, and the new page if there is nothing else on it (section 14) |
+| What is pulled to another page of the notebook, undo and redo of it | the same without the row: the page was there before, and stays when it is empty again | the same; nothing takes the page away |
+| What is pulled into another notebook in the other half | the images first (synced), then the copies on the page there, one undo step of that page; the original is not touched | an image file nobody uses |
 | Move pages to another notebook | files copied to the target first; one transaction inserts the target rows and deletes the source rows; source files removed once that is on disk | before the commit: pages stay in the source, copied files are removed; after it: the next start removes the source files once the pages have arrived (section 15), unless they hold ink the move could not carry along |
 | Paste of images into another notebook | image files copied to the target first (synced), then the elements are pasted | an image file nobody uses |
 | PDF import | PDF copied to a temporary file and read; then the document row, the file renamed into `assets/`, the page rows | a document without pages or an unused PDF file; the importer removes its half-made document when it fails while the app runs |
@@ -953,6 +960,7 @@ the folder once.
 | Opening a page (`storage::open`) | the log is applied, the page is saved right after, and the log goes when the page is closed |
 | Start of the app, `flushAll` for the first time in a process (`PageStore.settleLogs`) | every page of the library an ended process left a log for is opened and saved, so the files, thumbnails and the search are complete before anybody copies them |
 | Duplicate, move, trash, export, folder backup, server backup, copy on this tablet, restore | call `flushAll` first; `hasUnsavedChanges` refuses the copy when a page could not be saved |
+| Backup, server backup, copy on this tablet, while a text is open or lines move | read through a `LibraryMoment`: the page from `PageStore.openTexts`, or as it was before the lines went, instead of its file |
 | Archives (`BackupFiles`) | never contain a log, a set-aside log or a temporary file |
 | Moving pages to another notebook, deleting pages or documents | `DocumentFiles.pageFiles` / `deletePageFiles` include the logs, a delayed write cannot bring a deleted page's log back |
 | Deleted pages (`TrashStore`) | what the log has is saved first, so the trash holds a complete page file and no log |
@@ -994,10 +1002,13 @@ thinking (many signs, or many steps), a snackbar offers it where one is then ("G
 verworfen", and "Rückgängig"); that opens its notebook again if need be, and ends reading. Each graph has an offer of its own: a second one
 that is thrown away takes nothing from the first, and each notebook that was left keeps its graph. "Rückgängig" while another graph is
 open puts that one away as "Fertig" or a new tab would, so it is ink or offered in its turn. A graph whose page is
-deleted comes back with the page; when another one is open then, or one reads, it is offered. An offer nobody takes is gone
-with its snackbar. An app that is ended by force or crashes loses it, like an open
+deleted comes back with the page; when another one is open then, or one reads, it is offered. An offer stands for its
+time: when its notebook is left meanwhile it goes along, to the next tab, and from the library to when that notebook is opened again. For one
+that nobody has thrown away that can be next week. One that was thrown away is offered again for a minute, so long can it have been a mistake,
+and an app that was ended does not remind of it. When something
+else has to be said just then (pages that were shared) an offer comes again after that. One that nobody takes in its time is gone. An app that is ended by force or crashes loses it, like an open
 selection. "Fertig" is one change and one step of undo, in the log like any other. When the page does not take it, the
-keyboard stays with all that is in it. *Tests:* `WiredProcessDeathE2ETest`, `WiredTabsE2ETest`, `WiredGoneGraphE2ETest`, `GraphStepsTest`.
+keyboard stays with all that is in it. *Tests:* `WiredProcessDeathE2ETest`, `WiredTabsE2ETest`, `WiredGoneGraphE2ETest`, `GraphShelfTest`, `GraphStepsTest`.
 
 ### A graph that is open again
 
@@ -1027,8 +1038,16 @@ while the box is open, the text is on the page when it is opened again. An empty
 into leaves nothing. When an open box is moved to another page, cut or deleted with a selection, the
 text being typed goes along, and undo brings the box back with it. Whatever is done to a page as a
 whole – moved, deleted, an earlier state, and taking any of these back – first puts such text on it
-(`SharedPages.finishTyping`), because it goes by the page file, which has no drafts. *Tests:*
-`TypedTextSafetyTest`, `text_being_typed_comes_back_but_is_neither_saved_nor_an_undo_step`,
+(`SharedPages.finishTyping`), because it goes by the page file, which has no drafts.
+
+A backup, the copy on this tablet and the server have such a text as it is just then, and the box stays
+open. They take the page files after `flushAll`, and for a page with a draft a file the engine writes for
+them, the page with the draft in its box (`PageStore.openTexts`, `Page::save_open_text`), into the folder
+the copy is made in. The page, its file and its log know nothing of it. A box that was just emptied is in
+the copy with what it had. When such a file cannot be written the page file goes, and when lines moved
+before it was, the page as it was before they did (`FilesBefore.Session.take`). *Tests:*
+`TypedTextSafetyTest`, `OpenTextInCopiesTest`, `a_copy_of_a_page_has_the_text_that_is_being_typed`,
+`text_being_typed_comes_back_but_is_neither_saved_nor_an_undo_step`,
 `open_text_goes_along_when_its_box_moves_to_another_page`,
 `a_box_that_went_while_it_was_open_comes_back_for_good`.
 
@@ -1039,7 +1058,7 @@ was before until the page that got them has them on the disk (`PageStore.moveCon
 a crash in these milliseconds text may be there twice. A page that text has left is deleted only after
 that. **Undo and redo of a move are moves**: they run in a `moveContent` of their own, with the page
 that gets the content back in front. This holds for ink that goes to another page as well (making room,
-a selection dragged there). *Tests:* `what_moves_between_pages_is_on_one_of_them_at_every_step`,
+a selection pulled there). *Tests:* `what_moves_between_pages_is_on_one_of_them_at_every_step`,
 `what_is_cut_from_one_page_and_put_on_another_is_never_on_none` (`feature_log_tests.rs`, with undo and redo),
 `TypedTextSafetyTest.noWordIsMissingWhileLinesMoveBetweenPages` (the disk after every single write of
 typing, deleting, undo and redo across pages).
@@ -1057,6 +1076,22 @@ because one of the two could not be written goes as soon as all is saved again
 `WiredProcessDeathE2ETest.whileANewPageIsMadeNoPageAndNoLineIsEverThereTwice` (the app started on the
 disk after every single write of making room, undo and redo),
 `…whenOnlyOneOfTheTwoPagesCouldBeWrittenNothingIsLostOrThereTwice`, `HalfwayLinesTest`.
+
+**What is pulled to another page goes the same way.** `RoomCommit` moves it (`SelectionTravel`,
+`MakeRoom.carry`): note, copies, the page that gets them saved, then the page they leave, then the note
+goes. The page was there before, so nobody takes it away, also when it is empty again (`Note.stays`). 1.3 does not know
+of such pages and would delete an empty one for good, so their notes have a key of their own in the file (`staying`), which
+it does not read: whoever goes back to it in that moment has the ink twice. *Test:*
+`HalfwayLinesTest.theVersionBeforeIsToldNothingOfAPageThatStays`. Until the page it
+leaves has changed, the picture in the hand lies where the ink will be and neither page shows it; when
+one of the pages cannot be written it flies back to where it still is, and the message is that of making
+room. There is one note for each page: as long as the last one of a page cannot go, because one of the two pages is not on the
+disk, nothing else comes to it. A page that is damaged, read only or not there takes nothing. Graph and sliders go as they are, with what
+is remembered in their ink. Into another notebook goes a copy, and what is copied stays where it is; when
+one of its images cannot be brought there, no copy comes. *Tests:* `RoomCommitTest.whatIsPulledIsAlwaysOnOneOfThePagesWhenTheAppEnds`
+(the app started on the disk after every single write), `…noWriteLeavesThemOnNeitherPage`,
+`…whateverCannotBeWrittenLeavesBothPagesAsTheyWere`, `…theNoteOfWhatCameBeforeIsNotLost`, `SelectionToPageE2ETest`,
+`SelectionStepsE2ETest` (pulls, undo and redo at random), `SplitSelectionE2ETest`, `GraphToPageTest`.
 
 **A page made for lines goes with them only while nobody uses it.** Undo takes the page away again, and
 so does a full disk. Until its row is gone somebody may write there: the pen is quicker than a slow
@@ -1076,7 +1111,7 @@ own for that, and undo of the stroke goes past it (`History.cleared`): else it w
 back a second time. Undo and redo wait while lines are on their way, whichever window they are pressed in
 (`SharedPages.movesLines`). The same holds for a graph that becomes ink while the pen erases: each of them is a step
 in both lists, so undo never takes back one more than was meant (`EraserBesideGraphTest`). Of each page the engine keeps a
-hundred steps, and the notebook counts no more than those. *Tests:* `WiredUndoE2ETest.theOtherHalfWritesOnTheNewPageBeforeTheLinesAreThere`,
+hundred steps, lines that went away among them, and the notebook counts no more than those. *Tests:* `WiredUndoE2ETest.theOtherHalfWritesOnTheNewPageBeforeTheLinesAreThere`,
 `…theOtherHalfWritesOnANewPageThatFindsNoRoomOnTheDisk`,
 `…undoInTheOtherHalfMeansTheLinesThatAreJustGoing`, `HistoryTest`.
 
@@ -1087,7 +1122,10 @@ it. So when the page is not at hand, undo and redo look for it first (`RoomCommi
 under the name it got when it was moved (`PageRepository.movedTo`), or in the trash. Still here, it is opened
 and gives the lines back. In the trash, the lines come back to where they were and are taken out of
 the deleted page as well (`TrashStore.leaveOut`), so that putting it back brings only the rest. In another
-notebook they stay, and undo says so instead of writing them a second time. *Tests:*
+notebook they stay, and undo says so instead of writing them a second time. What was pulled to a page that has gone since
+cannot come there again: redo leaves it where it is and says so. The engine stands in front of that step then, so what lies
+beyond it on the page is forgotten; what lies on this side can still be undone and redone (`History.blocked`). *Tests:*
+`SelectionStepsE2ETest.whatWasWrittenSinceStaysWhenThePageHasGoneElsewhere`, `…redoWithoutThePageThatIsDeleted`,
 `WiredUndoE2ETest.undoFindsTheNewPageThatNobodyHasOpen`,
 `…undoTakesTheLinesFromAPageThatWasDeletedAndPutBack`, `…aPageThatIsPutBackAfterUndoDoesNotBringTheLinesAgain`,
 `…whatElseWasOnThePageComesBackWithoutTheLines`, `…linesInAnotherNotebookStayThere`,
@@ -1095,14 +1133,19 @@ notebook they stay, and undo says so instead of writing them a second time. *Tes
 
 **A backup that is being written has what moves meanwhile.** It copies one page file after the other
 while the app is used, and that takes minutes: lines that go to another page, or come back from there,
-would be missing in it when one of the two files was read before and the other after. So a
-backup announces itself (`FilesBefore`), and as long as it runs everything that moves content first
+would be missing in it when one of the two files was read before and the other after. The archive of
+one notebook (sections 13 and 17) is made in a moment, but typing on a full page can move lines
+just then. So whoever makes a copy announces itself (`LibraryMoment`, `FilesBefore`): a backup for
+all of it, the server and the copy on this tablet for each archive and for the comparison with what is there
+already. As long as it runs everything that moves content first
 saves both pages as they were and puts copies of their files aside: `PageStore.moveContent`, and
-the trash before it takes lines out of a deleted page. The backup reads those copies instead. Its list of
-files and its tables are made anew when something moved while they were read. The copies of single
-notebooks (sections 13 and 17) compare each file with what they were told and begin again. *Tests:*
+the trash before it takes lines out of a deleted page. The copy reads those instead, or the page with
+the text that is being typed, also when it only looks for what has changed (`LibraryScan`). The list of
+files and the tables are read anew when something moved meanwhile. Copies that were put aside when the system
+ended the app go with the next one. *Tests:*
 `WiredUndoE2ETest.aBackupHasTheLinesThatGoToANewPageWhileItIsWritten`,
-`…aBackupHasTheLinesThatComeBackWhileItIsWritten`.
+`…aBackupHasTheLinesThatComeBackWhileItIsWritten`, `MovingLinesInCopiesTest` (server and tablet: a line moves at
+every single file that is read, up and down, with and without an open text), `FilesBeforeTest`.
 
 ### Recordings
 
@@ -1135,8 +1178,8 @@ and PDF files were handled like this already (section 4). *Tests:* `ImageSafetyT
 - **Undo and redo across a deleted page.** When undoing a session of page text has to bring back a page
   that was deleted for it, the lines of that page are in memory only until it exists again, usually
   some milliseconds.
-- **A backup that runs while a text box is open** has the box as it was when it was opened; the next
-  one has the rest. The box itself is safe in the log all the time.
+- **A backup that runs while somebody types** has what was typed until 0.7 seconds before; the next one
+  has the rest. The text itself is safe in the log all the time.
 - **Storage full:** the log cannot grow, so the older loss window applies until there is space, also
   for lines of page text that move between pages just then. The user is told as soon as a save fails.
 - **Hardware that says "written" too early.** Everything here trusts `fsync`.
@@ -1419,6 +1462,8 @@ dialog that says in plain words what will be gone.
 | --- | --- | --- |
 | Delete pages (panel, overview) | asks; "Rückgängig" | trash, 30 days |
 | Erase, delete or cut a selection, clear by erasing | undo of the editor | earlier states |
+| Scribble ink out with the pen | undo of the editor: once, and it is back under the scribble; the first time also "Rückgängig" | earlier states |
+| Pull a selection to another page or into the other half | undo of the editor, one step for both pages; of a copy in the notebook that got it | pull it back |
 | Undo, then write on (redo is gone) | | earlier states, if much is gone |
 | Remove page text | undo of the editor | earlier states; pages it gives back also in the trash |
 | Paper of a page or of all pages, also its size | "Rückgängig"; ink outside a smaller page stays in the file | choose the old paper again |
@@ -1439,6 +1484,31 @@ dialog that says in plain words what will be gone.
 | Confirm that notebooks missing here were deleted (server backup, copy on this tablet) | the sentence above the button says how many and what it means | 30 days on the server and in the copy |
 | Remove the handwriting model | | loaded again; no notes in it |
 | Cancel an import | only the document this import was making | import again |
+
+**Scribbling out** is the only gesture that takes ink away without an eraser in the hand, so it is
+held to more. The engine has to be sure of the stroke and of what lies below it (`bn-core/src/scratch.rs`), and in doubt
+both stay. It takes strokes only, never images, text, or what the app has drawn itself: graphs, axes, crosses and
+sliders stay whole. It does nothing on a page that is damaged or in read mode, with a graph open on the page, for a
+stroke that a set square or a printed line has led, or for one the hand has not finished: when the system takes the pen
+away or calls the stroke a mistake, it stays as ink. On a worksheet the lines around a field are printed. They are looked
+for in a picture of the page, and where there is none nothing goes. The scribble comes first, as ink and as a step of its
+own; the second step takes it with what is below it. Both reach the disk in this order and like every other change, so an app
+that ends between the two has the word and the scribble. Over much
+ink, or where the print has to be drawn first, it is decided beside the main thread and the ink stays until then. While ink
+is on its way to another page (section 14) it is in the page it came from and seen on the other one: a scribble is decided
+about when that is done, so it takes what one has seen under it and nothing else. The switch is in the options of
+the eraser. *Tests:* `scratch/tests.rs` (`what_looks_most_like_a_scratch_stays`, `handwriting_never_erases`,
+`two_undo_steps_lead_back_over_the_scratch_as_ink`, `a_plan_takes_what_is_still_there`), `scratch/plot_tests.rs`,
+`scratch/sketches.rs` (`…shading_what_is_printed_leaves_the_ink_in_it`),
+`PenGesturesE2ETest` (`…itIsOnTheDiskWithoutAnythingElseHappening`, `…itStaysInkWhereItIsNotMeant`,
+`…whatWasTakenBackMeanwhileStays`, `…aScribbleTheSystemTakesAwayDeletesNothing`), `PenGesturesOnPrintE2ETest`, `PenGesturesTakenBackE2ETest`
+(`…everythingInEveryOrderComesBack`), `PenMeanwhileE2ETest` (`…scribbledOutWhereItWasBeforeItIsOnTheDisk`,
+`…scribbledOutWhereItLandsBeforeItIsOnTheDisk`), `WiredGesturesE2ETest`.
+
+**Circling and holding** takes away only the line that has just been drawn, and selects what is in it. The
+line was the last thing done, so undo brings it back as ink and closes the selection, before anything older is
+taken back. From the next change on it is gone. *Tests:* `PenGesturesTakenBackE2ETest`
+(`…theFrameThatHasSelectedSomethingComesBackWithUndo`, `…whateverIsDoneAfterwardsEndsIt`).
 
 ## 17. A copy on this tablet, and the library before a restore
 
@@ -1537,7 +1607,14 @@ the user deletes them, and never by themselves when storage is low, since they m
 of something. Whether there is room to keep the library (512 MB must stay free after the
 restore) is said before the user confirms.
 
-*Tests:* `ReplacedLibraryTest`, `TabletCopyViewModelTest.afterRestoringAFileTheSettingsLeadBackToTheStateBefore`.
+A restore from the server or from a copy can be cancelled while it is being put together; then the
+library stays as it is. That ends in the moment the library is about to be replaced, also when this
+still has to wait for a reader (`RestoreSteps`): up to 1.3 "Cancel" stayed there for that long, the
+list came back, and the library was replaced nevertheless.
+
+*Tests:* `ReplacedLibraryTest`, `TabletCopyViewModelTest.afterRestoringAFileTheSettingsLeadBackToTheStateBefore`,
+`whileTheLibraryIsReplacedThereIsNoCancelling` and `whatIsReportedAfterCancellingDoesNotTakeTheListAway`
+(in `TabletCopyViewModelTest` and `ServerBackupViewModelTest`).
 
 ## 18. How the parts meet
 
@@ -1595,8 +1672,8 @@ The pen, the eraser, graphs, sliders, making room and selections have `LongDaysT
 and brought back step by step against what was there, with the app closed or ended in between. `MeanwhileTest`
 beside it has one half in the middle of something (a held slider, an open graph, lines that go to a new
 page, a text) while something happens to its page: deleted, moved, given another paper, written on in the other
-half. What was on the page is there afterwards, once, in the app, after its end and in a backup. Only a text that is
-still open while a backup is made is in that as it was before; leaving the app finishes it.
+half. What was on the page is there afterwards, once, in the app, after its end and in a backup, a text that is still
+open included.
 
 ### When the app starts
 

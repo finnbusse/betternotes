@@ -14,10 +14,13 @@ import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.core.model.PaperTemplate
 import de.finnbusse.betternotes.feature.editor.canvas.CanvasEditorController
+import de.finnbusse.betternotes.feature.editor.chrome.EditorLayoutState
 import de.finnbusse.betternotes.feature.editor.graph.GraphLine
 import de.finnbusse.betternotes.feature.editor.graph.GraphSession.Companion.CENTIMETRE
 import de.finnbusse.betternotes.feature.editor.graph.press
 import de.finnbusse.betternotes.feature.editor.graph.seen
+import de.finnbusse.betternotes.feature.share.Arrival
+import de.finnbusse.betternotes.feature.share.ShareArrivals
 import de.finnbusse.betternotes.testing.TestApp
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -134,6 +137,108 @@ internal class WiredGoneGraphE2ETest : WiredEditorBase() {
         compose.waitForIdle()
         tapKey("Fertig")
         assertNull("it is ink", c.graphs.session)
+    }
+
+    /** Back in the library before the offer had its time, and in again: it still stands. */
+    @Test
+    fun whoComesBackFromTheLibraryHasTheOfferAgain() = withTheLibraryInBetween(20_000) {
+        assertEquals(1, offers())
+        undoOffered()
+        assertEquals("0,5x", formula(left().controller))
+    }
+
+    /** Whoever comes back later than that has long forgotten a graph that was thrown away on purpose. */
+    @Test
+    fun aGraphThatWasThrownAwayIsNotOfferedAWeekLater() = withTheLibraryInBetween(7L * 24 * 3_600_000) {
+        assertEquals(0, offers())
+    }
+
+    /** One that was still being built was not thrown away: its notebook reminds of it whenever it is opened. */
+    @Test
+    fun aGraphThatWasLeftIsOfferedAWeekLater() = withTheLibraryInBetween(7L * 24 * 3_600_000, isThrownAway = false) {
+        assertEquals(1, offers())
+        undoOffered()
+        assertEquals("0,5x", formula(left().controller))
+    }
+
+    /** A graph is built in "Mechanik", and thrown away or not when the notebook is closed; after [ms] it is opened again, and [then] follows. */
+    private fun withTheLibraryInBetween(ms: Long, isThrownAway: Boolean = true, then: () -> Unit) {
+        setUp()
+        val layout = EditorLayoutState()
+        var isOpen by mutableStateOf(true)
+        show(SplitViewState()) { if (isOpen) EditorScreen(a.id, null, onBack = {}, onSwitchDocument = {}, layout = layout) }
+        rest()
+        openGraph(left().controller, "0,5x")
+        if (isThrownAway) {
+            tapKey("Abbrechen")
+            assertEquals(1, offers())
+        }
+        isOpen = false
+        waitUntil(message = "the notebook is closed") { compose.waitForIdle(); canvases().isEmpty() }
+        compose.runOnUiThread { layout.reset(pagePanelOpen = false) }
+        pause(ms)
+        isOpen = true
+        waitForCanvases(1)
+        rest()
+        then()
+    }
+
+    // ---------------------------------------------------------------- something else has to be said
+
+    /** Something shared arrives in "Mechanik", and that is said at once. */
+    private fun arrive(docId: String) {
+        val page = runBlocking { app.pages.getPages(docId) }.first().id
+        compose.runOnUiThread { ShareArrivals.of(app).announce(Arrival("sent to $docId", docId, pageIds = listOf(page))) }
+        compose.waitForIdle()
+        waitUntil(message = "it is said") { offers("1 Seite eingefügt") == 1 }
+        assertEquals(0, offers())
+    }
+
+    /** What arrives is said in the place of the offer, and after that the offer comes again. */
+    @Test
+    fun whatArrivesTakesNoOfferAway() {
+        setUp()
+        val c = host()
+        openGraph(c, "0,5x")
+        tapKey("Abbrechen")
+        assertEquals(1, offers())
+        arrive(a.id)
+        compose.mainClock.advanceTimeBy(11_000)
+        compose.waitForIdle()
+        assertEquals(1, offers())
+        undoOffered()
+        assertEquals("0,5x", formula(c))
+    }
+
+    @Test
+    fun whatArrivesTakesNoGraphOfAnotherNotebookAway() {
+        setUp()
+        val c = host()
+        openGraph(c, "0,5x")
+        route = b.id
+        waitUntil(message = "the other notebook") { compose.waitForIdle(); canvases().singleOrNull()?.controller?.docId == b.id && offers() == 1 }
+        arrive(b.id)
+        compose.mainClock.advanceTimeBy(11_000)
+        compose.waitForIdle()
+        assertEquals(1, offers())
+        undoOffered()
+        waitUntil(message = "it is back") { open() == listOf("0,5x") }
+    }
+
+    /** An offer that was seen for its time is over, also when something is said after it. */
+    @Test
+    fun anOfferThatHadItsTimeDoesNotComeAgain() {
+        setUp()
+        val c = host()
+        openGraph(c, "0,5x")
+        tapKey("Abbrechen")
+        compose.mainClock.advanceTimeBy(4_500)
+        compose.waitForIdle()
+        assertEquals(0, offers())
+        arrive(a.id)
+        compose.mainClock.advanceTimeBy(11_000)
+        compose.waitForIdle()
+        assertEquals(0, offers())
     }
 
     // ---------------------------------------------------------------- two halves

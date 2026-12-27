@@ -405,6 +405,14 @@ internal class CanvasHarness(val app: AppContainer, val docId: String, activity:
         return bmp
     }
 
+    /** Pages and overlay as they are at this moment, whatever is still on its way. */
+    fun screenNow(): Bitmap {
+        val bmp = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        controller.renderer.drawPages(Canvas(bmp))
+        controller.renderer.drawOverlay(Canvas(bmp))
+        return bmp
+    }
+
     fun renderOverlay(): Bitmap {
         val bmp = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
         controller.renderer.drawOverlay(Canvas(bmp))

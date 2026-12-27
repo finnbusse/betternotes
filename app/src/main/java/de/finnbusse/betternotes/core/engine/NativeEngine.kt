@@ -40,7 +40,7 @@ import java.nio.ByteBuffer
  */
 object NativeEngine {
     /** Must equal the value returned by [abiVersion]. */
-    const val ABI = 15
+    const val ABI = 17
 
     // What the log did when the page was opened (pageRecovery), as bits
 
@@ -258,6 +258,12 @@ object NativeEngine {
     /** The corner lies on a point of the printed grid. */
     const val CORNER_GRID = 8
 
+    /** The shape has a right angle at the corner before this one. */
+    const val CORNER_RIGHT_BEFORE = 16
+
+    /** The shape has a right angle at the corner after this one. */
+    const val CORNER_RIGHT_AFTER = 32
+
     // Set square (setSquareCatch / setSquareSnap)
     /** Length of the long edge of the set square: 16 cm in pt. The tip is half of it above the edge. */
     const val SET_SQUARE_LENGTH = 453.54330f
@@ -423,6 +429,15 @@ object NativeEngine {
      * [selectionDelete] removes the element, undo brings it back with this text.
      */
     @JvmStatic external fun pageDraft(page: Long, id: Long, payload: String?, height: Float)
+
+    /**
+     * Writes the page to a file of its own at [path], with the text of [pageDraft] in its boxes, and
+     * returns true; false, writing nothing, when no text is open or none has changed: the page file
+     * has everything then after [pageSave]. For whoever copies page files while the app is used.
+     * Nothing about the page changes, neither its file nor its log is touched. The folder has to be
+     * there. Never call it on the main thread. Throws when writing fails; part of it may be there then.
+     */
+    @JvmStatic external fun pageSaveOpenText(page: Long, path: String): Boolean
 
     /** What the log did for the page when it was opened: the sum of the `RECOVERY_*` bits. */
     @JvmStatic external fun pageRecovery(page: Long): Int
@@ -634,6 +649,13 @@ object NativeEngine {
      *   [strokeAdd] returned
      */
     @JvmStatic external fun strokeMorph(stroke: Long, t: Float): FloatArray
+
+    /**
+     * The line of the shape the stroke has become ([strokeSnapShape], [strokeSetShape]), as it is
+     * with the samples so far: `x, y` (pt) for each of its points, closed shapes end where they
+     * begin. Empty for a stroke that is no shape.
+     */
+    @JvmStatic external fun strokeShapeLine(stroke: Long): FloatArray
 
     /**
      * The ARGB colour the stroke would be committed with right now. For every brush except
@@ -1062,33 +1084,94 @@ object NativeEngine {
     // ---------------------------------------------------------------------------------------
 
     /**
-     * Decides whether the finished stroke [strokeId] is a scratch over older ink and, if so,
-     * removes it together with the pen strokes it scratches out. Call it right after
-     * [strokeEnd], and not for strokes that were tied to a straight edge ([strokeSetGuide]). The
-     * removal is an undo step of its own: the first [undo] brings back the ink and the scratch,
-     * the second one takes the scratch away.
+     * How much there is to look at before it is decided whether the finished stroke [strokeId] is a
+     * scratch: the samples of the strokes around it, or 0 when there is nothing to decide. For
+     * ordinary writing the answer takes a microsecond. [scratchPlan] takes up to half a millisecond
+     * for 1000 of these samples on a fast computer.
+     *
+     * @param outArea receives the part of the page of which [scratchPlan] wants to see what is
+     *   printed there; NaN when the answer is 0
+     */
+    @JvmStatic external fun scratchNear(page: Long, strokeId: Long, glassMmPerPt: Float, outArea: FloatArray): Int
+
+    /**
+     * Decides whether the finished stroke [strokeId] is a scratch over older ink, and which pen
+     * strokes it scratches out: their ids, without its own; empty when it is no scratch or does not
+     * exist. Changes nothing, and is safe on any thread. Not for strokes that were tied to a
+     * straight edge ([strokeSetGuide]).
      *
      * A scratch is drawn freehand with [BRUSH_FOUNTAIN], [BRUSH_BALLPOINT] or [BRUSH_FELT]; for
-     * other strokes the answer is 0. It goes back and forth at least five times in runs of 4 mm
+     * other strokes the answer is empty. It goes back and forth at least five times in runs of 4 mm
      * or more that lie close together, takes at most 4 s, is faster than 80 mm/s on average or
-     * makes at least ten runs a second, and it crosses writing over most of its width. Up and
-     * down it has to be clearly taller than the letters, with runs closer than a fifth of their
-     * length, because "www" looks the same; the runs may lean. Out go the strokes that began
-     * 600 ms or more before the scratch and lie in the scratched area with half of their length,
-     * and the dots above them. Hatching, shading a field between lines and filling a contour are
-     * meant to stay ink, as is everything in doubt: a word that fills its cell in a table stays
-     * when the scratch ends before the lines on both sides. Outlines that are only printed on a
-     * PDF are not seen.
-     * Highlighters, images and text are never removed; erased strokes leave the selection.
+     * makes at least ten runs a second, and it crosses writing over most of its width without
+     * going far beyond it. Up and down it has to be clearly taller than the letters, with runs
+     * closer than a fifth of their length, because "www" looks the same; the runs may lean. Out go
+     * the strokes that began 600 ms or more before the scratch and lie in the scratched area with
+     * half of their length, and the dots above them. Hatching, shading a field between lines or a
+     * row of a table, filling a contour, leaves over branches, a zigzag on an axis and going over a
+     * line again are meant to stay ink, as is everything in doubt: a word that fills its cell in a
+     * table stays when the scratch ends before the lines on both sides.
+     *
+     * Graphs, axes, crosses and sliders that the app has drawn never go, whole or in part, and a
+     * scribble that ends at one of them is shading: then everything stays. Highlighters, images and
+     * text are never among them either.
+     *
+     * Lines that are only printed, on a PDF or an image, are outlines like those of ink, but only
+     * the app can see them. It hands over a picture of what lies under the ink, in [under]; without
+     * one the answer holds for plain paper. The ruling of a paper is no print.
      *
      * @param glassMmPerPt millimetres on the screen per pt of the page at the zoom the stroke was
-     *   drawn at; the gesture is measured as the hand made it. Not finite or not positive: 0
+     *   drawn at; the gesture is measured as the hand made it. Not finite or not positive: empty
+     * @param under `0xAARRGGBB`, [width] x [height] in rows from the top, of the area [scratchNear]
+     *   has named; two pixels for a millimetre on the screen are enough
+     * @param left the left edge of the picture on the page (pt); [top] likewise
+     * @param pxPerPt pixels of the picture per pt of the page
+     */
+    @JvmStatic external fun scratchPlan(
+        page: Long,
+        strokeId: Long,
+        glassMmPerPt: Float,
+        under: IntArray?,
+        width: Int,
+        height: Int,
+        left: Float,
+        top: Float,
+        pxPerPt: Float,
+    ): LongArray
+
+    /**
+     * Removes the pen strokes [ids], a [scratchPlan] for [strokeId], together with the scratch
+     * itself. The removal is an undo step of its own: the first [undo] brings back the ink and the
+     * scratch, the second one takes the scratch away. Erased strokes leave the selection.
+     *
      * @param outDirty receives the area of the removed strokes, the scratch included; NaN when
      *   nothing was removed
-     * @return the number of strokes scratched out, not counting the scratch; 0 when the stroke is
-     *   no scratch or does not exist, and then nothing has changed
+     * @return the number of strokes scratched out, not counting the scratch; 0 when the scratch or
+     *   all of the others have gone since the plan, and then nothing has changed
      */
-    @JvmStatic external fun scratchErase(page: Long, strokeId: Long, glassMmPerPt: Float, outDirty: FloatArray): Int
+    @JvmStatic external fun scratchErase(page: Long, strokeId: Long, ids: LongArray, outDirty: FloatArray): Int
+
+    /**
+     * Draws the strokes that the latest step has taken off the page, and nothing else, for
+     * showing how they go. Like [renderSelectionOver], with the look they had in the tiles.
+     * Safe on any thread, and the page may be written on meanwhile.
+     *
+     * @param revision the [pageRevision] right after that step
+     * @return 1 when something was drawn; 0, with a transparent picture, when the page has
+     *   changed since then, or the step took no strokes away in this area
+     */
+    @JvmStatic external fun renderTaken(
+        page: Long,
+        revision: Long,
+        originX: Float,
+        originY: Float,
+        scale: Float,
+        width: Int,
+        height: Int,
+        dst: ByteBuffer,
+        flags: Int,
+        backdrop: ByteBuffer?,
+    ): Int
 
     // ---------------------------------------------------------------------------------------
     // Making room
@@ -1162,10 +1245,21 @@ object NativeEngine {
      */
     @JvmStatic external fun shapePoints(page: Long, id: Long): FloatArray?
 
+    /** The brush (`BRUSH_*`) the shape [id] is drawn with, -1 for boxes and unknown ids. */
+    @JvmStatic external fun shapeBrush(page: Long, id: Long): Int
+
+    /**
+     * The stored ARGB colour of the shape [id], 0 for boxes and unknown ids. For [BRUSH_PENCIL] its
+     * alpha is the tone, as [strokeColor] gives it while a stroke is drawn: with it [shapeOutline]
+     * looks as the shape does in the tiles.
+     */
+    @JvmStatic external fun shapeColor(page: Long, id: Long): Int
+
     /**
      * Where a corner catches while it is dragged: lines and arrows at multiples of 15 degrees,
-     * triangles and polygons at a right angle and at equal sides (each within 3 degrees), and
-     * all of them at grid points within 1.5 mm of the page. Changes nothing.
+     * triangles and polygons at a right angle, there or at a corner next to it, and at equal
+     * sides (each within 3 degrees), and all of them at grid points within 1.5 mm of the page.
+     * Where several come true at one place, that is it. Changes nothing.
      *
      * @param points the corners as [shapePoints] returns them, with the dragged one where the
      *   pen is; always its raw position, not the one that is shown

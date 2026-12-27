@@ -5,10 +5,8 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Rect
-import android.os.Handler
 import android.os.Looper
 import android.view.MotionEvent
-import android.view.PixelCopy
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
@@ -109,13 +107,6 @@ internal abstract class SplitPictures : SplitTouchBase() {
     }
 
     protected fun lay(state: SplitViewState, dark: Boolean = false, more: () -> Unit = {}) = open(state, dark = dark) { book(); more() }
-
-    /** The window as the display has it: with the corners the layers cut off. */
-    protected fun photo(): Bitmap {
-        val bmp = Bitmap.createBitmap(window.width, window.height, Bitmap.Config.ARGB_8888)
-        PixelCopy.request(compose.activity.window, bmp, {}, Handler(Looper.getMainLooper()))
-        return bmp
-    }
 
     protected fun save(name: String, picture: Bitmap = photo()) {
         val file = File("build/outputs/roborazzi/split_$name.png").also { it.parentFile!!.mkdirs() }
