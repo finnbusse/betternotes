@@ -225,6 +225,21 @@ internal class ShapeHandlesE2ETest : SelectionPages() {
         assertTrue(abs(turned[0] - at[0]) > 50f)
     }
 
+    /** The tip of a right triangle is pulled up by a hand that does not go straight: the angle at its foot stays right. */
+    @Test
+    fun theRightAngleAtTheFootStaysWhenTheTipIsPulled() {
+        openAt()
+        val id = shape(NativeEngine.SHAPE_TRIANGLE, 200f, 500f, 380f, 500f, 380f, 380f)
+        select(id)
+        pullFrom(380f, 380f, 384f, 260f)
+        assertEquals("upright, although the pen is beside it", 380f, sel.corners.x(2), 0f)
+        assertEquals(260f, sel.corners.y(2), 0.5f)
+        assertTrue("it is felt when it catches again", feels { pull(x + 40f, y); pull(x - 40f, y) })
+        h.lift()
+        rest()
+        assertEquals(90f, ShapeCorners.angle(points(id), 1), 0f)
+    }
+
     @Test
     fun equalSidesAreSaidToBeEqual() {
         openAt()

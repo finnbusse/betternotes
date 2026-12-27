@@ -40,7 +40,7 @@ import java.nio.ByteBuffer
  */
 object NativeEngine {
     /** Must equal the value returned by [abiVersion]. */
-    const val ABI = 16
+    const val ABI = 17
 
     // What the log did when the page was opened (pageRecovery), as bits
 
@@ -257,6 +257,12 @@ object NativeEngine {
 
     /** The corner lies on a point of the printed grid. */
     const val CORNER_GRID = 8
+
+    /** The shape has a right angle at the corner before this one. */
+    const val CORNER_RIGHT_BEFORE = 16
+
+    /** The shape has a right angle at the corner after this one. */
+    const val CORNER_RIGHT_AFTER = 32
 
     // Set square (setSquareCatch / setSquareSnap)
     /** Length of the long edge of the set square: 16 cm in pt. The tip is half of it above the edge. */
@@ -1242,8 +1248,9 @@ object NativeEngine {
 
     /**
      * Where a corner catches while it is dragged: lines and arrows at multiples of 15 degrees,
-     * triangles and polygons at a right angle and at equal sides (each within 3 degrees), and
-     * all of them at grid points within 1.5 mm of the page. Changes nothing.
+     * triangles and polygons at a right angle, there or at a corner next to it, and at equal
+     * sides (each within 3 degrees), and all of them at grid points within 1.5 mm of the page.
+     * Where several come true at one place, that is it. Changes nothing.
      *
      * @param points the corners as [shapePoints] returns them, with the dragged one where the
      *   pen is; always its raw position, not the one that is shown

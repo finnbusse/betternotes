@@ -125,7 +125,7 @@ fn both_sides_have_the_same_constants() {
     use bn_core::plot::{special, Fault};
     use bn_core::render::{RENDER_ONLY_HIGHLIGHT, RENDER_ONLY_INK, RENDER_PAPER, RENDER_PAPER_SHIFT, RENDER_SKIP_LIFTED, RENDER_SKIP_SELECTED};
     use bn_core::setsquare::{Edge, LENGTH, SNAP_ANGLE, SNAP_GRID, SNAP_LINE};
-    use bn_core::shapes::edit::{CORNER_ANGLE, CORNER_EQUAL_SIDES, CORNER_GRID, CORNER_RIGHT_ANGLE};
+    use bn_core::shapes::edit::{CORNER_ANGLE, CORNER_EQUAL_SIDES, CORNER_GRID, CORNER_RIGHT_AFTER, CORNER_RIGHT_ANGLE, CORNER_RIGHT_BEFORE};
 
     let kotlin = kotlin_source("NativeEngine");
     let declared = |name: &str| {
@@ -139,6 +139,8 @@ fn both_sides_have_the_same_constants() {
         ("CORNER_RIGHT_ANGLE", CORNER_RIGHT_ANGLE as i32),
         ("CORNER_EQUAL_SIDES", CORNER_EQUAL_SIDES as i32),
         ("CORNER_GRID", CORNER_GRID as i32),
+        ("CORNER_RIGHT_BEFORE", CORNER_RIGHT_BEFORE as i32),
+        ("CORNER_RIGHT_AFTER", CORNER_RIGHT_AFTER as i32),
         ("SET_SQUARE_NO_EDGE", 0),
         ("SET_SQUARE_LONG_EDGE", Edge::Long as i32),
         ("SET_SQUARE_LEFT_EDGE", Edge::Left as i32),

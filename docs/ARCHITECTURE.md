@@ -161,7 +161,7 @@ database, so changing it follows fixed rules (`docs/DATA-SAFETY.md` has the reas
 The contract is the KDoc of `core/engine/NativeEngine.kt` and `NativePdf.kt`; the Rust side must
 implement every `external fun` there exactly (JNI class
 `de.finnbusse.betternotes.core.engine.NativeEngine` / `NativePdf`). `bn-jni/src/contract_tests.rs`
-compares names, parameter types, results and the ABI number (16) of both sides.
+compares names, parameter types, results and the ABI number (17) of both sides.
 
 Principles:
 - **Snapshots, not locks**: a page is an immutable snapshot (`Arc`) of a persistent element list;
@@ -307,7 +307,9 @@ can be changed independently. ABI 14 added what a finger on a curve needs (`plot
 `plotFit`), opening a plot again (`plotAt` to `plotReplace`) and `RENDER_SKIP_LIFTED`. ABI 15 added
 letters in terms with their values in front (`a=1.5|a*x^(2)`), `plotLetters`, and sliders with
 `plotKnobs`. ABI 16 split scratching out into `scratchNear`, `scratchPlan` and `scratchErase` and
-added pictures of what goes (`renderTaken`) and the line of a shape (`strokeShapeLine`):
+added pictures of what goes (`renderTaken`) and the line of a shape (`strokeShapeLine`). ABI 17 added
+what a pulled corner is drawn with (`shapeBrush`, `shapeColor`) and the right angles it keeps at the
+corners next to it (`CORNER_RIGHT_BEFORE`, `CORNER_RIGHT_AFTER`):
 
 | Functions | `bn-jni/src/` | Behaviour |
 |---|---|---|
