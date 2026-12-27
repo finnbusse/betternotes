@@ -2,6 +2,7 @@ package de.finnbusse.betternotes.feature.editor.canvas
 
 import android.os.Looper
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import de.finnbusse.betternotes.core.data.PageDeletion
 import de.finnbusse.betternotes.core.data.safety.ArrivalNotes
 import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.core.model.PageSpec
@@ -12,6 +13,7 @@ import de.finnbusse.betternotes.core.model.ScrollMode
 import de.finnbusse.betternotes.core.model.Tool
 import de.finnbusse.betternotes.testing.Devices
 import java.io.File
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -253,6 +255,16 @@ internal class SelectionMeanwhileE2ETest : SelectionPages() {
 
     // ------------------------------------------------------------------ pages that go
 
+    /**
+     * Deletes the page [id] as the app does: the main thread goes on meanwhile. A selection that is
+     * on its way looks there where its page is, and that waits for a deletion and the other way round.
+     */
+    private fun delete(id: String): PageDeletion {
+        val deletion = c.scope.async { app.pages.deletePages(docId, listOf(id)) }
+        waitUntil(message = "it is deleted") { deletion.isCompleted }
+        return runBlocking { deletion.await() }
+    }
+
     /** The page it is over is deleted; [then] says whether the finger goes before that, and how long before (ms). */
     private fun targetIsDeleted(then: Long?) {
         openWithInk(2)
@@ -265,7 +277,7 @@ internal class SelectionMeanwhileE2ETest : SelectionPages() {
             val end = System.currentTimeMillis() + then
             while (System.currentTimeMillis() < end) h.idle()
         }
-        runBlocking { app.pages.deletePages(docId, listOf(gone)) }
+        delete(gone)
         waitUntil(message = "it is gone") { h.advance(16); c.slots.size == 1 }
         if (then == null) {
             h.advance(50)
@@ -297,7 +309,7 @@ internal class SelectionMeanwhileE2ETest : SelectionPages() {
         openWithInk(2)
         take()
         pullTo(1, 300f, 300f)
-        val deletion = runBlocking { app.pages.deletePages(docId, listOf(h.slot(0).id)) }
+        val deletion = delete(h.slot(0).id)
         waitUntil(message = "it is gone") { h.advance(16); c.slots.size == 1 }
         h.slide(x + 5f, y)
         h.advance(50)
