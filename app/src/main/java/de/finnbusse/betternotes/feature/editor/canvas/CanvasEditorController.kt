@@ -829,6 +829,12 @@ class CanvasEditorController internal constructor(
             }
             ps.loading = false
             pagesStale = true // it may have failed, or come too late
+            // It was opened synchronously meanwhile (loadNow): that is the page everything has waited for.
+            if (!disposed && ps.engine != null && slotsById[ps.id] === ps) {
+                ep?.let(app.pageStore::release)
+                onPageReady(ps)
+                return@launch
+            }
             if (ep == null) {
                 if (!disposed) {
                     requests.onPageGone(ps, failed = true)
@@ -836,13 +842,8 @@ class CanvasEditorController internal constructor(
                 }
                 return@launch
             }
-            if (disposed || ps.closing || slotsById[ps.id] !== ps || ps.engine != null) {
-                // (ps.engine is set when the page was opened synchronously meanwhile, see loadNow)
+            if (disposed || ps.closing || slotsById[ps.id] !== ps) {
                 app.pageStore.release(ep)
-                if (!disposed && ps.engine != null && slotsById[ps.id] === ps) {
-                    pageText.onPageReady(ps)
-                    requests.onPageReady(ps)
-                }
                 return@launch
             }
             ps.engine = ep
@@ -850,11 +851,16 @@ class CanvasEditorController internal constructor(
             replay?.let { r -> engineCall { NativeEngine.replaySet(ep.handle, r.startMs, r.endMs, r.cursorMs, dirty) } }
             refreshBoxes(ps, force = true)
             invalidate()
-            input.onPageReady(ps)
-            pageText.onPageReady(ps)
-            requests.onPageReady(ps)
+            onPageReady(ps)
             if (ps.index == viewport.centerPage()) updatePageTextFlag()
         }
+    }
+
+    /** The engine page of [ps] is open: what has waited for it goes on, ink first. */
+    private fun onPageReady(ps: PageSlot) {
+        input.onPageReady(ps)
+        pageText.onPageReady(ps)
+        requests.onPageReady(ps)
     }
 
     /**
@@ -1901,6 +1907,8 @@ class CanvasEditorController internal constructor(
     override suspend fun flush() {
         knobs.drop()
         textEditor.finish()
+        // Ink that waits for its page is nowhere yet, and the process may end any time after this.
+        input.writeWaiting { ps -> loadNow(ps) }
         for (ps in slots) if (ps.engine != null) app.pageStore.flush(ps.id)
         makeRoom.settle()
         persistNow()

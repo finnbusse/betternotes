@@ -186,7 +186,7 @@ choice of the names a power cut may leave between two operations),
   `…whatWasErasedRightBeforeTheAppWasKilledIsAnEarlierState`.
 - At once (`PageStore.flushAll`) when: the app is left (`Upkeep.onAppLeft`, section 18), an activity
   stops (`MainActivity.onStop`, the editor's `ON_STOP`, which also commits a text box that is being
-  edited), the system reports low memory
+  edited and opens the page for ink that still waits for it), the system reports low memory
   or that the app left the screen (`BetterNotesApp.onTrimMemory` / `onLowMemory`), before a
   document is duplicated, moved to the trash, exported, backed up or restored over.
 - When the last user of a page lets go of it (`PageStore.release`).
@@ -194,6 +194,11 @@ choice of the names a power cut may leave between two operations),
 A notebook that is replaced, closed or changes its place while the pen is on it keeps its controller
 until the stroke is finished, with animations and without (`SplitPaper.isWrittenOn`); what was in it
 before is saved at once. *Tests:* `SplitPenE2ETest`, `SplitPenWithoutMotionE2ETest`.
+
+Ink written on a page that is still being opened is in the memory only until the page is there. It goes onto it
+whoever opens it, also when something pulled there was quicker, and when the app is left or the notebook closed the
+page is opened for it. *Tests:* `PenMeanwhileE2ETest.inkThatWaitsForAPageIsWrittenWhenThePullHasOpenedIt`,
+`…whoLeavesTheAppHasItOnTheDisk`, `InterruptedInputE2ETest.whatIsWrittenWhileThePageLoadsStaysToo`.
 
 `flushAll()` returns `true` only when everything that was in memory is on disk, including pages
 that were released a moment earlier. *Test:*

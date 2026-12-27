@@ -498,10 +498,14 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
      */
     fun flushPending(open: (PageSlot) -> Unit) {
         waiting.removeAll { it.tool == Tool.LASSO }
-        for (p in waiting.toList()) if (p.slot.engine == null) open(p.slot)
-        waiting.removeAll { it.slot.engine == null }
-        replayWaiting()
+        writeWaiting(open)
         waiting.clear()
+    }
+
+    /** Opens the pages for which finished ink waits with [open] (blocking) and writes it now. What cannot be opened waits on. */
+    fun writeWaiting(open: (PageSlot) -> Unit) {
+        for (p in waiting.toList()) if (p.slot.engine == null && p.tool != Tool.LASSO) open(p.slot)
+        replayWaiting()
     }
 
     /** Replays finished buffered gestures whose page is ready (only while no engine operation is live). */

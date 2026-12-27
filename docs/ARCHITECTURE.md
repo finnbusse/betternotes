@@ -348,7 +348,8 @@ engine but drawn by Kotlin; payload formats are in `core/model/ElementPayloads.k
 - What the user asks for on a page that may still be loading (paste, text box, sticker, select
   all) goes through `PageRequests` (`canvas/PageRequests.kt`): done at once, or as soon as the page
   is open, once and at its place, and not at all when it is out of view by then. Pictures picked
-  outside the app and page text open their page at once (`loadNow`); ink waits in `CanvasInput`.
+  outside the app, page text and what is pulled to a page open it at once (`loadNow`); ink waits in `CanvasInput`
+  and goes onto the page as soon as whoever was opening it is done, or when the app is left (`flush`).
   A jump (`scrollToPage`) before the notebook is laid out goes before the stored place.
 - A save costs one page file and one commit: `DocumentDao.touchWithPage` changes the page row and
   the document row together. The open editor hears about it as new `modifiedAt`/`thumbVersion`
