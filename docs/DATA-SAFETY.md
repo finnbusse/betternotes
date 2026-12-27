@@ -1491,13 +1491,16 @@ away or calls the stroke a mistake, it stays as ink. On a worksheet the lines ar
 for in a picture of the page, and where there is none nothing goes. The scribble comes first, as ink and as a step of its
 own; the second step takes it with what is below it. Both reach the disk in this order and like every other change, so an app
 that ends between the two has the word and the scribble. Over much
-ink, or where the print has to be drawn first, it is decided beside the main thread and the ink stays until then. The switch is in the options of
+ink, or where the print has to be drawn first, it is decided beside the main thread and the ink stays until then. While ink
+is on its way to another page (section 14) it is in the page it came from and seen on the other one: a scribble is decided
+about when that is done, so it takes what one has seen under it and nothing else. The switch is in the options of
 the eraser. *Tests:* `scratch/tests.rs` (`what_looks_most_like_a_scratch_stays`, `handwriting_never_erases`,
 `two_undo_steps_lead_back_over_the_scratch_as_ink`, `a_plan_takes_what_is_still_there`), `scratch/plot_tests.rs`,
 `scratch/sketches.rs` (`…shading_what_is_printed_leaves_the_ink_in_it`),
 `PenGesturesE2ETest` (`…itIsOnTheDiskWithoutAnythingElseHappening`, `…itStaysInkWhereItIsNotMeant`,
 `…whatWasTakenBackMeanwhileStays`, `…aScribbleTheSystemTakesAwayDeletesNothing`), `PenGesturesOnPrintE2ETest`, `PenGesturesTakenBackE2ETest`
-(`…everythingInEveryOrderComesBack`), `WiredGesturesE2ETest`.
+(`…everythingInEveryOrderComesBack`), `PenMeanwhileE2ETest` (`…scribbledOutWhereItWasBeforeItIsOnTheDisk`,
+`…scribbledOutWhereItLandsBeforeItIsOnTheDisk`), `WiredGesturesE2ETest`.
 
 **Circling and holding** takes away only the line that has just been drawn, and selects what is in it. The
 line was the last thing done, so undo brings it back as ink and closes the selection, before anything older is

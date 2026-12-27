@@ -90,38 +90,57 @@ internal class PenGestures(private val c: CanvasEditorController) : StrokeAssist
 
     override fun ended(s: LiveStroke, elementId: Long) {
         if (s.tool != Tool.PEN || s.penStyle == PenStyle.PENCIL || isShape || s.cutOff || !c.tools.scratchToErase) return
-        val ps = s.ps
-        val page = ps.engine ?: return
-        if (isGraphOn(ps)) return
-        val glass = s.glassMmPerPt
-        val samples = c.engineCall { NativeEngine.scratchNear(page.handle, elementId, glass, dirty) } ?: 0
+        val page = s.ps.engine ?: return
+        decide(s.ps, page, elementId, s.glassMmPerPt, isNew = !s.replayed, late = false)
+    }
+
+    /**
+     * What goes with the stroke [scratch], if it is a scribble. The hand has just drawn it when it [isNew]; by the
+     * time it is [late] the pen may write again.
+     */
+    private fun decide(ps: PageSlot, page: EnginePage, scratch: Long, glass: Float, isNew: Boolean, late: Boolean) {
+        if (ps.engine !== page || c.readOnly || isGraphOn(ps)) return
+        if (waitsForLines(ps, page, scratch, glass, isNew)) return
+        val samples = c.engineCall { NativeEngine.scratchNear(page.handle, scratch, glass, dirty) } ?: 0
         if (samples == 0) return
         val area = RectF(dirty[0], dirty[1], dirty[2], dirty[3])
-        val replayed = s.replayed
         val isPrinted = below.isOn(ps, area)
         val under = if (isPrinted) below.atHand(ps, area, glass) else null
-        val first = if (samples <= AT_ONCE) plan(page, elementId, glass, under) else null
+        val first = if (samples <= AT_ONCE) plan(page, scratch, glass, under) else null
         if (first != null && (first.isEmpty() || !isPrinted || under != null)) {
-            scratchOut(ps, page, elementId, first, felt = !replayed, seen = !replayed)
+            scratchOut(ps, page, scratch, first, felt = isNew, seen = isNew && !(late && c.isDrawing.value))
             return
         }
         // Over a page full of ink, or where the print has to be drawn, it takes longer than a frame: all of it stays until that is decided.
         inTheWorks++
         c.scope.launch {
             try {
-                var ids = first ?: withContext(Dispatchers.Default) { plan(page, elementId, glass, under) }
+                var ids = first ?: withContext(Dispatchers.Default) { plan(page, scratch, glass, under) }
                 if (isPrinted && under == null && ids.isNotEmpty()) {
                     val drawn = below.draw(ps, area, glass)
-                    ids = if (drawn == null) NOTHING else withContext(Dispatchers.Default) { plan(page, elementId, glass, drawn) }
+                    ids = if (drawn == null) NOTHING else withContext(Dispatchers.Default) { plan(page, scratch, glass, drawn) }
                 }
                 // the pen may write again by now, and nothing runs beside it
-                if (ps.engine === page && !c.readOnly && !isGraphOn(ps)) {
-                    scratchOut(ps, page, elementId, ids, felt = !replayed, seen = !replayed && !c.isDrawing.value)
+                if (ps.engine === page && !c.readOnly && !isGraphOn(ps) && !waitsForLines(ps, page, scratch, glass, isNew)) {
+                    scratchOut(ps, page, scratch, ids, felt = isNew, seen = isNew && !c.isDrawing.value)
                 }
             } finally {
                 inTheWorks--
             }
         }
+    }
+
+    /**
+     * Ink that goes from one page to another is seen where it will be, and is in the page it came from until it is safe there:
+     * a scribble goes through what one sees, so it is decided about when all of it lies where it is seen. False when nothing is on its way.
+     */
+    private fun waitsForLines(ps: PageSlot, page: EnginePage, scratch: Long, glass: Float, isNew: Boolean): Boolean {
+        val waits = SharedPages.movesLines(c.docId)?.defer(undo = false) {
+            inTheWorks--
+            decide(ps, page, scratch, glass, isNew, late = true)
+        } == true
+        if (waits) inTheWorks++
+        return waits
     }
 
     /** What lies under a graph that is being worked on is hard to see, and what it stands on is not to go. */

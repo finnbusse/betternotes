@@ -531,8 +531,9 @@ engine but drawn by Kotlin; payload formats are in `core/model/ElementPayloads.k
   thumbnail, search and the other half need nothing of their own. Through more ink than 4,000 samples, or where a picture
   of the print has to be drawn first, it is decided
   beside the main thread and carried out on it: with what is still there by then, and not when the scribble was
-  undone or the page closed meanwhile. What was selected in that moment is looked at again, so that no frame
-  stays around ink that is gone. `PenGesturesOnPrintE2ETest`.
+  undone or the page closed meanwhile. While lines go from one page of the notebook to another it waits for them
+  like undo does (`MakeRoom.defer`): until then they are not in the page they are seen on. What was selected in that moment
+  is looked at again, so that no frame stays around ink that is gone. `PenGesturesOnPrintE2ETest`, `PenMeanwhileE2ETest`.
 - **What fades, closes or glides by itself is an `OverlayEffect`** (`CanvasHooks.kt`): `ScratchFade`,
   a picture of what went, made by the engine from the step (`renderTaken`), and `LoopClose`. The canvas draws it
   in the overlay, asks for frames as long as it runs, and ends it when the pen comes back
