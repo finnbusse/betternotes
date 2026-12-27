@@ -41,7 +41,7 @@ data class SelectionInfo(
     val count: Int,
     /** Bit mask of `NativeEngine.KIND_*` contained in the selection. */
     val kinds: Int,
-    /** Axis aligned bounds on screen; follows panning, zooming and live transforms. */
+    /** Axis aligned bounds on screen; follows panning and zooming. While it is [transforming] they are what they were before. */
     val bounds: Rect,
     /** True while the user drags, scales or rotates the selection; contextual UI should hide. */
     val transforming: Boolean = false,

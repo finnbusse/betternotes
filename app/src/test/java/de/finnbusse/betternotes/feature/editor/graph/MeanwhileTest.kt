@@ -75,6 +75,17 @@ internal class MeanwhileTest {
 
     private fun all(docId: String = this.docId): List<Pair<String, Sheet>> = library.pageIds(docId).map { it to sheet(docId, it) }
 
+    /** What is not the same: of a page with a graph most is, and a list of all of it says nothing. */
+    private fun difference(before: List<Pair<String, Sheet>>, after: List<Pair<String, Sheet>>): List<String> {
+        val pages = before.map { it.first }
+        if (pages != after.map { it.first }) return listOf("the pages $pages are ${after.map { it.first }}")
+        return before.zip(after).filter { (a, b) -> a != b }.map { (a, b) ->
+            val (was, now) = a.second to b.second
+            "page ${pages.indexOf(a.first)}: ${was.times.size} elements are ${now.times.size}, gone ${was.times - now.times.toSet()}, new ${now.times - was.times.toSet()}, " +
+                "graphs ${was.texts} are ${now.texts}, texts ${was.notes} are ${now.notes}"
+        }
+    }
+
     private fun open() {
         repeat(2) {
             ShadowChoreographer.setPaused(false)
@@ -418,8 +429,8 @@ internal class MeanwhileTest {
                     end()
                     library.restart { image.put() }
                     resetSettings(app)
-                    assertEquals("after the end of the app", before, all())
-                    if (gone != null) assertEquals("after the end of the app", gone, all(target))
+                    assertEquals("after the end of the app", emptyList<String>(), difference(before, all()))
+                    if (gone != null) assertEquals("after the end of the app", emptyList<String>(), difference(gone, all(target)))
                     check(state, event, wanted, "after the end of the app")
                     backup?.let { bytes ->
                         backup = null

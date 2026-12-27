@@ -16,7 +16,7 @@ use std::sync::Arc;
 use super::construct::{arrow_head, default_barb, line_shape, shape_samples};
 use crate::error::{EngineError, Result};
 use crate::geom::{dvec2, vec2, DVec2, Rect, Vec2};
-use crate::model::{quantum, Element, Sample, ShapeKind, ShapeMeta, Stroke, StrokeData};
+use crate::model::{quantum, Brush, Element, Sample, ShapeKind, ShapeMeta, Stroke, StrokeData};
 use crate::page::{Page, DIRTY_MARGIN};
 use crate::snapping::{nearest, Catch, PaperGrid, Target, MM};
 use crate::stroke;
@@ -243,6 +243,12 @@ impl Page {
         corners(view.stroke(id)?.shape.as_ref()?).map(<[Vec2]>::to_vec)
     }
 
+    /// What the stroke `id` is drawn with: its brush and its stored colour, the alpha of which is
+    /// the tone of a pencil. `None` for a box and an unknown id.
+    pub fn stroke_ink(&self, id: u64) -> Option<(Brush, u32)> {
+        self.view().stroke(id).map(|stroke| (stroke.brush, stroke.argb))
+    }
+
     /// Where the corner `index` of the shape `id` catches while it is dragged, and what has
     /// caught it (`CORNER_*`). `coords` are the corners as `x, y` pairs with the dragged one
     /// where the pen is, `shown` is the result of the previous call: what holds the corner there
@@ -404,6 +410,7 @@ mod tests {
                     .0;
                 page.add_stroke(|id| Stroke::new(wavy_stroke(id, Brush::Felt, 5.0, 60.0, 1.5)));
                 page.select_ids(&[id]);
+                assert_eq!(page.stroke_ink(id), Some((brush, 0x9E12_3456)));
                 let count = page.shape_points(id).expect("corners").len();
                 for index in 0..count {
                     let before = page.view();

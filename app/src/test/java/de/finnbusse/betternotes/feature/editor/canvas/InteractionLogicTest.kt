@@ -556,6 +556,20 @@ class InteractionLogicTest {
         assertEquals(SelectionGeometry.NONE, hit(500f, 500f))
     }
 
+    /** One letter, a short word, a dot: held in the middle they move, however near the handles are. */
+    @Test
+    fun whatIsSmallIsMovedByItsMiddle() {
+        for ((w, h) in listOf(4f to 4f, 18f to 24f, 60f to 20f, 30f to 90f)) {
+            val hit = { x: Float, y: Float -> SelectionGeometry.hit(x, y, 100f, 100f, 100f + w, 100f + h, 22f, 30f, false, true, 10f) }
+            val (mx, my) = 100f + w / 2 to 100f + h / 2
+            assertEquals("$w x $h", SelectionGeometry.BODY, hit(mx, my))
+            assertEquals("$w x $h, beside the middle", SelectionGeometry.BODY, hit(mx + 5f, my - 5f))
+            assertEquals("$w x $h", SelectionGeometry.TOP_LEFT, hit(94f, 94f))
+            assertEquals("$w x $h", SelectionGeometry.BOTTOM_RIGHT, hit(110f + w, 110f + h))
+            assertEquals("$w x $h", SelectionGeometry.ROTATE, hit(mx, 66f))
+        }
+    }
+
     @Test
     fun cornerScalesUniformlyAndEdgeOneAxis() {
         val b = floatArrayOf(0f, 0f, 100f, 50f)

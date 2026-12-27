@@ -2,6 +2,9 @@ package de.finnbusse.betternotes.feature.editor.canvas
 
 import android.animation.ValueAnimator
 import android.graphics.Canvas
+import android.graphics.RectF
+import android.os.Handler
+import android.os.Looper
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -43,6 +46,18 @@ internal interface RoomHost {
     fun feel(tick: Tick)
 }
 
+/** What was selected is on its way to a page that is there already ([MakeRoom.carry]). Main thread. */
+internal interface RoomArrival {
+    /** It has come to the page [target] as [copies], but may still have to go again: nothing shows it there until then. */
+    fun copied(target: EnginePage, copies: LongArray)
+
+    /** It is there for good, and has left the page it was on. Its step for undo is recorded. */
+    fun arrived()
+
+    /** Nothing of it has moved. */
+    fun failed()
+}
+
 /**
  * Making room: a dashed line between two lines of a page, with a grip at its end. What lies below
  * the line hangs on the finger that pulls it and comes to rest on the lines of the paper; what no
@@ -63,8 +78,8 @@ internal interface RoomHost {
  * - [reposition] whenever the view has moved, before the frame is laid out: line and grip are one
  *
  * The line goes when something else begins: the guest hears of taps and strokes, [close] is for
- * everything else (another tool, read mode). What is written is [RoomCommit]'s; undo of a step that
- * spans two pages comes back to [step].
+ * everything else (another tool, read mode). What is written is [RoomCommit]'s, and so is what
+ * [carry] takes to another page; undo of a step that spans two pages comes back to [step].
  */
 internal class MakeRoom(
     private val c: CanvasEditorController,
@@ -147,6 +162,9 @@ internal class MakeRoom(
     private var arriving: RoomInk? = null
     private var move: Move? = null
     private var following: Following? = null
+
+    /** What was selected and is being written to another page. */
+    private var arrival: RoomArrival? = null
 
     /** A page that is just being taken out of the document. */
     private var going: PageSlot? = null
@@ -877,8 +895,35 @@ internal class MakeRoom(
 
     val isBusy: Boolean get() = busy
 
-    /** Lines are on their way to a new page. Undo can be pressed already, and takes them back when they are there. */
-    val isWriting: Boolean get() = move != null
+    /** Lines are on their way to another page. Undo can be pressed already, and takes them back when they are there. */
+    val isWriting: Boolean get() = move != null || arrival != null
+
+    /**
+     * The elements [ids] of [source] go to [target], a page of this document that is there already, to
+     * where [matrix] takes them; [arrival] hears what becomes of it. One step for undo. Not to be
+     * called while a step over two pages is under way in the document ([SharedPages.movesLines]).
+     */
+    fun carry(source: EnginePage, target: EnginePage, ids: LongArray, matrix: FloatArray, arrival: RoomArrival) {
+        close(atOnce = true)
+        this.arrival = arrival
+        c.updateHistoryFlags()
+        perform {
+            var isThere = false
+            try {
+                val result = commit.move(source, target, ids, matrix) { step ->
+                    isThere = true
+                    host.record(step)
+                    arrival.arrived()
+                }
+                if (result != RoomResult.DONE) nothingDone()
+                if (result == RoomResult.NOT_WRITTEN) host.tell(c.context.getString(R.string.room_not_saved), null)
+            } finally {
+                this.arrival = null
+                if (!isThere) arrival.failed()
+                c.updateHistoryFlags()
+            }
+        }
+    }
 
     /** The step under way could not be done: undo that was pressed meanwhile meant it, and has nothing left to do. */
     private fun nothingDone() {
@@ -908,11 +953,20 @@ internal class MakeRoom(
             val result = if (!undo) commit.redo(step) else if (commit.undo(step)) RoomResult.DONE else RoomResult.OVER
             if (!undo && result != RoomResult.DONE) nothingDone()
             then(result)
-            val source = c.slot(step.source)
-            if (result == RoomResult.DONE && source != null && !c.isPageVisible(source)) c.scrollToPage(source.index, animate = true)
+            // where the lines are now; a page that was made for them opens in view of the one before it
+            val page = step.target?.takeIf { !undo && step.stays } ?: step.source
+            val slot = c.slot(page)
+            if (result == RoomResult.DONE && slot != null && !c.isPageVisible(slot)) c.scrollToPage(slot.index, animate = true)
             if (result == RoomResult.NOT_WRITTEN) host.tell(c.context.getString(R.string.room_not_saved), null)
-            if (undo && result == RoomResult.OVER && step.isElsewhere) host.tell(c.context.getString(R.string.room_page_elsewhere), null)
+            if (result == RoomResult.OVER) whyNot(step, undo)?.let { host.tell(c.context.getString(it), null) }
         }
+    }
+
+    /** Why [step] cannot be taken back ([undo]) or brought back any more, if that has to do with the page the lines went to. */
+    private fun whyNot(step: RoomStep, undo: Boolean): Int? = when {
+        !step.stays -> R.string.room_page_elsewhere.takeIf { undo && step.isElsewhere }
+        step.isElsewhere -> R.string.selection_page_elsewhere
+        else -> R.string.selection_page_deleted.takeIf { !undo && step.deleted != null }
     }
 
     /**
@@ -1114,6 +1168,7 @@ internal class MakeRoom(
         override suspend fun leaveOut(pageId: String, copies: LongArray) = rows.leaveOut(pageId, copies)
 
         override fun copied(target: EnginePage, copies: LongArray) {
+            arrival?.let { return it.copied(target, copies) }
             val m = move ?: return
             m.isWhole = m.page == null
             m.page = target
@@ -1125,6 +1180,22 @@ internal class MakeRoom(
         override fun changed(page: EnginePage, dirty: FloatArray) {
             c.slot(page.pageId)?.let { c.applied(it, dirty, steps = 0, record = false) }
         }
+
+        override fun passed(from: EnginePage, left: FloatArray, to: EnginePage, came: FloatArray) {
+            changed(to, came)
+            changed(from, left)
+            // whichever half they are in
+            TilesAtOnce(Handler(Looper.getMainLooper())).begin(
+                SharedPages.inWindow(c).filter { it.docId == c.docId }.associate { canvas ->
+                    canvas.tiles to HashSet<Long>().also {
+                        canvas.slot(from.pageId)?.let { slot -> canvas.renderer.outOfDate(slot, area(left), it) }
+                        canvas.slot(to.pageId)?.let { slot -> canvas.renderer.outOfDate(slot, area(came), it) }
+                    }
+                },
+            )
+        }
+
+        private fun area(dirty: FloatArray) = RectF(dirty[0] - 1f, dirty[1] - 1f, dirty[2] + 1f, dirty[3] + 1f)
 
         override suspend fun taken(pageId: String) {
             val waits = c.scope.launch(Dispatchers.Main) { c.pages.first { all -> all.any { it.id == pageId } } }

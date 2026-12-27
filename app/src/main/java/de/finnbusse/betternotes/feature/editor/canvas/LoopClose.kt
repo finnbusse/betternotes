@@ -9,7 +9,8 @@ import kotlin.math.hypot
 /**
  * How a line around something becomes a selection: its [ink] goes, and a dashed line that lies where it was
  * closes round what is caught. Its gaps close with it, so that it ends as the frame of the selection,
- * which shows itself from then on. The pen may take the selection along meanwhile.
+ * which shows itself from then on. A shape has no frame but dots at its corners: there the line fades
+ * while it closes. The pen may take the selection along meanwhile.
  *
  * [line] is the line, `x, y` for each point, and [frame] what the frame goes around; both in pt of the page.
  */
@@ -64,6 +65,7 @@ internal class LoopClose(private val c: CanvasEditorController, private val ink:
         }
         path.close()
         paint.color = c.colors.inkOn(ps.ground.overall)
+        if (!selection.hasFrame) paint.alpha = (paint.alpha * left + 0.5f).toInt()
         paint.strokeWidth = (LassoLine.WIDTH_DP + (SelectionState.FRAME_DP - LassoLine.WIDTH_DP) * near) * c.density
         paint.pathEffect = dashes[(near * (DASHES - 1) + 0.5f).toInt()]
         canvas.drawPath(path, paint)

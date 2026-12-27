@@ -175,7 +175,8 @@ Principles:
   ink, never lose it (`bn-core/src/feature_log_tests.rs`). Undo and redo of such a step are moves
   as well, with the page that gets the elements back in front. Whoever notes in `ArrivalNotes` what
   goes where before the first copy is written has the double taken away at the next start
-  (`HalfwayLines`); making room does.
+  (`HalfwayLines`). `RoomCommit` does all of this, for making room and for a selection that is pulled to
+  another page; there is no second way.
 - **Whatever changes a page is in its log**: every change is a `PageState::commit`, one undo step
   with one revision, and the log (`journal.rs`) writes the difference between two such states.
   A function that changes a page needs nothing of its own for that, only its case in
@@ -216,8 +217,8 @@ Rules of single features:
 - **Catching without state**: `setSquareSnap` and `shapeSnap` let go later than they catch, so
   nothing flickers at a threshold. The engine remembers nothing for that: both read from their
   `out` array what they returned last. Keep one array per gesture, separate from the input, and
-  always pass the raw pose or position of the fingers or pen, not the caught one. The rules are
-  in `bn-core/src/snapping.rs`. What is constructed is computed in `f64` (`geom::DVec2`) from
+  always pass the raw pose or position of the fingers or pen, not the caught one (`ShapeHandles`
+  does, for the corners of a selected shape). The rules are in `bn-core/src/snapping.rs`. What is constructed is computed in `f64` (`geom::DVec2`) from
   directions that are exact at quarter turns, so horizontal is horizontal to the last bit.
 - **Shapes glide, they do not jump**: `strokeMorph` shows a recognised stroke between the wet ink
   (`t = 0`) and the committed shape (`t = 1`), bit for bit the same geometry at both ends. Every
@@ -401,6 +402,30 @@ engine but drawn by Kotlin; payload formats are in `core/model/ElementPayloads.k
   of the page a tile was drawn from (`Tile.view`) against the states in which the ink was selected
   (`pageBoxesRevision`). Pictures and texts are no ink: selecting them draws no tile. Every frame of
   selecting, changing, copying and undoing is compared in `SelectionFramesE2ETest`.
+- **A selection goes where it is pulled** (`canvas/SelectionTravel.kt`, one per canvas). While it hangs on
+  the finger nothing is composed, published or allocated per event (`SelectionPullCostE2ETest`): the
+  picture is moved, the page it would come to is looked up in the layout, and at an edge of the view the pages
+  move on (`EdgeScroll`, by the time of the frame). `drop` decides: on its own page it is moved, on another one of
+  the notebook `MakeRoom.carry` takes it there, into another notebook a copy is pasted, and what cannot go
+  flies home. Meanwhile it is a `SelectionPicture` in a `SelectionArrival`: the same picture that was in the
+  hand, handed over like all lifted ink, so no frame lacks the ink (`SelectionToPageE2ETest.itIsSeenAllTheWay`).
+  Over a page on which its ink is shown in another colour it has other pictures (`SelectionLooks`): they are made
+  once, off the main thread, when it comes there, and fade in; the arrival takes them along. Where no page of that
+  tone lies under it there is paper (`PaperBelow`). What is selected meanwhile, there or on the page it comes from,
+  stays so, and the page shows the ink at once (`SelectionMeanwhileE2ETest`).
+  At the end of the pages the finger can rest at the edge without a frame. Undo and redo have no picture:
+  there the tiles of both pages change in one frame, in both halves (`TilesAtOnce`, `RoomPages.passed`),
+  because a page full of ink is drawn slower than one it has gone from.
+- **Above both halves** lies one layer for it (`SplitAcross.kt`), because a half cuts off what reaches beyond
+  it. It draws what `SelectionTravel.isAbove` says of either canvas and is drawn again with the overlay of
+  that canvas (`CanvasHostView.invalidateOverlay`); it takes no touches. What asks for a frame there is seen
+  only in what the display shows: tests of the split window take their pictures with `PixelCopy` (`photo()`),
+  which draws again what was told to, and not everything.
+- **The corners of a shape** (`canvas/ShapeHandles.kt`): `shapePoints` says of the one selected element whether it
+  has any, however old it is; what was cut has none and keeps the frame. While a corner is pulled the page does not
+  change. `shapeOutline` gives the shape as wet ink, in the brush and tone `shapeBrush` and `shapeColor` name,
+  and it takes the place of the picture in the same `LiftedInk`; `shapeSetPoints` is the one undo step when it
+  is let go. Hits, angles and the place of the pill are pure (`ShapeCorners`, `PlaceOutside`, `ShapeCornersTest`).
 - **Samples per event, geometry per frame**: a pen sends several events per frame. Each gives its
   samples to the engine at once (`strokeFeed`), so nothing drawn waits for a frame; outline, tone
   and the predicted tip are worked out once per frame (`CanvasInput.updateWetInk`, before wet ink

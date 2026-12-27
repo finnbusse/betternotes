@@ -42,13 +42,16 @@ internal interface RoomPages {
     suspend fun leaveOut(pageId: String, copies: LongArray)
 
     /**
-     * The elements [copies] have come to the new page [target], but may still have to go again:
+     * The elements [copies] have come to the page [target], but may still have to go again:
      * whoever shows the page waits with them. Called before [changed] says the same.
      */
     fun copied(target: EnginePage, copies: LongArray)
 
     /** One step of the engine changed [page] in the area [dirty]; it is safe already or will be. */
     fun changed(page: EnginePage, dirty: FloatArray)
+
+    /** The same of two pages at once: what has left [from] is on [to]. Whoever shows them sees it on one of them all the time. */
+    fun passed(from: EnginePage, left: FloatArray, to: EnginePage, came: FloatArray)
 
     /**
      * All of it is done. Returns when the canvas holds the new page [pageId] open itself: the steps
@@ -84,15 +87,21 @@ internal enum class RoomStage { PAGE_ADDED, COPIED, TARGET_SAVED, SOURCE_CHANGED
 
 /**
  * One step for undo that spans two pages: on [source] the lines moved down, and those that no longer
- * fitted went to a page made for them. [RoomCommit.undo] and [RoomCommit.redo] take it back and
+ * fitted went to a page made for them; or what was selected there was pulled to a page that
+ * [stays] whatever becomes of the step. [RoomCommit.undo] and [RoomCommit.redo] take it back and
  * bring it back. Main thread.
  */
 internal class RoomStep internal constructor(
     val source: String,
     /** The lines that go to the other page, as they are called on [source]; fewer when some are erased before they go. */
     internal var goes: LongArray,
-    internal val rise: Float,
+    /** From where they lie on [source] to where they lie there (pt). */
+    internal val matrix: FloatArray,
+    /** That page was there before, and is there afterwards. */
+    val stays: Boolean = false,
 ) {
+    /** They lie [rise] pt higher there. */
+    internal constructor(source: String, goes: LongArray, rise: Float) : this(source, goes, Affine.translate(0f, -rise, Affine.identity()))
 
     /** The page the lines went to; null while there is none. What has become of it since is what [RoomCommit.find] finds out. */
     var target: String? = null
@@ -132,14 +141,15 @@ internal class RoomStep internal constructor(
 }
 
 /**
- * Writes what no longer fits on a page after room was made on it to a new page, and takes that back.
+ * Writes what no longer fits on a page after room was made on it to a new page, moves what was
+ * pulled to another page there, and takes both back.
  *
  * In this order: a note of what goes where ([ArrivalNotes]), the row of the new page, the copy on it,
  * its file; only when all of that is on the disk the lines leave the page they were on, and the rest
  * of it moves down. Whatever ends the app in between, and whatever cannot be written, every line is
  * on one of the two pages or on both, never on none; and with the note the next start takes the
- * copies from the one that was to get them, and that page with them. If something cannot be written
- * the new page goes again, and the page is as it was.
+ * copies from the one that was to get them, and that page with them if it was made for them. If
+ * something cannot be written the new page goes again, and the page is as it was.
  *
  * Main thread; only opening and saving pages waits elsewhere. One call at a time.
  */
@@ -184,11 +194,36 @@ internal class RoomCommit(
         }
     }
 
+    /**
+     * Moves the elements [ids] of [source] to [target], a page of the document that is there already:
+     * to where [matrix] takes them. As soon as that is done [moved] gets the step for undo. Both pages
+     * can be used all the while, and what has left [source] before they go does not come to the other
+     * one either.
+     */
+    suspend fun move(source: EnginePage, target: EnginePage, ids: LongArray, matrix: FloatArray, moved: (RoomStep) -> Unit): RoomResult = inTurn {
+        val step = RoomStep(source.pageId, ids, matrix, stays = true)
+        // held for itself: the editor may close meanwhile
+        val from = opened(source.pageId)
+        val to = opened(target.pageId)
+        try {
+            when {
+                from == null || to == null -> RoomResult.OVER
+                give(step, from, to, moved) { d -> NativeEngine.spreadApply(from.handle, NONE, 0f, step.goes, d) } -> RoomResult.DONE
+                on(from, ids).isEmpty() -> RoomResult.OVER
+                else -> RoomResult.NOT_WRITTEN
+            }
+        } finally {
+            to?.let(store::release)
+            from?.let(store::release)
+        }
+    }
+
     /** Copies the lines of [step] to a page, a new one if there is none, and lets [take] remove them from [source] when they are safe there. */
     private suspend fun give(
         step: RoomStep, source: EnginePage, existing: EnginePage?, moved: (RoomStep) -> Unit, take: (dirty: FloatArray) -> Boolean,
     ): Boolean {
         val id = existing?.pageId ?: newId()
+        if (existing != null && !isFree(id)) return false
         val note = noteOf(step, existing)
         if (attempt { withContext(io) { arrivals.coming(id, note) } } == null) return false
         if (existing == null) {
@@ -206,9 +241,9 @@ internal class RoomCommit(
             step.goes = on(source, step.goes)
             val dirty = FloatArray(4)
             step.mark = history.mark()
-            attempt { copies = NativeEngine.pageCopyElements(source.handle, step.goes, target.handle, floatArrayOf(1f, 0f, 0f, 1f, 0f, -step.rise), dirty) }
+            attempt { copies = NativeEngine.pageCopyElements(source.handle, step.goes, target.handle, step.matrix, dirty) }
             if (copies.isEmpty()) return
-            if (existing == null) pages.copied(target, copies)
+            pages.copied(target, copies)
             show(target, dirty)
         }
         if (target != null) {
@@ -248,16 +283,23 @@ internal class RoomCommit(
     private fun noteOf(step: RoomStep, target: EnginePage?): ArrivalNotes.Note {
         val copies = step.copies.toHashSet()
         val others = target?.let { attempt { NativeEngine.elementIds(it.handle) } }?.filter { it !in copies }
-        return ArrivalNotes.Note(docId, step.source, step.goes.toList(), others.orEmpty())
+        return ArrivalNotes.Note(docId, step.source, step.goes.toList(), others.orEmpty(), step.stays)
     }
 
     /**
      * Nothing is between the pages [source] and [target] any more, as soon as both are on the disk as
-     * they are now. When they cannot be written the note stays, for [settle] or the next start.
+     * they are now. When they cannot be written the note stays, for [settle] or the next start, and this
+     * is false.
      */
-    private suspend fun inOnePlace(source: String, target: String) {
+    private suspend fun inOnePlace(source: String, target: String): Boolean {
         unsettled[target] = source
-        if (store.flush(source) && store.flush(target)) settled(target)
+        return (store.flush(source) && store.flush(target)).also { if (it) settled(target) }
+    }
+
+    /** There is one note for each page: what came to [target] before has to be in one place first. */
+    private suspend fun isFree(target: String): Boolean {
+        val last = withContext(io) { arrivals.read()[target] }
+        return last == null || inOnePlace(last.from, target)
     }
 
     private suspend fun settled(target: String) {
@@ -347,7 +389,7 @@ internal class RoomCommit(
     }
 
     /**
-     * Takes [step] back: every line is where it was before, and the new page goes with it, unless
+     * Takes [step] back: every line is where it was before, and a page made for them goes with it, unless
      * something else was written on it meanwhile. The lines are back when this first suspends.
      * False when the page is not open any more, and with it the steps of the engine; or when the
      * lines are not to be had ([find]): they stay where they are then.
@@ -380,15 +422,12 @@ internal class RoomCommit(
                 if (back) step.takenBack = attempt { clear(step, target, step.copies, left) } ?: false
                 listOf(source, target)
             }
-            if (back) {
-                show(source, dirty)
-                show(target, left)
-            }
+            if (back) show(target, left, source, dirty)
             val untouched = untouched(target)
             // what was taken back there cannot be redone any more when the lines went with a step of their own
             val waits = written && step.takenBack
             // the lines are on the disk where they came from before the page goes, and it stays when somebody writes there meanwhile
-            if (back && !waits && untouched() && store.flush(step.source) && attempt { pages.remove(target.pageId, untouched) } != null) {
+            if (back && !step.stays && !waits && untouched() && store.flush(step.source) && attempt { pages.remove(target.pageId, untouched) } != null) {
                 step.nowOn(null)
             }
             inOnePlace(step.source, target.pageId)
@@ -413,10 +452,18 @@ internal class RoomCommit(
         return gone
     }
 
-    /** Brings [step] back after [undo], on a new page when the old one is gone. Unless that is done, nothing has changed. */
+    /**
+     * Brings [step] back after [undo], on a new page when the one that was made for it is gone. Unless
+     * that is done, nothing has changed. What was pulled to a page that is gone has nowhere to go.
+     */
     suspend fun redo(step: RoomStep): RoomResult = inTurn {
         val source = opened(step.source) ?: return@inTurn RoomResult.OVER
         val target = step.target?.let(::opened)
+        if (target == null && step.stays) {
+            letGo()
+            store.release(source)
+            return@inTurn RoomResult.OVER
+        }
         try {
             var done = target != null && step.takenBack && bringBack(step, source, target)
             if (!done && (target == null || !step.takenBack)) done = give(step, source, target, {}) { d -> NativeEngine.redo(source.handle, d) }
@@ -453,8 +500,7 @@ internal class RoomCommit(
         if (done) {
             step.takenBack = false
             history.order(step)
-            show(target, there)
-            show(source, dirty)
+            show(source, dirty, target, there)
         }
         inOnePlace(source.pageId, target.pageId)
         return done
@@ -473,6 +519,17 @@ internal class RoomCommit(
         if (!page.discarded) return page
         store.release(page)
         return null
+    }
+
+    /** What has [left] the page [from] [came] to [to]. */
+    private fun show(from: EnginePage, left: FloatArray, to: EnginePage, came: FloatArray) {
+        if (left[0].isNaN() || came[0].isNaN()) {
+            show(to, came)
+            return show(from, left)
+        }
+        store.markChanged(from)
+        store.markChanged(to)
+        pages.passed(from, left, to, came)
     }
 
     private fun show(page: EnginePage, dirty: FloatArray) {

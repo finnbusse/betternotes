@@ -24,6 +24,9 @@ object SelectionGeometry {
     const val LEFT = 7
     const val ROTATE = 8
     const val BODY = 9
+
+    /** The first corner of a shape ([ShapeCorners]); its others follow. */
+    const val SHAPE_CORNER = 10
     const val NONE = -1
 
     fun isCorner(h: Int) = h in TOP_LEFT..BOTTOM_LEFT
@@ -44,7 +47,8 @@ object SelectionGeometry {
 
     /**
      * Returns the handle under ([x], [y]), [BODY] inside the bounds (plus [slop]) or [NONE].
-     * Edge handles are only offered when the box is large enough ([showEdges]).
+     * Edge handles are only offered when the box is large enough ([showEdges]). The middle is never a
+     * handle, or what is smaller than a fingertip could only be scaled and not moved.
      */
     fun hit(
         x: Float, y: Float, l: Float, t: Float, r: Float, b: Float,
@@ -61,9 +65,9 @@ object SelectionGeometry {
             val d = hypot(x - handleX(ROTATE, l, r), y - handleY(ROTATE, t, b, rotateOffset))
             if (d <= bestDist) { best = ROTATE; bestDist = d }
         }
-        if (best != NONE) return best
-        if (x >= l - slop && x <= r + slop && y >= t - slop && y <= b + slop) return BODY
-        return NONE
+        val body = x >= l - slop && x <= r + slop && y >= t - slop && y <= b + slop
+        if (best != NONE && !(body && hypot(x - (l + r) / 2f, y - (t + b) / 2f) <= max(bestDist, touchRadius / 2f))) return best
+        return if (body) BODY else NONE
     }
 
     /**

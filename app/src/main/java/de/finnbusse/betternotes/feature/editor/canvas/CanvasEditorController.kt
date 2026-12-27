@@ -152,6 +152,7 @@ class CanvasEditorController internal constructor(
         onStepsChanged()
     }
     internal val selectionState = SelectionState(this)
+    internal val travel = SelectionTravel(this)
     internal val textEditor = TextEditor(this)
     internal val pageText = PageText(this)
 
@@ -227,6 +228,7 @@ class CanvasEditorController internal constructor(
     /** Done once the pages are laid out: an answer from a picker may arrive while the notebook still opens. */
     private val opened = CompletableDeferred<Unit>()
     private var disposed = false
+    internal val isDisposed: Boolean get() = disposed
     private var persistJob: Job? = null
 
     /** When the view last changed (uptime ms), and whether that is still to be stored. */
@@ -561,6 +563,7 @@ class CanvasEditorController internal constructor(
             if (textEditor.editingSlot === ps) textEditor.cancel()
             requests.onPageGone(ps, failed = false)
             input.onPageGone(ps, failed = false)
+            travel.onPageGone(ps)
             guests.onPageGone(ps.id)
             releasePage(ps)
             grounds.remove(ps)
@@ -789,7 +792,7 @@ class CanvasEditorController internal constructor(
             if (ps.engine == null) continue
             if (ps.index >= first - KEEP_AROUND && ps.index <= last + KEEP_AROUND) continue
             if (ps.id in pinned) continue
-            if (selectionState.slot === ps || textEditor.editingSlot === ps || input.holdsPage(ps) || pageText.holds(ps) || graphs.holds(ps.id) || knobs.holds(ps)) {
+            if (selectionState.slot === ps || travel.holds(ps) || textEditor.editingSlot === ps || input.holdsPage(ps) || pageText.holds(ps) || graphs.holds(ps.id) || knobs.holds(ps)) {
                 pagesStale = true // in use for the moment, and nobody says when that ends
                 continue
             }
@@ -997,6 +1000,8 @@ class CanvasEditorController internal constructor(
             if (!again) onViewportSettled()
         }
         if (guests.step(dt)) again = true
+        if (travel.step(dt)) again = true
+        if (selectionState.step(dt)) again = true
         if (input.pull.step(dt)) again = true
         if (input.overlayAnimating()) {
             // What fades ends by the time of the frame, drawn or not; the last frame is the one without it.
@@ -1081,6 +1086,11 @@ class CanvasEditorController internal constructor(
         if (!stopped && !viewport.isOutOfBounds()) return
         handler.removeCallbacks(goHome)
         handler.postDelayed(goHome, REST_AFTER_PEN_MS)
+    }
+
+    /** The pages went on under something that is held: they come to rest when it is let go. */
+    internal fun onMovedUnderHold() {
+        stopped = true
     }
 
     /** The page is taken somewhere else: it has no way home to go. */
@@ -1354,9 +1364,9 @@ class CanvasEditorController internal constructor(
             makeRoom.step(room, undo) { result ->
                 when {
                     result == RoomResult.DONE -> Unit
-                    undo -> history.dropPage(room.source)
-                    result == RoomResult.NOT_WRITTEN -> history.notRedone(entry)
-                    else -> history.remove(entry)
+                    !undo && result == RoomResult.NOT_WRITTEN -> history.notRedone(entry)
+                    SharedPages.loadedPage(docId, room.source) != null -> history.blocked(entry, undone = undo)
+                    else -> history.dropPage(room.source)
                 }
                 updateHistoryFlags()
                 SharedPages.lookAtGraphs(docId)

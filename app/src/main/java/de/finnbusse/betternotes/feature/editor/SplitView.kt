@@ -197,6 +197,7 @@ internal fun SplitPanes(
             val stay = SplitSide.entries.filter { side -> scene.places.any { !it.leaves && it.side == side && it.paper != null } }
             SplitDivider(desk, axis, fraction, stay, isInUse = scene.isDecided, onSettle, onSwap, handle, stylus, padding)
         }
+        PulledAcross(scene, Modifier.zIndex(3f))
     }
 }
 

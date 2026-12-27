@@ -97,6 +97,19 @@ class HalfwayLinesTest {
         assertFalse(file.exists())
     }
 
+    /** What was selected was pulled there: the page was one of the notebook before, and is one afterwards. */
+    @Test
+    fun aPageThatWasThereBeforeStaysWithoutTheCopies() {
+        prepare()
+        val note = app.files.arrivals.read().getValue(to)
+        app.files.arrivals.coming(to, note.copy(stays = true))
+        val before = lines(from)
+        library.restart()
+        assertEquals(listOf(from, to), library.pageIds(doc))
+        assertEquals(before to emptyList<Long>(), lines(from) to lines(to))
+        assertFalse("nothing is on its way any more", file.exists())
+    }
+
     @Test
     fun linesThatHaveArrivedStay() {
         prepare()

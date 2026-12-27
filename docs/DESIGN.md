@@ -225,6 +225,9 @@ Three exceptions:
 | Two notebooks change places | the sheets pass each other, the active one above, over the plain desk; the page numbers go at once and come when the sheets lie |
 | A tab is lifted | it comes loose where it is, and the way of the finger draws a card out of the bar. Over a half the page makes room at once, as soon as the finger lingers |
 | It is let go | over a half the card grows into the place of the page, with the speed of the finger; a page that lies there already takes it in. Anywhere else it goes home and is a tab again |
+| A selection is pulled | it hangs on the finger where it was gripped. The page it would come to has a fine line around it, which fades from one page to the next; near an edge the pages begin to move, faster the nearer it is. Over the other half it takes the size it will have there, and over paper of another tone the colour of its ink: one look fades into the other |
+| The selection is let go | on another page it glides inside if it reaches over the edge, on its own it lies where the finger left it as long as its middle is on the page. It stays selected. Where it cannot stay it flies home |
+| A corner of a shape is pulled | its dot grows as the handles beside the set square do, the shape follows in every frame, and the pill goes along outside of the shape. Taken back, the corner springs home |
 | A half asks for a notebook | the question comes in like a notebook; what is chosen fades in over it |
 | The name beside a page number | opens for two seconds and closes; the number does not move |
 | The knob of a slider on the page | grows and rises under the finger before it is known what the finger wants, hangs on it, and is small again 0.9 s after it. The curve is the real one in every frame and is never bent on the way |
@@ -241,7 +244,7 @@ Three exceptions:
 
 Pressed states morph their shape (comes with the `shapes` parameters of the Material components).
 
-**Haptics.** One event, one haptic. *Tick*: a detent is passed, a choice changes. *Threshold*: letting go would now do something. *Toggle*: on / off. *Confirm*: it is done (page added, notebook in its folder). *Long press*: once, when the hold is recognised. On the canvas (`Tick`; the chrome has `ChromeHaptics`) two more: *Soft*: something is noticed, the pen meets an edge. *Reject*: it does not go on here. The pen is felt once when its stroke becomes a shape, once when what it scribbled through goes, and stronger (*long press*) when it holds what it has encircled. The knob of a slider is felt where it stands on a whole number or at its end and where its line goes no further; single steps are not.
+**Haptics.** One event, one haptic. *Tick*: a detent is passed, a choice changes. *Threshold*: letting go would now do something. *Toggle*: on / off. *Confirm*: it is done (page added, notebook in its folder). *Long press*: once, when the hold is recognised. On the canvas (`Tick`; the chrome has `ChromeHaptics`) two more: *Soft*: something is noticed, the pen meets an edge. *Reject*: it does not go on here. The pen is felt once when its stroke becomes a shape, once when what it scribbled through goes, and stronger (*long press*) when it holds what it has encircled. The knob of a slider is felt where it stands on a whole number or at its end and where its line goes no further; single steps are not. The corner of a shape is felt (*soft*) when it catches: an angle, equal sides, a printed line; not when it lets go. A selection that comes to another page is felt once, and so is one that cannot stay there.
 
 **Delight has five places and no more:** a notebook opens, a page is added by pulling, a pin goes in, a folder takes a notebook, a tool is picked up.
 
@@ -347,6 +350,19 @@ Pressed states morph their shape (comes with the `shapes` parameters of the Mate
 - What lies on the paper (frame, handles, lasso, cursor, glass, dashed lines) follows the paper
   (`CanvasColors.inkOn`, `handleOn`), what floats above it (pill, keyboard, grip) follows the theme. On white paper in the dark theme the set square is printed in ink
   and the pill on it is dark.
+- What marks a page as a whole (the line around the one a selection would come to) lies outside of the paper, in the
+  ink of the ground: at the edge of white paper on the dark backdrop a line of either tone is not seen.
+- **Ink is always on paper.** What is pulled looks as it will on the page it would come to: black writing turns light
+  over a dark board, as it does when it lies there. Beside the pages, over the gap between two notebooks and where it reaches
+  over a page of another tone it has a piece of that paper under it. So it is seen everywhere, and nothing changes when it is
+  let go.
+- **A shape is held at its corners.** One line or arrow has a dot at each end, one triangle or polygon a dot at each
+  corner and the turning handle; no frame. Rectangles, ellipses, and everything selected together keep the frame. The line
+  itself, and the inside of a closed shape, moves it; the empty room beside a slanted line belongs to the page.
+  The middle of whatever is selected moves it, also when it is smaller than a fingertip.
+  The pill says what a pupil would measure there: at the end of a line its length and its angle to the rows of the page
+  ("6,3 cm · 37°"), at a corner both sides and the angle between them. It lies outside of the shape, on the side the
+  corner points to, and never below the hand.
 - A sheet or a dialog that shows a list or groups keeps its height while one types or changes the group
   (the choice of a notebook, the stickers): nothing jumps under the finger.
 - A notebook opens where it was left, to the pixel, also when the page panel was opened or closed in
@@ -436,6 +452,8 @@ Two sheets of paper on one desk, not two windows.
   divider says. One above the other it lies beside both.
 - **The pen goes first.** While it writes, no half moves, fades or goes: what was begun is written to its end
   on an opaque page, and the halves go on when the pen has rested for half a second.
+- **What is pulled over the gap goes across.** In the same notebook it moves; into another one goes a copy, the original
+  is at its place again as soon as the finger is over there, and a message says so ("Kopie in Mathe LK").
 - A tick at every place where the divider can rest, a threshold where letting go would close a half.
 - The notebook that is alone beside an open question cannot be pushed out of the window.
 - Everything a finger can do here is offered to TalkBack as an action, and the arrow keys move the divider.

@@ -87,7 +87,7 @@ internal class SelectionGripE2ETest : BackdropCanvas() {
             h.slide(b.center.x + slop / 2f, b.center.y)
             assertEquals("$kind", moves, !Affine.isIdentity(sel.live))
             h.slide(b.center.x + slop * 4f, b.center.y)
-            val gone = c.selection.value!!.bounds.left - b.left
+            val gone = sel.live[4] * c.viewport.scale
             assertEquals("$kind: as far as it was taken", slop * 4f - if (moves) slop / 3f else slop, gone, 0.1f)
             h.slide(b.center.x, b.center.y)
             h.lift()

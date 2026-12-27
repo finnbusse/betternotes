@@ -15,9 +15,12 @@ import java.io.IOException
  * something is on its way. Blocking.
  */
 class ArrivalNotes internal constructor(docsRoot: File) {
-    /** The elements [ids] of the page [from] go to another page of [document], on which there were the elements [others] before. */
+    /**
+     * The elements [ids] of the page [from] go to another page of [document], on which there were the
+     * elements [others] before. That page was made for them, unless it [stays] also without them.
+     */
     @Serializable
-    data class Note(val document: String, val from: String, val ids: List<Long>, val others: List<Long> = emptyList())
+    data class Note(val document: String, val from: String, val ids: List<Long>, val others: List<Long> = emptyList(), val stays: Boolean = false)
 
     @Serializable
     internal data class Content(/** By the page they go to. */ val pages: Map<String, Note> = emptyMap())
