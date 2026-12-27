@@ -590,8 +590,8 @@ check runs before any screen exists). Every event carries `messageRes`, a ready 
 that version's own code: `databases/`, `files/` (docs, stickers, datastore; since 1.2.1 also
 trash, earlier and `library.json`), the backup archive that version exported (`backup.zip`) and
 `expected.json`, what that version saw in its own library. The folders for 1.0 (`ffa6a4e`), 1.1
-(`65be446`), 1.2 (`16462ad`), 1.2.1 (`32b1aeb`), 1.2.2 (`309f399`), 1.2.3 (`f3afb57`) and
-1.3.0 (`8cdd2c1`) were produced by checking out the release in a temporary worktree and running a throw-away
+(`65be446`), 1.2 (`16462ad`), 1.2.1 (`32b1aeb`), 1.2.2 (`309f399`), 1.2.3 (`f3afb57`),
+1.3.0 (`8cdd2c1`) and 1.4.0 (`13e7b99`) were produced by checking out the release in a temporary worktree and running a throw-away
 test there that built the library through that version's repositories, engine, PDF importer and `BackupManager`.
 
 The library of 1.2.1 is one whose app was killed in the middle of writing: a page of it has its last
@@ -601,7 +601,7 @@ earlier states and recordings as `.aac`. `backup.zip` and `expected.json` are fr
 it does not ask the earlier states, which are not in there by design (section 16). The library of
 1.2.2 has the same content and, in `no_backup/widgets.json`, what was chosen for four widgets; 1.2.3
 wrote the same again. 1.3.0 also has the notebook "Funktionen": two graphs with sliders, one of them pulled
-after it was finished. They have to be graphs with sliders again, with the same values.
+after it was finished. They have to be graphs with sliders again, with the same values. 1.4.0 wrote the same again.
 
 Before the first change after a release:
 

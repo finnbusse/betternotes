@@ -99,6 +99,7 @@ class UpgradeTest {
     @Test fun theLibraryOfVersion122IsCompleteInTheCurrentApp() = upgradeInPlace("1.2.2")
     @Test fun theLibraryOfVersion123IsCompleteInTheCurrentApp() = upgradeInPlace("1.2.3")
     @Test fun theLibraryOfVersion130IsCompleteInTheCurrentApp() = upgradeInPlace("1.3.0")
+    @Test fun theLibraryOfVersion140IsCompleteInTheCurrentApp() = upgradeInPlace("1.4.0")
     @Test fun theBackupOfVersion10RestoresTheSameLibrary() = restoreBackup("1.0")
     @Test fun theBackupOfVersion11RestoresTheSameLibrary() = restoreBackup("1.1")
     @Test fun theBackupOfVersion12RestoresTheSameLibrary() = restoreBackup("1.2")
@@ -106,6 +107,7 @@ class UpgradeTest {
     @Test fun theBackupOfVersion122RestoresTheSameLibrary() = restoreBackup("1.2.2")
     @Test fun theBackupOfVersion123RestoresTheSameLibrary() = restoreBackup("1.2.3")
     @Test fun theBackupOfVersion130RestoresTheSameLibrary() = restoreBackup("1.3.0")
+    @Test fun theBackupOfVersion140RestoresTheSameLibrary() = restoreBackup("1.4.0")
 
     /** The widgets on the home screen do not ask again what they should show after an update. */
     @Test
@@ -152,8 +154,10 @@ class UpgradeTest {
         }
         // The release before the version under development must be here: 1.2.x needs golden/1.1.
         val (major, minor) = Regex("""^(\d+)\.(\d+)""").find(BuildConfig.VERSION_NAME)!!.destructured.toList().map { it.toInt() }
-        if (minor > 0) assertTrue("add the golden library of $major.${minor - 1} (docs/DATA-SAFETY.md)", "$major.${minor - 1}" in present)
-        for (m in 0 until minor) assertTrue("golden library of $major.$m was removed", "$major.$m" in present)
+        // Its folder is named 1.2 or, as every one since 1.2.1, by the release itself: 1.3.0.
+        fun has(m: Int) = present.any { it == "$major.$m" || it.startsWith("$major.$m.") }
+        if (minor > 0) assertTrue("add the golden library of $major.${minor - 1} (docs/DATA-SAFETY.md)", has(minor - 1))
+        for (m in 0 until minor) assertTrue("golden library of $major.$m was removed", has(m))
     }
 
     /** What there is since 1.2.1: things in the trash, earlier states, sound as `.aac` and ink that is only in the log of its page. */
@@ -614,7 +618,7 @@ class UpgradeTest {
 
     private companion object {
         /** The versions with a golden library; each has its two tests above. */
-        val TESTED_VERSIONS = listOf("1.0", "1.1", "1.2", "1.2.1", "1.2.2", "1.2.3", "1.3.0")
+        val TESTED_VERSIONS = listOf("1.0", "1.1", "1.2", "1.2.1", "1.2.2", "1.2.3", "1.3.0", "1.4.0")
 
         /** The versions without a page trash, earlier states, page logs and `.aac` recordings. */
         val BEFORE_THE_WAYS_BACK = setOf("1.0", "1.1", "1.2")
