@@ -123,11 +123,14 @@ internal class PagePanelLayout(
     /** The width it has or is on its way to. */
     val targetWidth: Dp get() = targetState.value
 
+    // Derived: whoever composes with it in the very composition that tells it to open would do so twice.
+    private val targetSpaceState = derivedStateOf { if (openState.value) targetWidth + ChromeDefaults.Margin else 0.dp }
+
     /** The width of the strip, or of the [expanded] grid. */
     fun widthAs(expanded: Boolean): Dp = pagePanelWidth(expanded, windowState.value)
 
     /** The room it takes once it has arrived. */
-    val targetSpace: Dp get() = if (openState.value) targetWidth + ChromeDefaults.Margin else 0.dp
+    val targetSpace: Dp get() = targetSpaceState.value
 
     /** The current view of the panel needs the wide panel (paper chooser, contents). */
     var needsRoom: Boolean
@@ -146,6 +149,9 @@ internal class PagePanelLayout(
 
 /** Narrower editors are compact: no side panel, sheets instead. */
 internal val CompactWidth = 600.dp
+
+/** Lower ones are a phone lying down: the formula keyboard stands beside the page, and no bar takes two rows of it where one will do. */
+internal val LowWindow = 480.dp
 
 /** Whether the page panel shows: [open], on a window that is not compact and outside focus mode. */
 internal fun pagePanelShown(open: Boolean, windowWidth: Dp, focusMode: Boolean): Boolean =

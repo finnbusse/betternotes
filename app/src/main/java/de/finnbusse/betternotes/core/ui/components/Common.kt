@@ -15,8 +15,11 @@ import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.SnackbarVisuals
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -131,6 +134,30 @@ fun BnSnackbarHost(state: SnackbarHostState, modifier: Modifier = Modifier) {
             )
         }
     }
+}
+
+/** A message that offers something back. It has its time even when something else has to be said in between. */
+private class StandingOffer(override val message: String, override val actionLabel: String) : SnackbarVisuals {
+    override val duration get() = SnackbarDuration.Short
+    override val withDismissAction get() = false
+    var wasPushedAside = false
+}
+
+/** Says [message] and offers [action]: true when somebody wanted that. What pushes it aside ([makeWay]) only comes before it. */
+suspend fun SnackbarHostState.offer(message: String, action: String): Boolean {
+    while (true) {
+        val offer = StandingOffer(message, action)
+        val answer = showSnackbar(offer)
+        if (answer == SnackbarResult.ActionPerformed) return true
+        if (!offer.wasPushedAside) return false
+    }
+}
+
+/** The message that is there goes at once, for one about what has just happened. */
+fun SnackbarHostState.makeWay() {
+    val shown = currentSnackbarData ?: return
+    (shown.visuals as? StandingOffer)?.wasPushedAside = true
+    shown.dismiss()
 }
 
 private val MessageShape = RoundedCornerShape(20.dp)

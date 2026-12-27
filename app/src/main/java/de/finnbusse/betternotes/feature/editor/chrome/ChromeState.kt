@@ -120,6 +120,9 @@ internal class EditorChromeState(private val layout: EditorLayoutState = EditorL
     var tabsBounds = Rect.Zero
     var actionsBounds = Rect.Zero
 
+    /** How wide the bar of a recording is, in px; not observed either. */
+    var audioWidth = 0
+
     /** The same of the handle between the halves. */
     var dividerBounds by mutableStateOf(Rect.Zero)
 

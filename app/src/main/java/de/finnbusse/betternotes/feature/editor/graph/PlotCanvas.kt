@@ -22,7 +22,7 @@ internal interface PlotCanvas {
     /** The window is no wider than a graph, as that of a phone held upright: the sliders come to stand below it. */
     val isNarrow: Boolean
 
-    /** px per pt now, and when the page is as wide as the window. */
+    /** px per pt now, and when all of the page is seen in the window. */
     val scale: Float
     val fitScale: Float
 

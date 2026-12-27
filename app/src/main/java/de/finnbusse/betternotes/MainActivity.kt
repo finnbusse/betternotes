@@ -20,8 +20,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -59,9 +61,13 @@ class MainActivity : ComponentActivity() {
         container.presence.follow(ProcessLifecycleOwner.get())
         if (savedInstanceState == null) handleIntent(intent)
         setContent {
-            val settings by container.settings.settings.collectAsStateWithLifecycle()
-            LaunchedEffect(settings.themeMode) { applyNightMode(settings.themeMode) }
-            BetterNotesTheme(settings) {
+            val settings = container.settings.settings.collectAsStateWithLifecycle()
+            // Read apart from the rest: most settings change nothing in how everything looks.
+            val themeMode by remember { derivedStateOf { settings.value.themeMode } }
+            val dynamicColor by remember { derivedStateOf { settings.value.dynamicColor } }
+            val accent by remember { derivedStateOf { settings.value.accent } }
+            LaunchedEffect(themeMode) { applyNightMode(themeMode) }
+            BetterNotesTheme(themeMode, dynamicColor, accent) {
                 // The bar icons and the window background follow the app's resolved theme, not
                 // only the system night mode (the user can force light/dark; uiMode changes do
                 // not recreate the activity).

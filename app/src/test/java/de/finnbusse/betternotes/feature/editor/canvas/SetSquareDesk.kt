@@ -313,6 +313,14 @@ internal class SetSquareDesk(
             Rect(268f, 729f, 1010f, 784f), Rect(1196f, 740f, 1264f, 784f),
         ).map { Rect(it.left * density, it.top * density, it.right * density, it.bottom * density) }
 
+        /** The pills and the toolbar of a phone that lies, 915 x 412 dp, in px. */
+        fun chromeLying(density: Float) = listOf(Rect(16f, 40f, 659f, 96f), Rect(667f, 40f, 899f, 96f), Rect(85f, 104f, 828f, 160f))
+            .map { Rect(it.left * density, it.top * density, it.right * density, it.bottom * density) }
+
+        /** A page as wide as a phone that lies, 915 x 412 dp, somewhat scrolled. */
+        fun lying(folder: File, density: Float = 2f, paper: Int = PaperColors.WHITE): SetSquareDesk =
+            SetSquareDesk(folder, density, (915 * density).toInt(), (412 * density).toInt(), 12 * density, -120 * density, 891f / 595f * density, paper, PaperTemplate.RULED, 22.68f)
+
         /** The page as wide as a tablet of 1280 dp times [zoom], below the pills at the top. */
         fun tablet(folder: File, zoom: Float, paper: Int = PaperColors.WHITE, density: Float = 2f, template: PaperTemplate = PaperTemplate.GRID): SetSquareDesk {
             val s = 1256f / 595f * zoom

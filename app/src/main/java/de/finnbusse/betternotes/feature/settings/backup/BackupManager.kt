@@ -191,30 +191,21 @@ class BackupManager(
      * notebooks concerned are in [BackupContent.incomplete].
      *
      * The app is used while the archive is written. Lines that go from one page to another
-     * meanwhile are in it where they were when its tables were read ([FilesBefore]).
+     * meanwhile are in it where they were when its tables were read ([LibraryMoment]). A text that is
+     * open just then is in it as far as it was typed, and stays open.
      */
     suspend fun exportTo(output: OutputStream, mayGoOn: () -> Boolean = { true }, onProgress: (Float) -> Unit = {}): BackupContent = withContext(io) {
-        app.files.before.begin().use { before ->
-            var allSaved: Boolean
-            var everything: ArchiveSelection
-            var rows: Rows
-            var rounds = 0
-            // files and rows belong together when nothing has moved between the first look and the last
-            while (true) {
-                val moves = before.startOver()
-                app.pageStore.awaitMoved()
-                allSaved = app.pageStore.flushAll()
-                everything = ArchiveSelection(tables = { _, _ -> RowFilter.ALL }, files = wholeLibrary(), settings = true)
-                rows = readRows(everything)
-                if (before.moves == moves || ++rounds == MOST_ROUNDS) break
-                rows.dump.delete()
+        LibraryMoment(app).use { moment ->
+            val (everything, rows) = moment.look(drop = { (_, rows) -> rows.drop() }) {
+                val everything = ArchiveSelection(tables = { _, _ -> RowFilter.ALL }, files = wholeLibrary(), settings = true)
+                everything to readRows(everything)
             }
             val unreadable = LinkedHashSet<File>()
-            writeArchive(StoppableOutput(output, mayGoOn), everything, rows, onUnreadable = { unreadable += it }, before = before, onProgress = onProgress)
+            writeArchive(StoppableOutput(output, mayGoOn), everything, rows, onUnreadable = { unreadable += it }, before = moment.files, onProgress = onProgress)
             // On disk before anybody relies on it (or deletes an older one). A provider that takes
             // the bytes through a pipe has nothing to sync.
             if (output is FileOutputStream) runCatching { output.fd.sync() }
-            BackupContent(allSaved, unreadable.mapNotNull { ownerOf(it) }.distinct())
+            BackupContent(moment.isSaved, unreadable.mapNotNull { ownerOf(it) }.distinct())
         }
     }
 
@@ -292,10 +283,15 @@ class BackupManager(
     ): BackupManifest = writeArchive(output, selection, readRows(selection, observer), observer, onUnreadable, null, onProgress)
 
     /** Rows of the tables as they go into an archive: a zip with one entry for each table, at [dump]. */
-    private class Rows(val dump: File, val manifest: BackupManifest)
+    internal class Rows(val dump: File, val manifest: BackupManifest) {
+        /** There will be no archive with them. */
+        fun drop() {
+            dump.delete()
+        }
+    }
 
     /** All of them in one transaction. The archive they are for deletes the file. */
-    private fun readRows(selection: ArchiveSelection, observer: ArchiveObserver? = null): Rows {
+    internal fun readRows(selection: ArchiveSelection, observer: ArchiveObserver? = null): Rows {
         val dump = File.createTempFile("backup-db", null, app.context.cacheDir)
         try {
             val manifest = app.db.runInTransaction<BackupManifest> {
@@ -329,14 +325,15 @@ class BackupManager(
         }
     }
 
-    private fun writeArchive(
+    /** The same with [rows] that were read already, and files that are read through [before] ([LibraryMoment]). */
+    internal fun writeArchive(
         output: OutputStream,
         selection: ArchiveSelection,
         rows: Rows,
         observer: ArchiveObserver? = null,
-        onUnreadable: ((File) -> Unit)?,
+        onUnreadable: ((File) -> Unit)? = null,
         before: FilesBefore.Session?,
-        onProgress: (Float) -> Unit,
+        onProgress: (Float) -> Unit = {},
     ): BackupManifest {
         val zip = ZipOutputStream(BufferedOutputStream(output))
         zip.setLevel(Deflater.BEST_SPEED)
@@ -1110,9 +1107,6 @@ class BackupManager(
     }
 
     companion object {
-        /** So often a backup looks at the library anew because lines went to another page meanwhile. */
-        private const val MOST_ROUNDS = 5
-
         /** True when [input] is a backup of this app (its manifest is the first entry). */
         internal fun isBackup(input: InputStream): Boolean = ZipInputStream(input.buffered()).use { zip ->
             // A manifest is a few hundred bytes; whatever goes on for longer is not one.

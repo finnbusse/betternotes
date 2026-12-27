@@ -117,8 +117,3 @@ REACH 48 Zettelfarbe
 REACH 48 Ziehpunkt
 REACH 48 Zurück
 REACH 48 Zuschneiden
-# On a phone that lies the set square is higher than what is free, so its cross lies behind the toolbar until
-# it is moved; and the ring at the lower end of the y axis is all there, but not all of what can be touched around it.
-APART Farbe # + Geodreieck weglegen
-APART Geodreieck weglegen + Laserpointer
-INSIDE Unteres Ende der y-Achse, −#

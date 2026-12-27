@@ -745,6 +745,34 @@ impl Page {
         lock(&self.state).with_open_text(wanted)
     }
 
+    /// Writes the page to a file of its own at `to`, with the text that is being typed into its
+    /// boxes, for whoever copies page files while the app is used. Returns false, writing nothing,
+    /// when there is none: the page file has everything then once it is saved. A box that
+    /// was just emptied keeps what it had, and what is about to move is still where it was, as in
+    /// the page file ([`Page::move_begin`]). Nothing about the page changes, its text stays open,
+    /// and neither its file nor its log is touched. The folder has to be there; what is left of a
+    /// copy that failed is for the caller to delete.
+    pub fn save_open_text(&self, to: &Path) -> Result<bool> {
+        let content = {
+            let state = lock(&self.state);
+            if state.read_only {
+                return Ok(false);
+            }
+            state.for_disk().0
+        };
+        let is_new = |draft: &&Draft| {
+            let old = content.elements.iter().find(|e| e.id() == draft.id).and_then(|e| e.as_box());
+            !draft.payload.is_empty() && old.is_some_and(|b| b.payload != draft.payload)
+        };
+        let typed: Vec<Draft> = content.drafts.iter().filter(is_new).cloned().collect();
+        if typed.is_empty() {
+            return Ok(false);
+        }
+        let copy = journal::settle_drafts(Content { drafts: Arc::new(typed), ..content });
+        std::fs::write(to, storage::encode(&copy.elements, copy.next_id)).map_err(|e| storage::io_error(to, e))?;
+        Ok(true)
+    }
+
     /// Content is about to move between this page and others. Every page has a file and a log of
     /// its own, which anybody may write at any time; until [`Page::move_done`] they get the page as
     /// it is now, so that nothing is gone from here on the disk before it is safe there.

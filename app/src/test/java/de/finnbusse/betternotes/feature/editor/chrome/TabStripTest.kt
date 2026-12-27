@@ -91,6 +91,11 @@ class TabStripTest {
         assertTrue("$message: $at in $strip", at != null && at.left >= strip.left + before - 1f && at.right <= strip.right - after + 1f)
     }
 
+    private fun frames(count: Int) = repeat(count) {
+        compose.mainClock.advanceTimeByFrame()
+        compose.waitForIdle()
+    }
+
     @Test
     fun theOpenNotebookIsInSightAtOnce() {
         show()
@@ -106,6 +111,27 @@ class TabStripTest {
         compose.waitForIdle()
         // its cross has come with them
         assertInSight("Physik LK")
+    }
+
+    @Test
+    fun theCrossIsThereWithTheOtherTabsAndNothingGrows() {
+        isKnown = false
+        tabs = names.takeLast(3)
+        show()
+        compose.mainClock.autoAdvance = false
+        compose.runOnUiThread { isKnown = true }
+        compose.waitForIdle()
+        frames(3)
+        val at = tabs.map { place(it) }
+        frames(60)
+        assertEquals(tabs.map { place(it) }, at)
+        // one that is chosen grows, and so does its cross
+        compose.runOnUiThread { active = tabs.first() }
+        compose.waitForIdle()
+        frames(3)
+        val begins = place(active)!!.width
+        frames(60)
+        assertTrue("$begins of ${place(active)!!.width}", begins < place(active)!!.width)
     }
 
     @Test
@@ -173,6 +199,21 @@ class TabStripTest {
         width = 600.dp
         compose.waitForIdle()
         assertInSight("Physik LK")
+    }
+
+    @Test
+    fun whoScrollsAsSoonAsTheTabsAreThereStaysThere() {
+        for (dp in listOf(640, 901, 1100)) {
+            isKnown = false
+            width = dp.dp
+            if (dp == 640) show() else compose.waitForIdle()
+            isKnown = true
+            compose.waitForIdle()
+            assertInSight("Physik LK", "at $dp dp")
+            scrollToTheStart()
+            compose.waitForIdle()
+            assertInSight(names.first(), "at $dp dp")
+        }
     }
 
     @Test

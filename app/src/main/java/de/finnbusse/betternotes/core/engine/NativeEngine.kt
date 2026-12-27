@@ -430,6 +430,15 @@ object NativeEngine {
      */
     @JvmStatic external fun pageDraft(page: Long, id: Long, payload: String?, height: Float)
 
+    /**
+     * Writes the page to a file of its own at [path], with the text of [pageDraft] in its boxes, and
+     * returns true; false, writing nothing, when no text is open or none has changed: the page file
+     * has everything then after [pageSave]. For whoever copies page files while the app is used.
+     * Nothing about the page changes, neither its file nor its log is touched. The folder has to be
+     * there. Never call it on the main thread. Throws when writing fails; part of it may be there then.
+     */
+    @JvmStatic external fun pageSaveOpenText(page: Long, path: String): Boolean
+
     /** What the log did for the page when it was opened: the sum of the `RECOVERY_*` bits. */
     @JvmStatic external fun pageRecovery(page: Long): Int
 

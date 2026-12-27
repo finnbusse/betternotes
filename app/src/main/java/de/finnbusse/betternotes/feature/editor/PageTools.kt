@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.toIntRect
 import androidx.compose.ui.unit.toRect
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.core.model.Tool
+import de.finnbusse.betternotes.core.ui.components.offer
 import de.finnbusse.betternotes.feature.editor.canvas.CanvasEditorController
 import de.finnbusse.betternotes.feature.editor.canvas.MakeRoom
 import de.finnbusse.betternotes.feature.editor.canvas.StylusPresence
@@ -37,6 +38,7 @@ import de.finnbusse.betternotes.feature.editor.chrome.ChromeDefaults
 import de.finnbusse.betternotes.feature.editor.chrome.ChromePopover
 import de.finnbusse.betternotes.feature.editor.chrome.CompactWidth
 import de.finnbusse.betternotes.feature.editor.chrome.EditorChromeState
+import de.finnbusse.betternotes.feature.editor.chrome.LowWindow
 import de.finnbusse.betternotes.feature.editor.chrome.PagePanelLayout
 import de.finnbusse.betternotes.feature.editor.chrome.rememberLastNonNull
 import de.finnbusse.betternotes.feature.editor.graph.FormulaKeyboard
@@ -166,7 +168,7 @@ internal class PageTools(
      *
      * @param window its whole size in px, with the [insets] of the system bars
      * @param margin around the pills at the top
-     * @param bar what comes and goes below them
+     * @param bar what the bar of a recording takes below them, with the gap above it; 0 without one
      */
     @Composable
     fun rememberRoom(window: IntSize, insets: PaddingValues, panel: PagePanelLayout, margin: Dp, bar: Dp, keyboard: FormulaKeyboardState): GraphRoom {
@@ -187,22 +189,19 @@ internal class PageTools(
                         val right = insets.calculateRightPadding(direction) + if (direction == LayoutDirection.Ltr) space else 0.dp
                         left.toPx() to right.toPx()
                     },
+                    low = { insets.calculateBottomPadding().toPx() },
                     bars = {
                         val top = insets.calculateTopPadding() + margin
                         top.toPx()..(top + ChromeDefaults.PillHeight + low).toPx()
                     },
                     tabs = { listOf(chrome.tabsBounds, chrome.actionsBounds) },
+                    bar = { if (low > 0.dp) IntSize(chrome.audioWidth, (low - ChromeDefaults.Gap).roundToPx()) else IntSize.Zero },
                     keyboard = { IntSize(keyboard.covers.getRight(density, direction), keyboard.covers.getBottom(density)) },
                     isUp = { keyboard.isUp },
                     pageWidth = { on?.graphs?.pageId?.let(on::slot)?.takeIf { !it.infinite }?.clipW ?: 0f },
                 )
             }
         }
-    }
-
-    private companion object {
-        /** Below it a window is a phone lying down: the keyboard stands beside the page. */
-        val LowWindow = 480.dp
     }
 }
 
@@ -276,12 +275,27 @@ internal class GraphWords(private val discarded: String, private val changeDisca
     fun of(isChange: Boolean): String = if (isChange) changeDiscarded else discarded
 }
 
-/** Says that [graph] on [controller] was thrown away and brings it back when asked to: this one, whatever was begun and thrown away since. */
-internal suspend fun offerDiscardedGraph(controller: EditorController, chrome: EditorChromeState, snackbar: SnackbarHostState, words: GraphWords, graph: OpenGraph) {
-    val canvas = controller as? CanvasEditorController ?: return
-    if (snackbar.showSnackbar(words.of(isChange = graph.ink != null), words.undo, duration = SnackbarDuration.Short) != SnackbarResult.ActionPerformed) return
-    canvas.stopReading(chrome)
-    canvas.graphDesk.finished.bringBack(graph)
+/** The graphs that were thrown away on [controller] and can still be had again. Main thread. */
+internal class DiscardedGraphs(private val controller: EditorController) {
+    private val offered = ArrayList<OpenGraph>()
+
+    /** Says that [graph] was thrown away and brings it back when asked to: this one, whatever was begun and thrown away since. */
+    suspend fun offer(graph: OpenGraph, chrome: EditorChromeState, snackbar: SnackbarHostState, words: GraphWords) {
+        val canvas = controller as? CanvasEditorController ?: return
+        offered += graph
+        val isWanted = snackbar.offer(words.of(isChange = graph.ink != null), words.undo)
+        // not when the notebook goes meanwhile: then it is still to be had
+        offered -= graph
+        if (!isWanted) return
+        canvas.stopReading(chrome)
+        canvas.graphDesk.finished.bringBack(graph)
+    }
+
+    /** The notebook goes. Whatever had not its time yet is offered from the [shelf]. */
+    fun leave(shelf: GraphShelf) {
+        val canvas = controller as? CanvasEditorController ?: return
+        for (graph in offered) shelf.leave(canvas.graphDesk, graph)
+    }
 }
 
 /**
@@ -319,8 +333,8 @@ private fun CanvasEditorController.stopReading(chrome: EditorChromeState) {
 }
 
 /**
- * A graph whose notebook was left is offered there where one is now, and comes back with it when it is
- * wanted. One that was open when the system ended the app is there again without a word.
+ * A graph whose notebook was left, while it was built or just after it was thrown away, is offered there where one is now, and
+ * comes back with it when it is wanted. One that was open when the system ended the app is there again without a word.
  *
  * @param show opens the notebook of it
  */
@@ -346,7 +360,7 @@ internal fun BringBackGraphs(
     val left = shelf.offer(panes.map { it.docId })
     LaunchedEffect(left) {
         if (left == null) return@LaunchedEffect
-        if (snackbar.showSnackbar(words.of(left.isChange), words.undo, duration = SnackbarDuration.Short) != SnackbarResult.ActionPerformed) return@LaunchedEffect shelf.forget(left)
+        if (!shelf.whileOffered(left) { snackbar.offer(words.of(left.isChange), words.undo) }) return@LaunchedEffect shelf.forget(left)
         shelf.want(left)
         showNow(left.docId)
     }

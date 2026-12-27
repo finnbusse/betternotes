@@ -955,6 +955,7 @@ the folder once.
 | Opening a page (`storage::open`) | the log is applied, the page is saved right after, and the log goes when the page is closed |
 | Start of the app, `flushAll` for the first time in a process (`PageStore.settleLogs`) | every page of the library an ended process left a log for is opened and saved, so the files, thumbnails and the search are complete before anybody copies them |
 | Duplicate, move, trash, export, folder backup, server backup, copy on this tablet, restore | call `flushAll` first; `hasUnsavedChanges` refuses the copy when a page could not be saved |
+| Backup, server backup, copy on this tablet, while a text is open or lines move | read through a `LibraryMoment`: the page from `PageStore.openTexts`, or as it was before the lines went, instead of its file |
 | Archives (`BackupFiles`) | never contain a log, a set-aside log or a temporary file |
 | Moving pages to another notebook, deleting pages or documents | `DocumentFiles.pageFiles` / `deletePageFiles` include the logs, a delayed write cannot bring a deleted page's log back |
 | Deleted pages (`TrashStore`) | what the log has is saved first, so the trash holds a complete page file and no log |
@@ -996,10 +997,13 @@ thinking (many signs, or many steps), a snackbar offers it where one is then ("G
 verworfen", and "Rückgängig"); that opens its notebook again if need be, and ends reading. Each graph has an offer of its own: a second one
 that is thrown away takes nothing from the first, and each notebook that was left keeps its graph. "Rückgängig" while another graph is
 open puts that one away as "Fertig" or a new tab would, so it is ink or offered in its turn. A graph whose page is
-deleted comes back with the page; when another one is open then, or one reads, it is offered. An offer nobody takes is gone
-with its snackbar. An app that is ended by force or crashes loses it, like an open
+deleted comes back with the page; when another one is open then, or one reads, it is offered. An offer stands for its
+time: when its notebook is left meanwhile it goes along, to the next tab, and from the library to when that notebook is opened again. For one
+that nobody has thrown away that can be next week. One that was thrown away is offered again for a minute, so long can it have been a mistake,
+and an app that was ended does not remind of it. When something
+else has to be said just then (pages that were shared) an offer comes again after that. One that nobody takes in its time is gone. An app that is ended by force or crashes loses it, like an open
 selection. "Fertig" is one change and one step of undo, in the log like any other. When the page does not take it, the
-keyboard stays with all that is in it. *Tests:* `WiredProcessDeathE2ETest`, `WiredTabsE2ETest`, `WiredGoneGraphE2ETest`, `GraphStepsTest`.
+keyboard stays with all that is in it. *Tests:* `WiredProcessDeathE2ETest`, `WiredTabsE2ETest`, `WiredGoneGraphE2ETest`, `GraphShelfTest`, `GraphStepsTest`.
 
 ### A graph that is open again
 
@@ -1029,8 +1033,16 @@ while the box is open, the text is on the page when it is opened again. An empty
 into leaves nothing. When an open box is moved to another page, cut or deleted with a selection, the
 text being typed goes along, and undo brings the box back with it. Whatever is done to a page as a
 whole – moved, deleted, an earlier state, and taking any of these back – first puts such text on it
-(`SharedPages.finishTyping`), because it goes by the page file, which has no drafts. *Tests:*
-`TypedTextSafetyTest`, `text_being_typed_comes_back_but_is_neither_saved_nor_an_undo_step`,
+(`SharedPages.finishTyping`), because it goes by the page file, which has no drafts.
+
+A backup, the copy on this tablet and the server have such a text as it is just then, and the box stays
+open. They take the page files after `flushAll`, and for a page with a draft a file the engine writes for
+them, the page with the draft in its box (`PageStore.openTexts`, `Page::save_open_text`), into the folder
+the copy is made in. The page, its file and its log know nothing of it. A box that was just emptied is in
+the copy with what it had. When such a file cannot be written the page file goes, and when lines moved
+before it was, the page as it was before they did (`FilesBefore.Session.take`). *Tests:*
+`TypedTextSafetyTest`, `OpenTextInCopiesTest`, `a_copy_of_a_page_has_the_text_that_is_being_typed`,
+`text_being_typed_comes_back_but_is_neither_saved_nor_an_undo_step`,
 `open_text_goes_along_when_its_box_moves_to_another_page`,
 `a_box_that_went_while_it_was_open_comes_back_for_good`.
 
@@ -1113,14 +1125,19 @@ beyond it on the page is forgotten; what lies on this side can still be undone a
 
 **A backup that is being written has what moves meanwhile.** It copies one page file after the other
 while the app is used, and that takes minutes: lines that go to another page, or come back from there,
-would be missing in it when one of the two files was read before and the other after. So a
-backup announces itself (`FilesBefore`), and as long as it runs everything that moves content first
+would be missing in it when one of the two files was read before and the other after. The archive of
+one notebook (sections 13 and 17) is made in a moment, but typing on a full page can move lines
+just then. So whoever makes a copy announces itself (`LibraryMoment`, `FilesBefore`): a backup for
+all of it, the server and the copy on this tablet for each archive and for the comparison with what is there
+already. As long as it runs everything that moves content first
 saves both pages as they were and puts copies of their files aside: `PageStore.moveContent`, and
-the trash before it takes lines out of a deleted page. The backup reads those copies instead. Its list of
-files and its tables are made anew when something moved while they were read. The copies of single
-notebooks (sections 13 and 17) compare each file with what they were told and begin again. *Tests:*
+the trash before it takes lines out of a deleted page. The copy reads those instead, or the page with
+the text that is being typed, also when it only looks for what has changed (`LibraryScan`). The list of
+files and the tables are read anew when something moved meanwhile. Copies that were put aside when the system
+ended the app go with the next one. *Tests:*
 `WiredUndoE2ETest.aBackupHasTheLinesThatGoToANewPageWhileItIsWritten`,
-`…aBackupHasTheLinesThatComeBackWhileItIsWritten`.
+`…aBackupHasTheLinesThatComeBackWhileItIsWritten`, `MovingLinesInCopiesTest` (server and tablet: a line moves at
+every single file that is read, up and down, with and without an open text), `FilesBeforeTest`.
 
 ### Recordings
 
@@ -1153,8 +1170,8 @@ and PDF files were handled like this already (section 4). *Tests:* `ImageSafetyT
 - **Undo and redo across a deleted page.** When undoing a session of page text has to bring back a page
   that was deleted for it, the lines of that page are in memory only until it exists again, usually
   some milliseconds.
-- **A backup that runs while a text box is open** has the box as it was when it was opened; the next
-  one has the rest. The box itself is safe in the log all the time.
+- **A backup that runs while somebody types** has what was typed until 0.7 seconds before; the next one
+  has the rest. The text itself is safe in the log all the time.
 - **Storage full:** the log cannot grow, so the older loss window applies until there is space, also
   for lines of page text that move between pages just then. The user is told as soon as a save fails.
 - **Hardware that says "written" too early.** Everything here trusts `fsync`.
@@ -1644,8 +1661,8 @@ The pen, the eraser, graphs, sliders, making room and selections have `LongDaysT
 and brought back step by step against what was there, with the app closed or ended in between. `MeanwhileTest`
 beside it has one half in the middle of something (a held slider, an open graph, lines that go to a new
 page, a text) while something happens to its page: deleted, moved, given another paper, written on in the other
-half. What was on the page is there afterwards, once, in the app, after its end and in a backup. Only a text that is
-still open while a backup is made is in that as it was before; leaving the app finishes it.
+half. What was on the page is there afterwards, once, in the app, after its end and in a backup, a text that is still
+open included.
 
 ### When the app starts
 

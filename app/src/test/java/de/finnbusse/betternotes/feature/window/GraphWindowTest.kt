@@ -58,6 +58,10 @@ internal class GraphWindowTest : WindowWalk() {
     @Config(qualifiers = Windows.SMALL_UPRIGHT)
     fun smallUpright() = walk("small_upright", "graph", dark = false, set = strip) { all() }
 
+    @Test
+    @Config(qualifiers = Windows.SMALL_LYING)
+    fun smallLying() = walk("small_lying", "graph", set = strip) { withSound() }
+
     private fun all() {
         square()
         room()
@@ -132,17 +136,21 @@ internal class GraphWindowTest : WindowWalk() {
         }
     }
 
-    /** The bar of a recording and that of the player, beside the keyboard. */
+    /** The bar of a recording and that of the player, beside the keyboard: with free room beside the graph, and with none. */
     private fun withSound() {
         val id = library.id(PupilsLibrary.PHYSICS)
-        part("while recording", { app.pretendAudio(AudioState.Recording(id, "r", 0, 134_000, 0.6f, paused = false)); begin("a x² + b") }) { keep(840, "graph_recording") }
-        app.pretendAudio(AudioState.Idle)
-        letPass(12_000)
-        part("while playing", {
-            begin("x² − 3")
-            app.pretendAudio(AudioState.Playing(RecordingEntity("rec1", id, null, "Stunde vom Montag", "rec1.m4a", 0, 2_712_000), 612_000, playing = true))
-        }) { keep(841, "graph_playing") }
-        app.pretendAudio(AudioState.Idle)
+        for ((n, kind) in listOf(840 to "", 842 to "_page_full")) {
+            part("while recording$kind", { app.pretendAudio(AudioState.Recording(id, "r", 0, 134_000, 0.6f, paused = false)); begin("a x² + b") }) { keep(n, "graph_recording$kind") }
+            app.pretendAudio(AudioState.Idle)
+            part("while playing$kind", {
+                begin("a x² + b")
+                app.pretendAudio(AudioState.Playing(RecordingEntity("rec1", id, null, "Stunde vom Montag", "rec1.m4a", 0, 2_712_000), 612_000, playing = true))
+            }) {
+                keep(n + 1, "graph_playing$kind")
+                if (kind.isEmpty()) tap(R.string.action_done)
+            }
+            app.pretendAudio(AudioState.Idle)
+        }
     }
 
     private fun besideAnother() = part("beside another notebook", { open(page = 4, pages = false) }) {
@@ -166,9 +174,10 @@ internal class GraphWindowTest : WindowWalk() {
 
     /** The notebook at its page [page], beside the panel of its [pages] or without that. */
     private fun open(page: Int, pages: Boolean = !isPhone) {
-        // a part before this one may have left a graph
-        canvases().forEach { host -> compose.runOnUiThread { host.controller.graphs.cancel() } }
-        settle(4)
+        // a part before this one may have left a graph, and an offer to bring it back goes along with whoever leaves
+        val left = canvases().filter { it.controller.graphs.session != null }
+        for (host in left) compose.runOnUiThread { host.controller.graphs.cancel() }
+        if (left.isEmpty()) settle(4) else letPass(12_000)
         closeAll()
         hand(start(MainActivity.ACTION_NOTES))
         val id = library.id(PupilsLibrary.PHYSICS)

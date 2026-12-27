@@ -60,10 +60,19 @@ class KeyboardFormTest {
         for (width in 360..2600) for (height in listOf(400, 560, 780, 1000, 1700)) {
             if (height < 480 && width < 396) continue // no phone is as small as that when it lies down
             val form = KeyboardForm(width.dp, height.dp)
-            assertTrue("$width x $height: ${form.capWidth}", form.capWidth in 44.dp..100.dp)
-            assertTrue("$width x $height: the lines are at least as wide as a phone", form.linesWidth >= 344.dp - 1.dp || form.shape == KeyboardShape.PHONE)
+            val isTight = form.shape == KeyboardShape.SIDE && width < 594
+            assertTrue("$width x $height: ${form.capWidth}", form.capWidth in (if (isTight) 40.dp else 44.dp)..100.dp)
+            assertTrue("$width x $height: the lines are at least as wide as a phone", form.linesWidth >= 344.dp - 1.dp || form.shape == KeyboardShape.PHONE || isTight)
             assertTrue("$width x $height", form.blockLeft >= 7.9.dp && form.blockLeft + form.blockWidth <= width.dp - 7.9.dp)
         }
+    }
+
+    /** A window of a tablet that has been made small: low, and not as wide as a phone that lies. */
+    @Test
+    fun atTheSideAThirdOfTheWindowIsLeftToThePage() {
+        for (width in 498..2000) KeyboardForm(width.dp, 420.dp).let { assertTrue("$width: ${it.surface}", width.dp - it.surface >= width.dp / 3 - .01.dp) }
+        assertEquals("a phone that lies keeps its keys", 396.dp, KeyboardForm(594.dp, 412.dp).surface)
+        assertEquals("they do not become smaller than a finger finds", 40f, KeyboardForm(440.dp, 420.dp).capWidth.value, .4f)
     }
 
     @Test

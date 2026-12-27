@@ -7,6 +7,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.feature.editor.chrome.MeasurePillState
@@ -161,8 +162,19 @@ internal class SetSquare(
         0
     }
 
-    /** Lies down with its zero mark at ([x], [y]) page pt, turned by [turn] degrees. [grid] is what is printed on the page. */
-    fun come(x: Float, y: Float, grid: FloatArray?, turn: Float = 0f) {
+    /** Where the cross stands on the glass, in mm from the zero mark: along the long edge, and towards the tip. */
+    private var crossRight = 0f
+    private var crossUp = SetSquareShape.CROSS_MM
+
+    /**
+     * Lies down with its zero mark at ([x], [y]) page pt, turned by [turn] degrees. [grid] is what is printed on the
+     * page. The cross stands above the ring as long as the glass lies there, or within it ([isCrossInner]).
+     */
+    fun come(x: Float, y: Float, grid: FloatArray?, turn: Float = 0f, isCrossInner: Boolean = false) {
+        if (isCrossInner) {
+            crossRight = SetSquareShape.INNER_CROSS_X_MM
+            crossUp = SetSquareShape.INNER_CROSS_Y_MM
+        }
         state.grid = grid
         see()
         viewMoves = false
@@ -186,6 +198,8 @@ internal class SetSquare(
         look.x = sight.screenX(state.x)
         look.y = sight.screenY(state.y)
         look.turn = state.turn
+        look.crossX = crossRight
+        look.crossY = crossUp
         look.k = kNow()
         look.printK = printK
         look.paper = paper()
@@ -387,11 +401,13 @@ internal class SetSquare(
         return steps.level >= PrintSteps.FIVES && abs(x - crossX()) <= r && abs(y - crossY()) <= r
     }
 
-    private fun crossX(): Float =
-        sight.screenX(state.x + SetSquareShape.CROSS_MM * SetSquareShape.PT_PER_MM * sin(Math.toRadians(state.turn.toDouble())).toFloat())
+    private fun crossX(): Float = Math.toRadians(state.turn.toDouble()).let { a ->
+        sight.screenX(state.x + SetSquareShape.PT_PER_MM * (crossRight * cos(a) + crossUp * sin(a)).toFloat())
+    }
 
-    private fun crossY(): Float =
-        sight.screenY(state.y - SetSquareShape.CROSS_MM * SetSquareShape.PT_PER_MM * cos(Math.toRadians(state.turn.toDouble())).toFloat())
+    private fun crossY(): Float = Math.toRadians(state.turn.toDouble()).let { a ->
+        sight.screenY(state.y + SetSquareShape.PT_PER_MM * (crossRight * sin(a) - crossUp * cos(a)).toFloat())
+    }
 
     override fun move(x: Float, y: Float) {
         if (gone) return
@@ -653,10 +669,13 @@ internal class SetSquare(
         val y = sight.screenY(state.pose[1])
         val area = Rect(x + min(-abs(c), s), y + min(-abs(s), -c), x + max(abs(c), s), y + max(abs(s), -c))
         val half = CROSS_TARGET_DP / 2 * density
-        val up = SetSquareShape.CROSS_MM / SetSquareShape.HALF_MM
+        val up = crossUp / SetSquareShape.HALF_MM
+        val right = crossRight / SetSquareShape.HALF_MM
+        val crossX = x + c * right + s * up
+        val crossY = y + s * right - c * up
         spoken = Spoken(
             state.degrees, state.sign, area,
-            if (steps.level < PrintSteps.FIVES) null else Rect(x + s * up - half, y - c * up - half, x + s * up + half, y - c * up + half),
+            if (steps.level < PrintSteps.FIVES) null else Rect(crossX - half, crossY - half, crossX + half, crossY + half),
         )
     }
 
@@ -685,7 +704,7 @@ internal class SetSquare(
         /** Lower than this on the screen it can be taken hold of a little beside it. */
         private const val SMALL_DP = 160f
         private const val AROUND_DP = 8f
-        private const val CROSS_TARGET_DP = 48f
+        const val CROSS_TARGET_DP = 48f
         private const val SQRT2 = 1.4142135f
         private const val FAR = 1e7f
     }
@@ -762,7 +781,23 @@ internal class SetSquares(private val canvas: SetSquareCanvas, private val guest
         if (!canvas.isThere(ps)) return
         // turned around its middle, it stays where the place is
         val a = Math.toRadians(turn.toDouble())
-        lay(ps, sight.pageX(spot.x) - sin(a).toFloat() * MIDDLE, sight.pageY(spot.y) - (1 - cos(a).toFloat()) * MIDDLE, grid.forEngine(), turn)
+        val x = sight.pageX(spot.x) - sin(a).toFloat() * MIDDLE
+        val y = sight.pageY(spot.y) - (1 - cos(a).toFloat()) * MIDDLE
+        lay(ps, x, y, grid.forEngine(), turn, isCrossInner(sight.screenX(x), sight.screenY(y), a, sight.scale, Rect(0f, 0f, width.toFloat(), height.toFloat()), taken))
+    }
+
+    /**
+     * With the zero mark at ([x], [y]) in the [window] (px) and the glass turned by [a] (radians), the cross would lie
+     * behind a bar or out of sight between the ring and the tip, but not within the ring.
+     */
+    private fun isCrossInner(x: Float, y: Float, a: Double, scale: Float, window: Rect, taken: List<Rect>): Boolean {
+        val mm = SetSquareShape.PT_PER_MM * scale
+        val r = SetSquare.CROSS_TARGET_DP / 2 * canvas.density
+        fun isFree(right: Float, up: Float): Boolean {
+            val at = Rect(Offset(x + mm * (right * cos(a) + up * sin(a)).toFloat(), y + mm * (right * sin(a) - up * cos(a)).toFloat()), r)
+            return at.left >= window.left && at.top >= window.top && at.right <= window.right && at.bottom <= window.bottom && taken.none(at::overlaps)
+        }
+        return !isFree(0f, SetSquareShape.CROSS_MM) && isFree(SetSquareShape.INNER_CROSS_X_MM, SetSquareShape.INNER_CROSS_Y_MM)
     }
 
     private fun freeSpot(sight: PageSight, width: Int, height: Int, grid: PrintedGrid, ink: InkMap, taken: List<Rect>): FreeSpot {
@@ -772,12 +807,12 @@ internal class SetSquares(private val canvas: SetSquareCanvas, private val guest
         val crossings = grid.crossings(sight.left, sight.top, sight.scale, page, FreePlace.CLOSEST_CELLS * ink.cell)
         val mm = SetSquareShape.PT_PER_MM * sight.scale
         // Not a hair's breadth from a drawing, where that is possible. On a phone that lies it is higher than what is free: then
-        // the long edge has its place, that is what it was fetched for, and the cross lies behind a bar until it is moved.
+        // the long edge has its place, that is what it was fetched for, and the cross comes down into the ring ([isCrossInner]).
         return FreePlace(ink.grown(CLEAR_MM * mm), area).forSetSquare(crossings, mm).takeIf { it.isFree }
             ?: FreePlace(ink, area).forSetSquare(crossings, mm)
     }
 
-    private fun lay(ps: PageSlot, x: Float, y: Float, grid: FloatArray?, turn: Float) {
+    private fun lay(ps: PageSlot, x: Float, y: Float, grid: FloatArray?, turn: Float, isCrossInner: Boolean) {
         val s = SetSquare(
             ps, canvas, pill, lines,
             onLeaves = { if (it === square) { square = null; isOn = false } },
@@ -785,7 +820,7 @@ internal class SetSquares(private val canvas: SetSquareCanvas, private val guest
         )
         square = s
         guests.add(s)
-        s.come(x, y, grid, turn)
+        s.come(x, y, grid, turn, isCrossInner)
     }
 
     /** The switch or TalkBack: it goes. */

@@ -22,6 +22,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.util.concurrent.CountDownLatch
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -182,6 +183,9 @@ class PageStore(
         fun draft(handle: Long, id: Long, payload: String?, height: Float) = Unit
         fun recovery(handle: Long): Int = 0
 
+        /** `NativeEngine.pageSaveOpenText`. */
+        fun saveOpenText(handle: Long, path: String): Boolean = false
+
         /** `NativeEngine.pageMoveBegin`, `pageMoveEnd` and `pageMoveDone`. */
         fun moveBegin(handle: Long) = Unit
         fun moveEnd(handle: Long) = Unit
@@ -200,6 +204,7 @@ class PageStore(
         override fun log(handle: Long, sync: Boolean) = NativeEngine.pageLog(handle, sync)
         override fun draft(handle: Long, id: Long, payload: String?, height: Float) = NativeEngine.pageDraft(handle, id, payload, height)
         override fun recovery(handle: Long): Int = NativeEngine.pageRecovery(handle)
+        override fun saveOpenText(handle: Long, path: String): Boolean = NativeEngine.pageSaveOpenText(handle, path)
         override fun moveBegin(handle: Long) = NativeEngine.pageMoveBegin(handle)
         override fun moveEnd(handle: Long) = NativeEngine.pageMoveEnd(handle)
         override fun moveDone(handle: Long) = NativeEngine.pageMoveDone(handle)
@@ -622,6 +627,24 @@ class PageStore(
             }
             complete
         }
+    }
+
+    /**
+     * The open pages into which somebody types at the moment, each written to a file of its own in
+     * [dir] with that text on it, by the page file it stands for. Whoever copies the page files after
+     * [flushAll] takes these instead: the page files have such a text only once it is left. [dir] is
+     * the caller's and starts empty. A page of which no such file could be made goes as its file is.
+     * Blocking; nothing about the pages changes.
+     */
+    fun openTexts(dir: File): Map<File, File> {
+        dir.deleteRecursively()
+        val pages = synchronized(lock) { entries.values.mapNotNull { it.page } }.filter { !it.discarded && !it.readOnly }
+        if (pages.isEmpty() || !dir.mkdirs()) return emptyMap()
+        return pages.mapNotNull { page ->
+            val copy = File(dir, page.pageId)
+            val hasText = runCatching { engine.saveOpenText(page.handle, copy.path) }.getOrDefault(false)
+            if (hasText) files.pageFile(page.docId, page.pageId) to copy else null.also { copy.delete() }
+        }.toMap()
     }
 
     /** True while a page of [docId] holds changes that are not on disk (dirty or waiting for a retry). */

@@ -75,6 +75,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -151,6 +152,7 @@ import de.finnbusse.betternotes.feature.editor.chrome.InsertActions
 import de.finnbusse.betternotes.feature.editor.chrome.InsertMenu
 import de.finnbusse.betternotes.feature.editor.chrome.InsertTarget
 import de.finnbusse.betternotes.feature.editor.chrome.LiftedTabLayer
+import de.finnbusse.betternotes.feature.editor.chrome.LowWindow
 import de.finnbusse.betternotes.feature.editor.chrome.NameTag
 import de.finnbusse.betternotes.feature.editor.chrome.NameTags
 import de.finnbusse.betternotes.feature.editor.chrome.NotebookPickerDialog
@@ -275,7 +277,8 @@ fun EditorScreen(
         // the split waits.
         val axis = splitAxis(maxWidth, maxHeight)
         val wish = SplitWish.of(docId, split, axis)
-        val scene = remember(wish, desk.scene) { desk.scene.next(wish) }
+        // Derived: that the desk now shows what was made for it here is nothing new.
+        val scene = remember(desk, wish) { derivedStateOf { desk.scene.next(wish) } }.value
         // Every notebook has one controller for as long as one sees it, in whichever half and
         // however large: what was written can still be undone after the halves have changed places
         // or one of them has closed.
@@ -474,9 +477,10 @@ internal fun EditorScaffold(
     val hwrStatus by app.handwriting.status.collectAsStateWithLifecycle()
 
     val currentPage by remember(controller, docId) { derivedStateOf { pages.getOrNull(pageIndex) } }
-    val pageCount = derived { pages.size }
-    val infinite = derived { document?.type == DocumentType.WHITEBOARD || currentPage?.isInfinite == true }
-    val title = derived { document?.title.orEmpty() }
+    // They come from the library right after the first frame, and then only what shows them composes again.
+    val pageCount by remember(controller, docId) { derivedStateOf { pages.size } }
+    val infinite by remember(controller, docId) { derivedStateOf { document?.type == DocumentType.WHITEBOARD || currentPage?.isInfinite == true } }
+    val title by remember(controller, docId) { derivedStateOf { document?.title.orEmpty() } }
     val textEditing = derived { textEdit != null }
     val pageActions = remember(app, docId) { PageActions(app, docId) }
     var origin by remember { mutableStateOf(Offset.Zero) }
@@ -614,12 +618,14 @@ internal fun EditorScaffold(
     // One for each notebook, and it goes on when the one beside it changes: whatever is said or offered in between is not lost.
     for (pane in panes) key(pane.controller) {
         val paneNow by rememberUpdatedState(pane)
+        val discarded = remember { DiscardedGraphs(pane.controller) }
+        DisposableEffect(Unit) { onDispose { discarded.leave(shelf) } }
         LaunchedEffect(Unit) {
             pane.controller.events.collect { event ->
                 when (event) {
                     is EditorEvent.OpenUri -> if (!openLink(context, event.uri)) message(linkFailed)
                     is EditorEvent.Message -> message(event.text, event.show)
-                    is EditorEvent.GraphDiscarded -> launch { offerDiscardedGraph(pane.controller, chrome, snackbar, graphWords, event.graph) }
+                    is EditorEvent.GraphDiscarded -> launch { discarded.offer(event.graph, chrome, snackbar, graphWords) }
                     is EditorEvent.ScratchedOut -> launch { offerScratchedBack(pane.controller, snackbar, scratched, undoLabel, event.step) }
                     is EditorEvent.ContextMenu -> {
                         val room = pane.controller.roomBelow(event)
@@ -906,13 +912,14 @@ internal fun EditorScaffold(
     // The panel is closed by back once nothing above it wants back (registered first, so it yields).
     // Only while it is shown: a compact window or focus mode hides an open panel. That can be the first
     // of two steps out of the notebook, and then nobody has closed it: it counts for who stays.
-    val panelShownForBack = rootWidth > 0 && pagePanelShown(chrome.pagePanelOpen, with(density) { rootWidth.toDp() }, chrome.focusMode)
-    BackHandler(enabled = panelShownForBack) {
-        chrome.pagePanelOpen = false
-        leaving?.cancel()
-        leaving = scope.launch {
-            delay(STAYS_MS)
-            keepPages(false)
+    OwnScope {
+        BackHandler(enabled = derived { rootWidth > 0 && pagePanelShown(chrome.pagePanelOpen, with(density) { rootWidth.toDp() }, chrome.focusMode) }) {
+            chrome.pagePanelOpen = false
+            leaving?.cancel()
+            leaving = scope.launch {
+                delay(STAYS_MS)
+                keepPages(false)
+            }
         }
     }
     val paperChanged = stringResource(R.string.undo_paper_changed)
@@ -1023,7 +1030,7 @@ internal fun EditorScaffold(
         val barHeights = remember { mutableStateMapOf<Boolean, Int>() }
         val barWidth = windowWidth - sideInsets - pagePanel.targetSpace - margin * 2
         val isRecording = audioState is AudioState.Recording
-        val barHeight = barHeights[isRecording]?.let { with(density) { it.toDp() } } ?: audioBarHeight(isRecording, barWidth)
+        val barHeight = barHeights[isRecording]?.let { with(density) { it.toDp() } } ?: audioBarHeight(isRecording, barWidth, windowHeight < LowWindow)
         val audioRoom = if (audioState.barVisibleFor(audioDoc)) barHeight + ChromeDefaults.Gap else 0.dp
         // Pills glide out of the way of the bar and back with its edge, which takes its place without a swing; read only
         // while laying out. The toolbar and the page never do: the bar finds its place where they leave one.
@@ -1051,7 +1058,7 @@ internal fun EditorScaffold(
         val panelRoom = remember(pagePanel) { PanelPadding(PaddingValues(), pagePanel) }
         val beside = remember(panelRoom, insets, formulaKeyboard, margin, density) { BesideKeyboard(formulaKeyboard, insets, panelRoom, margin - ChromeDefaults.Gap, density) }
         canvas(Modifier.fillMaxSize(), pageRoom)
-        if (split != null) {
+        if (split != null) OwnScope {
             val barEnd = with(density) { (insets.calculateTopPadding() + margin + ChromeDefaults.PillHeight).toPx() }
             val ids = remember(tabs) { tabs.map { it.docId } }
             SideEffect { split.lift.attach(split, ids, origin, origin.y + barEnd, rtl) { order -> scope.launch { app.library.reorderTabs(order) } } }
@@ -1145,9 +1152,10 @@ internal fun EditorScaffold(
             )
             AudioBar(
                 audioDoc,
-                Modifier.padding(beside.room).along(beside, HALF).then(recordingPlace.modifier(topRow, margin)).graphicsLayer { alpha = secondaryAlpha() },
+                Modifier.padding(beside.room).along(beside, HALF).then(recordingPlace.modifier(topRow, margin)).onSizeChanged { chrome.audioWidth = it.width }.graphicsLayer { alpha = secondaryAlpha() },
                 visible = chromeShown,
                 title = audioTitle,
+                isLow = windowHeight < LowWindow,
                 onHeight = { recording, px -> if (px > 0) barHeights[recording] = px },
             )
             FloatingVisibility(
@@ -1246,8 +1254,8 @@ internal fun EditorScaffold(
                     }
                 }
             }
-            for (onTop in TopAndBottom) {
-                val stands = !isSplit && chromeShown && (if (onTop) numberOnTop && !chrome.findOpen else !indicatorOnTop) && pageCount > 0
+            for (onTop in TopAndBottom) OwnScope {
+                val stands = !isSplit && chromeShown && (if (onTop) numberOnTop && !chrome.findOpen else !indicatorOnTop) && derived { pageCount > 0 }
                 FloatingVisibility(
                     stands && numbers && derived { panes.none { it.openRoom != null } },
                     if (onTop) Modifier.align(Alignment.TopEnd).padding(top = topRow, end = margin).below(pillRoom) else Modifier.align(Alignment.BottomEnd).padding(margin),

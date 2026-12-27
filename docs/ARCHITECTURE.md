@@ -308,8 +308,9 @@ can be changed independently. ABI 14 added what a finger on a curve needs (`plot
 letters in terms with their values in front (`a=1.5|a*x^(2)`), `plotLetters`, and sliders with
 `plotKnobs`. ABI 16 split scratching out into `scratchNear`, `scratchPlan` and `scratchErase` and
 added pictures of what goes (`renderTaken`) and the line of a shape (`strokeShapeLine`). ABI 17 added
-what a pulled corner is drawn with (`shapeBrush`, `shapeColor`) and the right angles it keeps at the
-corners next to it (`CORNER_RIGHT_BEFORE`, `CORNER_RIGHT_AFTER`):
+what a pulled corner is drawn with (`shapeBrush`, `shapeColor`), the right angles it keeps at the
+corners next to it (`CORNER_RIGHT_BEFORE`, `CORNER_RIGHT_AFTER`) and `pageSaveOpenText` (see the page
+log below):
 
 | Functions | `bn-jni/src/` | Behaviour |
 |---|---|---|
@@ -359,6 +360,13 @@ engine but drawn by Kotlin; payload formats are in `core/model/ElementPayloads.k
   by the part that shows it (`OwnScope`), through `derived { }` when only the answer matters, or
   while laying out and drawing (the place of the selection bar, the chrome stepping back).
   `ShellCompositionTest` counts it: a stroke composes nothing at all.
+- **An editor that opens composes what is seen, once.** What may float over the page and is not there makes neither
+  a transition nor its content (`FloatingVisibility`). What the database answers right after the first frame (title, number of pages)
+  is read by the part that shows it. The tabs come with the cross of the open one and nothing of them grows; their names
+  are only measured where not all of them have room (`TabStrip`). The toolbar is composed for the room it has when the
+  page panel rests: while the panel glides `ToolbarDock` only places it, and folds it anew where it has another length. `OpeningCostTest` holds the numbers: opening a
+  notebook, one with 200 pages and a PDF, going to another tab, the page panel coming and going. What is made late must
+  be there for whoever is quick: `FirstMomentsTest` presses buttons and writes in the first frames, and asks for another notebook in them.
 - The page panel shows what a save changed on the page the pen is on (`drawnPageId`) once the pen has
   rested for two seconds or has gone on to another page, one picture for all the saves until then,
   and one every 15 s if somebody writes on and on (`pagesOnceThePenRests`); everything else, the
@@ -552,10 +560,18 @@ engine but drawn by Kotlin; payload formats are in `core/model/ElementPayloads.k
 - **The page beside it.** `GraphRoom` says what is free of the canvas (`PlotStage`), `PlotView` (pure) at which
   scale and place the graph, its sliders and a whole line above it are seen best, and `GraphDesk` takes
   the page there with one glide and back again (`PageGlide`). `InkRows` reads the lines and their words off the ink above
-  the graph. No line may be cut by the pills, and no word by a pill beside it (`GraphRoom.gaps`) or by the side of the window;
+  the graph. No line may be cut by the pills, and no word by a pill beside it or by the side of the window;
   what is higher than a line of writing, a picture or a printed grid, may go on behind the pills. For that the page moves a
   little to the side and gets smaller, down to 45 dp a centimetre, on a phone by a tenth at most. For sliders that would
-  not be seen otherwise it goes down to 28 dp; for one that is out of sight even then it does not move.
+  not be seen otherwise it goes down to 28 dp, in a low window for a single one to three quarters of what the graph alone has;
+  for one that is out of sight even then it does not move.
+  What lies over the page at the top are the `covers` of the room: the row of the pills and, while somebody records or listens,
+  the bar below it. With both of them there is seldom a place that is right for every word: the page comes to the one where
+  the least is cut (`PlotView.amongRows`, `RowsUnderPills`), a fifth smaller at most and a tenth of the window aside, on a phone
+  never so that more of the table is seen beside it. That is thousands of places on the main thread as the keyboard sets off, so what a line
+  costs is worked out once for all of them at which it stands to the pills in the same way (`RowsUnderPillsTest`). A keyboard at the side goes down to
+  the lower edge, the page beside it only to the bar of the system (`GraphRoom.stage`): no handle and no knob lies in that.
+  Left and below the axes have a handle as long as there is room for four (`PlotGuest.isSmall`).
   When an axis or a slider needs room later (`makeWay`), the page moves as little as it has to, unless that would cut what was whole. Whoever moves the page in between has
   decided where it lies. After "Fertig" it goes back only so far that a new graph is still in view (`PlotView.back`). It never goes while a finger or the pen is down. Everything that gives the
   canvas another room goes through `CanvasEditorController.changeRoom`, which tells the desk before and
@@ -572,7 +588,9 @@ engine but drawn by Kotlin; payload formats are in `core/model/ElementPayloads.k
   A notebook that is still seen as it goes takes its graph along to the shelf: for the one that comes it is no canvas of the window any more (`CanvasEditorController.isLeaving`).
   `GraphShelf` belongs to the way through the app (`EditorLayoutState`) and has graphs as text (`KeptGraph`,
   `FinishedGraphs.saved`) when their notebooks are left or the system ends the app, one for each notebook; a text goes when
-  its graph is there again and not before. See DATA-SAFETY.md. *Tests:* `WiredGoneGraphE2ETest`.
+  its graph is there again and not before. One that was thrown away and is still offered as its notebook goes lies there too
+  (`DiscardedGraphs`), for a minute. Whoever says something in the place of what stands there calls `SnackbarHostState.makeWay`, and
+  whoever offers something back `SnackbarHostState.offer`, which comes again after that. See DATA-SAFETY.md. *Tests:* `WiredGoneGraphE2ETest`.
 - **A touch can be meant for a guest perhaps.** Where only the way of a finger can tell, `PageGuest.isUndecided`
   says so right after `claim`. `GestureClassifier` then keeps the pointer and every event of it, and
   asks `decide` once it has gone 8 dp, 14 dp when it would draw. Not meant: the page scrolls from
@@ -642,7 +660,8 @@ engine but drawn by Kotlin; payload formats are in `core/model/ElementPayloads.k
   is what differs from the paper around it; of a filled area only the edge and what stands in it
   count, or a coloured box would leave no place (`InkMap.addPdf`). `PlotPlace` asks it for the axes, first
   for the part of the page in view with ever smaller ones, then for the whole page; `SetSquares` for
-  the set square, first with 3 mm around all ink. The drawing and the search run on workers, some
+  the set square, first with 3 mm around all ink. Its cross stands above the ring, or, where that comes to lie behind the
+  chrome of a low window, within it (`SetSquares.isCrossInner`); it stays where it was when the glass was laid down. The drawing and the search run on workers, some
   milliseconds once per tap.
 - **Pages can glide on their own**: while making room adds a page, the layout has its new places
   already and the pages below are drawn where they are seen. Whoever needs to know what is under a
@@ -683,7 +702,10 @@ Additions in 1.2 for data safety (`docs/DATA-SAFETY.md`; additive):
   on another wraps that in `PageStore.moveContent` (and waits for `awaitMoved` before deleting a
   page). `pageSaveErased` (ABI 11) belongs to a save: `PageStore` calls it before `pageSave`, so that
   what was written and erased in between can be an earlier state. `PageStore.settleLogs` looks after the
-  logs an earlier process left; `flushAll` does it too.
+  logs an earlier process left; `flushAll` does it too. `pageSaveOpenText` (ABI 17) is for whoever copies
+  page files while the app is used: `PageStore.openTexts` after `flushAll` gives the pages somebody types on
+  just now with that text. `LibraryMoment` (`feature/settings/backup/`) puts that together with the pages
+  between which something moves (`FilesBefore`); no copy of the library reads page files past it.
 - `NativeEngine.diskCounters` (ABI 12): the bytes, forced writes and names that page files and page
   logs have cost since the process started. For measuring only.
 - `Meter` (`core/Meter.kt`): where the app says what it does (`Count`) and how long that kept a thread

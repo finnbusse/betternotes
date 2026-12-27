@@ -583,7 +583,7 @@ internal class PlotGuest(
     }
 
     /** So small on the screen that only two of the handles have room. */
-    private fun isSmall() = canvas.scale < SMALL_PAGE * canvas.fitScale
+    private fun isSmall() = canvas.scale < max(SMALL_PAGE * canvas.fitScale, SMALL_DP * canvas.density)
 
     // ------------------------------------------------------------------------------- places
 
@@ -1429,6 +1429,9 @@ internal class PlotGuest(
 
         /** On a page smaller than this part of the window there are two handles only. */
         private const val SMALL_PAGE = 0.4f
+
+        /** And on one with so many dp for a pt: closer to the axes a handle lies on the knobs of the sliders. */
+        private const val SMALL_DP = 0.3f
 
         /** Axes end at least 8 mm before the edge of the page. */
         const val EDGE_PT = 8f * 72f / 25.4f

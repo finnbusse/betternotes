@@ -281,7 +281,7 @@ class TabletCopy internal constructor(
         workDir.apply { deleteRecursively(); mkdirs() }
         val generation = loadState().libraryGeneration
         val scan = LibraryScan(app.libraryRecords, clock(), empty = File(workDir, "empty").apply { createNewFile() }, onRead = { onFileRead?.invoke(it.path) }, onBytes = { check() })
-        val plan = withLibrary(generation) { saved -> archives.localPlan(scan, saved) }
+        val plan = withLibrary(generation) { archives.localPlan(scan) }
         // What was read is remembered whatever happens to the rest.
         app.libraryRecords.save()
         // Empty after "clear storage" or with a new database: nothing to copy, and nothing good is touched.
@@ -918,15 +918,12 @@ class TabletCopy internal constructor(
         }
     }
 
-    /**
-     * Runs [block] while no restore can replace the library, after saving the latest ink; it is
-     * told whether that worked for every page.
-     */
-    private suspend fun <T> withLibrary(generation: Int, block: suspend (saved: Boolean) -> T): T = app.restoreLock.withLock {
+    /** Runs [block] while no restore can replace the library. */
+    private suspend fun <T> withLibrary(generation: Int, block: suspend () -> T): T = app.restoreLock.withLock {
         if (isReplaced(generation)) throw Replaced()
         holding = true
         try {
-            block(app.pageStore.flushAll())
+            block()
         } finally {
             holding = false
         }

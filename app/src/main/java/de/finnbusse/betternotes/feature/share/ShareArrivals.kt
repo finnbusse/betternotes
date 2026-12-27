@@ -23,6 +23,7 @@ import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.app.AppContainer
 import de.finnbusse.betternotes.app.LocalAppContainer
 import de.finnbusse.betternotes.core.engine.NativeEngine
+import de.finnbusse.betternotes.core.ui.components.makeWay
 import de.finnbusse.betternotes.feature.editor.EditorController
 import de.finnbusse.betternotes.feature.editor.canvas.CanvasEditorController
 import de.finnbusse.betternotes.feature.editor.canvas.FreeArea
@@ -117,7 +118,7 @@ internal fun ShareArrivalNotices(snackbar: SnackbarHostState, onArrival: () -> U
         val arrival = arrivals.take(next) ?: return@LaunchedEffect
         onArrival()
         scope.launch {
-            snackbar.currentSnackbarData?.dismiss()
+            snackbar.makeWay()
             if (arrival.onPage != null) {
                 // One after the other: what comes later sees what lies there already.
                 val placed = laying.withLock { layDown(app, arrivals, arrival, controller as CanvasEditorController) } ?: return@launch
