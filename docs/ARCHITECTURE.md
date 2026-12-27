@@ -622,7 +622,8 @@ Additions in 1.2 for data safety (`docs/DATA-SAFETY.md`; additive):
   what was written and erased in between can be an earlier state. `PageStore.settleLogs` looks after the
   logs an earlier process left; `flushAll` does it too. `pageSaveOpenText` (ABI 16) is for whoever copies
   page files while the app is used: `PageStore.openTexts` after `flushAll` gives the pages somebody types on
-  just now with that text.
+  just now with that text. `LibraryMoment` (`feature/settings/backup/`) puts that together with the pages
+  between which something moves (`FilesBefore`); no copy of the library reads page files past it.
 - `NativeEngine.diskCounters` (ABI 12): the bytes, forced writes and names that page files and page
   logs have cost since the process started. For measuring only.
 - `Meter` (`core/Meter.kt`): where the app says what it does (`Count`) and how long that kept a thread

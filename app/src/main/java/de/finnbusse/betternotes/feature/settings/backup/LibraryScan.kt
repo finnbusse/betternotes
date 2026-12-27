@@ -1,6 +1,7 @@
 package de.finnbusse.betternotes.feature.settings.backup
 
 import de.finnbusse.betternotes.core.data.DocumentFiles
+import de.finnbusse.betternotes.core.data.safety.FilesBefore
 import de.finnbusse.betternotes.feature.settings.backup.ServerBackup.Companion.DOCUMENT_FILES
 import de.finnbusse.betternotes.feature.settings.backup.ServerBackup.Companion.STICKER_FILES
 import de.finnbusse.betternotes.feature.settings.backup.ServerBackup.Companion.TRASH_FILES
@@ -41,10 +42,7 @@ internal class LibraryScan(
 ) {
     private val seen = HashSet<String>()
 
-    /** The page files into whose pages somebody types at the moment, with the files that have that text (`PageStore.openTexts`). */
-    var openTexts: Map<File, File> = emptyMap()
-
-    /** One file of an archive: its path there, where its content comes from, and the hash of it. [isMade] for this archive: nobody else writes it. */
+    /** One file of an archive: its path there, where its content comes from, and the hash of it. [isMade] for this archive: nobody else writes what is read for it. */
     class Item(val name: String, val file: File, val hash: String, val isMade: Boolean = false)
 
     /** The files of one archive; [damaged] names those whose content is lost on this device. */
@@ -58,18 +56,21 @@ internal class LibraryScan(
     /**
      * The files below [dir] that belong in an archive, under [prefix]. A page file that cannot be
      * read at all is archived as an empty file: restored, the page is then a damaged one and not
-     * an empty one that looks whole. Any other file that cannot be read is left out.
+     * an empty one that looks whole. Any other file that cannot be read is left out. A page that is
+     * another one in the copy that is being made ([before]) counts as it is there; the archive has to
+     * read the files in the same way.
      */
-    fun look(dir: File, prefix: String): Content {
+    fun look(dir: File, prefix: String, before: FilesBefore.Session? = null): Content {
         if (!dir.isDirectory) return Content(emptyList(), emptyList())
         fun nameOf(file: File) = "$prefix/${file.relativeTo(dir).invariantSeparatorsPath}"
         val found = BackupFiles.select(dir) { page -> page.isFile && record(nameOf(page), page).sound }
             .map { file -> nameOf(file) to file }.sortedBy { it.first }
         val items = found.mapNotNull { (name, file) ->
             val hash = record(name, file).hash
-            val typed = openTexts[file]?.let { copy -> hashOf(copy)?.let { Item(name, copy, it, isMade = true) } }
+            // asked after the file was read: what goes from it from now on was still on it
+            val instead = before?.of(file)?.let(::hashOf)
             when {
-                typed != null -> typed
+                instead != null -> Item(name, file, instead, isMade = true)
                 hash != null -> Item(name, file, hash)
                 isPageFile(file) -> Item(name, empty, EMPTY_HASH, isMade = true)
                 else -> null
@@ -82,9 +83,9 @@ internal class LibraryScan(
     }
 
     /** The files of a notebook and of what was deleted from it. Damage in the trash is no damage of the notebook. */
-    fun lookAtNotebook(files: DocumentFiles, id: String): Content {
-        val notebook = look(File(files.docsRoot, id), "$DOCUMENT_FILES/$id")
-        return Content(notebook.items + look(files.trashDir(id), "$TRASH_FILES/$id").items, notebook.damaged)
+    fun lookAtNotebook(files: DocumentFiles, id: String, before: FilesBefore.Session? = null): Content {
+        val notebook = look(File(files.docsRoot, id), "$DOCUMENT_FILES/$id", before)
+        return Content(notebook.items + look(files.trashDir(id), "$TRASH_FILES/$id", before).items, notebook.damaged)
     }
 
     fun lookAtStickers(files: DocumentFiles): Content = look(files.stickersDir, STICKER_FILES)

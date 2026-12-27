@@ -409,7 +409,7 @@ class ServerBackup internal constructor(
         workDir.apply { deleteRecursively(); mkdirs() }
         val scan = LibraryScan(app.libraryRecords, clock(), File(workDir, "empty").apply { createNewFile() }, onRead = { onFileRead?.invoke(it.path) }, onBytes = { check() })
         try {
-            val plan = withLibrary(state, scan) { saved -> archives.localPlan(scan, saved) }
+            val plan = withLibrary(state) { archives.localPlan(scan) }
             // What was read is remembered whatever happens on the way to the server.
             app.libraryRecords.save()
             var before = startingIndex(client, folder, state, plan)
@@ -632,7 +632,7 @@ class ServerBackup internal constructor(
             currentCoroutineContext().ensureActive()
             if (sendReady(folder.root + DOCS, notebook.archive, step) { settle(notebook, it) }) return@forEachIndexed
             val built = try {
-                withLibrary(state, scan) { archives.buildNotebook(notebook.id, file, scan) }
+                withLibrary(state) { archives.buildNotebook(notebook.id, file, scan) }
             } catch (e: IOException) {
                 Log.w(TAG, "a notebook could not be archived: ${e.javaClass.simpleName}")
                 waiting += notebook.id
@@ -642,7 +642,7 @@ class ServerBackup internal constructor(
         }
         var library = sameLibrary?.let { plan.library.copy(size = it.size) }
         if (sameLibrary == null && !isTooLarge(plan.library.archive) && !sendReady(folder.root, plan.library.archive, changed.size) { size -> library = size?.let { plan.library.copy(size = it) } }) {
-            val built = withLibrary(state, scan) { archives.buildLibrary(file, scan) }
+            val built = withLibrary(state) { archives.buildLibrary(file, scan) }
             library = send(folder.root, built.archive, Parcel(file), changed.size, plan.library.archive)?.let { built.copy(size = it) }
         }
         file.delete()
@@ -850,18 +850,15 @@ class ServerBackup internal constructor(
     }
 
     /**
-     * Runs [block] while no restore can replace the library, after saving the latest ink and making
-     * files with the texts that are open for [scan]; it is told whether that worked for every page. Throws [Busy] when the library was replaced since
-     * [state] was read, or when a restore could not bring it to a whole state.
+     * Runs [block] while no restore can replace the library. Throws [Busy] when the library was replaced
+     * since [state] was read, or when a restore could not bring it to a whole state.
      */
-    private suspend fun <T> withLibrary(state: SyncState, scan: LibraryScan, block: suspend (saved: Boolean) -> T): T = app.upkeep.inTurn {
+    private suspend fun <T> withLibrary(state: SyncState, block: suspend () -> T): T = app.upkeep.inTurn {
         app.restoreLock.withLock {
             if (isReplaced(state.libraryGeneration)) throw Busy()
             holding = true
             try {
-                val saved = app.pageStore.flushAll()
-                scan.openTexts = app.pageStore.openTexts(File(workDir, OPEN_TEXTS))
-                block(saved)
+                block()
             } finally {
                 holding = false
             }
@@ -1129,9 +1126,6 @@ class ServerBackup internal constructor(
         const val ZIP = ".zip"
         const val LIBRARY_PREFIX = "library-"
         const val PROBE = ".betternotes-check"
-
-        /** Folder in the one a run works in, for the pages with a text that is open just now. */
-        const val OPEN_TEXTS = "open-texts"
 
         /** Names only this app gives: `<document id>-<fingerprint>.zip`, `library-<fingerprint>.zip`. */
         val ARCHIVE_NAME = Regex("(.+)-([0-9a-f]{24})\\.zip")

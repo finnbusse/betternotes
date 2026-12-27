@@ -953,7 +953,7 @@ the folder once.
 | Opening a page (`storage::open`) | the log is applied, the page is saved right after, and the log goes when the page is closed |
 | Start of the app, `flushAll` for the first time in a process (`PageStore.settleLogs`) | every page of the library an ended process left a log for is opened and saved, so the files, thumbnails and the search are complete before anybody copies them |
 | Duplicate, move, trash, export, folder backup, server backup, copy on this tablet, restore | call `flushAll` first; `hasUnsavedChanges` refuses the copy when a page could not be saved |
-| Backup, server backup, copy on this tablet, while a text is open | take the page from `PageStore.openTexts` instead of its file |
+| Backup, server backup, copy on this tablet, while a text is open or lines move | read through a `LibraryMoment`: the page from `PageStore.openTexts`, or as it was before the lines went, instead of its file |
 | Archives (`BackupFiles`) | never contain a log, a set-aside log or a temporary file |
 | Moving pages to another notebook, deleting pages or documents | `DocumentFiles.pageFiles` / `deletePageFiles` include the logs, a delayed write cannot bring a deleted page's log back |
 | Deleted pages (`TrashStore`) | what the log has is saved first, so the trash holds a complete page file and no log |
@@ -1107,14 +1107,19 @@ notebook they stay, and undo says so instead of writing them a second time. *Tes
 
 **A backup that is being written has what moves meanwhile.** It copies one page file after the other
 while the app is used, and that takes minutes: lines that go to another page, or come back from there,
-would be missing in it when one of the two files was read before and the other after. So a
-backup announces itself (`FilesBefore`), and as long as it runs everything that moves content first
+would be missing in it when one of the two files was read before and the other after. The archive of
+one notebook (sections 13 and 17) is made in a moment, but typing on a full page can move lines
+just then. So whoever makes a copy announces itself (`LibraryMoment`, `FilesBefore`): a backup for
+all of it, the server and the copy on this tablet for each archive and for the comparison with what is there
+already. As long as it runs everything that moves content first
 saves both pages as they were and puts copies of their files aside: `PageStore.moveContent`, and
-the trash before it takes lines out of a deleted page. The backup reads those copies instead. Its list of
-files and its tables are made anew when something moved while they were read. The copies of single
-notebooks (sections 13 and 17) compare each file with what they were told and begin again. *Tests:*
+the trash before it takes lines out of a deleted page. The copy reads those instead, or the page with
+the text that is being typed, also when it only looks for what has changed (`LibraryScan`). The list of
+files and the tables are read anew when something moved meanwhile. Copies that were put aside when the system
+ended the app go with the next one. *Tests:*
 `WiredUndoE2ETest.aBackupHasTheLinesThatGoToANewPageWhileItIsWritten`,
-`…aBackupHasTheLinesThatComeBackWhileItIsWritten`.
+`…aBackupHasTheLinesThatComeBackWhileItIsWritten`, `MovingLinesInCopiesTest` (server and tablet: a line moves at
+every single file that is read, up and down, with and without an open text), `FilesBeforeTest`.
 
 ### Recordings
 

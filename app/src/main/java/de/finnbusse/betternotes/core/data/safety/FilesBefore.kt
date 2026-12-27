@@ -28,11 +28,17 @@ class FilesBefore(private val dir: File) {
         for (s in sessions) s.keep(files)
     }
 
-    fun begin(): Session = Session(File(dir, "backup-pages-${System.nanoTime()}")).also { sessions += it }
+    @Synchronized
+    fun begin(): Session {
+        // of a copy during which the system has ended the app
+        if (sessions.isEmpty()) dir.listFiles { file -> file.name.startsWith(FOLDER) }?.forEach { it.deleteRecursively() }
+        return Session(File(dir, FOLDER + System.nanoTime())).also { sessions += it }
+    }
 
     /** The files of one copy. Close it when the copy is made. */
     inner class Session internal constructor(private val dir: File) : AutoCloseable {
         private val copies = HashMap<File, File>()
+        private var isClosed = false
 
         /** Goes up each time something moves. */
         @get:Synchronized
@@ -42,6 +48,7 @@ class FilesBefore(private val dir: File) {
         @Synchronized
         internal fun keep(files: List<File>) {
             moves++
+            if (isClosed) return
             for (file in files) {
                 if (file in copies || !file.isFile) continue
                 val copy = File(dir.apply { mkdirs() }, copies.size.toString())
@@ -91,7 +98,14 @@ class FilesBefore(private val dir: File) {
 
         override fun close() {
             sessions -= this
-            synchronized(this) { dir.deleteRecursively() }
+            synchronized(this) {
+                isClosed = true
+                dir.deleteRecursively()
+            }
         }
+    }
+
+    private companion object {
+        const val FOLDER = "backup-pages-"
     }
 }
