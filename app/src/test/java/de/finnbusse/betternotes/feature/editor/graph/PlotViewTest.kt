@@ -258,6 +258,23 @@ class PlotViewTest {
         }
     }
 
+    /**
+     * A phone with a graph at the right of a full page, whose lines begin beyond the left edge of the window: no place shows them whole. For a word less
+     * that is cut the page does not slip to the side there, until the table takes a quarter of the window.
+     */
+    @Test
+    fun onAPhoneTheGraphStaysInTheMiddle() {
+        val sliders = listOf(Rect(283.4f, 593.8f, 465.5f, 628.9f), Rect(283.4f, 644.8f, 465.5f, 679.9f))
+        val scene = PlotScene(graph(413.4f, 461.96f, GraphRange(-4, 4, -2, 4)).copy(top = 334.5f, bottom = 523.5f), sliders, sliders.last(), written().rows.filter { it.bottom <= 334.5f })
+        val pills = Cover(32f, 88f, listOf(Reach(0f, 8f), Reach(231f, 260f), Reach(404f, 412f)))
+        for ((name, bar) in listOf("a recording" to Cover(96f, 160f, listOf(Reach(0f, 39f), Reach(373f, 412f))), "the player" to Cover(96f, 208f, listOf(Reach(0f, 8f), Reach(404f, 412f))))) {
+            val stage = PlotStage(0f, 412f, 32f, bar.bottom, 503f, true, 595f)
+            val view = PlotView.near(stage, scene, listOf(pills, bar))
+            assertEquals("$name: $view", 206f, view.left + (scene.graph.left + scene.graph.right) / 2 * view.scale, 10f)
+            assertTrue("$name: ${412f - view.left - 595 * view.scale} of the table are seen", 412f - view.left - 595 * view.scale < 412 * .16f)
+        }
+    }
+
     /** A recording begins while the graph is being built: the page goes on until no line is cut by the bar, and not only so far that the axes are seen. */
     @Test
     fun theBarThatComesPushesNoLineInHalf() {

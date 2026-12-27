@@ -487,7 +487,9 @@ engine but drawn by Kotlin; payload formats are in `core/model/ElementPayloads.k
   for one that is out of sight even then it does not move.
   What lies over the page at the top are the `covers` of the room: the row of the pills and, while somebody records or listens,
   the bar below it. With both of them there is seldom a place that is right for every word: the page comes to the one where
-  the least is cut (`PlotView.amongRows`), a fifth smaller at most and a tenth of the window aside. A keyboard at the side goes down to
+  the least is cut (`PlotView.amongRows`, `RowsUnderPills`), a fifth smaller at most and a tenth of the window aside, on a phone
+  never so that more of the table is seen beside it. That is thousands of places on the main thread as the keyboard sets off, so what a line
+  costs is worked out once for all of them at which it stands to the pills in the same way (`RowsUnderPillsTest`). A keyboard at the side goes down to
   the lower edge, the page beside it only to the bar of the system (`GraphRoom.stage`): no handle and no knob lies in that.
   Left and below the axes have a handle as long as there is room for four (`PlotGuest.isSmall`).
   When an axis or a slider needs room later (`makeWay`), the page moves as little as it has to, unless that would cut what was whole. Whoever moves the page in between has

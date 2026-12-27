@@ -4,6 +4,8 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.ui.geometry.Rect
 import de.finnbusse.betternotes.feature.editor.canvas.PageView
 import de.finnbusse.betternotes.feature.editor.graph.GraphSession.Companion.CENTIMETRE
+import de.finnbusse.betternotes.feature.editor.graph.RowsUnderPills.Companion.BESIDE
+import de.finnbusse.betternotes.feature.editor.graph.RowsUnderPills.Companion.CLEAR
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -127,38 +129,15 @@ internal object PlotView {
     private const val LEAST = .2f
     private const val PLACES = 20
 
-    /** A line is whole when it begins at least so far below the pills. */
-    private const val CLEAR = 6f
-
-    /** So far from an edge that would have cut it a word comes to stand. */
-    private const val BESIDE = 8f
-
     /** Farther from the middle than this the page looks as if it had slipped, no word is worth that. */
     private const val ASIDE = 96f
 
-    /** In a wide window that is so much of its width. */
-    private const val ASIDE_WIDE = .1f
-
-    // Where there are two rows of pills no place may be right for all that is written. So much it counts …
-
-    /** … that a word is cut, … */
-    private const val CUT = 10f
-
-    /** … that the lower half of it stands below them, where one looks first, … */
-    private const val HALF_BELOW = 4f
-
-    /** … that no line at all is read below them, … */
-    private const val NOTHING_READ = 6f
-
-    /** … that the page is a tenth smaller (and as far to the side as it may lie: 1), … */
-    private const val SMALLER = 4f
-
-    /** … that a word stands whole beside a pill or above it, … */
-    private const val BESIDE_PILLS = 1f
-
-    /** … and that a line begins at once below them, or a word ends at the side of one. */
-    private const val CLOSE = 1f
+    /** In a wide window, and on a phone, that is so much of its width where the bar of a recording is below the pills as well. */
+    private const val ASIDE_PART = .1f
     private const val ASIDE_STEP = 8f
+
+    /** So much it counts there that the page is a tenth smaller; as far to the side as it may lie counts 1. For the rest see [RowsUnderPills]. */
+    private const val SMALLER = 4f
 
     /** The upper edge of the page is never lower than this below the pills. */
     private const val PAGE_BELOW_BAR = 8f
@@ -238,29 +217,36 @@ internal object PlotView {
     /**
      * The same below two rows of pills, one of which leaves much free at its sides. There a line can be seen beside a
      * bar and lie behind it at the same height, and seldom a place is right for every word: the page comes to the one
-     * where it looks best ([harm]), at the scale [most] or a little smaller, in the middle or a little beside it.
+     * where it looks best ([RowsUnderPills.harm]), at the scale [most] or a little smaller, in the middle or a little beside it.
      */
     private fun amongRows(stage: PlotStage, scene: PlotScene, need: Need, covers: List<Cover>, most: Float): PageView {
+        val rows = RowsUnderPills(stage, scene.rows, covers)
         var best = PageView(most, across(stage, need, most), places(stage, scene, need, most).first())
         var least = Float.MAX_VALUE
         val low = most * if (stage.isNarrow) LITTLE else FAR_LITTLE
-        val far = max(ASIDE, (stage.right - stage.left) * ASIDE_WIDE)
+        val part = (stage.right - stage.left) * ASIDE_PART
+        val far = if (stage.isNarrow) part else max(ASIDE, part)
         var scale = most
         while (scale > low) {
+            val smaller = (1 - scale / most) / (1 - LITTLE) * SMALLER
+            if (smaller >= least) break
             val free = lefts(stage, need, scale)
             val middle = across(stage, need, scale)
-            val smaller = (1 - scale / most) / (1 - LITTLE) * SMALLER
+            // on a phone the graph lies in the middle and not the page: no word is worth that still more of the table is seen beside it
+            val table = if (stage.isNarrow) table(stage, middle, scale) else Float.MAX_VALUE
+            // to the right and to the left in turn, farther and farther
+            val lefts = FloatArray((2 * far / ASIDE_STEP).toInt() + 1) { middle + (if (it % 2 == 1) (it + 1) / 2 else -it / 2) * ASIDE_STEP }
+            rows.size(scale, lefts)
             for (top in places(stage, scene, need, scale)) {
-                for (n in 0..(2 * far / ASIDE_STEP).toInt()) {
-                    // to the right and to the left in turn, farther and farther
-                    val aside = (if (n % 2 == 1) (n + 1) / 2 else -n / 2) * ASIDE_STEP
-                    val before = smaller + abs(aside) / ASIDE
+                rows.lay(top)
+                for (n in lefts.indices) {
+                    val before = smaller + abs(lefts[n] - middle) / far
                     if (before >= least) break
-                    if (middle + aside !in free) continue
-                    val all = before + harm(stage, scene, covers, scale, middle + aside, top, least - before)
+                    if (lefts[n] !in free || table(stage, lefts[n], scale) > table) continue
+                    val all = before + rows.harm(n, least - before)
                     if (all < least) {
                         least = all
-                        best = PageView(scale, middle + aside, top)
+                        best = PageView(scale, lefts[n], top)
                     }
                 }
             }
@@ -269,52 +255,9 @@ internal object PlotView {
         return best
     }
 
-    /** How bad it looks with the page at ([left], [top]): what is cut counts most. From [enough] on it is not worked out further. */
-    private fun harm(stage: PlotStage, scene: PlotScene, covers: List<Cover>, scale: Float, left: Float, top: Float, enough: Float): Float {
-        var harm = 0f
-        var isRead = false
-        for (row in scene.rows) {
-            val a = top + row.top * scale
-            val b = top + row.bottom * scale
-            if (b <= 0f) continue
-            val isBelow = a >= stage.barBottom
-            if (isBelow) isRead = true
-            if (isBelow && a < stage.barBottom + CLEAR) harm += CLOSE
-            if (!row.isLine) {
-                if (!isBelow && b > stage.barBottom) harm += CUT
-            } else for (word in row.words) {
-                val from = left + word.from * scale
-                val to = left + word.to * scale
-                when (sight(stage, covers, from, a, to, b)) {
-                    Sight.CUT -> harm += if (!isBelow && b > stage.barBottom) CUT + HALF_BELOW else CUT
-                    Sight.WHOLE -> if (!isBelow) harm += BESIDE_PILLS + if (touches(stage, covers, from, a, to, b)) CLOSE else 0f
-                    Sight.HIDDEN -> Unit
-                }
-            }
-            if (harm >= enough) return harm
-        }
-        return if (isRead) harm else harm + NOTHING_READ
-    }
-
-    private enum class Sight { WHOLE, HIDDEN, CUT }
-
-    /** What is seen of a word from ([left], [top]) to ([right], [bottom]) in dp between and beside the [covers]. */
-    private fun sight(stage: PlotStage, covers: List<Cover>, left: Float, top: Float, right: Float, bottom: Float): Sight {
-        if (bottom <= 0f || right <= stage.left || left >= stage.right) return Sight.HIDDEN
-        for (cover in covers) {
-            if (bottom <= cover.top || top >= cover.bottom || cover.gaps.any { left >= it.from && right <= it.to }) continue
-            val isBehind = top >= cover.top && bottom <= cover.bottom && cover.gaps.none { left < it.to && right > it.from }
-            return if (isBehind) Sight.HIDDEN else Sight.CUT
-        }
-        return if (top < 0f || left < stage.left || right > stage.right) Sight.CUT else Sight.WHOLE
-    }
-
-    /** A word that is seen in one of the gaps ends less than [BESIDE] from the pill or the bar beside it. */
-    private fun touches(stage: PlotStage, covers: List<Cover>, left: Float, top: Float, right: Float, bottom: Float): Boolean = covers.any { cover ->
-        bottom > cover.top && top < cover.bottom && cover.gaps.any {
-            left >= it.from && right <= it.to && (it.to < stage.right && it.to - right < BESIDE || it.from > stage.left && left - it.from < BESIDE)
-        }
-    }
+    /** So much of what is free is not covered by the page when its left edge is at [left]. A board has no edges. */
+    private fun table(stage: PlotStage, left: Float, scale: Float): Float =
+        if (stage.pageWidth <= 0f) 0f else (left - stage.left).coerceAtLeast(0f) + (stage.right - left - stage.pageWidth * scale).coerceAtLeast(0f)
 
     /** The scale for [need], with sliders in it: a good one, or the largest at which they are just seen; null when that is too small. [alone] is that of the axes without them. */
     private fun scaleWithSliders(stage: PlotStage, need: Need, alone: Float): Float? {
@@ -359,19 +302,19 @@ internal object PlotView {
 
     /** The worst that is cut of the page at [view], in dp. */
     fun cut(stage: PlotStage, scene: PlotScene, covers: List<Cover>, view: PageView): Cut = when {
-        covers.size > 1 -> scene.rows.maxOfOrNull { cutAmongRows(stage, it, covers, view) } ?: Cut.NOTHING
+        covers.size > 1 -> RowsUnderPills(stage, scene.rows, covers).let { all -> scene.rows.maxOfOrNull { cutAmongRows(stage, it, all, covers, view) } } ?: Cut.NOTHING
         scene.rows.any { view.top + it.top * view.scale < stage.barBottom && view.top + it.bottom * view.scale > stage.barBottom } -> Cut.LINE
         scene.rows.any { isCut(stage, it, view.scale, view.top, clear = 0f) } -> Cut.ABOVE
         cutWords(stage, scene, covers, view).isNotEmpty() -> Cut.WORD
         else -> Cut.NOTHING
     }
 
-    private fun cutAmongRows(stage: PlotStage, row: InkRow, covers: List<Cover>, view: PageView): Cut {
+    private fun cutAmongRows(stage: PlotStage, row: InkRow, rows: RowsUnderPills, covers: List<Cover>, view: PageView): Cut {
         val a = view.top + row.top * view.scale
         val b = view.top + row.bottom * view.scale
         val isHalf = a < stage.barBottom && b > stage.barBottom
         return when {
-            if (row.isLine) row.words.none { sight(stage, covers, view.left + it.from * view.scale, a, view.left + it.to * view.scale, b) == Sight.CUT } else !isHalf -> Cut.NOTHING
+            if (row.isLine) row.words.none { rows.sight(view.left + it.from * view.scale, a, view.left + it.to * view.scale, b) == RowsUnderPills.Sight.CUT } else !isHalf -> Cut.NOTHING
             isHalf -> Cut.LINE
             b > stage.barBottom || covers.any { a >= it.top && b <= it.bottom } -> Cut.WORD
             else -> Cut.ABOVE

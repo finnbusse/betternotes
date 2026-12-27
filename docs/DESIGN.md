@@ -116,7 +116,8 @@ containers, ink for the active state) – their defaults are more colourful than
 
 Rules:
 - Every icon-only control has a tooltip and content description (`BnIconButton` does it).
-- Touch targets ≥ 44dp (48dp on phones); pills 44–56dp high.
+- Touch targets ≥ 44dp (48dp on phones); pills 44–56dp high. Only the caps of the formula keyboard may be 46dp apart in a low
+  and narrow window, where the page needs the room (see "Editor specifics").
 - Prefer bottom sheets and anchored popovers over dialogs; dialogs only for confirmation and
   short text input. Sheets, menus and popovers: radius 28dp, `BnTheme.floating`/`pane` fill.
 - Lists never have dividers; group with `BnListGroup`.
@@ -371,7 +372,8 @@ Pressed states morph their shape (comes with the `shapes` parameters of the Mate
   become narrower for that, down to 40dp with 46dp from one to the next, and not smaller.
 - What is written above a graph is read whole or not at all: no line half behind the pills or the bar of a recording, no word cut by one of them. The
   graph becomes a little smaller for it, never so small that it is hard to read. Where even that is not room enough, a line is cut
-  rather than the graph.
+  rather than the graph. On a phone the graph stays in the middle: a page that slips to the side shows more of the table and no more
+  of the task.
 - What comes and goes together is one movement: page and formula keyboard set off in the same frame, a message
   above it goes with its edge, and what only gives way fades where it is and as it is.
 - A button that cannot do its work yet is grey and says why when it is tapped, at the place where
