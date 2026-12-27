@@ -239,6 +239,9 @@ internal class MeasurePillState {
     /** It says something; false from the moment it begins to go. */
     val isShown: Boolean get() = phase == Phase.COMING || phase == Phase.HERE
 
+    /** It is still seen beside [place]: also on its way out. Snapshot state. */
+    fun isSeenAt(place: PillPlace): Boolean = phase != Phase.AWAY && this.place === place
+
     /**
      * A stroke runs. What the pill said before is taken away at once, and until it ends nothing
      * fades or grows. Set it when the stroke begins and when it has ended.

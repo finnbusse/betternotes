@@ -1397,7 +1397,8 @@ internal fun EditorScaffold(
                         // The knob that turns the selection stands above it; the crop frame has none.
                         gapAbove = if (cropping) 16.dp else 44.dp,
                     ) {
-                        ContextBarVisibility(derived { selection?.transforming == false && !isDrawing } && !textEditing && !chrome.readMode) {
+                        val rests = derived { selection?.transforming == false && !isDrawing && !controller.isSelectionMeasured }
+                        ContextBarVisibility(rests && !textEditing && !chrome.readMode) {
                             if (cropping) {
                                 CropBar(onCancel = { controller.finishCrop(false) }, onApply = { controller.finishCrop(true) })
                             } else {

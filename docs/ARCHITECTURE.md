@@ -441,6 +441,7 @@ engine but drawn by Kotlin; payload formats are in `core/model/ElementPayloads.k
   change. `shapeOutline` gives the shape as wet ink, in the brush and tone `shapeBrush` and `shapeColor` name,
   and it takes the place of the picture in the same `LiftedInk`; `shapeSetPoints` is the one undo step when it
   is let go. Hits, angles and the place of the pill are pure (`ShapeCorners`, `PlaceOutside`, `ShapeCornersTest`).
+  While the pill is seen there the bar of the selection waits (`isSelectionMeasured`, `WiredCornerE2ETest`).
 - **Samples per event, geometry per frame**: a pen sends several events per frame. Each gives its
   samples to the engine at once (`strokeFeed`), so nothing drawn waits for a frame; outline, tone
   and the predicted tip are worked out once per frame (`CanvasInput.updateWetInk`, before wet ink

@@ -365,7 +365,8 @@ Pressed states morph their shape (comes with the `shapes` parameters of the Mate
   The middle of whatever is selected moves it, also when it is smaller than a fingertip.
   The pill says what a pupil would measure there: at the end of a line its length and its angle to the rows of the page
   ("6,3 cm · 37°"), at a corner both sides and the angle between them. It lies outside of the shape, on the side the
-  corner points to, and never below the hand.
+  corner points to, and never below the hand. Let go, it can still be read for a moment, and the bar of the selection
+  comes after it, not over it; at once when the hand is back.
 - A sheet or a dialog that shows a list or groups keeps its height while one types or changes the group
   (the choice of a notebook, the stickers): nothing jumps under the finger.
 - A notebook opens where it was left, to the pixel, also when the page panel was opened or closed in

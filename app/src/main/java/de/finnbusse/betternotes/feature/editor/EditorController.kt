@@ -257,6 +257,9 @@ open class EditorController {
     protected val mutableSelection = MutableStateFlow<SelectionInfo?>(null)
     open val selection: StateFlow<SelectionInfo?> get() = mutableSelection
 
+    /** A measure stands beside the selection where its bar would come: that waits until it has been read. Snapshot state. */
+    open val isSelectionMeasured: Boolean get() = false
+
     protected val mutableCanPaste = MutableStateFlow(false)
     open val canPaste: StateFlow<Boolean> get() = mutableCanPaste
 

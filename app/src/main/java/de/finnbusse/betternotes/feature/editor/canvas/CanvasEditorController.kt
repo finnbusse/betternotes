@@ -1470,6 +1470,8 @@ class CanvasEditorController internal constructor(
 
     // ------------------------------------------------------------------ selection API
 
+    override val isSelectionMeasured: Boolean get() = selectionState.corners.isSaid
+
     override fun clearSelection() {
         selectionState.clear()
     }

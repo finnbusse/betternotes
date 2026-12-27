@@ -246,6 +246,9 @@ internal class ShapeHandles(private val c: CanvasEditorController) {
 
     val isAway: Boolean get() = wet != null
 
+    /** What is measured at a corner can be read, in the hand or just let go. Snapshot state. */
+    val isSaid: Boolean get() = c.pill.isSeenAt(place)
+
     /** Where the corners lie on the page (pt). */
     val places: FloatArray get() = lying.copyOf()
 
