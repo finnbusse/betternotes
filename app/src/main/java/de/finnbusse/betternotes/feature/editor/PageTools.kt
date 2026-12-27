@@ -303,7 +303,7 @@ private fun CanvasEditorController.stopReading(chrome: EditorChromeState) {
 }
 
 /**
- * A graph whose notebook was left, while it was built or still offered, is offered there where one is now, and
+ * A graph whose notebook was left, while it was built or just after it was thrown away, is offered there where one is now, and
  * comes back with it when it is wanted. One that was open when the system ended the app is there again without a word.
  *
  * @param show opens the notebook of it
@@ -330,7 +330,7 @@ internal fun BringBackGraphs(
     val left = shelf.offer(panes.map { it.docId })
     LaunchedEffect(left) {
         if (left == null) return@LaunchedEffect
-        if (!snackbar.offer(words.of(left.isChange), words.undo)) return@LaunchedEffect shelf.forget(left)
+        if (!shelf.whileOffered(left) { snackbar.offer(words.of(left.isChange), words.undo) }) return@LaunchedEffect shelf.forget(left)
         shelf.want(left)
         showNow(left.docId)
     }

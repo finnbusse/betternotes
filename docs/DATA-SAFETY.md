@@ -996,10 +996,12 @@ verworfen", and "Rückgängig"); that opens its notebook again if need be, and e
 that is thrown away takes nothing from the first, and each notebook that was left keeps its graph. "Rückgängig" while another graph is
 open puts that one away as "Fertig" or a new tab would, so it is ink or offered in its turn. A graph whose page is
 deleted comes back with the page; when another one is open then, or one reads, it is offered. An offer stands for its
-time: when its notebook is left meanwhile it goes along, to the next tab, and from the library to when that notebook is opened again; when something
-else has to be said just then (pages that were shared) it comes again after that. One that nobody takes in its time is gone. An app that is ended by force or crashes loses it, like an open
+time: when its notebook is left meanwhile it goes along, to the next tab, and from the library to when that notebook is opened again. For one
+that nobody has thrown away that can be next week. One that was thrown away is offered again for a minute, so long can it have been a mistake,
+and an app that was ended does not remind of it. When something
+else has to be said just then (pages that were shared) an offer comes again after that. One that nobody takes in its time is gone. An app that is ended by force or crashes loses it, like an open
 selection. "Fertig" is one change and one step of undo, in the log like any other. When the page does not take it, the
-keyboard stays with all that is in it. *Tests:* `WiredProcessDeathE2ETest`, `WiredTabsE2ETest`, `WiredGoneGraphE2ETest`, `GraphStepsTest`.
+keyboard stays with all that is in it. *Tests:* `WiredProcessDeathE2ETest`, `WiredTabsE2ETest`, `WiredGoneGraphE2ETest`, `GraphShelfTest`, `GraphStepsTest`.
 
 ### A graph that is open again
 

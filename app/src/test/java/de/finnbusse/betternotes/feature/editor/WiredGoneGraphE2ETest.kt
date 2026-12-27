@@ -141,25 +141,46 @@ internal class WiredGoneGraphE2ETest : WiredEditorBase() {
 
     /** Back in the library before the offer had its time, and in again: it still stands. */
     @Test
-    fun whoComesBackFromTheLibraryHasTheOfferAgain() {
+    fun whoComesBackFromTheLibraryHasTheOfferAgain() = withTheLibraryInBetween(20_000) {
+        assertEquals(1, offers())
+        undoOffered()
+        assertEquals("0,5x", formula(left().controller))
+    }
+
+    /** Whoever comes back later than that has long forgotten a graph that was thrown away on purpose. */
+    @Test
+    fun aGraphThatWasThrownAwayIsNotOfferedAWeekLater() = withTheLibraryInBetween(7L * 24 * 3_600_000) {
+        assertEquals(0, offers())
+    }
+
+    /** One that was still being built was not thrown away: its notebook reminds of it whenever it is opened. */
+    @Test
+    fun aGraphThatWasLeftIsOfferedAWeekLater() = withTheLibraryInBetween(7L * 24 * 3_600_000, isThrownAway = false) {
+        assertEquals(1, offers())
+        undoOffered()
+        assertEquals("0,5x", formula(left().controller))
+    }
+
+    /** A graph is built in "Mechanik", and thrown away or not when the notebook is closed; after [ms] it is opened again, and [then] follows. */
+    private fun withTheLibraryInBetween(ms: Long, isThrownAway: Boolean = true, then: () -> Unit) {
         setUp()
         val layout = EditorLayoutState()
         var isOpen by mutableStateOf(true)
         show(SplitViewState()) { if (isOpen) EditorScreen(a.id, null, onBack = {}, onSwitchDocument = {}, layout = layout) }
         rest()
         openGraph(left().controller, "0,5x")
-        tapKey("Abbrechen")
-        assertEquals(1, offers())
+        if (isThrownAway) {
+            tapKey("Abbrechen")
+            assertEquals(1, offers())
+        }
         isOpen = false
         waitUntil(message = "the notebook is closed") { compose.waitForIdle(); canvases().isEmpty() }
         compose.runOnUiThread { layout.reset(pagePanelOpen = false) }
-
+        pause(ms)
         isOpen = true
         waitForCanvases(1)
         rest()
-        assertEquals(1, offers())
-        undoOffered()
-        assertEquals("0,5x", formula(left().controller))
+        then()
     }
 
     // ---------------------------------------------------------------- something else has to be said

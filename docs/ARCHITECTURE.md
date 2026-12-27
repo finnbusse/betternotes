@@ -507,7 +507,7 @@ engine but drawn by Kotlin; payload formats are in `core/model/ElementPayloads.k
   `GraphShelf` belongs to the way through the app (`EditorLayoutState`) and has graphs as text (`KeptGraph`,
   `FinishedGraphs.saved`) when their notebooks are left or the system ends the app, one for each notebook; a text goes when
   its graph is there again and not before. One that was thrown away and is still offered as its notebook goes lies there too
-  (`DiscardedGraphs`). Whoever says something in the place of what stands there calls `SnackbarHostState.makeWay`, and
+  (`DiscardedGraphs`), for a minute. Whoever says something in the place of what stands there calls `SnackbarHostState.makeWay`, and
   whoever offers something back `SnackbarHostState.offer`, which comes again after that. See DATA-SAFETY.md. *Tests:* `WiredGoneGraphE2ETest`.
 - **A touch can be meant for a guest perhaps.** Where only the way of a finger can tell, `PageGuest.isUndecided`
   says so right after `claim`. `GestureClassifier` then keeps the pointer and every event of it, and
