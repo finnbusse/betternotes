@@ -42,8 +42,11 @@ internal class SelectionOnPaperE2ETest : SelectionPages() {
 
     private fun inHand(bmp: Bitmap = shot()) = look(x, y - grip, bmp)
 
-    /** One look has given way to the other. */
-    private fun settle() = repeat(50) { h.advance(8) }
+    /** The other look has been made, off the main thread, and has taken the place of the one before. */
+    private fun settle() {
+        waitUntil(message = "the other look") { h.advance(8); sel.isIdle }
+        repeat(50) { h.advance(8) }
+    }
 
     private fun apart(look: Pair<Int, Int>) = abs(InkContrast.luminance(look.first) - InkContrast.luminance(look.second))
 
