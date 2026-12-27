@@ -1079,7 +1079,10 @@ disk after every single write of making room, undo and redo),
 
 **What is pulled to another page goes the same way.** `RoomCommit` moves it (`SelectionTravel`,
 `MakeRoom.carry`): note, copies, the page that gets them saved, then the page they leave, then the note
-goes. The page was there before, so nobody takes it away, also when it is empty again (`Note.stays`). Until the page it
+goes. The page was there before, so nobody takes it away, also when it is empty again (`Note.stays`). 1.3 does not know
+of such pages and would delete an empty one for good, so their notes have a key of their own in the file (`staying`), which
+it does not read: whoever goes back to it in that moment has the ink twice. *Test:*
+`HalfwayLinesTest.theVersionBeforeIsToldNothingOfAPageThatStays`. Until the page it
 leaves has changed, the picture in the hand lies where the ink will be and neither page shows it; when
 one of the pages cannot be written it flies back to where it still is, and the message is that of making
 room. There is one note for each page: as long as the last one of a page cannot go, because one of the two pages is not on the
