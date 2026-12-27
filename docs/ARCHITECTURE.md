@@ -523,7 +523,8 @@ engine but drawn by Kotlin; payload formats are in `core/model/ElementPayloads.k
   resting, a shape with something older inside selects that. `CanvasInput.encircle` then takes the stroke
   away, so there is no ink and no step, and the same pen pulls the selection until it is lifted. The tool never
   changes: the next stroke beside the selection closes it and is written from its first point on.
-  `PenGesturesE2ETest`, `WiredGesturesE2ETest`.
+  `PenGesturesE2ETest`, `WiredGesturesE2ETest`; pulled among everything else that can be on a page
+  `PenAndPullE2ETest`, `PenAmongOthersE2ETest`, `PenPullsGraphE2ETest`.
 - **A line that has selected something can still be had.** Whoever meant a frame or a cloud presses undo, and
   that must not cost him an older word. So the stroke stays open in the engine, unseen (`CanvasInput.Loop`). Undo right
   after it closes the selection and commits the line as ink, as one step (`returnLoop`); from there on undo and redo
