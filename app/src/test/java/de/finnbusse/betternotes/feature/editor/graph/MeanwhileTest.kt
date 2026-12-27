@@ -1,5 +1,6 @@
 package de.finnbusse.betternotes.feature.editor.graph
 
+import android.app.Application
 import android.widget.EditText
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.core.data.StateRestored
@@ -41,7 +42,7 @@ import org.robolectric.shadows.ShadowChoreographer
 /** One half is in the middle of something, and something happens to its page: whatever was on the page is on it afterwards, once, and what the app keeps is what is seen. */
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(qualifiers = "de-w1280dp-h800dp-land-mdpi")
+@Config(application = Application::class, qualifiers = "de-w1280dp-h800dp-land-mdpi")
 internal class MeanwhileTest {
     private lateinit var library: SafeLibrary
     private val app get() = library.app

@@ -1,5 +1,6 @@
 package de.finnbusse.betternotes.feature.editor.graph
 
+import android.app.Application
 import androidx.compose.ui.geometry.Offset
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.core.data.safety.DiskImage
@@ -35,7 +36,7 @@ import org.robolectric.shadows.ShadowChoreographer
 /** Long days at random on one notebook with all tools, against a model: what every step leaves, and what undo has to bring back. */
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(qualifiers = "de-w1280dp-h800dp-land-mdpi")
+@Config(application = Application::class, qualifiers = "de-w1280dp-h800dp-land-mdpi")
 internal class LongDaysTest {
     /** What a page has. */
     private data class Snap(val id: String, val times: List<Long>, val ink: Int, val boxes: String, val knobs: List<Float>, val texts: List<String>)
