@@ -218,8 +218,12 @@ Rules of single features:
   nothing flickers at a threshold. The engine remembers nothing for that: both read from their
   `out` array what they returned last. Keep one array per gesture, separate from the input, and
   always pass the raw pose or position of the fingers or pen, not the caught one (`ShapeHandles`
-  does, for the corners of a selected shape). The rules are in `bn-core/src/snapping.rs`. What is constructed is computed in `f64` (`geom::DVec2`) from
-  directions that are exact at quarter turns, so horizontal is horizontal to the last bit.
+  does, for the corners of a selected shape). The rules are in `bn-core/src/snapping.rs`. A corner is asked twice
+  (`shapes/edit.rs`): what would catch it afresh, and what still holds it where it was shown. What holds gives way
+  only to a place that keeps it and has more, or to one clearly nearer. On paper with lines in one direction, both
+  come true where the way on which the angle is kept crosses the printed line, never beside it. What is constructed
+  is computed in `f64` (`geom::DVec2`) from directions that are exact at quarter turns, so horizontal is horizontal
+  to the last bit.
 - **Shapes glide, they do not jump**: `strokeMorph` shows a recognised stroke between the wet ink
   (`t = 0`) and the committed shape (`t = 1`), bit for bit the same geometry at both ends. Every
   vertex of either curve has a partner on the other one, corners first. It is a picture only: the
