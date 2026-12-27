@@ -136,28 +136,39 @@ fun BnSnackbarHost(state: SnackbarHostState, modifier: Modifier = Modifier) {
     }
 }
 
-/** A message that offers something back. It has its time even when something else has to be said in between. */
-private class StandingOffer(override val message: String, override val actionLabel: String) : SnackbarVisuals {
-    override val duration get() = SnackbarDuration.Short
+/** A message that has its time even when something else has to be said in between ([makeWay]). */
+abstract class StandingMessage(override val message: String) : SnackbarVisuals {
     override val withDismissAction get() = false
-    var wasPushedAside = false
+    internal var wasPushedAside = false
+}
+
+/** One that offers something back. */
+private class StandingOffer(message: String, override val actionLabel: String) : StandingMessage(message) {
+    override val duration get() = SnackbarDuration.Short
 }
 
 /** Says [message] and offers [action]: true when somebody wanted that. What pushes it aside ([makeWay]) only comes before it. */
-suspend fun SnackbarHostState.offer(message: String, action: String): Boolean {
+suspend fun SnackbarHostState.offer(message: String, action: String): Boolean = offer(StandingOffer(message, action))
+
+/** Says [message]: true when somebody wanted what it offers. */
+suspend fun SnackbarHostState.offer(message: StandingMessage): Boolean {
     while (true) {
-        val offer = StandingOffer(message, action)
-        val answer = showSnackbar(offer)
-        if (answer == SnackbarResult.ActionPerformed) return true
-        if (!offer.wasPushedAside) return false
+        message.wasPushedAside = false
+        if (showSnackbar(message) == SnackbarResult.ActionPerformed) return true
+        if (!message.wasPushedAside) return false
     }
 }
 
 /** The message that is there goes at once, for one about what has just happened. */
 fun SnackbarHostState.makeWay() {
     val shown = currentSnackbarData ?: return
-    (shown.visuals as? StandingOffer)?.wasPushedAside = true
+    (shown.visuals as? StandingMessage)?.wasPushedAside = true
     shown.dismiss()
+}
+
+/** As [makeWay], when the one that is there comes back afterwards. */
+fun SnackbarHostState.interrupt() {
+    if (currentSnackbarData?.visuals is StandingMessage) makeWay()
 }
 
 private val MessageShape = RoundedCornerShape(20.dp)

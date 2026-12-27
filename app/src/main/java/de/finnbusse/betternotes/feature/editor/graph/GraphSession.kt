@@ -1202,6 +1202,9 @@ internal class GraphSession(
     /** Whether "Rückgängig" does something; [page] says whether the page has ink to take back. */
     fun canUndo(page: Boolean = false): Boolean = history.canUndo(page)
 
+    /** The last step was one of the graph itself, not of the page around it. */
+    val isLatest: Boolean get() = history.last != null
+
     /** Another number after every step of the graph itself. */
     val steps: Int get() = history.own
     fun canRedo(page: Boolean = false): Boolean = history.canRedo(page)

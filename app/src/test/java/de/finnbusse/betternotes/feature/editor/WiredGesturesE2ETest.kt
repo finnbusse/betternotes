@@ -3,6 +3,7 @@ package de.finnbusse.betternotes.feature.editor
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import de.finnbusse.betternotes.core.model.TextPayload
 import de.finnbusse.betternotes.core.model.Tool
 import de.finnbusse.betternotes.feature.editor.canvas.CanvasEditorController
 import de.finnbusse.betternotes.feature.editor.canvas.CanvasHostView
@@ -90,6 +91,83 @@ internal class WiredGesturesE2ETest : WiredEditorBase() {
         compose.runOnUiThread { c.undo() }
         compose.waitForIdle()
         assertEquals("now it is that again", 1, seen("Rückgängig"))
+    }
+
+    /** A line around something is no step: whoever has read the message and wants the word back gets the word. */
+    @Test
+    fun whoSelectsSomethingSinceStillTakesTheWordBackFromThere() {
+        val c = open()
+        put(c)
+        put(c, y = LOWER)
+        scratch()
+        assertEquals(letters, everything(c))
+        pause()
+        encircle(left(), t = LOWER - 32f, b = LOWER + 14f)
+        assertEquals(letters, c.selection.value?.count)
+        compose.onNode(hasText("Rückgängig")).performClick()
+        rest()
+        assertEquals("the word is back, and the scratch lies on it", 2 * letters + 1, everything(c))
+        assertNull(c.selection.value)
+        compose.runOnUiThread { c.undo() }
+        rest()
+        assertEquals("the line round the other one does not come any more", 2 * letters, everything(c))
+    }
+
+    @Test
+    fun aStepOfAGraphIsNotTakenBackFromThere() {
+        val c = open()
+        put(c)
+        scratch()
+        openGraph(c)
+        val graph = c.graphs.session!!
+        assertEquals("it stands on the page and was not touched yet", 1, seen("Rückgängig"))
+        val before = graph.steps
+        type("2")
+        assertEquals("the latest step is one of the graph", 0, seen("Rückgängig"))
+        assertEquals("the rest can still be read", 1, seen(MESSAGE))
+        compose.runOnUiThread { c.undo() }
+        compose.waitForIdle()
+        assertEquals(before, graph.steps)
+        compose.onNode(hasText("Rückgängig")).performClick()
+        rest()
+        assertEquals("the word is back", letters + 1, everything(c))
+        assertEquals("and the graph as it was", before, graph.steps)
+    }
+
+    @Test
+    fun whatIsTypedIsNotTakenBackFromThere() {
+        val c = open()
+        put(c)
+        scratch()
+        assertEquals(1, seen("Rückgängig"))
+        compose.runOnUiThread { c.textEditor.createAt(c.slots[0], page(c), 200f, 400f, TextPayload(""), centred = false) }
+        compose.waitForIdle()
+        assertEquals("undo would mean the text", 0, seen("Rückgängig"))
+        assertEquals("the rest can still be read", 1, seen(MESSAGE))
+        compose.runOnUiThread { c.textEditor.finish() }
+        compose.waitForIdle()
+        assertEquals("nothing was typed", 1, seen("Rückgängig"))
+    }
+
+    /** What has happened just now is said just now, and what is said only once has its time after that. */
+    @Test
+    fun whatHappensMeanwhileIsSaidFirst() {
+        val c = open()
+        put(c)
+        scratch()
+        assertEquals(1, seen(MESSAGE))
+        c.emit(EditorEvent.Message("Kopie in Mathe LK"))
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(500)
+        assertEquals(1, seen("Kopie in Mathe LK"))
+        assertEquals(0, seen(MESSAGE))
+        compose.mainClock.advanceTimeBy(5_000)
+        assertEquals(0, seen("Kopie in Mathe LK"))
+        assertEquals(1, seen(MESSAGE))
+        compose.onNode(hasText("Rückgängig")).performClick()
+        rest()
+        assertEquals("the word is back", letters + 1, everything(c))
+        assertEquals("and there is nothing more to say", 0, seen(MESSAGE))
     }
 
     // ---------------------------------------------------------------- two halves
@@ -288,6 +366,7 @@ internal class WiredGesturesE2ETest : WiredEditorBase() {
     private companion object {
         const val X = 100f
         const val Y = 220f
+        const val LOWER = 330f
         const val SIZE = 13f
         const val MESSAGE = "Durchgekritzelt und gelöscht. Abschalten kannst du das beim Radierer."
     }

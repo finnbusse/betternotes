@@ -112,6 +112,7 @@ import de.finnbusse.betternotes.core.ui.components.BnSnackbarHost
 import de.finnbusse.betternotes.core.ui.components.CanvasCovers
 import de.finnbusse.betternotes.core.ui.components.IntegrityNotices
 import de.finnbusse.betternotes.core.ui.components.LocalCanvasCovers
+import de.finnbusse.betternotes.core.ui.components.interrupt
 import de.finnbusse.betternotes.core.ui.components.isAbout
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
 import de.finnbusse.betternotes.feature.audio.AudioBar
@@ -520,6 +521,7 @@ internal fun EditorScaffold(
 
     fun message(text: String, show: (() -> Unit)? = null) {
         scope.launch {
+            snackbar.interrupt()
             val done = snackbar.showSnackbar(text, showLabel.takeIf { show != null }, duration = SnackbarDuration.Short)
             if (done == SnackbarResult.ActionPerformed) show?.invoke()
         }

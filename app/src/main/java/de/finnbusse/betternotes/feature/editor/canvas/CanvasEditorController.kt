@@ -56,6 +56,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -142,6 +144,13 @@ class CanvasEditorController internal constructor(
     /** Shared with other controllers of the same document (see [SharedPages]). */
     internal val history: History = SharedPages.attach(this)
     private var latestStep = history.latest
+    private val mutableNextUndo = MutableStateFlow(0)
+
+    /**
+     * The number of the step undo comes to next, also when something was only selected since; 0 when it is none
+     * of the pages. What is typed in a box just now is no step yet, and would be the one.
+     */
+    internal val nextUndo: StateFlow<Int> get() = mutableNextUndo
     private val historyListener: () -> Unit = {
         if (history.latest != latestStep) {
             latestStep = history.latest
@@ -401,6 +410,7 @@ class CanvasEditorController internal constructor(
         val graph = openGraph()
         mutableCanUndo.value = hasPageStep(undo = true).let { graph?.canUndo(it) ?: it }
         mutableCanRedo.value = hasPageStep(undo = false).let { graph?.canRedo(it) ?: it }
+        mutableNextUndo.value = history.next(undo = true)?.number?.takeIf { graph?.isLatest != true && !makeRoom.isWriting } ?: 0
     }
 
     /** The graph whose steps undo and redo go here: that of this canvas, or of the other half when it shows the same notebook. */
@@ -1323,6 +1333,14 @@ class CanvasEditorController internal constructor(
     override fun onPressTaken(timeMs: Long) = input.onPressTaken(timeMs)
 
     override fun redo() = step(undo = false)
+
+    /** Takes back the step [number] of the pages, and nothing at all when undo does not come to it next ([nextUndo]). */
+    internal fun takeBack(number: Int) {
+        if (nextUndo.value != number) return
+        // the line around what was selected since is not what is wanted back
+        SharedPages.dropLoops(docId)
+        undo()
+    }
 
     /** [looked]: the step is this one or none; the page its lines went to was looked for. */
     private fun step(undo: Boolean, looked: RoomStep? = null) {

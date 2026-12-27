@@ -527,8 +527,9 @@ engine but drawn by Kotlin; payload formats are in `core/model/ElementPayloads.k
   that must not cost him an older word. So the stroke stays open in the engine, unseen (`CanvasInput.Loop`). Undo right
   after it closes the selection and commits the line as ink, as one step (`returnLoop`); from there on undo and redo
   are as everywhere. Every step on a page of the notebook or of an open graph, in whichever half, ends that
-  (`onStepsChanged`), and so do the next catch, read mode and the page going. It is no step of the `History`, but
-  `hasPageStep` counts it. `PenGesturesTakenBackE2ETest`.
+  (`onStepsChanged`), and so do the next catch, read mode, the page going, and a copy that has arrived in another
+  notebook. It is no step of the `History`, but
+  `hasPageStep` counts it. `PenGesturesTakenBackE2ETest`, `SplitPenPullE2ETest`.
 - **A scribble is a step of its own.** The stroke is committed like any other, then `scratchPlan` and
   `scratchErase` take it with what lies below: undone once, the word is back and the scribble lies on it as
   ink, undone twice, the scribble is gone too. It goes through `applied` like every change of a page, so log,
@@ -537,7 +538,10 @@ engine but drawn by Kotlin; payload formats are in `core/model/ElementPayloads.k
   beside the main thread and carried out on it: with what is still there by then, and not when the scribble was
   undone or the page closed meanwhile. While lines go from one page of the notebook to another it waits for them
   like undo does (`MakeRoom.defer`): until then they are not in the page they are seen on. What was selected in that moment
-  is looked at again, so that no frame stays around ink that is gone. `PenGesturesOnPrintE2ETest`, `PenMeanwhileE2ETest`.
+  is looked at again, so that no frame stays around ink that is gone. What is said about the first one has its own
+  "Rückgängig" (`offerScratchedBack`): it is there while undo would come to that very step
+  (`CanvasEditorController.nextUndo`; not while text is typed or a graph has gone a step since), and takes back nothing
+  else (`takeBack`), whatever was only selected in between. `PenGesturesOnPrintE2ETest`, `PenMeanwhileE2ETest`.
 - **What fades, closes or glides by itself is an `OverlayEffect`** (`CanvasHooks.kt`): `ScratchFade`,
   a picture of what went, made by the engine from the step (`renderTaken`), and `LoopClose`. The canvas draws it
   in the overlay, asks for frames as long as it runs, and ends it when the pen comes back
@@ -596,7 +600,8 @@ engine but drawn by Kotlin; payload formats are in `core/model/ElementPayloads.k
   `FinishedGraphs.saved`) when their notebooks are left or the system ends the app, one for each notebook; a text goes when
   its graph is there again and not before. One that was thrown away and is still offered as its notebook goes lies there too
   (`DiscardedGraphs`), for a minute. Whoever says something in the place of what stands there calls `SnackbarHostState.makeWay`, and
-  whoever offers something back `SnackbarHostState.offer`, which comes again after that. See DATA-SAFETY.md. *Tests:* `WiredGoneGraphE2ETest`.
+  whoever offers something back `SnackbarHostState.offer`, which comes again after that. The short messages of the editor
+  wait for each other, but not for such an offer (`interrupt`). See DATA-SAFETY.md. *Tests:* `WiredGoneGraphE2ETest`.
 - **A touch can be meant for a guest perhaps.** Where only the way of a finger can tell, `PageGuest.isUndecided`
   says so right after `claim`. `GestureClassifier` then keeps the pointer and every event of it, and
   asks `decide` once it has gone 8 dp, 14 dp when it would draw. Not meant: the page scrolls from

@@ -136,6 +136,9 @@ internal object SharedPages {
     /** That line is ink again; false when there is none. */
     fun returnLoop(docId: String): Boolean = controllers.toList().any { it.docId == docId && it.returnLoop() }
 
+    /** That line does not come back any more. */
+    fun dropLoops(docId: String) = controllers.toList().forEach { if (it.docId == docId) it.input.dropLoop() }
+
     /** There is such a line now, or it is there no more. */
     fun loopChanged(docId: String) = controllers.toList().forEach { if (it.docId == docId) it.updateHistoryFlags() }
 

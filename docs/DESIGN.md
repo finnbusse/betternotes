@@ -405,7 +405,9 @@ Pressed states morph their shape (comes with the `shapes` parameters of the Mate
 - **In doubt ink stays.** A scribble that goes too little is drawn once more; a word that goes against the will is
   a fright. Hatching, underlining and shading stay, also in a printed field, and so does all of a graph or a slider.
 - A gesture is explained once, when it has happened for the first time, with "Rückgängig" beside it and the place where it can
-  be switched off. After that the fading says enough.
+  be switched off. After that the fading says enough. That "Rückgängig" means the word that is gone, whatever has been
+  selected since; when something else was done it goes, and the rest can still be read. What happens meanwhile is said
+  at once, and this comes back after it.
 - A highlighter along printed text lies on the line. Nothing else says so: no frame around the line,
   no buzz, no message. In doubt a stroke is what the hand drew.
 

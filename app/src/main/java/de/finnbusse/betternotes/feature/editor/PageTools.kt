@@ -4,8 +4,6 @@ import android.os.SystemClock
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarResult
-import androidx.compose.material3.SnackbarVisuals
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -30,6 +28,7 @@ import androidx.compose.ui.unit.toIntRect
 import androidx.compose.ui.unit.toRect
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.core.model.Tool
+import de.finnbusse.betternotes.core.ui.components.StandingMessage
 import de.finnbusse.betternotes.core.ui.components.offer
 import de.finnbusse.betternotes.feature.editor.canvas.CanvasEditorController
 import de.finnbusse.betternotes.feature.editor.canvas.MakeRoom
@@ -50,6 +49,8 @@ import de.finnbusse.betternotes.feature.editor.graph.OpenGraph
 import de.finnbusse.betternotes.feature.editor.graph.PenNear
 import de.finnbusse.betternotes.feature.editor.graph.SystemKeyboard
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
 /**
@@ -302,25 +303,19 @@ internal class DiscardedGraphs(private val controller: EditorController) {
  * What is said the first time a scribble has erased something. It can be taken back from here as long as it
  * is the latest step there is; whoever writes on may still read the rest.
  */
-private class ScratchedMessage(override val message: String, private val undo: String) : SnackbarVisuals {
+private class ScratchedMessage(message: String, private val undo: String) : StandingMessage(message) {
     var isLatest by mutableStateOf(true)
     override val actionLabel: String? get() = undo.takeIf { isLatest }
-    override val withDismissAction get() = false
     override val duration get() = SnackbarDuration.Long
 }
 
 /** Says that ink on [controller] was scribbled through and erased, and takes that back when asked to. It was the step [step]. */
-internal suspend fun offerScratchedBack(controller: EditorController, snackbar: SnackbarHostState, words: String, undo: String, step: Int) {
-    val history = (controller as? CanvasEditorController)?.history ?: return
+internal suspend fun offerScratchedBack(controller: EditorController, snackbar: SnackbarHostState, words: String, undo: String, step: Int) = coroutineScope {
+    val canvas = controller as? CanvasEditorController ?: return@coroutineScope
     val message = ScratchedMessage(words, undo)
-    val look = { message.isLatest = history.next(undo = true)?.number == step }
-    look()
-    history.listeners += look
-    try {
-        if (snackbar.showSnackbar(message) == SnackbarResult.ActionPerformed && message.isLatest) controller.undo()
-    } finally {
-        history.listeners -= look
-    }
+    val look = launch { combine(canvas.nextUndo, canvas.textEdit) { next, typed -> next == step && typed == null }.collect { message.isLatest = it } }
+    if (snackbar.offer(message)) canvas.takeBack(step)
+    look.cancel()
 }
 
 /** A graph is wanted back, perhaps one that was thrown away for reading: that is over then. */
