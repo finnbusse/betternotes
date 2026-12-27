@@ -313,7 +313,8 @@ internal class Tablet(start: Long) : SystemRig(now = { System.currentTimeMillis(
         return canvases.first { it.isOpen(docId) }
     }
 
-    private fun CanvasHostView.isOpen(docId: String) =
+    /** The notebook [docId] is on this canvas, and the pen can write on it. */
+    fun CanvasHostView.isOpen(docId: String) =
         controller.docId == docId && controller.isOpened && controller.run { slots[viewport.centerPage()].engine != null }
 
     fun back() {
@@ -515,15 +516,21 @@ internal class Screen {
         if (view is ViewGroup) for (i in 0 until view.childCount) add(view.getChildAt(i), to)
     }
 
-    /** What can be pressed and is called [name], in the window that came last. */
-    fun find(name: String): SemanticsNode? = WindowInspector.getGlobalWindowViews().reversed()
+    /** What can be pressed, that of the window that came last first. */
+    private fun buttons(): List<SemanticsNode> = WindowInspector.getGlobalWindowViews().reversed()
         .flatMap { window -> ArrayList<View>().also { add(window, it) } }
         .filterIsInstance<ViewRootForTest>()
         .flatMap { it.semanticsOwner.getAllSemanticsNodes(mergingEnabled = true) }
-        .firstOrNull { node ->
-            val names = node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty() + node.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text }
-            name in names && SemanticsActions.OnClick in node.config
-        }
+        .filter { SemanticsActions.OnClick in it.config }
+
+    private fun namesOf(node: SemanticsNode): List<String> =
+        node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty() + node.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text }
+
+    /** What can be pressed and is called [name], in the window that came last. */
+    fun find(name: String): SemanticsNode? = buttons().firstOrNull { name in namesOf(it) }
+
+    /** All that can be pressed, by its names. */
+    fun names(): List<String> = buttons().map { namesOf(it).joinToString(", ") }.sorted()
 
     fun draw() {
         for (window in WindowInspector.getGlobalWindowViews()) {
