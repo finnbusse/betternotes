@@ -84,7 +84,13 @@ class NewsWindowTest {
     private fun text(id: Int, vararg with: Any) = context.getString(id, *with)
     private fun node(id: Int): SemanticsNodeInteraction = compose.onNodeWithText(text(id))
     private fun isThere(text: String) = compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
-    private fun awaitNews() = compose.waitFor("the news come") { app.news.open.isNotEmpty() }
+
+    /** Whether somebody rests is told by the real clock, but the wait until then runs on the clock of the test, which stands still by itself. */
+    private fun awaitNews() = compose.waitFor("the news come") {
+        compose.mainClock.advanceTimeBy(100)
+        app.news.open.isNotEmpty()
+    }
+
     private fun picture(name: String) {
         // The films are made on another thread.
         repeat(10) {
@@ -275,6 +281,7 @@ class NewsWindowTest {
     fun smallPhoneWithLargeLetters() {
         showList()
         picture("list_small_large")
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(text(R.string.news_scratch_out)))
         node(R.string.news_scratch_out).performClick()
         picture("entry_small_large")
     }
