@@ -120,6 +120,8 @@ import de.finnbusse.betternotes.core.data.PageTransfer
 import de.finnbusse.betternotes.core.data.PaperBefore
 import de.finnbusse.betternotes.core.data.db.DocumentEntity
 import de.finnbusse.betternotes.core.data.db.PageEntity
+import de.finnbusse.betternotes.core.data.isImported
+import de.finnbusse.betternotes.core.data.paper
 import de.finnbusse.betternotes.core.model.DocumentType
 import de.finnbusse.betternotes.core.model.PageSpec
 import de.finnbusse.betternotes.core.model.PaperSize
@@ -138,6 +140,7 @@ import de.finnbusse.betternotes.core.ui.components.serifCentred
 import de.finnbusse.betternotes.core.ui.moving
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
 import de.finnbusse.betternotes.feature.editor.canvas.SharedPages
+import de.finnbusse.betternotes.feature.library.QuickCreate
 import de.finnbusse.betternotes.feature.library.components.LibraryMenu
 import de.finnbusse.betternotes.feature.library.components.LibraryMenuItem
 import de.finnbusse.betternotes.feature.library.components.chosen
@@ -199,16 +202,12 @@ internal class PageActions(private val app: AppContainer, private val docId: Str
 
     suspend fun setBookmarked(ids: List<String>, bookmarked: Boolean) = ids.forEach { app.pages.setBookmarked(it, bookmarked, docId) }
 
-    /** Returns the pages as they were. */
-    suspend fun changePaper(ids: List<String>, spec: PageSpec, resize: Boolean): List<PageEntity> = app.pages.updatePaper(
-        ids = ids,
-        template = spec.template,
-        paperColor = spec.paperColor,
-        spacing = spec.spacing,
-        width = spec.width.takeIf { resize },
-        height = spec.height.takeIf { resize },
-        docId = docId,
-    )
+    /**
+     * Gives pages the paper [spec], with its size only when [resize] or when it is an own paper.
+     * Returns the pages as they were.
+     */
+    suspend fun changePaper(ids: List<String>, spec: PageSpec, resize: Boolean): List<PageEntity> =
+        app.pages.updatePaper(ids, docId) { page -> if (resize || spec.own != null) spec else spec.copy(width = page.width, height = page.height) }
 
     suspend fun importPdf(position: Int, uri: Uri, onProgress: (Float) -> Unit): ImportResult =
         app.pdfImporter.insertIntoDocument(docId, position, uri, onProgress)
@@ -681,7 +680,7 @@ private fun NotebookOverview(
                 val base = pages.getOrNull(currentIndex) ?: pages.lastOrNull()
                 PaperPanel(
                     title = stringResource(R.string.editor_pages_new_with_paper),
-                    initial = base?.toSpec() ?: PageSpec(595f, 842f, app.settings.settings.value.defaultTemplate, app.settings.settings.value.defaultPaperColor),
+                    initial = base?.paper() ?: QuickCreate.specFor(DocumentType.NOTEBOOK, app.settings.settings.value, app.ownPapers::has),
                     showSize = base?.isInfinite != true,
                     confirmLabel = stringResource(R.string.editor_pages_add),
                     onBack = { mode = OverviewMode.Grid },
@@ -713,16 +712,16 @@ private fun NotebookOverview(
                 }
             }
             is OverviewMode.ChangePaper -> CardsOn(panel) {
-                val first = pages.firstOrNull { it.id in current.ids } ?: pages.firstOrNull()
+                val first = pages.firstOrNull { it.id in current.ids && !it.isImported } ?: pages.firstOrNull()
                 PaperPanel(
                     title = pluralStringResource(R.plurals.editor_pages_change_paper, current.ids.size, current.ids.size),
-                    initial = first?.toSpec() ?: PageSpec(595f, 842f, app.settings.settings.value.defaultTemplate, app.settings.settings.value.defaultPaperColor),
+                    initial = first?.paper() ?: QuickCreate.specFor(DocumentType.NOTEBOOK, app.settings.settings.value, app.ownPapers::has),
                     showSize = false,
                     confirmLabel = stringResource(R.string.editor_paper_apply),
                     onBack = { mode = OverviewMode.Grid },
                     onConfirm = { spec ->
                         change {
-                            val before = actions.changePaper(current.ids.filter { id -> pages.firstOrNull { it.id == id }?.pdfAsset == null }, spec, resize = false)
+                            val before = actions.changePaper(current.ids.toList(), spec, resize = false)
                             val undo = PageTransfer.ofPaper(docId, PaperBefore(before))
                             if (panel != null) onTransferred(undo, paperChanged) else undoScope.launch { offerTransferUndo(sheetSnackbar, app.pages, undo, paperChanged, undoLabel, stateFailed) }
                             selection = null
@@ -1055,8 +1054,6 @@ private fun ContentsPanel(entries: List<TocEntry>, currentIndex: Int, onBack: ()
         }
     }
 }
-
-internal fun PageEntity.toSpec(): PageSpec = PageSpec(width, height, template, paperColor, spacing)
 
 /** A labelled wavy progress line for long tasks. The wave stands still in previews and screenshots. */
 @Composable
@@ -1419,17 +1416,17 @@ internal fun PaperSheet(
 ) {
     val current = pages.getOrNull(currentIndex) ?: pages.firstOrNull()
     // An imported PDF page has no paper to change: start from the first page that has one.
-    val page = current?.takeIf { it.pdfAsset == null } ?: pages.firstOrNull { it.pdfAsset == null } ?: current
+    val page = current?.takeIf { !it.isImported } ?: pages.firstOrNull { !it.isImported } ?: current
     if (page == null) {
         LaunchedEffect(Unit) { onDismiss() }
         return
     }
     EditorSheet(onDismiss) {
         var all by remember { mutableStateOf(allPages) }
-        val editable = pages.filter { it.pdfAsset == null }
+        val editable = pages.filter { !it.isImported }
         PaperPanel(
             title = stringResource(R.string.editor_paper_title),
-            initial = page.toSpec(),
+            initial = page.paper(),
             showSize = !page.isInfinite,
             confirmLabel = stringResource(R.string.editor_paper_apply),
             onBack = null,
@@ -1439,7 +1436,7 @@ internal fun PaperSheet(
             },
             header = {
                 // "Only this page" makes no sense on an imported PDF page.
-                if (pages.size > 1 && current?.pdfAsset == null) {
+                if (pages.size > 1 && current?.isImported != true) {
                     BnListGroup(Modifier.padding(horizontal = 24.dp).padding(bottom = 8.dp)) {
                         BnListRow(
                             headline = stringResource(R.string.editor_paper_all_pages),

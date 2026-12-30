@@ -3,6 +3,7 @@ package de.finnbusse.betternotes.feature.library
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.app.AppContainer
 import de.finnbusse.betternotes.core.model.DocumentType
+import de.finnbusse.betternotes.core.model.OwnSheet
 import de.finnbusse.betternotes.core.model.PaperTemplate
 import de.finnbusse.betternotes.testing.RealInk
 import de.finnbusse.betternotes.testing.endAll
@@ -163,10 +164,20 @@ class LibraryViewModelTest {
     }
 
     @Test
+    fun aNotebookWhosePaperCannotBeHadIsNotMadeAndThatIsSaid() = runBlocking {
+        val vm = LibraryViewModel(app).also(models::add)
+        var failed = false
+        vm.createNotebook("Heft", null, OwnSheet("ab12", 0, 420f, 595f).spec(), 0, onFailed = { failed = true }) { throw AssertionError("made without its paper") }
+        assertEquals(LibraryEvent.NotCreated, vm.nextEvent())
+        awaitUntil { failed }
+        assertEquals(emptyList<String>(), vm.data.value.documents.map { it.title })
+    }
+
+    @Test
     fun duplicatesGetACopyTitleAndWhiteboardsAnInfinitePage() = runBlocking {
         val vm = LibraryViewModel(app).also(models::add)
         var boardId: String? = null
-        vm.createWhiteboard("Ideen", null, PaperTemplate.DOTTED, 0xFFFFFFFF.toInt(), 9) { boardId = it }
+        vm.createWhiteboard("Ideen", null, vm.defaultSpec(DocumentType.WHITEBOARD), 9) { boardId = it }
         awaitUntil { boardId != null }
         val page = app.pages.getFirstPage(boardId!!)!!
         assertTrue(page.isInfinite)

@@ -16,6 +16,28 @@ val PageEntity.isImported: Boolean get() = pdfAsset != null && ownPaper == null
 fun PageEntity.paper(): PageSpec =
     PageSpec(width, height, template, paperColor, spacing, ownPaper?.let { OwnSheet(it, pdfPageIndex, width, height) })
 
+/**
+ * A new page with this paper, not in the library yet. The PDF of an own paper has to be in the
+ * notebook before ([DocumentFiles.ensurePaper]). [pdf] is the page of an imported PDF behind it.
+ */
+internal fun PageSpec.newPage(docId: String, position: Int, now: Long, id: String = newId(), pdf: PdfBackground? = null): PageEntity {
+    val sheet = own?.spec() ?: this
+    return PageEntity(
+        id = id,
+        docId = docId,
+        position = position,
+        width = sheet.width,
+        height = sheet.height,
+        template = sheet.template,
+        paperColor = sheet.paperColor,
+        spacing = sheet.spacing,
+        pdfAsset = pdf?.asset ?: own?.let { OwnPaper.asset(it.paper) },
+        pdfPageIndex = pdf?.pageIndex ?: own?.page ?: 0,
+        createdAt = now,
+        modifiedAt = now,
+    )
+}
+
 /** The paper new pages of this document get when no page before them says otherwise. */
 fun DocumentEntity.paper(): PageSpec = PageSpec(defaultWidth, defaultHeight, defaultTemplate, defaultPaperColor, defaultSpacing)
 
