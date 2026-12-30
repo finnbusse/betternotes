@@ -83,7 +83,7 @@ class SettingsRepository(
         store.edit { prefs ->
             val current = decode(prefs[KEY_SETTINGS]) { AppSettings() }
             // With the paper also in the fields that an earlier version of the app reads.
-            prefs[KEY_SETTINGS] = json.encodeToString(transform(current).let { it.withPaper(it.paper) })
+            prefs[KEY_SETTINGS] = json.encodeToString(transform(current).let { s -> s.storedPaper?.let(s::withPaper) ?: s })
         }
     }
 
