@@ -96,15 +96,15 @@ private fun shading(): Scene {
     val shots = arrayOf(
         Shot(0f, 0f, x = 0f, y = -26f, zoom = 1.30f, tilt = 41f, turn = 8f),
         Shot(.3f, 2.4f, x = 16f, y = 0f, zoom = 1.50f, tilt = 38f, turn = -3f),
-        Shot(4.4f, 1.8f, x = 14f, y = -14f, zoom = 1.30f, tilt = 40f, turn = -7f),
+        Shot(4.5f, 1.8f, x = 14f, y = -14f, zoom = 1.30f, tilt = 40f, turn = -7f),
     )
-    return Scene(Mood.NIGHT, 6.6f, 3.3f) { t ->
+    return Scene(Mood.NIGHT, 6.8f, 3.42f) { t ->
         camera(t, shots)
         val lined = soft(t, .55f, 1.3f)
-        val first = part(t, 1.6f, 2.7f)
-        val second = part(t, 2.8f, 3.7f)
-        val third = part(t, 3.8f, 4.45f)
-        val ground = part(t, 4.6f, 5.3f)
+        val first = part(t, 1.6f, 2.8f)
+        val second = part(t, 2.94f, 3.86f)
+        val third = part(t, 4f, 4.65f)
+        val ground = part(t, 4.82f, 5.52f)
         sheet(PaperTemplate.BLANK) {
             strokes(below, ground, 14f, .36f)
             area(inside, PaperColors.WHITE)
@@ -121,14 +121,14 @@ private fun shading(): Scene {
         var y = at[1]
         var lift = 0f
         for (i in 0..3) {
-            val go = when (i) { 0 -> soft(t, 1.3f, 1.6f); 1 -> soft(t, 2.7f, 2.8f); 2 -> soft(t, 3.7f, 3.8f); else -> soft(t, 4.45f, 4.6f) }
+            val go = when (i) { 0 -> soft(t, 1.3f, 1.6f); 1 -> soft(t, 2.8f, 2.94f); 2 -> soft(t, 3.86f, 4f); else -> soft(t, 4.65f, 4.82f) }
             if (go <= 0f) break
             when (i) { 0 -> handAt(pale, first, at); 1 -> handAt(darker, second, at); 2 -> handAt(darkest, third, at); else -> handAt(below, ground, at) }
             x = mix(x, at[0], go)
             y = mix(y, at[1], go)
             lift = if (go < 1f) 9f * sin(PI.toFloat() * go) else 0f
         }
-        pen(x, y, lift, here = spring(t - .1f, .7f) - soft(t, 5.4f, 6f), sway = t * 4f, flat = soft(t, 1.3f, 1.6f))
+        pen(x, y, lift, here = spring(t - .1f, .7f) - soft(t, 5.62f, 6.2f), sway = t * 4f, flat = soft(t, 1.3f, 1.6f))
     }
 }
 
