@@ -237,7 +237,7 @@ internal class Show(private val pictures: Pictures, private val width: Float, pr
         fun unitOf(width: Float, height: Float): Float {
             val a = width / 384f
             val b = height / 330f
-            return .92f * min(a, b).pow(.7f) * max(a, b).pow(.3f)
+            return .92f * min(a, b).pow(.85f) * max(a, b).pow(.15f)
         }
     }
 }

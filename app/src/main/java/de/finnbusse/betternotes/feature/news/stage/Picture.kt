@@ -70,6 +70,12 @@ internal class Painter(val canvas: Canvas, val colors: StageColors, val context:
         canvas.drawRoundRect(box, corner, corner, paint)
     }
 
+    /** A piece of white paper on something that may be white itself: with a fine line round it. */
+    fun paper(x: Float, y: Float, width: Float, height: Float, corner: Float) {
+        round(x, y, width + 1.4f, height + 1.4f, corner + .7f, colors.text, .16f)
+        round(x, y, width, height, corner, -0x1)
+    }
+
     /** A floating surface of the app as large as the picture: its colour and the fine light edge. */
     fun surface(width: Float, height: Float, corner: Float, color: Int = colors.floating) {
         round(0f, 0f, width, height, corner, color)

@@ -76,7 +76,7 @@ private fun widget(): Scene {
         Shot(0f, 0f, x = 10f, y = 0f, zoom = .92f, tilt = 38f, turn = -11f),
         Shot(.4f, 3f, x = -6f, y = -46f, z = 60f, zoom = 1.06f, tilt = 41f, turn = 5f),
     )
-    return Scene(Mood.DAWN, 5.4f, 1.35f) { t ->
+    return Scene(Mood.DAWN, 5.4f, 1.0f) { t ->
         camera(t, shots)
         val press = part(t, .92f, 1.04f) - part(t, 1.16f, 1.32f)
         val open = spring(t - 1.2f, .8f, .86f)
