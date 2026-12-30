@@ -46,19 +46,19 @@ private fun written(t: Float, from: Float, to: Float) = mix(part(t, from, to), s
 /** One reads on the left and writes on the right, both at the same time. */
 private fun twoNotebooks(): Scene {
     val side = Sheet.WIDTH + 16f
-    val first = hand(R.string.film_light, LEFT, Sheet.line(3), 38f)
-    val second = hand(R.string.film_sugar, LEFT, Sheet.line(5), 38f)
+    val first = hand(R.string.film_light, LEFT - Sheet.ASIDE, Sheet.line(3), 38f)
+    val second = hand(R.string.film_sugar, LEFT - Sheet.ASIDE, Sheet.line(5), 38f)
     val between = Picture(9f, 74f, 3.5f, shadow = false) { round(0f, 0f, 7f, 70f, 3.5f, Color.WHITE, .85f) }
     val shots = arrayOf(
-        Shot(0f, 0f, x = -14f, y = -84f, zoom = .98f, tilt = 42f, turn = 9f),
-        Shot(.35f, 2f, x = 26f, y = -62f, zoom = .66f, tilt = 44f, turn = -4f),
-        Shot(2.4f, 3f, x = 44f, y = -86f, zoom = .74f, tilt = 45f, turn = 4f),
+        Shot(0f, 0f, x = -14f, y = -80f, zoom = 1.12f, tilt = 41f, turn = 9f),
+        Shot(.35f, 2f, x = 14f, y = -72f, zoom = .80f, tilt = 41f, turn = -4f),
+        Shot(2.4f, 3f, x = 62f, y = -92f, zoom = .92f, tilt = 41f, turn = 4f),
     )
     return Scene(Mood.CLAY, 6.4f, 4.3f) { t ->
         camera(t, shots)
         val beside = spring(t - .5f, .9f, .92f)
         val up = 96f * soft(t, 2.35f, 3.15f) + 78f * soft(t, 4.05f, 4.75f)
-        sheet(PaperTemplate.BLANK, x = -side / 2f * beside, y = -up, under = 0) { picture(printed) }
+        sheet(PaperTemplate.BLANK, x = -side / 2f * beside, y = -up, under = 0) { picture(printed, Sheet.ASIDE * beside) }
         if (beside > .001f) {
             sheet(PaperTemplate.RULED, x = mix(1.7f * side, side / 2f, beside), under = 0, role = Role.PAGE_2) {
                 write(first, written(t, 2.2f, 3.6f))
@@ -68,7 +68,7 @@ private fun twoNotebooks(): Scene {
         }
         val pull = max(part(t, 2.2f, 2.32f) - part(t, 3.15f, 3.3f), part(t, 3.92f, 4.02f) - part(t, 4.75f, 4.9f))
         finger(
-            -side / 2f + 44f, 86f - 96f * soft(t, 2.35f, 3.15f) + 84f * soft(t, 3.3f, 3.85f) - 78f * soft(t, 4.05f, 4.75f), 12f * sin(PI.toFloat() * part(t, 3.3f, 3.85f)),
+            -side / 2f + 44f + Sheet.ASIDE, 86f - 96f * soft(t, 2.35f, 3.15f) + 84f * soft(t, 3.3f, 3.85f) - 78f * soft(t, 4.05f, 4.75f), 12f * sin(PI.toFloat() * part(t, 3.3f, 3.85f)),
             here = spring(t - 1.7f, .7f) - soft(t, 4.9f, 5.5f), press = pull, since = if (t < 3.5f) t - 2.24f else t - 3.96f,
         )
         // from the end of one line to the beginning of the next
@@ -84,16 +84,16 @@ private fun twoNotebooks(): Scene {
 
 /** What was deleted is there again: behind the page stand its earlier states, and one of them comes to the front. */
 private fun earlierStates(): Scene {
-    val title = hand(R.string.film_weimar, LEFT, Sheet.line(2), 42f)
+    val title = hand(R.string.film_weimar, LEFT, Sheet.line(-3), 42f)
     val years = listOf(R.string.film_weimar_1919, R.string.film_weimar_1923, R.string.film_weimar_1929, R.string.film_weimar_1933)
-        .mapIndexed { i, year -> hand(year, LEFT, Sheet.line(4 + i), 36f) }
+        .mapIndexed { i, year -> hand(year, LEFT, Sheet.line(-1 + 2 * i), 36f) }
     fun chip(day: Int, hour: Int, minute: Int) = Props.chip(158f, 38f) { context.getString(day, time(hour, minute)) }
     val states = listOf(chip(R.string.undo_state_today, 9, 50), chip(R.string.undo_state_yesterday, 16, 20))
     val apart = 122f
     val shots = arrayOf(
-        Shot(0f, 0f, x = -26f, y = -112f, zoom = 1.12f, tilt = 45f, turn = -9f),
-        Shot(1.15f, 1.7f, x = 6f, y = -208f, zoom = .80f, tilt = 45f, turn = 7f),
-        Shot(3f, 2.2f, x = -14f, y = -108f, zoom = 1.08f, tilt = 44f, turn = -3f),
+        Shot(0f, 0f, x = -26f, y = -226f, zoom = 1.24f, tilt = 41f, turn = -9f),
+        Shot(1.15f, 1.7f, x = 6f, y = -372f, zoom = .96f, tilt = 38f, turn = 7f),
+        Shot(3f, 2.2f, x = -20f, y = -208f, zoom = 1.18f, tilt = 41f, turn = -3f),
     )
     return Scene(Mood.SEA, 5.8f, 2.9f) { t ->
         camera(t, shots)
@@ -130,10 +130,13 @@ private fun Painter.time(hour: Int, minute: Int): String = DateFormat.getTimeFor
 
 /** A page falls into the trash, the others close up. Taken out again it goes back between them. */
 private fun pageTrash(): Scene {
-    val small = .44f
-    val step = 214f
-    val pages = listOf(R.string.film_breathing to "C₆H₁₂O₆ + 6 O₂", R.string.film_cell to "", R.string.film_photosynthesis to "6 CO₂ + 6 H₂O")
-        .map { (title, line) -> hand(title, LEFT - 14f, Sheet.line(3), 50f) to hand(line.ifEmpty { "Ø 10 - 100 µm" }, LEFT - 14f, Sheet.line(5), 42f) }
+    val small = .36f
+    val step = 216f
+    val pages = listOf(
+        hand(R.string.film_breathing, -236f, Sheet.line(-2), 62f) to hand("C₆H₁₂O₆ + 6 O₂", -236f, Sheet.line(1), 54f),
+        hand(R.string.film_cell, -236f, Sheet.line(-2), 62f) to hand(R.string.film_cell_wall, -236f, Sheet.line(1), 50f),
+        hand(R.string.film_photosynthesis, -236f, Sheet.line(-2), 62f) to hand("6 CO₂ + 6 H₂O", -236f, Sheet.line(1), 54f),
+    )
     val numbers = Prop { Array(3) { Words((4 + it).toString()) } }
     val bin = Props.card(236f, 72f, 30f) {
         icon(R.drawable.ms_delete, -118f + 40f, 0f, 27f)
@@ -144,11 +147,11 @@ private fun pageTrash(): Scene {
         icon(R.drawable.ms_restore_from_trash, -118f + 38f, 0f, 26f, colors.onAccent)
         text(string(R.string.library_trash_restore), -118f + 62f, 0f, 17.5f, colors.onAccent, 650)
     }
-    val binY = 118f
+    val binY = 116f
     val shots = arrayOf(
-        Shot(0f, 0f, x = 6f, y = -36f, zoom = .92f, tilt = 38f, turn = -9f),
-        Shot(.8f, 2.2f, x = 0f, y = -8f, zoom = .98f, tilt = 40f, turn = 4f),
-        Shot(3.2f, 2.2f, x = 0f, y = -56f, zoom = 1.02f, tilt = 38f, turn = -5f),
+        Shot(0f, 0f, x = 4f, y = -38f, zoom = 1.0f, tilt = 33f, turn = -9f),
+        Shot(.8f, 2.2f, x = 0f, y = -20f, zoom = 1.04f, tilt = 34f, turn = 4f),
+        Shot(3.2f, 2.2f, x = 0f, y = -34f, zoom = 1.02f, tilt = 33f, turn = -5f),
     )
     return Scene(Mood.PLUM, 5.8f, 3.62f) { t ->
         camera(t, shots)
@@ -163,7 +166,7 @@ private fun pageTrash(): Scene {
             val alpha = if (i == 1) 1f - part(inBin, .9f, 1f) else 1f
             if (alpha <= 0f) continue
             sheet(
-                PaperTemplate.RULED, x = x, y = mix(-70f, binY, if (i == 1) inBin else 0f) - 16f * lift, z = 16f * lift + if (i == 1) 20f * sin(PI.toFloat() * inBin.coerceIn(0f, 1f)) else 0f,
+                PaperTemplate.RULED, x = x, y = mix(-96f, binY, if (i == 1) inBin else 0f) - 16f * lift, z = 16f * lift + if (i == 1) 20f * sin(PI.toFloat() * inBin.coerceIn(0f, 1f)) else 0f,
                 scale = if (i == 1) mix(small, .05f, inBin) else small, turn = if (i == 1) 26f * inBin else 0f, alpha = alpha, under = 0,
                 role = if (i == 0) Role.PAGE else if (i == 1) Role.PAGE_2 else Role.PAGE_3,
             ) {
@@ -172,13 +175,13 @@ private fun pageTrash(): Scene {
                 val there = if (i == 1) 1f - part(inBin, 0f, .2f) else 1f
                 // while the page is away the last one is number 5
                 val five = if (i == 2) part(closed, .4f, .6f) else 0f
-                label(numbers()[i], 0f, Sheet.HEIGHT / 2f + 40f, 38f, Color.WHITE, there * (1f - five))
-                if (five > 0f) label(numbers()[1], 0f, Sheet.HEIGHT / 2f + 40f, 38f, Color.WHITE, five)
+                label(numbers()[i], 0f, Sheet.HEIGHT / 2f + 44f, 46f, Color.WHITE, there * (1f - five))
+                if (five > 0f) label(numbers()[1], 0f, Sheet.HEIGHT / 2f + 44f, 46f, Color.WHITE, five)
             }
         }
         val catches = sin(PI.toFloat() * part(t, 1.68f, 1.95f)) + sin(PI.toFloat() * part(t, 3.3f, 3.55f))
         val press = part(t, 3.08f, 3.18f) - part(t, 3.32f, 3.45f)
-        layer(Role.CARD, bin, y = binY, z = 30f - 5f * press, scale = 1f + .06f * catches) { picture(back, alpha = soft(t, 2.35f, 2.6f) - soft(t, 4.2f, 4.5f)) }
+        layer(Role.CARD, bin, y = binY, z = 30f - 5f * press, scale = 1f + .06f * catches) { picture(back, alpha = part(t, 2.35f, 2.5f) - part(t, 4.2f, 4.35f)) }
         val held = part(t, .5f, .62f) - part(t, 1.0f, 1.1f)
         val to = soft(t, 1.9f, 2.7f)
         finger(
@@ -194,8 +197,8 @@ private fun deviceCopy(): Scene {
     val y = 74f
     val books = listOf(Books.maths, Books.biology, Books.english)
     val cards = books.map { Shelf.card(it, named = false) }
-    val back = Shelf.folder(Mood.PINE)
-    val pocket = Shelf.pocket(Mood.PINE) {
+    val back = Shelf.folder(Mood.NIGHT)
+    val pocket = Shelf.pocket(Mood.NIGHT) {
         text("BetterNotes", 0f, -8f, 15.5f, Color.WHITE, 650, Paint.Align.CENTER)
         text("Documents", 0f, 11f, 10.5f, Color.WHITE, 500, Paint.Align.CENTER)
     }
@@ -211,7 +214,8 @@ private fun deviceCopy(): Scene {
         val gone = part(t, 3.35f, 3.8f).let { it * it }
         val folder = size * (.8f + .2f * open)
         val sprung = 1f + .025f * (sin(PI.toFloat() * part(t, 1.55f, 1.8f)) + sin(PI.toFloat() * part(t, 2.05f, 2.3f)) + sin(PI.toFloat() * part(t, 2.55f, 2.8f)))
-        layer(Role.CARD, back, y = y, z = 0f, scale = folder * sprung, alpha = part(open, 0f, .3f))
+        sheet(PaperTemplate.GRID) {}
+        layer(Role.CARD, back, y = y, z = 12f, scale = folder * sprung, alpha = part(open, 0f, .3f))
         for (i in cards.indices) {
             val from = .75f + .5f * i
             val on = soft(t, from, from + 1f)
@@ -219,7 +223,7 @@ private fun deviceCopy(): Scene {
             val place = Shelf.stands[i]
             val high = sin(PI.toFloat() * on)
             layer(
-                roles[i], cards[i], x = place[0] * Shelf.WIDE * size, y = mix(-168f, y + (place[1] - Shelf.STAND) * Shelf.HIGH * size, on) - 34f * high, z = 4f + 4f * i + 26f * high,
+                roles[i], cards[i], x = place[0] * Shelf.WIDE * size, y = mix(-168f, y + (place[1] - Shelf.STAND) * Shelf.HIGH * size, on) - 34f * high, z = 16f + 4f * i + 26f * high,
                 scale = mix(.26f, Shelf.IN_FOLDER * size, part(on, 0f, .75f)), turn = place[2] * on + (if (i == 1) -9f else 9f) * high, alpha = part(on, 0f, .12f),
             )
         }
@@ -249,9 +253,9 @@ private fun readableInk(): Scene {
     }
     val y = -82f
     val shots = arrayOf(
-        Shot(0f, 0f, x = -34f, y = -96f, zoom = 1.04f, tilt = 45f, turn = 9f),
+        Shot(0f, 0f, x = -26f, y = -92f, zoom = 1.12f, tilt = 42f, turn = 9f),
         Shot(.5f, 3f, x = -10f, y = -92f, zoom = 1.10f, tilt = 42f, turn = -3f),
-        Shot(3.5f, 1.8f, x = -12f, y = -92f, zoom = 1.02f, tilt = 44f, turn = -8f),
+        Shot(3.5f, 1.8f, x = -10f, y = -90f, zoom = 1.10f, tilt = 42f, turn = -8f),
     )
     return Scene(Mood.NIGHT, 5.2f, 2.35f) { t ->
         camera(t, shots)
@@ -279,9 +283,9 @@ private fun pinned(): Scene {
     val pin = Picture(24f, 24f, shadow = false, near = 2f) { icon(R.drawable.ms_keep_fill, 0f, 0f, 16f, colors.quiet) }
     val menu = Props.chip(152f, 46f, R.drawable.ms_keep) { string(R.string.library_action_pin) }
     val shots = arrayOf(
-        Shot(0f, 0f, x = -30f, y = -36f, zoom = .92f, tilt = 40f, turn = -9f),
-        Shot(.3f, 1.6f, x = 0f, y = 12f, zoom = 1.02f, tilt = 38f, turn = 3f),
-        Shot(2.2f, 2.2f, x = -64f, y = -112f, zoom = .98f, tilt = 40f, turn = 7f),
+        Shot(0f, 0f, x = -34f, y = -40f, zoom = 1.03f, tilt = 37f, turn = -9f),
+        Shot(.3f, 1.6f, x = 0f, y = 10f, zoom = 1.10f, tilt = 36f, turn = 3f),
+        Shot(2.2f, 2.2f, x = -60f, y = -92f, zoom = 1.10f, tilt = 37f, turn = 7f),
     )
     return Scene(Mood.DAWN, 5.4f, 1.95f) { t ->
         camera(t, shots)

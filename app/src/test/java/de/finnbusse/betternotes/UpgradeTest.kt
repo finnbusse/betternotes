@@ -101,6 +101,7 @@ class UpgradeTest {
     @Test fun theLibraryOfVersion130IsCompleteInTheCurrentApp() = upgradeInPlace("1.3.0")
     @Test fun theLibraryOfVersion140IsCompleteInTheCurrentApp() = upgradeInPlace("1.4.0")
     @Test fun theLibraryOfVersion141IsCompleteInTheCurrentApp() = upgradeInPlace("1.4.1")
+    @Test fun theLibraryOfVersion142IsCompleteInTheCurrentApp() = upgradeInPlace("1.4.2")
     @Test fun theBackupOfVersion10RestoresTheSameLibrary() = restoreBackup("1.0")
     @Test fun theBackupOfVersion11RestoresTheSameLibrary() = restoreBackup("1.1")
     @Test fun theBackupOfVersion12RestoresTheSameLibrary() = restoreBackup("1.2")
@@ -110,6 +111,7 @@ class UpgradeTest {
     @Test fun theBackupOfVersion130RestoresTheSameLibrary() = restoreBackup("1.3.0")
     @Test fun theBackupOfVersion140RestoresTheSameLibrary() = restoreBackup("1.4.0")
     @Test fun theBackupOfVersion141RestoresTheSameLibrary() = restoreBackup("1.4.1")
+    @Test fun theBackupOfVersion142RestoresTheSameLibrary() = restoreBackup("1.4.2")
 
     /** The widgets on the home screen do not ask again what they should show after an update. */
     @Test
@@ -620,7 +622,7 @@ class UpgradeTest {
 
     private companion object {
         /** The versions with a golden library; each has its two tests above. */
-        val TESTED_VERSIONS = listOf("1.0", "1.1", "1.2", "1.2.1", "1.2.2", "1.2.3", "1.3.0", "1.4.0", "1.4.1")
+        val TESTED_VERSIONS = listOf("1.0", "1.1", "1.2", "1.2.1", "1.2.2", "1.2.3", "1.3.0", "1.4.0", "1.4.1", "1.4.2")
 
         /** The versions without a page trash, earlier states, page logs and `.aac` recordings. */
         val BEFORE_THE_WAYS_BACK = setOf("1.0", "1.1", "1.2")

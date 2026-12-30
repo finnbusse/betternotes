@@ -7,14 +7,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import de.finnbusse.betternotes.app.LocalAppContainer
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Shows once what is new since the version before, as soon as somebody is in the library in peace:
@@ -31,6 +35,15 @@ internal fun NewsAfterUpdate(isUsed: Boolean?, quiet: Boolean, onAll: () -> Unit
     val window = LocalWindowInfo.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val inPeace by rememberUpdatedState(quiet)
+    val backstage = remember { Backstage() }
+    val context = LocalContext.current
+    val colors = stageColors()
+    val density = LocalDensity.current
+    val room = newsRoom()
+    val rehearse by rememberUpdatedState { feature: Feature ->
+        val stage = NewsForm.of(room).stage(room, density.fontScale)
+        backstage.prepare(context, colors, stage.width.value, stage.height.value, density.density, Scenes.of(feature))
+    }
     LaunchedEffect(news, news.turn, isUsed) {
         if (isUsed == null) return@LaunchedEffect
         // Over a notebook, behind the picker or the lock screen the library is not in front.
@@ -46,8 +59,10 @@ internal fun NewsAfterUpdate(isUsed: Boolean?, quiet: Boolean, onAll: () -> Unit
                 }
                 val due = news.due(isUsed)
                 if (due.isEmpty()) break
-                // Looking it up took a moment, too.
-                if (isPeace()) {
+                // The film of the first step is painted while nobody waits for it.
+                withContext(Dispatchers.Default) { rehearse(due.first().features.first()) }
+                // All that took a moment, too: whoever went on meanwhile is not interrupted.
+                if (isPeace() && app.presence.restsIn(REST_MS) <= 0) {
                     news.show(due)
                     break
                 }
@@ -64,6 +79,7 @@ internal fun NewsAfterUpdate(isUsed: Boolean?, quiet: Boolean, onAll: () -> Unit
             close()
             onAll()
         },
+        backstage = backstage,
         onClose = ::close,
     )
 }

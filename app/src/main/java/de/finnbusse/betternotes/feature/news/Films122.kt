@@ -186,9 +186,9 @@ private fun outOfCard(): Scene {
     val homeX = Shelf.x(i)
     val homeY = Shelf.y(i)
     val shots = arrayOf(
-        Shot(0f, 0f, x = -44f, y = -112f, zoom = .96f, tilt = 40f, turn = 9f),
-        Shot(.9f, 2f, x = 0f, y = -58f, z = 60f, zoom = 1.0f, tilt = 42f, turn = -4f),
-        Shot(3.2f, 2f, x = -34f, y = -112f, z = 10f, zoom = 1.0f, tilt = 40f, turn = -8f),
+        Shot(0f, 0f, x = -46f, y = -92f, zoom = 1.06f, tilt = 37f, turn = 9f),
+        Shot(.9f, 2f, x = 0f, y = -52f, z = 60f, zoom = 1.04f, tilt = 40f, turn = -4f),
+        Shot(3.2f, 2f, x = -42f, y = -92f, z = 10f, zoom = 1.08f, tilt = 37f, turn = -8f),
     )
     return Scene(Mood.PINE, 5.4f, 3.3f) { t ->
         camera(t, shots)
@@ -196,9 +196,9 @@ private fun outOfCard(): Scene {
         val open = spring(t - 1f, .75f, .86f)
         val pulled = soft(t, 2.75f, 3.55f)
         val back = spring(t - 3.7f, .7f, .85f)
-        val scale = mix(mix(Shelf.SMALL, 1f, open) * (1f - .34f * pulled), Shelf.SMALL, back)
-        val x = mix(mix(homeX, 0f, open) + 74f * pulled, homeX, back)
-        val y = mix(mix(homeY, -20f, open) + 16f * pulled, homeY, back)
+        val scale = mix(mix(Shelf.SMALL, .82f, open) * (1f - .34f * pulled), Shelf.SMALL, back)
+        val x = mix(mix(homeX, 32f, open) + 74f * pulled, homeX, back)
+        val y = mix(mix(homeY, 102f, open) - 60f * pulled, homeY, back)
         val out = open * (1f - back)
         layer(Role.TOOLS, shelf, z = 0f)
         val away = part(t, 1f, 1.12f) * (1f - part(t, 4.12f, 4.3f))

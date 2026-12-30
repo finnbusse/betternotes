@@ -1,6 +1,7 @@
 package de.finnbusse.betternotes.feature.news
 
 import android.animation.ValueAnimator
+import android.content.Context
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
@@ -8,9 +9,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -29,16 +28,75 @@ import de.finnbusse.betternotes.core.ui.theme.BnTheme
 import de.finnbusse.betternotes.feature.news.stage.Pictures
 import de.finnbusse.betternotes.feature.news.stage.Show
 import de.finnbusse.betternotes.feature.news.stage.StageColors
+import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
+ * What has been painted for the films of one window: kept from before it opens until it is closed, so that the first film is ready
+ * when somebody sees it. Holds no more than the film that is shown and the next one ([Show] lets go of the rest).
+ */
+internal class Backstage {
+    private var pictures: Pictures? = null
+    private var unit = 0f
+    private var key = 0
+
+    /** The films that are painted in [pictures]. */
+    private val ready = HashSet<Scene>()
+
+    /** The pictures for a stage where a point of a page is [unit] px. A little more or less changes nothing one could see. */
+    @Synchronized
+    fun pictures(context: Context, colors: StageColors, unit: Float): Pictures {
+        val key = (context.resources.configuration.hashCode() * 31 + colors.text) * 31 + colors.accent
+        pictures?.let { if (key == this.key && abs(unit / this.unit - 1f) < SAME) return it }
+        ready.clear()
+        this.key = key
+        this.unit = unit
+        return Pictures(context, colors, unit).also { pictures = it }
+    }
+
+    @Synchronized
+    fun isReady(scene: Scene): Boolean = scene in ready
+
+    @Synchronized
+    private fun note(scene: Scene) {
+        ready += scene
+    }
+
+    /** Paints [scene] for a stage of [width] x [height] dp before there is one. Not on the main thread. */
+    fun prepare(context: Context, colors: StageColors, width: Float, height: Float, density: Float, scene: Scene) {
+        runCatching {
+            val show = Show(pictures(context, colors, Show.unitOf(width, height) * density), width * density, height * density, density)
+            if (show.prepare(scene, onlyStill = !moves()) === scene) note(scene)
+        }
+    }
+
+    /** The window is closed: nothing is kept for a next one. */
+    @Synchronized
+    fun clear() {
+        pictures = null
+        ready.clear()
+    }
+
+    private companion object {
+        const val SAME = .12f
+    }
+}
+
+/**
  * Shows [scene] edge to edge in whatever room it gets, again and again while it is seen and [playing]. When another scene comes the
- * layers sort themselves into it. Where animations are switched off it stands still at the moment that says most. It says nothing to
- * a screen reader: the words beside it do.
+ * layers sort themselves into it. From the first frame on there is a sheet of paper on its ground; a film that is not painted yet sets
+ * off from there. Where animations are switched off it stands still at the moment that says most. It says nothing to a screen reader:
+ * the words beside it do.
+ *
+ * @param calm what is shown when [scene] cannot be
+ * @param ahead what probably comes next: painted while one looks at [scene]
  */
 @Composable
-internal fun Stage(scene: Scene, modifier: Modifier = Modifier, playing: Boolean = true) {
+internal fun Stage(
+    scene: Scene, modifier: Modifier = Modifier, playing: Boolean = true, calm: Scene? = null, ahead: Scene? = null,
+    backstage: Backstage = remember { Backstage() },
+) {
     BoxWithConstraints(modifier.clipToBounds()) {
         val width = constraints.maxWidth.toFloat()
         val height = constraints.maxHeight.toFloat()
@@ -48,17 +106,24 @@ internal fun Stage(scene: Scene, modifier: Modifier = Modifier, playing: Boolean
         val configuration = LocalConfiguration.current
         val colors = stageColors()
         val key = colors.text * 31 + colors.accent
-        val show = remember(width, height, density, configuration, key) { Show(Pictures(context, colors, Show.unitOf(width / density, height / density) * density), width, height, density) }
+        val show = remember(width, height, density, configuration, key) {
+            // Without a stage the words are still there.
+            runCatching {
+                Show(backstage.pictures(context, colors, Show.unitOf(width / density, height / density) * density), width, height, density).also {
+                    it.calm = calm
+                    if (backstage.isReady(scene)) it.begin(scene, if (moves()) 0f else scene.still) else it.open(scene.mood)
+                }
+            }.getOrNull()
+        } ?: return@BoxWithConstraints
         // Read while drawing only: a new frame composes nothing.
         var frame by remember { mutableLongStateOf(0L) }
-        var there by remember(show) { mutableStateOf(false) }
-        var alpha by remember(show) { mutableFloatStateOf(0f) }
-        LaunchedEffect(show, scene) {
-            withContext(Dispatchers.Default) { show.prepare(scene) }
-            if (!moves()) show.begin(scene, scene.still) else if (there) show.turnTo(scene) else show.begin(scene)
-            there = true
-            if (!moves()) alpha = 1f
+        LaunchedEffect(show, scene, calm, ahead) {
+            show.calm = calm
+            val moves = moves()
+            val film = withContext(Dispatchers.Default) { show.prepare(scene, onlyStill = !moves) }
+            if (moves) show.turnTo(film) else show.begin(film, film.still)
             frame++
+            if (ahead != null) withContext(Dispatchers.Default) { show.prepare(ahead, onlyStill = !moves) }
         }
         val lifecycle = LocalLifecycleOwner.current
         LaunchedEffect(show, playing, lifecycle) {
@@ -68,28 +133,19 @@ internal fun Stage(scene: Scene, modifier: Modifier = Modifier, playing: Boolean
                 while (true) withFrameNanos { now ->
                     val dt = if (last == 0L) 0f else ((now - last) / 1e9f).coerceIn(0f, .05f)
                     last = now
-                    if (there) {
-                        if (alpha < 1f) alpha = (alpha + dt / COMES).coerceAtMost(1f)
-                        if (playing) show.advance(dt)
-                        frame = now
-                    }
+                    if (playing) show.advance(dt)
+                    frame = now
                 }
             }
         }
-        val ground = MaterialTheme.colorScheme.surface
         Canvas(Modifier.fillMaxSize()) {
-            if (frame < 0L || !there) return@Canvas
-            drawIntoCanvas { show.draw(it.nativeCanvas) }
-            if (alpha < 1f) drawRect(ground, alpha = 1f - alpha)
+            if (frame >= 0L) drawIntoCanvas { show.draw(it.nativeCanvas) }
         }
     }
 }
 
 /** Movements are not switched off in the system. */
 private fun moves(): Boolean = ValueAnimator.areAnimatorsEnabled()
-
-/** The first film comes out of the surface in this time (s). */
-private const val COMES = .35f
 
 @Composable
 internal fun stageColors(): StageColors = StageColors(
