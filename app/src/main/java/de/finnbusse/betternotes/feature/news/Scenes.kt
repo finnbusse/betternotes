@@ -12,9 +12,12 @@ internal object Scenes {
     /** The names of all features that have a film. */
     val ids: Set<String> get() = films.keys
 
-    /** The film of the feature [id], or null when it has none. */
+    /** The film of the feature [id], or null when it has none or it cannot be made. */
     @Synchronized
-    fun of(id: String): Scene? = made[id] ?: films[id]?.invoke()?.also { made[id] = it }
+    fun of(id: String): Scene? = made[id] ?: runCatching { films[id]?.invoke() }.getOrNull()?.also { made[id] = it }
+
+    /** What shows [feature]: its film or else its icon. */
+    fun of(feature: Feature): Scene = of(feature.id) ?: sign(feature.icon)
 
     /** A calm picture for a feature without a film: its [icon], drawn on a page. */
     @Synchronized

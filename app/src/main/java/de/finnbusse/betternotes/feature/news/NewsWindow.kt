@@ -39,6 +39,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -83,6 +84,7 @@ import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.util.lerp
@@ -108,17 +110,39 @@ internal class NewsStep(val version: Version, val feature: Feature)
 internal fun Release.steps(): List<NewsStep> = features.map { NewsStep(version, it) }
 
 /** What the window looks like. It follows from the room there is, not from the device. */
-internal enum class NewsForm {
+internal enum class NewsForm(
+    /** The part of the window that belongs to the stage. */
+    val share: Float,
+) {
     /** A sheet almost as high as the screen, the stage above the words. */
-    SHEET,
+    SHEET(.40f),
 
     /** A window in the middle with the stage beside the words, … */
-    LYING,
+    LYING(.54f),
 
     /** … or above them, where there is no room beside them. */
-    UPRIGHT;
+    UPRIGHT(.46f);
+
+    /** How large the window is in [room]. Larger letters get a larger window as long as there is room for it. */
+    fun window(room: DpSize, fontScale: Float): DpSize {
+        val larger = fontScale.coerceIn(1f, 1.3f)
+        val margin = if (room.height < 480.dp) 16.dp else 32.dp
+        val size = when (this) {
+            SHEET -> return room
+            LYING -> DpSize(920.dp * larger.coerceAtMost(1.15f), 480.dp * larger)
+            UPRIGHT -> DpSize(560.dp, 660.dp * larger)
+        }
+        return DpSize(size.width.coerceAtMost(room.width - margin * 2), size.height.coerceAtMost(room.height - margin * 2))
+    }
+
+    /** About how large the stage is in it. */
+    fun stage(room: DpSize, fontScale: Float): DpSize = window(room, fontScale).let {
+        if (this == LYING) DpSize(it.width * share, it.height) else DpSize(it.width, it.height * share)
+    }
 
     companion object {
+        fun of(room: DpSize): NewsForm = of(room.width, room.height)
+
         fun of(width: Dp, height: Dp): NewsForm = when {
             width < 600.dp -> SHEET
             width >= 1000.dp || height < 680.dp -> LYING
@@ -127,9 +151,13 @@ internal enum class NewsForm {
     }
 }
 
+/** The room there is for the window. */
+@Composable
+internal fun newsRoom(): DpSize = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.let { DpSize(it.width.toDp(), it.height.toDp()) } }
+
 /** Where one is in the [steps]; the same in the sheet and in the window, so that turning the device keeps it. */
 @Stable
-private class NewsWalk(val steps: List<NewsStep>, val pager: PagerState) {
+private class NewsWalk(val steps: List<NewsStep>, val pager: PagerState, val backstage: Backstage) {
     /** The step that was asked for: the stage and the buttons do not wait until the words have arrived. */
     private var asked by mutableStateOf<Int?>(null)
 
@@ -153,40 +181,36 @@ private class NewsWalk(val steps: List<NewsStep>, val pager: PagerState) {
  * with the button or by swiping.
  *
  * @param onAll after an update: the way to everything that is new. The steps can then be skipped
+ * @param backstage where the film of the first step may have been painted before
  */
 @Composable
-internal fun NewsWindow(steps: List<NewsStep>, first: Int = 0, onAll: (() -> Unit)? = null, onClose: () -> Unit) {
-    val room = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.let { it.width.toDp() to it.height.toDp() } }
-    val form = NewsForm.of(room.first, room.second)
+internal fun NewsWindow(steps: List<NewsStep>, first: Int = 0, onAll: (() -> Unit)? = null, backstage: Backstage = remember { Backstage() }, onClose: () -> Unit) {
+    val room = newsRoom()
+    val form = NewsForm.of(room)
     val walk = if (steps.isEmpty()) null else key(steps) {
         val pager = rememberPagerState(first) { steps.size }
-        remember(pager) { NewsWalk(steps, pager) }
+        remember(pager) { NewsWalk(steps, pager, backstage) }
     }
+    DisposableEffect(walk) { onDispose { if (walk != null) backstage.clear() } }
     SheetHost(walk?.takeIf { form == NewsForm.SHEET }) { NewsSheet(it, onAll, onClose) }
     if (walk != null && form != NewsForm.SHEET) {
         Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false)) {
             val lying = form == NewsForm.LYING
-            // Larger letters get a larger window as long as there is room for it.
-            val larger = LocalDensity.current.fontScale.coerceIn(1f, 1.3f)
-            val margin = if (room.second < 480.dp) 16.dp else 32.dp
             Surface(
-                Modifier.size(
-                    width = (if (lying) 920.dp * larger.coerceAtMost(1.15f) else 560.dp).coerceAtMost(room.first - margin * 2),
-                    height = (if (lying) 480.dp * larger else 660.dp * larger).coerceAtMost(room.second - margin * 2),
-                ),
+                Modifier.size(form.window(room, LocalDensity.current.fontScale)),
                 shape = RoundedCornerShape(28.dp),
                 color = BnTheme.pane,
                 contentColor = MaterialTheme.colorScheme.onSurface,
             ) {
                 if (lying) {
                     Row(Modifier.walked(walk)) {
-                        NewsStage(walk, onClose, Modifier.weight(0.54f).fillMaxHeight())
-                        NewsWords(walk, onAll, onClose, stacked = false, Modifier.weight(0.46f).padding(top = 28.dp, bottom = 24.dp))
+                        NewsStage(walk, onClose, Modifier.weight(form.share).fillMaxHeight())
+                        NewsWords(walk, onAll, onClose, stacked = false, Modifier.weight(1f - form.share).padding(top = 28.dp, bottom = 24.dp))
                     }
                 } else {
                     Column(Modifier.walked(walk)) {
-                        NewsStage(walk, onClose, Modifier.weight(0.46f).fillMaxWidth())
-                        NewsWords(walk, onAll, onClose, stacked = false, Modifier.weight(0.54f).padding(top = 24.dp, bottom = 24.dp))
+                        NewsStage(walk, onClose, Modifier.weight(form.share).fillMaxWidth())
+                        NewsWords(walk, onAll, onClose, stacked = false, Modifier.weight(1f - form.share).padding(top = 24.dp, bottom = 24.dp))
                     }
                 }
             }
@@ -210,8 +234,8 @@ private fun NewsSheet(walk: NewsWalk, onAll: (() -> Unit)?, onClose: () -> Unit)
     ) {
         LeavingSheetLetsTouchesThrough()
         Column(Modifier.fillMaxHeight().walked(walk)) {
-            NewsStage(walk, onClose, Modifier.weight(0.4f).fillMaxWidth())
-            NewsWords(walk, onAll, onClose, stacked = true, Modifier.weight(0.6f).padding(top = 24.dp).windowInsetsPadding(WindowInsets.navigationBars).padding(bottom = 16.dp))
+            NewsStage(walk, onClose, Modifier.weight(NewsForm.SHEET.share).fillMaxWidth())
+            NewsWords(walk, onAll, onClose, stacked = true, Modifier.weight(1f - NewsForm.SHEET.share).padding(top = 24.dp).windowInsetsPadding(WindowInsets.navigationBars).padding(bottom = 16.dp))
         }
     }
 }
@@ -252,7 +276,10 @@ private fun NewsStage(walk: NewsWalk, onClose: () -> Unit, modifier: Modifier) =
 ) {
     val feature = walk.step.feature
     // One stage for all steps: it goes from film to film by itself.
-    Stage(Scenes.of(feature.id) ?: Scenes.sign(feature.icon), Modifier.fillMaxSize().clearAndSetSemantics { })
+    Stage(
+        Scenes.of(feature), Modifier.fillMaxSize().clearAndSetSemantics { },
+        calm = Scenes.sign(feature.icon), ahead = walk.steps.getOrNull(walk.at + 1)?.let { Scenes.of(it.feature) }, backstage = walk.backstage,
+    )
     Surface(
         onClick = onClose,
         modifier = Modifier.padding(16.dp).size(48.dp),

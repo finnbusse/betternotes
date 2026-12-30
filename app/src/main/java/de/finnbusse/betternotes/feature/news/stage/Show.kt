@@ -5,7 +5,10 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Shader
+import android.util.Log
+import de.finnbusse.betternotes.core.model.PaperTemplate
 import de.finnbusse.betternotes.feature.news.Scene
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
@@ -20,8 +23,7 @@ import kotlin.random.Random
  */
 internal class Show(private val pictures: Pictures, private val width: Float, private val height: Float, private val density: Float) {
     private val unit = unitOf(width / density, height / density) * density
-    private val scope = StageScope(pictures)
-    private val cloth = Cloth(pictures.colors.light)
+    private var scope = StageScope(pictures)
     private val grain = Paint()
 
     /** The film that is shown, and its time (s). */
@@ -45,17 +47,57 @@ internal class Show(private val pictures: Pictures, private val width: Float, pr
     /** The layers are on their way. */
     val isTurning: Boolean get() = turning < 1f
 
-    /** Every picture of [scene] is painted: a run through it that nobody sees. On any thread. */
-    fun prepare(scene: Scene) {
+    /** What is shown where a film cannot be: a calm picture. */
+    @Volatile
+    var calm: Scene? = null
+
+    /** The films that failed. They are not tried again. */
+    private val broken: MutableSet<Scene> = ConcurrentHashMap.newKeySet()
+
+    /**
+     * Every picture of [scene] is painted: a run through it that nobody sees, or only its [Scene.still] moment. On any thread. Says
+     * what can be shown now: [scene], or what stands in for it.
+     */
+    fun prepare(scene: Scene, onlyStill: Boolean = false): Scene {
+        var film = scene
+        while (true) {
+            if (film !in broken && tried(film) { rehearse(film, onlyStill) }) return film
+            film = after(film) ?: return bare(scene.mood)
+        }
+    }
+
+    private fun rehearse(scene: Scene, onlyStill: Boolean) {
+        pictures.cloth()
         val nowhere = Canvas(Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888))
         val rehearsal = StageScope(pictures)
-        var at = 0f
-        while (at <= scene.seconds) {
+        var at = if (onlyStill) scene.still else 0f
+        do {
             rehearsal.open(nowhere, width, height, unit, 0f)
             rehearsal.play(scene.draw, at)
             at += STEP
-        }
+        } while (!onlyStill && at <= scene.seconds)
     }
+
+    /** What comes when [failed] cannot be shown; null when nothing is left to try. */
+    private fun after(failed: Scene): Scene? = calm?.takeIf { it !== failed && it !in broken }
+
+    /**
+     * Does [what] and says whether it worked. A film is decoration: whatever goes wrong in it, be it that there is no room for its
+     * pictures, must not end the app. So everything is caught here, errors too.
+     */
+    private inline fun tried(film: Scene?, what: () -> Unit): Boolean = try {
+        what()
+        true
+    } catch (e: Throwable) {
+        Log.w("BnNews", "a film cannot be shown", e)
+        if (film != null) broken += film
+        // twice: whatever is not in use now
+        if (e is OutOfMemoryError) repeat(2) { pictures.tidy() }
+        false
+    }
+
+    /** The first moment, before any film is prepared: the ground and a sheet of paper on it, from which the film then sets off. */
+    fun open(mood: Mood) = begin(bare(mood))
 
     /** Shows [scene]: the first one is just there, … */
     fun begin(scene: Scene, at: Float = 0f) {
@@ -67,9 +109,13 @@ internal class Show(private val pictures: Pictures, private val width: Float, pr
 
     /** … and the layers of the one before go over into every other. One that comes while they are on their way waits, and they hurry. */
     fun turnTo(scene: Scene) {
-        val now = this.scene ?: return begin(scene)
+        if (this.scene == null || !attempt { turn(scene) }) begin(scene)
+    }
+
+    private fun turn(scene: Scene) {
+        val now = this.scene
         next = if (now === scene) null else scene
-        if (!isTurning && now !== scene) leave(now, scene)
+        if (!isTurning && now != null && now !== scene) leave(now, scene)
     }
 
     private fun leave(now: Scene, scene: Scene) {
@@ -87,6 +133,10 @@ internal class Show(private val pictures: Pictures, private val width: Float, pr
     /** Time goes on by [dt] s. */
     fun advance(dt: Float) {
         life += dt
+        attempt { goOn(dt) }
+    }
+
+    private fun goOn(dt: Float) {
         val scene = scene ?: return
         if (isTurning) {
             turning = min(1f, turning + dt / TURN * if (next == null) 1f else HURRY)
@@ -102,8 +152,32 @@ internal class Show(private val pictures: Pictures, private val width: Float, pr
         if (t >= scene.seconds + REST) leave(scene, scene)
     }
 
-    /** Draws the moment. */
+    /** Draws the moment, or what can still be drawn when the film fails: a calm picture, the bare sheet, at least the ground. */
     fun draw(canvas: Canvas) {
+        if (scene == null) return
+        val before = canvas.save()
+        while (scene != null) {
+            if (attempt { moment(canvas) }) break
+            canvas.restoreToCount(before)
+            canvas.save()
+        }
+        if (scene == null) tried(null) { ground(canvas, look) }
+        canvas.restoreToCount(before)
+    }
+
+    /** Does [what] with the film that is shown. When that fails, something calmer takes its place. */
+    private inline fun attempt(what: () -> Unit): Boolean {
+        val film = scene ?: return true
+        if (tried(film, what)) return true
+        // it was left in the middle of a layer
+        scope = StageScope(pictures)
+        val mood = film.mood
+        val other = after(film) ?: bare(mood).takeIf { film.draw !== BARE }
+        if (other != null) begin(other, other.still) else scene = null
+        return false
+    }
+
+    private fun moment(canvas: Canvas) {
         val scene = scene ?: return
         val from = from
         if (from == null || !isTurning) {
@@ -198,7 +272,7 @@ internal class Show(private val pictures: Pictures, private val width: Float, pr
 
     /** What lies behind the layers for the camera at [view]. */
     private fun ground(canvas: Canvas, view: View) {
-        cloth.draw(canvas, width, height, view.x / FAR, view.y / FAR, life)
+        pictures.cloth().draw(canvas, width, height, view.x / FAR, view.y / FAR, life)
         // a grain so fine that one feels it rather than sees it; it also hides the steps of dark gradients
         if (grain.shader == null) grain.shader = grainShader()
         canvas.drawRect(0f, 0f, width, height, grain)
@@ -214,6 +288,15 @@ internal class Show(private val pictures: Pictures, private val width: Float, pr
     }
 
     companion object {
+        /** A sheet of squared paper and nothing else. */
+        private val BARE: StageScope.(Float) -> Unit = {
+            camera(FROM)
+            sheet(PaperTemplate.GRID)
+        }
+        private val FROM = Shot(0f, 0f, y = -20f, zoom = 1.3f, tilt = 42f, turn = -8f)
+
+        private fun bare(mood: Mood) = Scene(mood, seconds = 6f, still = 0f, BARE)
+
         /** How long the layers need to sort themselves, and the rest after a film (s). */
         const val TURN = 1.05f
         const val REST = 1.6f
