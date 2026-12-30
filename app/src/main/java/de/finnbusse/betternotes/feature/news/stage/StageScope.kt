@@ -76,10 +76,10 @@ internal class StageScope(private val pictures: Pictures) {
     private var height = 0f
     private var unit = 1f
 
-    /** Sheets drawn so far, on which what floats above them throws its shadow. */
+    /** Sheets and cards drawn so far, on which what floats above them throws its shadow. */
     private class Ground {
         val pose = Pose()
-        val quad = Path()
+        val outline = Path()
         var alpha = 1f
     }
 
@@ -223,7 +223,7 @@ internal class StageScope(private val pictures: Pictures) {
             canvas.restore()
             canvas.restore()
         }
-        stand(a)
+        stand(Sheet.WIDTH, Sheet.HEIGHT, 0f, a)
         pencil.begin(canvas, pose, INK, alpha * blockFade)
         return pencil
     }
@@ -256,27 +256,43 @@ internal class StageScope(private val pictures: Pictures) {
             .also { lamps[mood.ordinal] = it }
     }
 
-    /** From here on this sheet catches the shadows of what comes above it. */
-    private fun stand(alpha: Float) {
+    /** From here on this layer catches the shadows of what comes above it. */
+    private fun stand(width: Float, height: Float, corner: Float, alpha: Float) {
         if (groundCount == MOST_GROUNDS) return
         val g = grounds[groundCount++]
         g.pose.set(pose)
         g.alpha = alpha
-        val w = Sheet.WIDTH / 2f * pose.scale
-        val h = Sheet.HEIGHT / 2f * pose.scale
-        val c = cosOf(pose)
-        val s = sinOf(pose)
-        g.quad.rewind()
-        corner(g.quad, -w * c + h * s, -w * s - h * c, true)
-        corner(g.quad, w * c + h * s, w * s - h * c, false)
-        corner(g.quad, w * c - h * s, w * s + h * c, false)
-        corner(g.quad, -w * c - h * s, -w * s + h * c, false)
-        g.quad.close()
+        val w = width / 2f
+        val h = height / 2f
+        val r = min(corner, min(w, h))
+        val path = g.outline
+        path.rewind()
+        onStage(-w + r, -h)
+        path.moveTo(space.px, space.py)
+        side(path, w - r, -h, w, -h, w, -h + r)
+        side(path, w, h - r, w, h, w - r, h)
+        side(path, -w + r, h, -w, h, -w, h - r)
+        side(path, -w, -h + r, -w, -h, -w + r, -h)
+        path.close()
     }
 
-    private fun corner(path: Path, dx: Float, dy: Float, first: Boolean) {
-        space.project(pose.x + dx, pose.y + dy, pose.z)
-        if (first) path.moveTo(space.px, space.py) else path.lineTo(space.px, space.py)
+    /** One side of a layer to ([x], [y]), and round the corner ([cx], [cy]) to ([x2], [y2]). */
+    private fun side(path: Path, x: Float, y: Float, cx: Float, cy: Float, x2: Float, y2: Float) {
+        onStage(x, y)
+        path.lineTo(space.px, space.py)
+        if (x == x2 && y == y2) return
+        onStage(cx, cy)
+        val px = space.px
+        val py = space.py
+        onStage(x2, y2)
+        path.quadTo(px, py, space.px, space.py)
+    }
+
+    /** Where a place of the present layer is on the stage. */
+    private fun onStage(x: Float, y: Float) {
+        val c = cosOf(pose) * pose.scale
+        val s = sinOf(pose) * pose.scale
+        space.project(pose.x + x * c - y * s, pose.y + x * s + y * c, pose.z)
     }
 
     internal fun beginLayer(role: Role, picture: Picture, x: Float, y: Float, z: Float, scale: Float, turn: Float, alpha: Float): Pencil? {
@@ -287,6 +303,7 @@ internal class StageScope(private val pictures: Pictures) {
             shadows(picture, a)
             space.lying(pose, 0f, matrix)
             show(picture, matrix, a)
+            if (picture.shadow) stand(picture.width, picture.height, picture.corner, a)
         }
         pencil.begin(canvas, pose, colors.text, alpha * blockFade)
         return pencil
@@ -308,16 +325,14 @@ internal class StageScope(private val pictures: Pictures) {
 
     // ------------------------------------------------------------------ shadows
 
-    /** What floats at [pose] throws its shadow on every sheet below it, softer and further away the higher it floats. */
+    /** What floats at [pose] throws its shadow on everything below it, softer and further away the higher it floats. */
     private fun shadows(shape: Picture, alpha: Float) {
+        if (!shape.shadow) return
         val painted = pictures[shape]
         for (i in 0 until groundCount) {
             val g = grounds[i]
             val h = pose.z - g.pose.z
             if (h < .5f) continue
-            val canvas = canvas!!
-            canvas.save()
-            onlyOn(i)
             val blur = 1.4f + h * .20f
             var step = 0
             while (step < Pictures.Blurs.size - 2 && Pictures.Blurs[step + 1] < blur) step++
@@ -325,18 +340,39 @@ internal class StageScope(private val pictures: Pictures) {
             val strength = alpha * g.alpha * (.42f + .16f * part(h, 0f, 20f)) / (1f + h * .004f)
             val x = pose.x + h * LIGHT_X
             val y = pose.y + h * LIGHT_Y
-            shadowAt(shape, painted, x, y, g.pose.z, step, strength * (1f - u))
-            shadowAt(shape, painted, x, y, g.pose.z, step + 1, strength * u)
-            canvas.restore()
+            var through = -1
+            do {
+                val seen = clipTo(i, through)
+                if (seen > 0f) {
+                    shadowAt(shape, painted, x, y, g.pose.z, step, strength * (1f - u) * seen)
+                    shadowAt(shape, painted, x, y, g.pose.z, step + 1, strength * u * seen)
+                }
+                canvas!!.restore()
+                through = nextOver(i, through)
+            } while (through >= 0)
         }
     }
 
-    /** Only where sheet number [i] is seen. */
-    private fun onlyOn(i: Int) {
+    /**
+     * Only where ground number [i] is seen: beside all that lies over it or, with [through], where it shines through that one, which is
+     * just coming or going. Says how much of it is seen there.
+     */
+    private fun clipTo(i: Int, through: Int): Float {
         val canvas = canvas!!
-        canvas.clipPath(grounds[i].quad)
-        for (j in i + 1 until groundCount) if (grounds[j].alpha > .5f && grounds[j].pose.z >= grounds[i].pose.z) canvas.clipOutPath(grounds[j].quad)
+        canvas.save()
+        canvas.clipPath(grounds[i].outline)
+        if (through >= 0) canvas.clipPath(grounds[through].outline)
+        for (j in i + 1 until groundCount) if (isOver(j, i) && (through < 0 || j > through)) canvas.clipOutPath(grounds[j].outline)
+        return if (through < 0) 1f else 1f - grounds[through].alpha
     }
+
+    /** The next one after [last] that lies over ground [i] and lets it shine through. */
+    private fun nextOver(i: Int, last: Int): Int {
+        for (j in max(last, i) + 1 until groundCount) if (isOver(j, i) && grounds[j].alpha < .99f) return j
+        return -1
+    }
+
+    private fun isOver(j: Int, i: Int) = grounds[j].alpha > .01f && grounds[j].pose.z >= grounds[i].pose.z
 
     private fun shadowAt(shape: Picture, painted: Pictures.Painted, x: Float, y: Float, z: Float, step: Int, alpha: Float) {
         if (alpha < .01f) return
@@ -383,8 +419,7 @@ internal class StageScope(private val pictures: Pictures) {
         for (i in 0 until groundCount) {
             val h = pose.z - grounds[i].pose.z
             if (h < -.5f) continue
-            canvas.save()
-            onlyOn(i)
+            clipTo(i, -1)
             space.plane(pose.x + h * LIGHT_X, pose.y + h * LIGHT_Y, grounds[i].pose.z, dx, dy, 0f, -dy / long, dx / long, 0f, matrix)
             canvas.concat(matrix)
             canvas.translate(Props.PEN / 2f, 0f)
