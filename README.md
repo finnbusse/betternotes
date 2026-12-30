@@ -10,7 +10,8 @@ confronted with it (`docs/DESIGN.md`).
 ## Features
 
 - **Notebooks** with page formats and paper templates (blank, ruled, squared, dotted, Cornell,
-  graph, isometric, music staves – each with or without margin where it applies), paper colours
+  graph, isometric, music staves – each with or without margin where it applies), paper colours,
+  a PDF of one's own as paper (letter paper with a logo, for example)
   and page management (add, duplicate, reorder, delete, bookmarks, move or copy pages to another
   notebook) in a page panel beside the page; pull past the last page for a new one.
 - **Whiteboards** on an infinite canvas.

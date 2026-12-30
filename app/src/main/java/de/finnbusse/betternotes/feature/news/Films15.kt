@@ -22,7 +22,9 @@ import de.finnbusse.betternotes.feature.news.stage.part
 import de.finnbusse.betternotes.feature.news.stage.soft
 import de.finnbusse.betternotes.feature.news.stage.spring
 import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.sin
 
 /** The films of version 1.5. */
@@ -150,13 +152,15 @@ private fun tileX(i: Int) = (i - 2) * 58f
 private fun pdfAsPaper(): Scene {
     val edge = Sheet.HEIGHT / 2f
     val letterhead = Picture(HEAD_WIDE, 150f, shadow = false, near = 1.6f) { letterhead() }
-    val feet = Picture(HEAD_WIDE, 60f, shadow = false, near = 1.2f) {
-        paint.style = Paint.Style.FILL
-        round(0f, -22f, HEAD_WIDE - 60f, 2f, 1f, colors.light.ink)
-        print(-HEAD_WIDE / 2f + 30f, -2f, 130f, 2, 11f)
-        print(-20f, -2f, 130f, 2, 11f)
+    // five lines for the notes, again and again
+    val staves = Picture(HEAD_WIDE, STAVES * STAVE + 40f, shadow = false, near = 1.4f) {
+        for (i in 0 until STAVES) for (line in 0..4) round(0f, (i - (STAVES - 1) / 2f) * STAVE + (line - 2) * NOTE, HEAD_WIDE - 68f, 1.5f, 0f, colors.light.ink, .5f)
     }
-    val papers = listOf(R.string.template_dotted to PaperTemplate.DOTTED, R.string.template_grid to PaperTemplate.GRID, R.string.template_ruled to PaperTemplate.RULED, R.string.template_blank to PaperTemplate.BLANK)
+    fun Pencil.own() {
+        picture(letterhead, 0f, HEAD_Y)
+        picture(staves, 0f, FIRST_STAVE + (STAVES - 1) / 2f * STAVE)
+    }
+    val papers = listOf(R.string.paper_dotted to PaperTemplate.DOTTED, R.string.paper_squared to PaperTemplate.GRID, R.string.paper_lined to PaperTemplate.RULED, R.string.paper_blank to PaperTemplate.BLANK)
     // the patterns to choose from, and below them the way to a paper of one's own
     val choice = Props.card(CHOICE, 156f, 28f) {
         papers.forEachIndexed { i, (name, paper) ->
@@ -170,29 +174,23 @@ private fun pdfAsPaper(): Scene {
         text(string(R.string.film_pdf_paper), -CHOICE / 2f + 50f, OFFER, 16f, colors.accent, 650)
     }
     val touched = Picture(168f, 42f, 20f, shadow = false, near = 1.2f) { round(0f, 0f, 164f, 38f, 19f, colors.accent, .16f) }
-    val dear = hand(R.string.film_dear, -HEAD_WIDE / 2f + 34f, -edge + 240f, 40f)
+    val tune = intArrayOf(-4, -2, 0, 2, 1, 0).mapIndexed { i, step -> note(-HEAD_WIDE / 2f + 72f + 46f * i, FIRST_STAVE - step * NOTE / 2f, down = step > 0) }
+    val spot = FloatArray(2)
     val shots = arrayOf(
         Shot(0f, 0f, x = 18f, y = -148f, zoom = 1.08f, tilt = 40f, turn = -8f),
         Shot(.9f, 2f, x = -14f, y = -196f, zoom = 1.12f, tilt = 37f, turn = 4f),
         Shot(3f, 2f, x = -34f, y = -190f, zoom = 1.22f, tilt = 41f, turn = -6f),
     )
-    return Scene(Mood.CLAY, 6f, 4.95f) { t ->
+    return Scene(Mood.CLAY, 6f, 4.8f) { t ->
         camera(t, shots)
         val lands = soft(t, 1.35f, 2.35f)
         val next = spring(t - 3f, .9f, .92f)
-        if (next < .999f) {
-            sheet(if (lands < 1f) PaperTemplate.RULED else PaperTemplate.BLANK, y = -(Sheet.HEIGHT + 14f) * next, under = 0) {
-                if (lands >= 1f) {
-                    picture(letterhead, 0f, HEAD_Y)
-                    picture(feet, 0f, edge - 50f)
-                }
-            }
-        }
+        val tuned = tune.size * part(t, 4.1f, 5.3f)
+        sheet(if (lands < 1f) PaperTemplate.RULED else PaperTemplate.BLANK, y = -(Sheet.HEIGHT + 14f) * next, under = 0) { if (lands >= 1f) own() }
         if (next > .001f) {
             sheet(PaperTemplate.BLANK, y = (Sheet.HEIGHT + 14f) * (1f - next), under = 0, role = Role.PAGE_2) {
-                picture(letterhead, 0f, HEAD_Y)
-                picture(feet, 0f, edge - 50f)
-                write(dear, written(t, 4.2f, 5.2f))
+                own()
+                for (i in tune.indices) trace(tune[i], part(tuned, i.toFloat(), i + .7f), 2.7f)
             }
         }
         val press = part(t, .78f, .9f) - part(t, 1.05f, 1.18f)
@@ -207,13 +205,16 @@ private fun pdfAsPaper(): Scene {
                 PaperTemplate.BLANK, x = mix(-40f, 0f, lands), y = mix(CHOICE_Y + OFFER, 0f, lands) - 50f * high, z = mix(44f, 0f, lands) + 34f * high, scale = mix(.12f, 1f, lands), turn = -9f * high,
                 under = 0, alpha = part(lands, 0f, .08f), role = Role.PAGE_3,
             ) {
-                picture(letterhead, 0f, HEAD_Y)
-                picture(feet, 0f, edge - 50f)
+                own()
             }
         }
         finger(28f, CHOICE_Y + OFFER + 7f, 41f, here = spring(t - .15f, .7f) - soft(t, 1.2f, 1.8f), press = press, since = t - .86f)
-        val tip = tip(dear, written(t, 4.2f, 5.2f))
-        pen(tip[0], tip[1], tip[2], here = spring(t - 3.7f, .7f) - soft(t, 5.25f, 5.85f), sway = 4f * t)
+        // from the end of one note to the beginning of the next in the last part of the way
+        val at = tuned.toInt().coerceAtMost(tune.size - 1)
+        val go = if (at < tune.size - 1) soft(tuned - at, .7f, 1f) else 0f
+        handAt(tune[at], (tuned - at) / .7f, spot)
+        val on = tune[(at + 1).coerceAtMost(tune.size - 1)]
+        pen(mix(spot[0], on[0], go), mix(spot[1], on[1], go), 8f * sin(PI.toFloat() * go), here = spring(t - 3.6f, .7f) - soft(t, 5.35f, 5.9f), sway = 4f * t)
     }
 }
 
@@ -230,7 +231,7 @@ private fun Painter.letterhead() {
 
 /** A piece of a [paper] as large as it is written on, as the app shows it where one chooses. */
 private fun Painter.piece(paper: PaperTemplate, x: Float, y: Float, width: Float, height: Float, corner: Float) {
-    round(x, y, width, height, corner, -0x1)
+    paper(x, y, width, height, corner)
     canvas.save()
     canvas.clipPath(Path().apply { addRoundRect(x - width / 2f, y - height / 2f, x + width / 2f, y + height / 2f, corner, corner, Path.Direction.CW) })
     canvas.translate(x - width / 2f, y - height / 2f)
@@ -251,6 +252,25 @@ private const val CHOICE_Y = -146f
 private const val OFFER = 47f
 private const val HEAD_WIDE = 420f
 private const val HEAD_Y = -Sheet.HEIGHT / 2f + 100f
+private const val STAVES = 6
+private const val STAVE = 98f
+private const val NOTE = 13f
+private const val FIRST_STAVE = -196f
+
+/** A note with its head at ([x], [y]) as one writes it: round and round until the head is black, then the stem. */
+private fun note(x: Float, y: Float, down: Boolean): FloatArray {
+    val head = 40
+    val stem = 12
+    val side = if (down) -1f else 1f
+    return FloatArray(2 * (head + stem)) {
+        val i = it / 2
+        val u = min(i / (head - 1f), 1f)
+        val w = 2f * PI.toFloat() * 2f * u + if (down) PI.toFloat() else 0f
+        val r = mix(.2f, 1f, u)
+        val along = if (i < head) 0f else side * 42f * (i - head + 1) / stem
+        if (it % 2 == 0) x + 7.2f * r * cos(w) else y - 2f * r * cos(w) + 4.6f * r * sin(w) - along
+    }
+}
 
 /** Writes as a hand does: neither at one speed nor from a standstill. */
 private fun written(t: Float, from: Float, to: Float) = mix(part(t, from, to), soft(t, from, to), .5f)
@@ -265,7 +285,7 @@ private fun tidyMenu(): Scene {
         tile(0, 1, R.drawable.ms_ios_share, R.string.action_share)
         tile(1, 1, R.drawable.ms_bookmark, R.string.editor_menu_bookmark)
         tile(2, 1, R.drawable.ms_auto_stories, R.string.editor_read_mode)
-        row(LAST, 66f, R.drawable.ms_tune, R.string.film_adjust_pages, string(R.string.template_ruled) + " · " + string(R.string.editor_scroll_vertical))
+        row(LAST, 66f, R.drawable.ms_tune, R.string.film_adjust_pages, string(R.string.paper_lined) + " · " + string(R.string.editor_scroll_vertical))
         icon(R.drawable.ms_chevron_right, MENU / 2f - 30f, LAST, 21f, colors.quiet)
     }
     val touched = Picture(MENU, 70f, shadow = false, near = 1.2f) { round(0f, 0f, MENU - 16f, 66f, 18f, colors.chosen, .7f) }
@@ -273,7 +293,7 @@ private fun tidyMenu(): Scene {
         icon(R.drawable.ms_arrow_back, -MENU / 2f + 34f, -MENU_HIGH / 2f + 32f, 23f, colors.text)
         text(string(R.string.film_adjust_pages), -MENU / 2f + 60f, -MENU_HIGH / 2f + 32f, 18f, weight = 650)
         val top = -MENU_HIGH / 2f + 86f
-        row(top, 50f, R.drawable.ms_description, R.string.editor_paper_title, string(R.string.template_ruled))
+        row(top, 50f, R.drawable.ms_description, R.string.editor_paper_title, string(R.string.paper_lined))
         row(top + 52f, 50f, R.drawable.ms_swap_vert, R.string.settings_scroll, string(R.string.editor_scroll_vertical))
         row(top + 110f, 50f, R.drawable.ms_fit_width, R.string.film_fit_width)
         row(top + 162f, 50f, R.drawable.ms_gesture, R.string.settings_finger)
