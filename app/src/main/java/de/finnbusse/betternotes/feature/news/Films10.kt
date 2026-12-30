@@ -62,9 +62,9 @@ private fun inked(@StringRes text: Int, y: Float, nib: Nib): Prop<Writing> = Pro
                 // the fountain pen presses where it goes down
                 val down = max(0f, dy) / hypot(dx, dy).coerceAtLeast(1e-3f)
                 s.width[i] = WORD * when (nib) {
-                    Nib.FOUNTAIN -> .040f + .085f * down * down
+                    Nib.FOUNTAIN -> .034f + .088f * down * down
                     Nib.BALLPOINT -> .042f
-                    Nib.FELT -> .125f
+                    Nib.FELT -> .108f
                 }
             }
         }
@@ -144,10 +144,10 @@ private fun heldStill(): Scene {
     }
     val now = FloatArray(2 * n)
     val at = FloatArray(2)
-    val name = hand(R.string.film_orbit, -7.5f * s, 9.5f * s, 36f)
+    val name = hand(R.string.film_orbit, -6f * s, 9f * s, 34f)
     val shots = arrayOf(
         Shot(0f, 0f, x = -10f, y = 14f, zoom = 1.26f, tilt = 42f, turn = 9f),
-        Shot(.3f, 2.2f, x = 6f, y = -6f, zoom = 1.52f, tilt = 38f, turn = -2f),
+        Shot(.3f, 2.2f, x = 2f, y = 10f, zoom = 1.42f, tilt = 38f, turn = -2f),
         Shot(2.9f, 1.8f, x = 0f, y = 12f, zoom = 1.32f, tilt = 41f, turn = -8f),
     )
     return Scene(Mood.NIGHT, 5f, 2.95f) { t ->
@@ -187,13 +187,13 @@ private fun Pencil.sun(color: Int) {
 
 /** A printed page with empty lines: the pen fills them in. */
 private fun intoThePrint(): Scene {
-    val ash = hand(R.string.film_ash, 74f, -101f, 32f, Mood.NIGHT.ink)
-    val crater = hand(R.string.film_crater, 74f, -40f, 32f, Mood.NIGHT.ink)
-    val magma = hand(R.string.film_magma, 74f, 91f, 32f, Mood.NIGHT.ink)
+    val ash = hand(R.string.film_ash, 74f, -101f, 32f, Pencil.COLOURED)
+    val crater = hand(R.string.film_crater, 74f, -40f, 32f, Pencil.COLOURED)
+    val magma = hand(R.string.film_magma, 74f, 115f, 32f, Pencil.COLOURED)
     val shots = arrayOf(
-        Shot(0f, 0f, x = 6f, y = -34f, zoom = 1.18f, tilt = 41f, turn = 8f),
-        Shot(.3f, 2f, x = 48f, y = -40f, zoom = 1.50f, tilt = 38f, turn = -2f),
-        Shot(2.1f, 2.4f, x = 30f, y = 6f, zoom = 1.28f, tilt = 40f, turn = -6f),
+        Shot(0f, 0f, x = 14f, y = -30f, zoom = 1.22f, tilt = 41f, turn = 7f),
+        Shot(.3f, 2f, x = 40f, y = -42f, zoom = 1.42f, tilt = 38f, turn = -2f),
+        Shot(2.1f, 2.4f, x = 14f, y = -6f, zoom = 1.22f, tilt = 38f, turn = -4f),
     )
     return Scene(Mood.NIGHT, 5.4f, 3.55f) { t ->
         camera(t, shots)
@@ -201,9 +201,9 @@ private fun intoThePrint(): Scene {
         val two = mix(part(t, 2.65f, 3.95f), soft(t, 2.65f, 3.95f), .4f)
         sheet(PaperTemplate.BLANK) {
             picture(volcano)
-            write(ash, color = mood.ink)
-            write(crater, one, color = mood.ink)
-            write(magma, two, color = mood.ink)
+            write(ash)
+            write(crater, one)
+            write(magma, two)
         }
         var tip = tip(crater, one)
         val x = tip[0]
@@ -217,7 +217,7 @@ private fun intoThePrint(): Scene {
 
 /** A printed cut through a volcano, with lines to write on. */
 private val volcano = Picture(400f, 440f, shadow = false, near = 1.7f) {
-    text(string(R.string.film_print_volcano), -160f, -168f, 30f, PRINTED, 700, font = TextFont.SERIF)
+    text(string(R.string.film_print_volcano), -98f, -158f, 25f, PRINTED, 700, font = TextFont.SERIF)
     // smoke
     paint.style = Paint.Style.FILL
     paint.color = 0xFFC9CBD3.toInt()
@@ -262,12 +262,12 @@ private val volcano = Picture(400f, 440f, shadow = false, near = 1.7f) {
     canvas.drawPath(fire, paint)
     // what is asked for
     paint.strokeWidth = 1.1f
-    for (p in arrayOf(floatArrayOf(-16f, -106f, 66f, -94f), floatArrayOf(-42f, -47f, 66f, -33f), floatArrayOf(4f, 116f, 66f, 98f))) {
+    for (p in arrayOf(floatArrayOf(-16f, -106f, 66f, -94f), floatArrayOf(-42f, -47f, 66f, -33f), floatArrayOf(4f, 120f, 66f, 122f))) {
         canvas.drawLine(p[0], p[1], p[2], p[3], paint)
         canvas.drawLine(p[2], p[3], 178f, p[3], paint)
     }
     paint.style = Paint.Style.FILL
-    for (p in arrayOf(floatArrayOf(-16f, -106f), floatArrayOf(-42f, -47f), floatArrayOf(4f, 116f))) canvas.drawCircle(p[0], p[1], 2.6f, paint)
+    for (p in arrayOf(floatArrayOf(-16f, -106f), floatArrayOf(-42f, -47f), floatArrayOf(4f, 120f))) canvas.drawCircle(p[0], p[1], 2.6f, paint)
 }
 
 // ---------------------------------------------------------------------- recordings
@@ -286,7 +286,7 @@ private const val WORD_AT = 124f
 /** What has not been said yet is pale. A tap on a word, and the recording is at the moment it was written. */
 private fun whatWasSaid(): Scene {
     val lines = listOf(R.string.film_storm_1, R.string.film_storm_2, R.string.film_storm_3, R.string.film_storm_4)
-        .mapIndexed { i, words -> hand(words, -128f, Sheet.line(8) - 6f + i * 38f, 34f) }
+        .mapIndexed { i, words -> hand(words, -128f, ruled(NOTES, -12f) + i * NOTES, 34f) }
     val player = Props.card(PLAYER, 104f, 28f) {
         round(0f, 24f, 44f, 44f, 22f, colors.accent)
         icon(R.drawable.ms_pause_fill, 0f, 24f, 24f, colors.onAccent)
@@ -299,8 +299,8 @@ private fun whatWasSaid(): Scene {
     }
     val clock = Prop { Words(8) }
     val shots = arrayOf(
-        Shot(0f, 0f, x = -4f, y = -48f, z = 20f, zoom = 1.22f, tilt = 40f, turn = -7f),
-        Shot(.5f, 3f, x = -8f, y = -34f, z = 12f, zoom = 1.36f, tilt = 38f, turn = 4f),
+        Shot(0f, 0f, x = 0f, y = -46f, z = 20f, zoom = 1.20f, tilt = 40f, turn = -6f),
+        Shot(.5f, 3f, x = -2f, y = -50f, z = 16f, zoom = 1.25f, tilt = 37f, turn = 3f),
     )
     return Scene(Mood.NIGHT, 5.6f, 2.35f) { t ->
         camera(t, shots)
@@ -309,7 +309,7 @@ private fun whatWasSaid(): Scene {
         // the ink follows the voice
         val said = if (t < 1.42f) .42f + .16f * t else 0f
         val goesOn = part(t, 1.7f, 4.9f)
-        sheet {
+        sheet(spacing = NOTES) {
             for (line in lines) write(line, alpha = PALE)
             write(lines[0], max(said, jumped))
             write(lines[1], alpha = jumped)
@@ -329,6 +329,9 @@ private fun whatWasSaid(): Scene {
     }
 }
 
+/** The lines of these notes are so far apart. */
+private const val NOTES = 38f
+
 /** How much is seen of what has not been said yet, as the app has it. */
 private const val PALE = .25f
 
@@ -337,9 +340,17 @@ private const val PALE = .25f
 /** The board is so much larger than a sheet that no edge of it is ever seen. */
 private const val BOARD = 2.4f
 
+/** A square of its dots, as large as they are on every page. */
+private val TILE = 20 * PaperTemplate.DOTTED.defaultSpacing
+private val dots = Picture(TILE, TILE, shadow = false, near = 1.3f) {
+    val apart = PaperTemplate.DOTTED.defaultSpacing
+    for (i in 0 until 400) round((i % 20 - 9.5f) * apart, (i / 20 - 9.5f) * apart, 2.2f, 2.2f, 1.1f, colors.light.ruling, .47f)
+}
+
+private fun at(x: Float) = x / BOARD
+
 /** One thought leads to the next, always further out, and the board goes on. */
 private fun noEdge(): Scene {
-    fun at(x: Float) = x / BOARD
     fun name(@StringRes text: Int, x: Float, y: Float, size: Float = 40f) = hand(text, at(x), at(y), at(size))
     val climate = name(R.string.film_climate, -42f, 12f, 46f)
     val air = name(R.string.film_air, -214f, -96f)
@@ -370,14 +381,15 @@ private fun noEdge(): Scene {
         Shot(0f, 0f, x = 14f, y = 4f, zoom = 1.34f, tilt = 41f, turn = -7f),
         Shot(.8f, 1.7f, x = 176f, y = -36f, zoom = 1.40f, tilt = 39f, turn = -1f),
         Shot(2.3f, 1.7f, x = 336f, y = 28f, zoom = 1.40f, tilt = 39f, turn = 5f),
-        Shot(4.1f, 1.8f, x = 106f, y = 8f, zoom = .62f, tilt = 37f, turn = -4f),
+        Shot(4.1f, 1.8f, x = 98f, y = 14f, zoom = .56f, tilt = 38f, turn = -4f),
     )
     return Scene(Mood.NIGHT, 6.6f, 5.9f) { t ->
         camera(t, shots)
         val ink = 2.6f / BOARD
         val one = part(t, 1.75f, 2.4f)
         val two = part(t, 3.6f, 4.1f)
-        sheet(PaperTemplate.DOTTED, scale = BOARD, spacing = PaperTemplate.DOTTED.defaultSpacing / BOARD) {
+        sheet(PaperTemplate.BLANK, scale = BOARD) {
+            for (i in 0 until 25) picture(dots, at((i % 5 - 2) * TILE), at((i / 5 - 2) * TILE), 1f / BOARD)
             area(middle, mood.ink, .10f)
             trace(middle, 1f, 1.2f * ink, mood.ink)
             write(climate)
@@ -449,7 +461,7 @@ private fun foundAgain(): Scene {
     val shots = arrayOf(
         Shot(0f, 0f, x = -10f, y = -34f, z = 40f, zoom = 1.20f, tilt = 38f, turn = 7f),
         Shot(.3f, 2f, x = -2f, y = -18f, z = 40f, zoom = 1.30f, tilt = 36f, turn = 1f),
-        Shot(2.7f, 1.9f, x = -36f, y = -22f, zoom = 1.42f, tilt = 40f, turn = -6f),
+        Shot(2.7f, 1.9f, x = 4f, y = -24f, zoom = 1.19f, tilt = 37f, turn = -4f),
     )
     return Scene(Mood.NIGHT, 5.4f, 2.55f) { t ->
         camera(t, shots)
@@ -457,7 +469,7 @@ private fun foundAgain(): Scene {
         val press = part(t, 2.44f, 2.54f) - part(t, 2.74f, 2.9f)
         val open = spring(t - 2.72f, .8f)
         val gone = part(t, 2.75f, 3.05f)
-        sheet(PaperTemplate.BLANK)
+        sheet()
         val lit = part(t, 3.35f, 3.6f)
         if (gone < 1f) {
             layer(Role.BAR, field, y = -98f, z = 44f, alpha = 1f - gone) { with(word()) { type(((t - .45f) * 6f).coerceAtLeast(0f), -FIELD / 2f + 54f, 0f, colors.text, mood.pale) } }
@@ -466,7 +478,7 @@ private fun foundAgain(): Scene {
         if (open > 0f) {
             sheet(PaperTemplate.BLANK, y = mix(47f, 0f, open), z = mix(48f, 6f, open), scale = mix(.34f, 1f, open), alpha = part(open, 0f, .3f), role = Role.PAGE_2) {
                 val p = place()
-                rect((p[0] + p[1]) / 2f, p[2], p[1] - p[0] + 9f, 27f, 5f, mood.ink, .26f * lit)
+                rect((p[0] + p[1]) / 2f, p[2], p[1] - p[0] + 7f, 27f, 5f, mood.ink, .26f * lit)
                 picture(page)
             }
         }
