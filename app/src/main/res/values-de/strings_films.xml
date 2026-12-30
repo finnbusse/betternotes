@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="film_breathing">Zellatmung</string>
+    <string name="film_place">Ort:</string>
+    <string name="film_nucleus">Zellkern</string>
+    <string name="film_mitochondria">Mitochondrien</string>
+</resources>

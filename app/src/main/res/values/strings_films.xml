@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What is written on the pages of the small films about new features. Only letters the hand knows (stage/Hand.kt). -->
+<resources>
+    <string name="film_breathing">Cell respiration</string>
+    <string name="film_place">Place:</string>
+    <string name="film_nucleus">nucleus</string>
+    <string name="film_mitochondria">mitochondria</string>
+</resources>
