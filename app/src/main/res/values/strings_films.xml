@@ -39,4 +39,7 @@
     <string name="film_news_selection">Selections to other pages</string>
     <string name="film_news_corners">Pull shapes at their corners</string>
     <string name="film_news_next">Next</string>
+
+    <!-- Try-outs -->
+    <string name="film_print_your_turn">Your turn</string>
 </resources>

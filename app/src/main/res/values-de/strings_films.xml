@@ -38,4 +38,7 @@
     <string name="film_news_selection">Auswahl auf andere Seiten</string>
     <string name="film_news_corners">Formen an den Ecken ziehen</string>
     <string name="film_news_next">Weiter</string>
+
+    <!-- Try-outs -->
+    <string name="film_print_your_turn">Jetzt du</string>
 </resources>
