@@ -105,7 +105,8 @@ FTS4 search index, handwriting index state. Use the repositories
 (`AppContainer.library`, `.pages`, `.search`, `.settings`) instead of DAOs where one exists;
 feature-specific persistence (recordings) uses its DAO directly.
 
-- A **page** row holds geometry and paper (size in pt, template, colour, optional PDF background).
+- A **page** row holds geometry and paper (size in pt, template, colour, optional PDF background;
+  see "Paper" below).
   Its content (ink, images, text) is an engine file `docs/<docId>/pages/<pageId>.bnp`.
 - A **whiteboard** has exactly one page with width = height = 0 (infinite canvas).
 - `PageEntity.thumbVersion` changes whenever a page's look changes; thumbnails key on it.
@@ -122,6 +123,39 @@ feature-specific persistence (recordings) uses its DAO directly.
 - Settings: `SettingsRepository.settings` (`AppSettings`) and `.toolState` (`ToolState`) are hot
   `StateFlow`s persisted in DataStore. They hold the defaults until the file has been read (`isRead`);
   the app reads it as it starts, and `LibraryGate` shows nothing before.
+
+### Paper
+
+A paper is a `PageSpec`: a size, a `PaperTemplate`, a colour and a distance, everything in pt
+(1/72 inch). `Lengths` is the only place that turns this into what people read and type.
+
+- **Pattern and margin.** What a user chooses is a `PaperPattern` with or without a margin;
+  `PaperPattern.template(margin)` and `PaperTemplate.pattern`/`.withMargin` lead to the stored
+  template and back. The templates stay as they are, by name and as `PaperPainter` draws them: they
+  are in every library and backup. A pattern has its own distance and suggestions; any other
+  within `PaperLimits` (`feature/editor/render`) can be typed. The limits are not a list: the
+  smallest distance is the one whose lines are apart when a phone shows the whole width, the
+  largest leaves three rulings on the sheet (`PaperGeometry.rulings`).
+- **Read and write** the paper of a page or a document only through `core/data/PagePaper.kt`:
+  `paper()`, `withPaper`, `newPage`, and `paperAt`, the rule for a page that is added without
+  being asked (the paper of the page before it). Whoever builds a `PageSpec` from the columns by
+  hand drops an own paper.
+- **An own paper** (`OwnSheet`) is a page of a PDF that the user keeps in a collection
+  (`AppContainer.ownPapers`). A page on it has the PDF as its background, under the asset name
+  `paper-<id>.pdf` (`OwnPaper.asset`), and that name is all that tells it from a page of an imported
+  PDF (`PageEntity.isImported`, not `pdfAsset != null`): it can get another paper, and new pages follow
+  it. The database needs nothing new for it. The PDF is copied into the notebook and is on disk
+  before a row names it (`DocumentFiles.ensurePaper`), so a notebook does not need the collection.
+  Where that is not possible nothing changes and an `IOException` says so.
+- **Standards.** `AppSettings.paper` (`PaperStandards`) is what everything begins with that is made
+  without a question: pattern, margin, a distance for every pattern, a tone for light and one for
+  dark paper, the size, an own paper, and what whiteboards have instead. `spec` and `board` give the
+  paper, `with` remembers one; `standards.with(spec) != standards` is "differs from the standard".
+  A new notebook asks `QuickCreate.specFor`.
+- **Settings of versions before 1.5** have five separate fields and no `paper`. Without it the
+  standards follow from those fields: lines with a margin for who never touched them, else exactly
+  what was chosen. Everything that is stored writes `paper`, so this happens once, also with the
+  settings out of a backup, and keeps the five fields in step for an earlier version that reads them.
 
 ### Database schema changes
 
