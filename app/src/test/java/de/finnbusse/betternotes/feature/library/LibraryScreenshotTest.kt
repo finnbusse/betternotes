@@ -5,6 +5,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -428,6 +431,8 @@ class LibraryScreenshotTest {
         show(seeded())
         compose.onNodeWithContentDescription("Sortieren und mehr").performClick()
         settle()
+        compose.onNodeWithText("Filtern").performClick()
+        capture("library_start_phone_filter")
         compose.onNodeWithText("Whiteboards").performClick()
         capture("library_start_phone_filtered")
     }
@@ -438,6 +443,8 @@ class LibraryScreenshotTest {
         show(seeded(), section(LibrarySection.NOTES), dark = true)
         compose.onNodeWithContentDescription("Sortieren und mehr").performClick()
         capture("library_notes_phone_options_dark")
+        compose.onNodeWithText("Filtern").performClick()
+        capture("library_notes_phone_filter_dark")
     }
 
     @Test
@@ -485,7 +492,7 @@ class LibraryScreenshotTest {
         show(container, section(LibrarySection.NOTES, ids.analysis))
         compose.onNodeWithContentDescription("Sortieren und mehr").performClick()
         capture("library_folder_phone_options")
-        compose.onNodeWithContentDescription("Ordneroptionen").performClick()
+        compose.onNode(hasText("Ordner") and hasAnyAncestor(isPopup())).performClick()
         capture("library_folder_phone_menu")
     }
 

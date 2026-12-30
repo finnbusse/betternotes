@@ -74,6 +74,9 @@ data class DocumentFilter(
     val tagIds: Set<String> = emptySet(),
 ) {
     val isActive: Boolean get() = type != null || tagIds.isNotEmpty()
+
+    /** Whether a list is narrowed here by something that does not narrow it in [other]. */
+    fun addsTo(other: DocumentFilter): Boolean = (type != null && type != other.type) || !other.tagIds.containsAll(tagIds)
 }
 
 /** Part of the day the greeting on Start refers to. */

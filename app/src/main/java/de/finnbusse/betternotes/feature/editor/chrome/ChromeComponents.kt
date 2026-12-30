@@ -69,6 +69,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -198,7 +199,9 @@ internal fun QuietToggleButton(
 
 /**
  * Row of a menu inside a popover (group them with `BnListGroup`): the look of `BnListRow`, with
- * tones that stay visible on the floating surface in dark mode.
+ * tones that stay visible on the floating surface in dark mode. [leading] stands in the place of an
+ * [icon] where the mark is something else, a dot of colour for instance. One that is [checked] or not
+ * is a [MenuSwitch].
  */
 @Composable
 internal fun MenuRow(
@@ -212,6 +215,8 @@ internal fun MenuRow(
     headlineStyle: androidx.compose.ui.text.TextStyle? = null,
     destructive: Boolean = false,
     enabled: Boolean = true,
+    leading: (@Composable () -> Unit)? = null,
+    checked: Boolean? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     val dim = if (enabled) 1f else DisabledAlpha
@@ -220,7 +225,13 @@ internal fun MenuRow(
             .fillMaxWidth()
             .clip(RoundedCornerShape(6.dp))
             .background(if (selected) ChromeDefaults.wellSelectedColor else ChromeDefaults.wellColor)
-            .then(if (onClick != null) Modifier.clickable(enabled = enabled, onClick = onClick) else Modifier)
+            .then(
+                when {
+                    onClick == null -> Modifier
+                    checked == null -> Modifier.clickable(enabled = enabled, onClick = onClick)
+                    else -> Modifier.toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = { onClick() })
+                },
+            )
             .heightIn(min = 52.dp)
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -228,6 +239,9 @@ internal fun MenuRow(
         if (icon != null) {
             val tint = if (destructive) scheme.error else if (selected) scheme.onSurface else scheme.onSurfaceVariant
             BnIcon(icon, null, Modifier.size(22.dp), tint.copy(alpha = dim))
+            Spacer(Modifier.width(16.dp))
+        } else if (leading != null) {
+            Box(Modifier.size(22.dp), contentAlignment = Alignment.Center) { leading() }
             Spacer(Modifier.width(16.dp))
         }
         Column(Modifier.weight(1f)) {
@@ -247,6 +261,31 @@ internal fun MenuRow(
             trailing()
         }
     }
+}
+
+/** A [MenuRow] that switches something on and off: one thing to touch, with one name and one state. */
+@Composable
+internal fun MenuSwitch(
+    headline: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    supporting: String? = null,
+    @DrawableRes icon: Int? = null,
+) {
+    val haptics = rememberChromeHaptics()
+    MenuRow(
+        headline,
+        modifier,
+        supporting = supporting,
+        icon = icon,
+        checked = checked,
+        onClick = {
+            haptics.toggle(!checked)
+            onCheckedChange(!checked)
+        },
+        trailing = { Switch(checked = checked, onCheckedChange = null) },
+    )
 }
 
 /**
@@ -271,6 +310,7 @@ internal fun Dp.withLetters(): Dp = this * LocalDensity.current.fontScale.coerce
  *
  * @param description what a screen reader says when the short [label] alone is not clear enough
  * @param selected for tiles that switch something on and off: a neutral darker tone, never ink
+ * @param state what is on behind a tile that leads on: it looks chosen, and a screen reader says it
  */
 @Composable
 internal fun RowScope.MenuTile(
@@ -281,8 +321,9 @@ internal fun RowScope.MenuTile(
     description: String? = null,
     selected: Boolean? = null,
     @DrawableRes selectedIcon: Int = icon,
+    state: String? = null,
 ) {
-    val on = selected == true
+    val on = selected == true || state != null
     val fill = animateColorAsState(
         if (on) ChromeDefaults.wellSelectedColor else ChromeDefaults.wellColor,
         MaterialTheme.motionScheme.fastEffectsSpec(),
@@ -303,7 +344,10 @@ internal fun RowScope.MenuTile(
                     Modifier.toggleable(value = on, enabled = enabled, role = Role.Switch, onValueChange = { onClick() })
                 },
             )
-            .then(if (description != null) Modifier.semantics { contentDescription = description } else Modifier)
+            .semantics {
+                if (description != null) contentDescription = description
+                if (state != null) stateDescription = state
+            }
             .padding(horizontal = 2.dp, vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
@@ -532,6 +576,9 @@ internal class ChromeHaptics(private val haptic: HapticFeedback, private val ena
     fun confirm() = perform(HapticFeedbackType.Confirm)
 
     fun longPress() = perform(HapticFeedbackType.LongPress)
+
+    /** It does not go on here. */
+    fun reject() = perform(HapticFeedbackType.Reject)
 
     private fun perform(type: HapticFeedbackType) {
         if (enabled()) haptic.performHapticFeedback(type)

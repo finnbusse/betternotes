@@ -1662,13 +1662,13 @@ class CanvasEditorController internal constructor(
 
     override fun groundColor(page: PageEntity): Int = slotsById[page.id]?.ground?.overall ?: super.groundColor(page)
 
-    override fun scaleSelectionStrokeWidth(factor: Float) {
-        val ps = selectionState.slot ?: return
-        val ep = ps.engine ?: return
-        if (engineCall { NativeEngine.selectionScaleWidth(ep.handle, factor, dirty) } == true) {
-            applied(ps, dirty, 1)
-            selectionState.refresh(ps)
-        }
+    override fun scaleSelectionStrokeWidth(factor: Float): Boolean {
+        val ps = selectionState.slot ?: return false
+        val ep = ps.engine ?: return false
+        if (engineCall { NativeEngine.selectionScaleWidth(ep.handle, factor, dirty) } != true) return false
+        applied(ps, dirty, 1)
+        selectionState.refresh(ps)
+        return true
     }
 
     override fun reorderSelection(toFront: Boolean) {

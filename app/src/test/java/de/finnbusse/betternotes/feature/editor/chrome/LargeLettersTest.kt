@@ -61,7 +61,7 @@ class LargeLettersTest {
         for (line in 1 until seen.lineCount) assertEquals(label, ' ', label[seen.getLineStart(line) - 1])
     }
 
-    private val tiles = listOf(R.string.editor_menu_split, R.string.editor_menu_focus, R.string.editor_paper_title)
+    private val tiles = listOf(R.string.editor_menu_split, R.string.editor_menu_focus, R.string.editor_read_mode)
 
     private fun tiles(): List<Float> {
         show { PopoverMenu { TileRow { tiles.forEach { MenuTile(R.drawable.ms_search, text(it), onClick = {}) } } } }
