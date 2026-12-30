@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       what:
-        description: "all: tests and every APK. tests: only the tests. preview: only the preview APK."
+        description: "all: tests and every APK. tests: only the tests. preview: only the preview APK. suite: tests, lint and the release APK side by side on several machines."
         type: choice
-        options: [all, tests, preview]
+        options: [all, tests, preview, suite]
         default: all
       commit:
         description: "A commit to build in place of the newest one of the branch."
@@ -25,6 +25,7 @@ concurrency:
 
 jobs:
   build:
+    if: inputs.what != 'suite'
     runs-on: ${{ inputs.runner || 'ubuntu-latest' }}
     timeout-minutes: 120
     env:
@@ -106,3 +107,79 @@ jobs:
         with:
           name: BetterNotes-release-apk
           path: app/build/outputs/apk/release/*.apk
+
+  # The whole suite in a few minutes: every machine takes a part of the test classes.
+  suite:
+    if: inputs.what == 'suite'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6, 7, 8, engine, lint, release]
+    name: suite (${{ matrix.part }})
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.commit || github.ref }}
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: engine
+
+      - name: Install cargo-ndk
+        if: matrix.part == 'release'
+        run: cargo install cargo-ndk --locked
+
+      - name: Install Android NDK and platform
+        if: matrix.part != 'engine'
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;29.0.14206865" "platforms;android-37.2" "build-tools;37.0.0"
+
+      - uses: gradle/actions/setup-gradle@v4
+        if: matrix.part != 'engine'
+
+      - name: Engine tests
+        if: matrix.part == 'engine'
+        working-directory: engine
+        run: cargo test --workspace
+
+      - name: Lint
+        if: matrix.part == 'lint'
+        run: ./gradlew :app:lintDebug
+
+      - uses: actions/upload-artifact@v4
+        if: matrix.part == 'lint' && always()
+        with:
+          name: lint
+          path: app/build/reports/lint-results-debug.*
+
+      - name: Assemble release (minified)
+        if: matrix.part == 'release'
+        run: ./gradlew :app:assembleRelease
+
+      - uses: actions/upload-artifact@v4
+        if: matrix.part == 'release'
+        with:
+          name: BetterNotes-release-apk
+          path: app/build/outputs/apk/release/*.apk
+
+      - name: Unit and screenshot tests
+        if: ${{ !contains(fromJSON('["engine", "lint", "release"]'), matrix.part) }}
+        run: ./gradlew :app:testDebugUnitTest --continue -Pbn.testForks=3 -Pbn.testPart=${{ matrix.part }}/8
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() && !contains(fromJSON('["engine", "lint", "release"]'), matrix.part) }}
+        with:
+          name: test-results-${{ matrix.part }}
+          path: app/build/test-results/testDebugUnitTest/*.xml
