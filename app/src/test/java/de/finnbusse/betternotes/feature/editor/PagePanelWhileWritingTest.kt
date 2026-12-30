@@ -10,6 +10,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.app.AppContainer
 import de.finnbusse.betternotes.core.data.db.PageEntity
+import de.finnbusse.betternotes.core.data.paper
 import de.finnbusse.betternotes.core.model.PaperTemplate
 import de.finnbusse.betternotes.feature.editor.render.PageRasterizer
 import de.finnbusse.betternotes.feature.editor.render.RenderOptions
@@ -163,7 +164,7 @@ internal class PagePanelWhileWritingTest : SplitViewTestBase() {
         // Another paper, and the pen has just written.
         writeLine(130f)
         drawn.clear()
-        runBlocking { app.pages.updatePaper(listOf(page.id), PaperTemplate.DOTTED, page.paperColor, page.spacing, docId = a.id) }
+        runBlocking { app.pages.updatePaper(listOf(page.id), a.id) { it.paper().copy(template = PaperTemplate.DOTTED) } }
         waitUntil(message = "the new paper") { page.template == PaperTemplate.DOTTED }
         pass(50)
         waitUntil(message = "the picture with dots") { page.thumbVersion in drawn }

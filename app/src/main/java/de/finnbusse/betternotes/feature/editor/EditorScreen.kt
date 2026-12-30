@@ -100,6 +100,8 @@ import de.finnbusse.betternotes.core.data.IntegrityEvent
 import de.finnbusse.betternotes.core.data.PageTransfer
 import de.finnbusse.betternotes.core.data.PaperBefore
 import de.finnbusse.betternotes.core.data.SearchRepository
+import de.finnbusse.betternotes.core.data.isImported
+import de.finnbusse.betternotes.core.data.withPaper
 import de.finnbusse.betternotes.core.model.DocumentType
 import de.finnbusse.betternotes.core.model.PaperColors
 import de.finnbusse.betternotes.core.model.ScrollMode
@@ -1622,7 +1624,7 @@ internal fun EditorScaffold(
                                 onPaper = {
                                     chrome.popover = null
                                     // An imported PDF page has no paper of its own: then it is about the others.
-                                    chrome.sheet = ChromeSheet.Paper(allPages = currentPage?.pdfAsset != null)
+                                    chrome.sheet = ChromeSheet.Paper(allPages = currentPage?.isImported == true)
                                 },
                                 onToggleScrollMode = {
                                     val next = if (document?.scrollMode == ScrollMode.HORIZONTAL) ScrollMode.VERTICAL else ScrollMode.HORIZONTAL
@@ -1670,7 +1672,7 @@ internal fun EditorScaffold(
                             compact = compact,
                             narrow = narrow,
                             paged = !infinite,
-                            paperEditable = pages.any { it.pdfAsset == null },
+                            paperEditable = pages.any { !it.isImported },
                             scrollMode = document?.scrollMode ?: ScrollMode.VERTICAL,
                             bookmarked = currentPage?.bookmarked == true,
                             fingerDrawing = settings.fingersDraw,
@@ -1776,15 +1778,8 @@ internal fun EditorScaffold(
                         val current = document
                         if (all && current != null) {
                             // New pages follow the paper the user just chose for the whole document.
-                            app.library.updateDocument(
-                                (app.library.getDocument(docId) ?: current).copy(
-                                    defaultTemplate = spec.template,
-                                    defaultPaperColor = spec.paperColor,
-                                    defaultSpacing = spec.spacing,
-                                    defaultWidth = if (resize) spec.width else current.defaultWidth,
-                                    defaultHeight = if (resize) spec.height else current.defaultHeight,
-                                ),
-                            )
+                            val latest = app.library.getDocument(docId) ?: current
+                            app.library.updateDocument(latest.withPaper(if (resize || spec.own != null) spec else spec.copy(width = latest.defaultWidth, height = latest.defaultHeight)))
                         }
                         announceTransfer(PageTransfer.ofPaper(docId, PaperBefore(before, current.takeIf { all })), paperChanged)
                     }

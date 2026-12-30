@@ -4,6 +4,7 @@ import android.icu.text.BreakIterator
 import android.os.Handler
 import android.os.Looper
 import de.finnbusse.betternotes.core.data.db.PageEntity
+import de.finnbusse.betternotes.core.data.paper
 import de.finnbusse.betternotes.core.engine.EnginePage
 import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.core.model.ElementJson
@@ -142,8 +143,6 @@ internal class PageText(private val c: CanvasEditorController) {
 
     private fun record(item: BoxItem?): FrameRecord? = item?.let { FrameRecord(it.element.payload, it.m.copyOf(), it.element.w, it.element.h) }
 
-    private fun specOf(e: PageEntity) = PageSpec(e.width, e.height, e.template, e.paperColor, e.spacing)
-
     /** Records the state of [ps] before the session first changes it. */
     private fun touch(ps: PageSlot, created: Boolean = false) {
         val s = session ?: return
@@ -151,7 +150,7 @@ internal class PageText(private val c: CanvasEditorController) {
         s.before[ps.id] = if (created) null else record(frameOn(ps, s.story))
         s.owns[ps.id] = created || frameOn(ps, s.story)?.text?.flow?.ownsPage == true
         s.anchors[ps.id] = c.slots.getOrNull(ps.index - 1)?.id
-        s.specs[ps.id] = specOf(ps.entity)
+        s.specs[ps.id] = ps.entity.paper()
         s.positions[ps.id] = ps.index
         if (created) s.created += ps.id
     }
@@ -516,7 +515,7 @@ internal class PageText(private val c: CanvasEditorController) {
         val s = session ?: return
         if (s.pendingPage != null || s.pendingAfter != null) return
         s.pendingAfter = after.id
-        val spec = specOf(after.entity)
+        val spec = after.entity.paper()
         val position = after.index + 1
         c.scope.launch {
             val page = c.app.pages.addPage(c.docId, position, spec)
