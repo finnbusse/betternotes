@@ -165,7 +165,7 @@ jobs:
 
       - name: Lint
         if: matrix.part == 'lint'
-        run: ./gradlew :app:lintDebug
+        run: .github/gradle.sh :app:lintDebug
 
       - uses: actions/upload-artifact@v4
         if: matrix.part == 'lint' && always()
@@ -175,7 +175,7 @@ jobs:
 
       - name: Assemble release (minified)
         if: matrix.part == 'release'
-        run: ./gradlew :app:assembleRelease
+        run: .github/gradle.sh :app:assembleRelease
 
       - uses: actions/upload-artifact@v4
         if: matrix.part == 'release'
@@ -187,7 +187,7 @@ jobs:
 
       - name: Unit and screenshot tests
         if: ${{ !contains(fromJSON('["engine", "lint", "release"]'), matrix.part) }}
-        run: ./gradlew :app:testDebugUnitTest --continue -Pbn.testForks=3 -Pbn.testPart=${{ matrix.part }}/8
+        run: .github/gradle.sh :app:testDebugUnitTest --continue -Pbn.testForks=3 -Pbn.testPart=${{ matrix.part }}/8
 
       - uses: actions/upload-artifact@v4
         if: ${{ always() && !contains(fromJSON('["engine", "lint", "release"]'), matrix.part) }}
@@ -238,7 +238,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Assemble release (minified)
-        run: ./gradlew :app:assembleRelease
+        run: .github/gradle.sh :app:assembleRelease
 
       - uses: actions/upload-artifact@v4
         with:
@@ -278,12 +278,26 @@ jobs:
           sudo udevadm trigger --name-match=kvm
           ls -l /dev/kvm; nproc; free -g; df -h /
 
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: device-apk-*
-          path: apk
-          run-id: ${{ inputs.apks || github.run_id }}
-          github-token: ${{ github.token }}
+      - name: Start the emulator
+        env:
+          IMAGE: system-images;${{ matrix.image }};x86_64
+        run: bash .github/device/emulator.sh "$IMAGE"
+
+      # The run they come from may still be building them.
+      - name: Get the APKs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ inputs.apks || github.run_id }}
+        run: |
+          for name in old new; do
+            for _ in $(seq 1 90); do
+              id=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/artifacts?per_page=50" --jq "[.artifacts[]|select(.name==\"device-apk-$name\")][0].id // empty")
+              [ -n "$id" ] && break
+              sleep 10
+            done
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$name.zip"
+            unzip -o -d "apk/device-apk-$name" "$name.zip"
+          done
 
       - name: Sign both with one key that lives only here
         run: |
@@ -294,11 +308,6 @@ jobs:
             KEY_PASS=$pass "$tools/apksigner" sign --ks "$RUNNER_TEMP/device.jks" --ks-pass env:KEY_PASS --out "$name.apk" $(ls apk/device-apk-$name/*.apk | head -1)
             "$tools/aapt2" dump badging "$name.apk" | head -1
           done
-
-      - name: Start the emulator
-        env:
-          IMAGE: system-images;${{ matrix.image }};x86_64
-        run: bash .github/device/emulator.sh "$IMAGE"
 
       - name: Walk
         env:

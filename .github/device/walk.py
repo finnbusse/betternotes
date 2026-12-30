@@ -1,26 +1,561 @@
 #!/usr/bin/env python3
-"""walk.py <walk>...   uses the app on a running emulator and keeps pictures and window dumps in out/."""
-import subprocess, sys, time, os
+"""walk.py <walk>...   uses the app on a running emulator the way people do and keeps pictures and window dumps in out/.
+
+update   the released version, a notebook with ink in it, the new version over it, its news, the ink
+tour     the places of the new version, a line that becomes a shape
+paper    a PDF as paper
+start    only the new version: start, a notebook, ink (for other versions of Android)
+
+Things are found by what is written on them, never by fixed places. The log ends with one line per check.
+"""
+import os, re, subprocess, sys, time, traceback
+import xml.etree.ElementTree as ET
 
 APP = "de.finnbusse.betternotes"
-os.makedirs("out", exist_ok=True)
+OUT = "out"
+os.makedirs(OUT, exist_ok=True)
+began = time.time()
+checks = []
+count = 0
 
 
-def adb(*args, timeout=120):
-    r = subprocess.run(["adb", *args], capture_output=True, timeout=timeout)
-    return (r.stdout + r.stderr).decode("utf-8", "replace")
+def say(*what):
+    print(f"[{time.time() - began:6.1f}]", *what, flush=True)
+
+
+def check(name, ok, detail=""):
+    checks.append((bool(ok), name, detail))
+    say("OK  " if ok else "FAIL", name, detail)
+    return ok
+
+
+def adb(*args, timeout=90):
+    try:
+        r = subprocess.run(["adb", *args], capture_output=True, timeout=timeout)
+        return (r.stdout + r.stderr).decode("utf-8", "replace")
+    except subprocess.TimeoutExpired:
+        say("adb did not answer:", args[:3])
+        return ""
+
+
+def sh(command, timeout=90):
+    return adb("shell", command, timeout=timeout)
+
+
+SDK = int(sh("getprop ro.build.version.sdk").strip() or 0)
 
 
 def shot(name):
-    png = subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True, timeout=60).stdout
-    open(f"out/{name}.png", "wb").write(png)
-    print("shot", name, len(png), flush=True)
+    global count
+    count += 1
+    name = f"{count:03d}-{name}"
+    try:
+        png = subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True, timeout=60).stdout
+        open(f"{OUT}/{name}.png", "wb").write(png)
+        say("shot", name)
+    except subprocess.TimeoutExpired:
+        say("no shot", name)
+    return f"{OUT}/{name}.png"
 
 
-for step, apk in enumerate(["old.apk", "new.apk"]):
-    print(adb("install", "-r", apk, timeout=300))
-    print(adb("shell", "monkey", "-p", APP, "-c", "android.intent.category.LAUNCHER", "1"))
-    time.sleep(12)
-    shot(f"{step}-{apk[:3]}")
-    adb("shell", "uiautomator", "dump", "/sdcard/ui.xml")
-    adb("pull", "/sdcard/ui.xml", f"out/{step}.xml")
+class Node:
+    def __init__(self, e):
+        self.text, self.desc, self.kind = e.get("text") or "", e.get("content-desc") or "", e.get("class") or ""
+        self.app = e.get("package") or ""
+        self.l, self.t, self.r, self.b = map(int, re.findall(r"-?\d+", e.get("bounds")))
+        self.x, self.y = (self.l + self.r) // 2, (self.t + self.b) // 2
+
+    def __repr__(self):
+        return f"{self.text!r}/{self.desc!r} [{self.l},{self.t} {self.r},{self.b}]"
+
+
+def dump(keep=None):
+    for _ in range(4):
+        said = sh("rm -f /sdcard/ui.xml; uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; cat /sdcard/ui.xml", timeout=40)
+        at = said.find("<?xml")
+        if at >= 0:
+            try:
+                root = ET.fromstring(said[at:].strip())
+            except ET.ParseError:
+                continue
+            if keep:
+                open(f"{OUT}/{keep}.xml", "w").write(said[at:])
+            return [Node(e) for e in root.iter("node")]
+        time.sleep(1)
+    return []
+
+
+def matches(node, what):
+    return any(re.fullmatch(what, s.strip(), re.S) for s in (node.text, node.desc) if s)
+
+
+def find(what, wait=12, last=False, inside=None):
+    """The node whose text or description is [what], a regular expression for the whole of it."""
+    end = time.time() + wait
+    while True:
+        nodes = [n for n in dump() if n.r > n.l and n.b > n.t]
+        hit = [n for n in nodes if matches(n, what) and (inside is None or inside(n))]
+        if hit:
+            return hit[-1 if last else 0]
+        watch()
+        if time.time() > end:
+            return None
+
+
+def tap(what, wait=12, last=False, settle=1.0, inside=None):
+    node = find(what, wait, last, inside)
+    if node is None:
+        shot("missing-" + re.sub(r"\W+", "-", what)[:30])
+        dump(f"{count:03d}-missing")
+        raise LookupError(f"nothing says {what!r}")
+    say("tap", node)
+    sh(f"input tap {node.x} {node.y}")
+    time.sleep(settle)
+    return node
+
+
+def watch():
+    """Closes what the system lays over the app, and says so when that was because the app did not answer."""
+    focus = sh("dumpsys window | grep -E 'mCurrentFocus'")
+    if "Application Not Responding" in focus or "Application Error" in focus:
+        shot("system-window")
+        ours = APP in focus
+        check("no window of the system over the app", not ours, focus.strip())
+        for n in dump():
+            if re.fullmatch(r"Warten|Wait|App schließen|Close app", n.text):
+                sh(f"input tap {n.x} {n.y}")
+                time.sleep(1)
+                return
+
+
+def start(wait=6):
+    say(sh(f"am start -W -n {APP}/.MainActivity -a android.intent.action.MAIN -c android.intent.category.LAUNCHER").strip().replace("\n", " | "))
+    time.sleep(wait)
+
+
+def alive(where):
+    crash = sh("logcat -b crash -d")
+    open(f"{OUT}/crash-{re.sub(r'[^a-z0-9]+', '-', where.lower())}.txt", "w").write(crash)
+    pid = sh(f"pidof {APP}").strip()
+    ours = [line for line in crash.splitlines() if APP in line or "betternotes" in line.lower()]
+    check(f"{where}: runs and has not crashed", pid and not ours, f"pid {pid or 'none'}" + (" " + " / ".join(ours[:3]) if ours else ""))
+
+
+def pen(points, hold=0.0, tool="stylus", between=None, lift=True):
+    """One stroke through [points]; it rests [hold] seconds at its end."""
+    say(f"{tool} stroke, {len(points)} points, hold {hold}")
+    if SDK >= 31:
+        x, y = points[0]
+        c = [f"input {tool} motionevent DOWN {x} {y}"] + [f"input {tool} motionevent MOVE {a} {b}" for a, b in points[1:]]
+        if hold:
+            c.append(f"sleep {hold}")
+        sh("; ".join(c), timeout=120)
+        if between:
+            between()
+        if lift:
+            sh(f"input {tool} motionevent UP {points[-1][0]} {points[-1][1]}")
+    else:
+        for a, b in zip(points, points[1:]):
+            sh(f"input {tool} swipe {a[0]} {a[1]} {b[0]} {b[1]} 200")
+    time.sleep(0.3)
+
+
+def line(x0, y0, x1, y1, n=14, wobble=0):
+    return [(round(x0 + (x1 - x0) * i / n), round(y0 + (y1 - y0) * i / n + (wobble if i % 4 == 2 else -wobble if i % 4 == 0 and 0 < i < n else 0))) for i in range(n + 1)]
+
+
+LETTERS = {
+    "H": [[(0, 0), (0, 10)], [(0, 5), (6, 5)], [(6, 0), (6, 10)]],
+    "a": [[(5, 5), (2, 4), (0, 7), (2, 10), (5, 8), (5, 5), (5, 10)]],
+    "l": [[(1, 0), (1, 9), (2, 10)]],
+    "o": [[(3, 4), (0, 6), (1, 10), (4, 10), (5, 6), (3, 4)]],
+}
+
+
+def write(word, x, y, size=12):
+    for letter in word:
+        for stroke in LETTERS[letter]:
+            pts = []
+            for (ax, ay), (bx, by) in zip(stroke, stroke[1:]):
+                pts += [(round(x + size * (ax + (bx - ax) * i / 3)), round(y + size * (ay + (by - ay) * i / 3))) for i in range(3)]
+            pts.append((round(x + size * stroke[-1][0]), round(y + size * stroke[-1][1])))
+            pen(pts)
+        x += size * 8
+
+
+def name_it(name):
+    field = next((n for n in dump() if n.kind.endswith("EditText")), None)
+    if field is None:
+        return say("no field for a name")
+    sh(f"input tap {field.x} {field.y}")
+    time.sleep(0.8)
+    if SDK >= 31:
+        sh("input keycombination 113 29")
+    else:
+        sh("input keyevent 123; for i in 1 2 3 4 5 6 7 8 9 10 11 12; do input keyevent 67; done")
+    sh(f"input text {name}")
+    time.sleep(0.8)
+
+
+def new_notebook(name, before_create=None):
+    nodes = dump()
+    if any(matches(n, "Neues Heft") for n in nodes):
+        tap("Neues Heft")
+    else:
+        tap("Neu erstellen")
+        tap("Heft", last=True)
+    find("Erstellen")
+    name_it(name)
+    if before_create:
+        before_create()
+    tap("Erstellen", settle=4)
+
+
+def back_to_library():
+    tap("Zurück", settle=3)
+
+
+def in_library(wait=20):
+    return find("Einstellungen|Navigation öffnen", wait)
+
+
+def data(name):
+    """What lies in the folder of the app, where the machine lets one look."""
+    open(f"{OUT}/{name}.txt", "w").write(sh(f"ls -lR /data/data/{APP}/files /data/data/{APP}/databases /data/data/{APP}/no_backup"))
+
+
+# -- the walks -----------------------------------------------------------------------------------
+
+
+def update():
+    say(adb("install", "-r", "old.apk", timeout=300).strip())
+    start(8)
+    shot("142-first-start")
+    dump("142-first-start")
+    new_notebook("Physik")
+    shot("142-notebook-empty")
+    write("Hallo", 1000, 520)
+    pen(line(1000, 760, 1500, 760, wobble=5))
+    pen(line(1000, 800, 1400, 860))
+    time.sleep(1.5)
+    shot("142-notebook-ink")
+    dump("142-notebook-ink")
+    back_to_library()
+    time.sleep(4)
+    shot("142-library")
+    alive("1.4.2")
+    data("data-142")
+    sh("input keyevent HOME")
+    time.sleep(2)
+
+    say(adb("install", "-r", "new.apk", timeout=300).strip())
+    version = sh(f"dumpsys package {APP} | grep versionName").strip()
+    check("the new version is installed", "1.5" in version, version)
+    start(0)
+    seen = find(r"Neu in 1\.5.*|Neuerungen", 45, inside=lambda n: n.app == APP)
+    shot("150-after-update")
+    nodes = dump("150-after-update")
+    check("the news come by themselves after the update", any(matches(n, r"Neu in 1\.5(\.0)?") for n in nodes), str(seen))
+    alive("after the update")
+    for step in range(8):
+        time.sleep(2.5)
+        shot(f"news-{step + 1}-a")
+        time.sleep(3)
+        shot(f"news-{step + 1}-b")
+        nodes = dump(f"news-{step + 1}")
+        done = next((n for n in nodes if matches(n, "Fertig")), None)
+        go = done or next((n for n in nodes if matches(n, "Weiter")), None)
+        if go is None:
+            break
+        sh(f"input tap {go.x} {go.y}")
+        if done:
+            break
+    time.sleep(2)
+    shot("150-library")
+    nodes = dump("150-library")
+    check("the news are closed", nodes and not any(matches(n, r"Neu in .*|Überspringen") for n in nodes))
+    check("the notebook is still there", any("Physik" in n.text + n.desc for n in nodes))
+    tap(".*Physik.*", settle=4)
+    shot("150-notebook-ink")
+    dump("150-notebook-ink")
+    alive("the old notebook open")
+    write("Ha", 1000, 960)
+    time.sleep(1)
+    shot("150-notebook-more-ink")
+    back_to_library()
+    time.sleep(4)
+    data("data-150")
+
+    for again in ("first", "second"):
+        sh(f"am force-stop {APP}")
+        time.sleep(1)
+        start(0)
+        came = find(r"Neu in .*", 22)
+        check(f"no news at the {again} start after that", came is None, str(came or ""))
+    shot("150-restart")
+    tap(".*Physik.*", settle=4)
+    shot("150-restart-notebook")
+    alive("after two restarts")
+    back_to_library()
+
+
+def tour():
+    if "versionName=1.5" not in sh(f"dumpsys package {APP}"):
+        say(adb("install", "-r", "new.apk", timeout=300).strip())
+    sh(f"am force-stop {APP}")
+    start(6)
+    in_library()
+    shot("library-start")
+    dump("library-start")
+    part(tour_shapes, tour_menus, tour_settings, tour_notes)
+
+
+def tour_shapes():
+    def look():
+        shot("new-notebook")
+        dump("new-notebook")
+        tap("Papier anpassen|Anpassen", settle=2)
+        shot("paper-adjust")
+        dump("paper-adjust")
+        tap("Kariert")
+        shot("paper-adjust-squared")
+        tap("Zurück", last=True, settle=1.5)
+        shot("new-notebook-squared")
+
+    new_notebook("Formen", look)
+    shot("notebook")
+    dump("notebook")
+    pen(line(950, 520, 1500, 640, wobble=6), hold=1.2, between=lambda: shot("line-held"))
+    time.sleep(1)
+    shot("line-lifted")
+    box = line(950, 780, 1300, 785, 8, 4) + line(1300, 785, 1296, 1050, 8) + line(1296, 1050, 948, 1046, 8, 4) + line(948, 1046, 950, 786, 8)
+    pen(box, hold=1.2, between=lambda: shot("box-held"))
+    time.sleep(1)
+    shot("box-lifted")
+    sh("input tap 1225 580")
+    time.sleep(1.5)
+    shot("line-tapped")
+    dump("line-tapped")
+    alive("shapes")
+    sh("input tap 1700 1300")
+    time.sleep(1)
+    sh("input tap 1120 783")
+    time.sleep(1.5)
+    shot("box-tapped")
+    dump("box-tapped")
+    sh("input tap 1700 1300")
+    time.sleep(1)
+
+
+def tour_menus():
+    tap("Mehr", settle=1.5)
+    shot("notebook-menu")
+    dump("notebook-menu")
+    tap("Seiten anpassen", settle=1.5)
+    shot("notebook-menu-adjust")
+    dump("notebook-menu-adjust")
+    sh("input keyevent BACK")
+    time.sleep(1)
+    if find("Seiten anpassen", 2):
+        sh("input keyevent BACK")
+        time.sleep(1)
+    tap("Stift", settle=1)
+    if not find("Stift anpassen", 3):
+        tap("Stift", settle=1)
+    shot("pen-menu")
+    dump("pen-menu")
+    sh("input keyevent BACK")
+    time.sleep(1)
+    tap("Seiten", settle=2.5)
+    shot("page-overview")
+    dump("page-overview")
+    sh("input keyevent BACK")
+    time.sleep(1.5)
+    if find("Neu erstellen|Neues Heft", 1) is None:
+        back_to_library()
+    alive("menus")
+
+
+def tour_settings():
+    in_library()
+    tap("Einstellungen", settle=2)
+    shot("settings")
+    dump("settings")
+    for n in range(8):
+        if find(r"(?s).*Neuerungen.*", 1):
+            break
+        sh("input swipe 1600 1200 1600 500 400")
+        time.sleep(1)
+    shot("settings-end")
+    tap(r"(?s).*Neuerungen.*", settle=2)
+    shot("news-list")
+    dump("news-list")
+    # Three that one tries and two films: a picture while the hand shows it, and one after trying.
+    for name in ("Formen, die einrasten", "Formen antippen und ändern", "Papier anpassen", "PDF als Papier", "Aufgeräumte Menüs"):
+        tap(re.escape(name) + "(?s:.*)", settle=1.5)
+        key = re.sub(r"\W+", "-", name.lower())
+        shot(f"film-{key}-1")
+        time.sleep(2.5)
+        shot(f"film-{key}-2")
+        time.sleep(3)
+        shot(f"film-{key}-3")
+        if name == "Formen, die einrasten":
+            stage(key)
+        dump(f"film-{key}")
+        tap("Schließen", settle=1.5)
+    alive("news in the settings")
+
+
+def stage(key):
+    """Draws a round on the picture of the open window: the picture has no text, it lies left of the words or above them."""
+    from math import cos, pi, sin
+    nodes = dump()
+    close = next(n for n in nodes if matches(n, "Schließen"))
+    head = next(n for n in nodes if matches(n, r"Neu in .*"))
+    words = [n for n in nodes if n.app == APP and (n.text or n.desc)]
+    window = max((n for n in nodes if n.app == APP and n.r - n.l < 2400), key=lambda n: (n.r - n.l) * (n.b - n.t))
+    say("window", window, "words begin at", head, close)
+    beside = head.l > window.l + 300
+    r, b = (head.l, window.b) if beside else (window.r, head.t)
+    x, y = (window.l + r) // 2, (window.t + b) // 2
+    radius = min(r - window.l, b - window.t) * 0.24
+    time.sleep(3)
+    pts = [(round(x + radius * cos(a * 2 * pi / 28 - 1.5) * 1.05), round(y + radius * sin(a * 2 * pi / 28 - 1.5))) for a in range(30)]
+    pen(pts, hold=1.0, tool="touchscreen", between=lambda: shot(f"try-{key}-held"))
+    time.sleep(1)
+    shot(f"try-{key}-lifted")
+
+
+def tour_notes():
+    sh(f"am force-stop {APP}")
+    start(6)
+    in_library()
+    tap("Notizen", settle=2)
+    shot("notes")
+    dump("notes")
+    tap("Mehr", settle=1.5)
+    shot("notes-menu")
+    dump("notes-menu")
+    sh("input keyevent BACK")
+    alive("notes")
+
+
+def paper():
+    if "versionName=1.5" not in sh(f"dumpsys package {APP}"):
+        say(adb("install", "-r", "new.apk", timeout=300).strip())
+    os.makedirs("papers", exist_ok=True)
+    subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "papers.py"), "papers"], check=True)
+    for name in ("Briefpapier", "Querformat", "Gedreht"):
+        adb("push", f"papers/{name}.pdf", f"/sdcard/Download/{name}.pdf")
+    sh("content call --uri content://media --method scan_volume --arg external_primary")
+    part(lambda: letter("Briefpapier"), lambda: letter("Querformat"), lambda: letter("Gedreht"))
+
+
+def letter(name):
+    sh(f"am force-stop {APP}")
+    start(5)
+    in_library()
+    key = name.lower()
+
+    def choose():
+        tap("Papier anpassen|Anpassen", settle=2)
+        if find("PDF als Papier", 3) is None:
+            sh("input swipe 1400 1100 1400 700 400")
+        tap("PDF als Papier", settle=4)
+        shot(f"pdf-{key}-picker")
+        dump(f"pdf-{key}-picker")
+        tap(rf"{name}\.pdf", wait=10, settle=5)
+        shot(f"pdf-{key}-adjust")
+        dump(f"pdf-{key}-adjust")
+        tap("Zurück", last=True, settle=1.5)
+        shot(f"pdf-{key}-sheet")
+
+    new_notebook(name, choose)
+    shot(f"pdf-{key}-notebook")
+    dump(f"pdf-{key}-notebook")
+    write("Hallo", 1000, 700)
+    pen(line(1000, 900, 1500, 900, wobble=5))
+    time.sleep(2)
+    shot(f"pdf-{key}-ink")
+    tap("Seiten", settle=3)
+    shot(f"pdf-{key}-overview")
+    dump(f"pdf-{key}-overview")
+    if name == "Briefpapier":
+        tap("Seite hinzufügen|Neue Seite", settle=2.5)
+        shot(f"pdf-{key}-added")
+        dump(f"pdf-{key}-added")
+    sh("input keyevent BACK")
+    time.sleep(1.5)
+    if find("Neu erstellen|Neues Heft", 1) is None:
+        back_to_library()
+    time.sleep(3)
+    shot(f"pdf-{key}-library")
+    dump(f"pdf-{key}-library")
+    sh(f"am force-stop {APP}")
+    start(6)
+    in_library()
+    shot(f"pdf-{key}-library-restart")
+    tap(rf".*{name}.*", settle=4)
+    shot(f"pdf-{key}-notebook-restart")
+    alive(f"PDF as paper, {name}")
+    back_to_library()
+
+
+def begin():
+    say(adb("install", "-r", "new.apk", timeout=300).strip())
+    start(8)
+    shot("start")
+    dump("start")
+    new_notebook("Physik")
+    if SDK < 31:
+        tap("Mehr", settle=1.5)
+        tap("Seiten anpassen", settle=1.5)
+        tap("(?s).*Mit dem Finger zeichnen.*", settle=1)
+        shot("finger")
+        sh("input keyevent BACK; input keyevent BACK")
+        time.sleep(1)
+    shot("notebook")
+    tool = "stylus" if SDK >= 31 else "touchscreen"
+    pen(line(1000, 600, 1500, 640, wobble=5), tool=tool)
+    pen(line(1000, 700, 1400, 860), tool=tool)
+    time.sleep(1.5)
+    shot("ink")
+    alive("a notebook with ink")
+    back_to_library()
+    time.sleep(3)
+    shot("library")
+    sh(f"am force-stop {APP}")
+    start(6)
+    shot("library-restart")
+    tap(".*Physik.*", settle=4)
+    shot("ink-restart")
+    alive("after a restart")
+
+
+def part(*steps):
+    """One step that fails does not take the others with it."""
+    for step in steps:
+        try:
+            step()
+        except Exception as e:
+            check(f"walk {getattr(step, '__name__', 'step')}", False, repr(e))
+            traceback.print_exc()
+            shot("stopped")
+            sh(f"am force-stop {APP}")
+            start(6)
+
+
+sh("settings put secure immersive_mode_confirmations confirmed; settings put secure stylus_handwriting_enabled 0; cmd notification set_dnd on")
+part(*[{"update": update, "tour": tour, "paper": paper, "start": begin}[w] for w in (sys.argv[1:] or ["update", "tour"])])
+
+log = sh("logcat -d", timeout=120)
+found = [l for l in log.splitlines() if re.search(r"FATAL|ANR in|AndroidRuntime.*(Exception|Error)|betternotes_engine|panicked", l)]
+open(f"{OUT}/log-found.txt", "w").write("\n".join(found))
+own = [l for l in found if re.search(r"betternotes|panicked", l)]
+check("nothing bad in the log", not own, " / ".join(own[:6]))
+pids = set(re.findall(r"Start proc (\d+):" + re.escape(APP), log))
+open(f"{OUT}/log-app.txt", "w").write("\n".join(l for l in log.splitlines() if (l.split() + [""] * 4)[2] in pids))
+
+print("\n".join(f"{'OK  ' if ok else 'FAIL'} {name}  {detail}" for ok, name, detail in checks))
+open(f"{OUT}/checks.txt", "w").write("\n".join(f"{'OK  ' if ok else 'FAIL'} {name}  {detail}" for ok, name, detail in checks))
+sys.exit(0 if all(ok for ok, _, _ in checks) else 1)
