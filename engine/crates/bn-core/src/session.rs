@@ -17,6 +17,7 @@ use std::sync::Arc;
 
 use crate::error::{EngineError, Result};
 use crate::geom::{vec2, DVec2, Rect, Vec2};
+use crate::handwriting::written_near;
 use crate::model::{Brush, Sample, ShapeKind, Stroke, StrokeData, STROKE_EXACT_COLOR, WIDTH_RANGE};
 use crate::page::Page;
 use crate::shapes::{self, morph::Morph, Around, Asked, Figure, Found, Hand, Motion, Onward, Pace, Pull, SNAP_ALWAYS, SNAP_SCRATCHES};
@@ -405,7 +406,8 @@ impl StrokeSession {
             }
         }
         let always = options & SNAP_ALWAYS != 0;
-        let asked = Asked { mask: allowed_mask, glass_mm_per_pt: hand.glass_mm_per_pt, always, writing: None };
+        let writing = written_near(&self.page.view(), &Rect::from_points(points.iter().copied()), hand.glass_mm_per_pt);
+        let asked = Asked { mask: allowed_mask, glass_mm_per_pt: hand.glass_mm_per_pt, always, writing };
         let (Some(found), Some(pen)) = (shapes::recognize(&points, &asked), points.last()) else {
             return 0;
         };

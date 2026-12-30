@@ -222,6 +222,12 @@ Rules of single features:
   the hand is and when, and gets back the figure and what holds it. The rules are in `bn-core/src/snapping.rs`, what
   there is to catch on in `shapes/relate.rs` and `shapes/around.rs`. What is constructed is computed in `f64` (`geom::DVec2`)
   from directions that are exact at quarter turns, so horizontal is horizontal to the last bit.
+- **A stroke becomes the simplest figure that explains it** (`shapes/recognize.rs`): a path of straight lines,
+  arcs and smooth curves or one ellipse, each number of it at a price, against how far the drawn line is off it in units of what a
+  hand usually is (`recognize/hand.rs`, the only place with measured constants). There is no rule for any one
+  shape; what is missing in the mask is refused, never replaced by the second best. Writing stays ink by its size
+  on the glass, by what was written near by last (`handwriting::written_near`) and by how many numbers it takes to say
+  what the figure is (`recognize/writing.rs`).
 - **Figures and relations** (`docs/SHAPES.md`, `bn-core/src/shapes`): `Around` is what lies near a figure, `Pull` a figure
   that follows a hand, and `relate` what holds it. A figure is a few numbers, `Form` its points, lines and rounds as
   functions of them. `collect` finds the relations it nearly has, `choose` weighs them, `solve` makes the chosen ones true
