@@ -60,6 +60,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.max
 import androidx.compose.ui.unit.min
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import de.finnbusse.betternotes.R
@@ -95,8 +96,13 @@ import kotlin.math.max
 /** From this width on the sheet stands beside its settings. */
 private val BesideFrom = 480.dp
 
-/** Less room than this for the settings, and the picture above them gives way. */
+/** So much of the settings is seen below the sheet, which gets smaller for it: down to where one sees that the colour follows. */
+private val SettingsInSight = 480.dp
+private val BoardSettingsInSight = 360.dp
+
+/** Less room than this for them below the smallest sheet, and that scrolls with them. */
 private val RoomForSettings = 240.dp
+private val SmallestSheet = 96.dp
 
 /**
  * All settings of a paper with the sheet itself, which stays in sight while they scroll. The one place where paper
@@ -117,6 +123,8 @@ internal fun PaperSettings(
     /** Whether the format can be chosen; the pages keep theirs otherwise. */
     sized: Boolean = true,
     ground: Color = BnTheme.pane,
+    /** Whose paper it is: a page can have an own paper that is not in the collection any more. */
+    notebook: String? = null,
     /** Offered as long as it is there: the paper is not the usual one. */
     onSaveAsUsual: (() -> Unit)? = null,
     /** Something that belongs beside the paper but is none of its qualities. */
@@ -143,7 +151,7 @@ internal fun PaperSettings(
             val high = min(maxHeight * 0.6f, side * 1.5f)
             Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
                 Column(Modifier.width(side).softScroll(rememberScrollState(), ground)) {
-                    SheetPicture(spec, side, high, Modifier)
+                    SheetPicture(spec, side, high, notebook)
                     words(Modifier.padding(top = 16.dp))
                     more?.invoke()
                 }
@@ -152,12 +160,11 @@ internal fun PaperSettings(
         } else {
             val full = min(152.dp, min(window * 0.2f, maxWidth / 2))
             // Beside a keyboard or on a phone lying down: first it gets smaller, then it scrolls with the rest.
-            val room = maxHeight - RoomForSettings - 4.dp
-            val stays = room >= 96.dp
-            val height = if (stays) min(full, room) else min(full, 96.dp)
+            val stays = maxHeight - RoomForSettings - 4.dp >= SmallestSheet
+            val height = min(full, max(SmallestSheet, maxHeight - (if (board) BoardSettingsInSight else SettingsInSight) - 4.dp))
             val head: @Composable () -> Unit = {
                 Row(Modifier.fillMaxWidth().heightIn(min = height), Arrangement.spacedBy(20.dp), Alignment.CenterVertically) {
-                    SheetPicture(spec, this@BoxWithConstraints.maxWidth / 2, height, Modifier)
+                    SheetPicture(spec, this@BoxWithConstraints.maxWidth / 2, height, notebook)
                     words(Modifier.weight(1f))
                 }
             }
@@ -205,13 +212,13 @@ private fun Modifier.softScroll(state: ScrollState, ground: Color): Modifier = d
 
 /** The whole sheet, as large as it can be in this room. */
 @Composable
-private fun SheetPicture(spec: PageSpec, maxWidth: Dp, maxHeight: Dp, modifier: Modifier) {
+private fun SheetPicture(spec: PageSpec, maxWidth: Dp, maxHeight: Dp, notebook: String?) {
     val ratio = spec.ratio
     val fitted = min(maxWidth, maxHeight / ratio)
     val motion = MaterialTheme.motionScheme
     val width by animateDpAsState(fitted, motion.defaultEffectsSpec(), label = "sheet width")
     val height by animateDpAsState(fitted * ratio, motion.defaultEffectsSpec(), label = "sheet height")
-    PaperPicture(spec, modifier.size(width, height), sheetScale(spec, fitted, LocalDensity.current.density), strength = 1.25f)
+    PaperPicture(spec, Modifier.size(width, height), sheetScale(spec, fitted, LocalDensity.current.density), strength = 1.25f, notebook = notebook)
 }
 
 @Composable
@@ -396,7 +403,7 @@ private fun Distance(pattern: PaperPattern, value: Float, limits: ClosedFloating
             val label = stringResource(pattern.distanceLabel)
             ProblemLabel(if (fits) label else stringResource(R.string.paper_in_mm, label), problem.takeIf { ownIsSet })
             ChoiceRow(
-                options = usual.map { Pair<Float?, String>(it, say(it)) } + Pair(null, stringResource(R.string.paper_own_distance)),
+                options = usual.map { Pair<Float?, String>(it, say(it)) } + Pair(null, stringResource(pattern.ownDistanceLabel)),
                 selected = met,
                 onSelect = {
                     typing = it == null
@@ -424,7 +431,7 @@ private fun Colour(paper: PaperStandards, onChange: (PaperStandards) -> Unit, on
     FieldLabel(stringResource(R.string.paper_colour))
     SideChoice(paper, onChange, board = board)
     val ownLabel = stringResource(R.string.paper_own_colour)
-    DotRow(tones.size + 1, ToneSize, least = 38.dp, Modifier.padding(top = 4.dp), full = PaperColors.light.size + 1) { index, width ->
+    DotRow(tones.size + 1, ToneSize, least = DotReach, Modifier.padding(top = 4.dp), full = PaperColors.light.size + 1) { index, width ->
         val tone = tones.getOrNull(index)
         when {
             tone != null -> ToneSwatch(tone, tone == current, stringResource(paperColorLabel(tone)), {

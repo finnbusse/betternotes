@@ -1,5 +1,7 @@
 package de.finnbusse.betternotes.feature.paper
 
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -9,6 +11,7 @@ import de.finnbusse.betternotes.core.model.PaperColors
 import de.finnbusse.betternotes.core.model.PaperPattern
 import de.finnbusse.betternotes.core.model.PaperSize
 import de.finnbusse.betternotes.core.model.PaperStandards
+import de.finnbusse.betternotes.feature.editor.render.PaperGeometry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -55,6 +58,27 @@ class PaperWordsTest {
         assertEquals("not beyond the end", 70f, steps(PaperPattern.LINED, 69.8f, up = true), 0.01f)
     }
 
+    /** A few lines are seen however wide they are, and the usual ones stay at the scale of the others. */
+    @Test
+    fun wideLinesAreStillLines() {
+        val usual = standards.chosen()
+        val near = commonScale(listOf(usual), 49.dp, 2f)
+        assertEquals(near, lineScale(usual, near, 49.dp, 69.dp), 0f)
+        val wide = standards.copy(width = PaperSize.A3.height, height = PaperSize.A3.width).withDistance(PaperPattern.LINED, mm(15f)).chosen()
+        val scale = lineScale(wide, commonScale(listOf(wide, usual), 49.dp, 2f), 49.dp, 35.dp)
+        assertTrue("four of them", PaperGeometry.ruledTop(wide.spacing) + 3 * wide.spacing < 35 / scale)
+        assertTrue("not smaller than the whole sheet", scale >= 49 / wide.width)
+    }
+
+    /** The part of an own paper in a tile has the shape of the tile, from its head and its left edge on. */
+    @Test
+    fun aPictureIsNotPulledOutOfShape() {
+        val tile = Size(76f, 56f)
+        assertEquals(IntSize(1000, 737), headOf(1000, 1414, tile))
+        assertEquals(IntSize(271, 200), headOf(1000, 200, tile))
+        assertEquals("the whole sheet", IntSize(1000, 1414), headOf(1000, 1414, Size(100f, 141.4f)))
+    }
+
     @Test
     fun eachSideKeepsItsTone() {
         val sand = standards.withTone(PaperColors.SAND, board = false)
@@ -71,6 +95,7 @@ class PaperWordsTest {
         assertEquals("a narrow phone", 5, dotsPerRow(10, 312.dp, 24.dp, 33.dp))
         assertEquals("a tablet", 10, dotsPerRow(10, 592.dp, 24.dp, 33.dp))
         assertEquals("the panel beside the pages", 4, dotsPerRow(8, 268.dp, 30.dp, 40.dp))
-        assertEquals(8, dotsPerRow(8, 336.dp, 30.dp, 40.dp))
+        assertEquals(8, dotsPerRow(8, 376.dp, 39.dp, 48.dp))
+        assertEquals("a finger needs the room of 48 dp", 4, dotsPerRow(8, 364.dp, 39.dp, 48.dp))
     }
 }

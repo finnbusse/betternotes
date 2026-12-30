@@ -170,7 +170,8 @@ Rules:
   and content stand at the same height in both.
   A level inside a sheet has its back arrow in the header (`onBack`) and a `BackHandler`, and no
   "Fertig": it is a page of the same sheet (`StepContent`), never a second sheet on top. Back from it
-  the page before stands where it was scrolled to. The arrow is level with the capitals of the first
+  the page before stands where it was scrolled to. Only "Papier anpassen" of a new notebook has one, which
+  leads back: these settings end with a button at that place everywhere else, and one looks for it. The arrow is level with the capitals of the first
   line of the title. Title and actions fit at 360dp in German, else the actions are icon buttons.
 - However much is in it, a sheet ends 8dp below the status bar; what goes on further down fades out
   over 24dp (`sheetScroll`), and nothing fades where nothing follows.
@@ -210,14 +211,20 @@ Rules:
 - **Paper is shown, not named by a symbol** (`PaperPicture`): the painter of the pages draws it, with
   the distance, tone and margin this user has. What is too fine to be seen in small is looked at from
   closer by; tiles beside each other have one scale, so that wide lines look wider than small squares.
+  At least four lines are seen all the same (`lineScale`), else lined looks like blank. The paper on the
+  last tile has a scale of its own: choosing it changes nothing about the others.
   A small tile is full of its pattern; what a margin does is seen on the sheet. The lines are 1.6
   times as strong as on a page (1.25 times on the large sheet).
-- **The last place of a row leads on**: "Anpassen" after the papers, "Eigener" after the distances, the
+- **The last place of a row leads on**: "Anpassen" after the papers, "Eigener" or "Eigene" after the distances, the
   palette after the colours, "Eigenes" after the formats, "PDF als Papier" under the patterns. What lies
   behind it is only there once it is chosen.
 - `PaperSettings` are the same everywhere. Under 480dp the sheet with its words stands above them and
-  stays while they scroll; from there on it stands beside them. A quality that a paper does not have is
+  stays while they scroll; from there on it stands beside them. It is only so large that one sees the
+  colour follow below the distance. A quality that a paper does not have is
   not there, never greyed out.
+- **A number that is typed counts at once**, so that the picture follows. One that is not possible is said
+  beside the label, or under it where there is no room, and the value from before the typing is back:
+  the 6 on the way to 60 was never meant.
 - **Sharing is one sheet** (`ExportSheet`), wherever it is asked for. From the library, where no page is
   open, it says the name of the notebook instead of asking for pages. The work says how far it is and can
   be stopped; what goes wrong is said there, with its reason.

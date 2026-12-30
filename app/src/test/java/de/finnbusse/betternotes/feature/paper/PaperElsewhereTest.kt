@@ -1,5 +1,7 @@
 package de.finnbusse.betternotes.feature.paper
 
+import android.graphics.Bitmap
+import android.graphics.RectF
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -19,6 +21,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.core.data.paper
+import de.finnbusse.betternotes.core.model.OwnPaper
 import de.finnbusse.betternotes.core.model.PageSpec
 import de.finnbusse.betternotes.core.model.PaperColors
 import de.finnbusse.betternotes.core.model.PaperPattern
@@ -29,6 +32,8 @@ import de.finnbusse.betternotes.core.ui.theme.BnTheme
 import de.finnbusse.betternotes.feature.editor.chrome.EditorFixture
 import de.finnbusse.betternotes.feature.editor.chrome.PaperPanel
 import de.finnbusse.betternotes.feature.editor.chrome.PaperSheet
+import de.finnbusse.betternotes.feature.pdf.PdfLink
+import de.finnbusse.betternotes.feature.pdf.PdfPageSource
 import de.finnbusse.betternotes.feature.settings.DefaultPaperSheet
 import de.finnbusse.betternotes.testing.TestApp
 import kotlinx.coroutines.runBlocking
@@ -133,6 +138,31 @@ class PaperElsewhereTest {
         pages()
         stage.tap("Anwenden")
         assertEquals(before, applied!!.second)
+    }
+
+    /** A letter paper that was taken out of the collection is still on its pages, and is seen there as they have it. */
+    @Test
+    fun aPaperThatIsOnlyInTheNotebook() {
+        app.withPapers(PapersInMemory())
+        val asked = ArrayList<Triple<String, String, Int>>()
+        app.put("pdfSource", object : PdfPageSource {
+            override suspend fun render(docId: String, asset: String, pageIndex: Int, region: RectF, dst: Bitmap): Boolean {
+                asked += Triple(docId, asset, pageIndex)
+                dst.eraseColor(0xFF1F5E9C.toInt())
+                return true
+            }
+
+            override suspend fun links(docId: String, asset: String, pageIndex: Int) = emptyList<PdfLink>()
+            override fun release(docId: String) = Unit
+        })
+        val id = "0123456789abcdef0123456789abcdef"
+        val page = fixture.pages[2].copy(pdfAsset = OwnPaper.asset(id), pdfPageIndex = 1)
+        show(dark = true) { PaperSheet(listOf(page), 0, allPages = false, onDismiss = {}) { ids, spec, _, _ -> applied = ids to spec } }
+        assertTrue(stage.shown("Eigenes Papier"))
+        assertEquals(setOf(Triple(page.docId, OwnPaper.asset(id), 1)), asked.toSet())
+        stage.keep("im-heft-papier-entfernt")
+        stage.tap("Anwenden")
+        assertEquals("it stays on it", page.paper(), applied!!.second)
     }
 
     @Test

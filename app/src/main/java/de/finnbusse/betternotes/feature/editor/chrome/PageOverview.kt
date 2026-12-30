@@ -712,6 +712,7 @@ private fun NotebookOverview(
                     foot = paperFoot,
                     ground = paperGround,
                     margin = paperMargin,
+                    docId = docId,
                 )
             }
             is OverviewMode.EarlierStates -> {
@@ -753,6 +754,7 @@ private fun NotebookOverview(
                     foot = paperFoot,
                     ground = paperGround,
                     margin = paperMargin,
+                    docId = docId,
                 )
             }
         }
@@ -1109,6 +1111,8 @@ internal fun PaperPanel(
     ground: Color = BnTheme.pane,
     /** Around the settings. */
     margin: Dp = 24.dp,
+    /** The document of these pages. */
+    docId: String? = null,
     /** Which pages it is about, beside the action where there is room. */
     whichPages: (@Composable () -> Unit)? = null,
 ) {
@@ -1132,7 +1136,7 @@ internal fun PaperPanel(
             } else {
                 Column {
                     // The choices scroll; the button that ends them is always in sight.
-                    PaperSettings(paper, { paper = it }, { colouring = true }, Modifier.weight(1f, fill = false).padding(horizontal = margin), board, showSize, ground)
+                    PaperSettings(paper, { paper = it }, { colouring = true }, Modifier.weight(1f, fill = false).padding(horizontal = margin), board, showSize, ground, docId)
                     ChoiceWithAction(Modifier.padding(start = margin, end = margin, top = 16.dp, bottom = margin), whichPages) {
                         PrimaryButton(confirmLabel, { onConfirm(paper.chosen(board)) })
                     }
@@ -1505,6 +1509,7 @@ internal fun PaperSheet(
             showSize = !page.isInfinite,
             confirmLabel = stringResource(R.string.editor_paper_apply),
             onBack = null,
+            docId = page.docId,
             onConfirm = { spec ->
                 val ids = if (all) editable.map { it.id } else listOf(page.id)
                 onApply(ids, spec, !page.isInfinite, all)

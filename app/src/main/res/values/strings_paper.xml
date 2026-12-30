@@ -23,6 +23,8 @@
     <string name="paper_dot_spacing">Dot spacing</string>
     <string name="paper_side_length">Side length</string>
     <string name="paper_own_distance">Custom</string>
+    <!-- The same for a square size and a side length -->
+    <string name="paper_own_size">Custom</string>
     <string name="paper_colour">Paper colour</string>
     <string name="paper_own_colour">Custom colour</string>
     <string name="paper_format">Format</string>
