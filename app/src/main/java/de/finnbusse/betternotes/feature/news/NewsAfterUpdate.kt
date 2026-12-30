@@ -61,8 +61,8 @@ internal fun NewsAfterUpdate(isUsed: Boolean?, quiet: Boolean, onAll: () -> Unit
                 if (due.isEmpty()) break
                 // The film of the first step is painted while nobody waits for it.
                 withContext(Dispatchers.Default) { rehearse(due.first().features.first()) }
-                // All that took a moment, too.
-                if (isPeace()) {
+                // All that took a moment, too: whoever went on meanwhile is not interrupted.
+                if (isPeace() && app.presence.restsIn(REST_MS) <= 0) {
                     news.show(due)
                     break
                 }
