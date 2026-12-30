@@ -1,73 +1,132 @@
 //! A figure that follows a hand: while the pen that has drawn it is still down, spanned by the shape tool, and
 //! when it is changed later.
+//!
+//! Every motion is a few numbers of the figure as a function of where the hand is. The figure is always built from
+//! where the hand is, never from where it was shown, so nothing drifts and what is held can be left.
 
-use std::f32::consts::{PI, TAU};
+use std::f64::consts::{FRAC_1_SQRT_2, PI, TAU};
 
 use super::around::Around;
-use super::figure::{main_axes, Figure, Motion, Node};
-use super::relate::Hint;
-use crate::geom::{vec2, Affine, Rect, Vec2};
+use super::figure::{Figure, Motion, Node};
+use super::relate::{is_finite, numbers, with_numbers, Choice, Form, Freedom, Held, Hint, Place, Question, Steadiness, MOST_DRAWN, MOST_NUMBERS};
+use crate::geom::{dvec2, DVec2, Vec2};
 
-/// Directions a line catches in while its end follows the pen (15°), and how close it must be (4°).
-const LINE_STEP: f32 = TAU / 24.0;
-const LINE_RANGE: f32 = 0.07;
 /// A figure is not turned before the hand has gone this far around it (4°).
-const TURN_DEAD_ZONE: f32 = 0.07;
-/// How much smaller and larger a figure becomes at most while it follows the pen.
-const SCALE_RANGE: (f32, f32) = (0.05, 50.0);
+const TURN_DEAD_ZONE: f64 = 0.07;
 /// Nearer to the point it turns about than this (pt) the hand has no direction.
-const MIN_ARM: f32 = 0.5;
+const MIN_ARM: f64 = 0.5;
+/// How much smaller and larger a figure becomes at most while it follows the pen.
+const SCALE_RANGE: (f64, f64) = (0.05, 50.0);
+/// The end of a line that has been given its place is back under the pen when the pen has gone this many times as
+/// far as the place was away.
+const BACK_UNDER_PEN: f64 = 4.0;
+/// So many hints are read at a glance.
+const HINTS: usize = 3;
 
 /// A figure being moved by a hand, with memory of what it holds.
 #[derive(Clone, Debug)]
 pub struct Pull {
-    /// The figure as the gesture found it.
+    /// The figure as the gesture found it, or as it was given its place, and its numbers.
     base: Figure,
+    home: Vec<DVec2>,
+    form: Form,
     motion: Motion,
     around: Around,
     figure: Figure,
-    /// The direction the line has caught in, in steps.
-    held: Option<i32>,
+    /// The numbers of `figure`.
+    shown: Vec<DVec2>,
+    /// All relations that hold it.
+    held: Vec<Held>,
+    hints: Vec<Hint>,
     caught: u32,
 }
 
 impl Pull {
     /// Takes hold of `figure`.
     pub fn new(figure: Figure, motion: Motion, around: Around) -> Pull {
-        Pull { base: figure.clone(), motion, around, figure, held: None, caught: 0 }
+        let (home, form) = (numbers(&figure), Form::of(&figure));
+        let mut pull = Pull { base: figure.clone(), shown: home.clone(), home, form, motion, around, figure, held: Vec::new(), hints: Vec::new(), caught: 0 };
+        if let Motion::Span { from } = motion {
+            pull.motion = Motion::Span { from: pull.first_point(from) };
+        }
+        pull
     }
 
     /// Right after recognition: gives the whole figure its place among what is around it, whatever the motion is.
     /// `rough`: how far (pt) the drawn line was off its clean form, 0 when unknown.
-    pub fn settle(&mut self, _rough: f32) {}
+    pub fn settle(&mut self, rough: f32) {
+        if self.home.len() > MOST_DRAWN {
+            return;
+        }
+        let rough = if rough.is_finite() { f64::from(rough.max(0.0)) } else { 0.0 };
+        let steadiness = Steadiness::drawing(self.glass(), self.form.size(&self.home), rough);
+        // An axis of an ellipse moves its line on average by this share of what the centre does.
+        let weights: Vec<f64> = (0..self.home.len()).map(|i| if self.form.is_ellipse && i > 0 { FRAC_1_SQRT_2 } else { 1.0 }).collect();
+        let home = self.home.clone();
+        if let Some(choice) = self.ask(Freedom::All(&weights), steadiness, &home, DVec2::default(), false) {
+            self.show(choice);
+            (self.base, self.home) = (self.figure.clone(), self.shown.clone());
+        }
+    }
 
-    /// Follows the hand to `hand`. `slow`: it is slow enough for something to catch.
-    pub fn to(&mut self, hand: Vec2, _slow: bool) {
-        self.go(hand);
-        self.catch_direction();
+    /// Follows the hand to `hand`. `slow`: it is slow enough for something to catch. What holds the figure already
+    /// does so at any speed, as far as it reaches.
+    pub fn to(&mut self, hand: Vec2, slow: bool) {
+        let at = DVec2::from(hand);
+        let (base, home, form, motion) = (self.base.clone(), self.home.clone(), self.form.clone(), self.motion);
+        let place = |at: DVec2| placed(&base, &form, &home, &motion, at);
+        let Some(raw) = place(at).filter(|numbers| is_finite(numbers)) else { return };
+        match self.ask(Freedom::Hand(&place), Steadiness::placing(self.glass()), &raw, at, !slow) {
+            Some(choice) => self.show(choice),
+            None => self.go(hand),
+        }
     }
 
     /// Puts the figure where `hand` says, and nothing catches it.
     pub fn go(&mut self, hand: Vec2) {
-        let figure = placed(&self.base, &self.motion, hand).filter(|figure| hand.is_finite() && figure.is_finite());
-        if let Some(figure) = figure {
-            (self.figure, self.held) = (figure, None);
+        let numbers = placed(&self.base, &self.form, &self.home, &self.motion, hand.into());
+        if let Some(numbers) = numbers.filter(|numbers| is_finite(numbers)) {
+            self.show(Choice { numbers, held: Vec::new() });
         }
     }
 
-    /// A single line whose end follows the pen catches at multiples of 15°.
-    fn catch_direction(&mut self) {
-        let (Motion::Follow { .. } | Motion::Span { .. }, true) = (self.motion, self.around.hand().catches) else { return };
-        let Figure::Path { nodes, closed: false, .. } = &mut self.figure else { return };
-        let (Motion::Follow { .. }, [start, end]) = (self.motion, nodes.as_mut_slice()) else { return };
-        let way = end.at - start.at;
-        let step = (way.angle() / LINE_STEP).round();
-        if (way.angle() - step * LINE_STEP).abs() <= LINE_RANGE {
-            let direction = vec2(1.0, 0.0).rotated(step * LINE_STEP);
-            end.at = start.at + direction * way.dot(direction);
-            self.caught += u32::from(self.held != Some(step as i32));
-            self.held = Some(step as i32);
+    fn glass(&self) -> f64 {
+        f64::from(self.around.hand().glass_mm_per_pt)
+    }
+
+    /// Where the first point of a spanned figure is, when the hand has come down at `from`.
+    fn first_point(&self, from: Vec2) -> Vec2 {
+        let mut point = Pull::new(Figure::Path { nodes: vec![Node::corner(from)], closed: false, arrow: false }, Motion::Handle(0), self.around.clone());
+        point.to(from, true);
+        point.shown[0].rounded()
+    }
+
+    /// What the figure with the numbers `raw` was meant to be.
+    fn ask(&self, freedom: Freedom, steadiness: Steadiness, raw: &[DVec2], hand: DVec2, only_held: bool) -> Option<Choice> {
+        if raw.is_empty() || raw.len() > MOST_NUMBERS || !steadiness.is_sound() {
+            return None;
         }
+        let (lines, points) = self.form.outline(raw, u64::MAX);
+        let near = self.around.near(&lines, &points);
+        let catches = self.around.hand().catches;
+        let question = Question { form: &self.form, near: &near, freedom, steadiness, catches, held: &self.held, only_held };
+        question.answer(raw, hand, &self.shown)
+    }
+
+    /// Shows what has been chosen, and remembers what holds it.
+    fn show(&mut self, choice: Choice) {
+        self.figure = with_numbers(&self.base, &choice.numbers);
+        self.shown = choice.numbers;
+        self.caught += u32::from(choice.held.iter().any(|held| held.is_new));
+        self.hints.clear();
+        let same = 0.05 / self.around.hand().glass_mm_per_pt;
+        for hint in choice.held.iter().filter_map(|held| held.hint) {
+            let is_there = |other: &Hint| other.from.distance(hint.from) <= same && other.to.distance(hint.to) <= same;
+            if self.hints.len() < HINTS && !self.hints.iter().any(is_there) {
+                self.hints.push(hint);
+            }
+        }
+        self.held = choice.held;
     }
 
     /// The figure as it is now.
@@ -77,7 +136,7 @@ impl Pull {
 
     /// What holds it, strongest first.
     pub fn hints(&self) -> &[Hint] {
-        &[]
+        &self.hints
     }
 
     /// A number that changes whenever something new has caught.
@@ -86,83 +145,86 @@ impl Pull {
     }
 }
 
-/// `base` as `motion` changes it when the hand is at `hand`. `None` when that says nothing.
-fn placed(base: &Figure, motion: &Motion, hand: Vec2) -> Option<Figure> {
-    match (*motion, base) {
-        (Motion::Settle, _) => None,
-        (Motion::Body, _) => {
-            let by = hand - base.center();
-            Some(base.transformed(&Affine::translation(by.x, by.y)))
+/// The numbers of `base`, which are `home`, as `motion` changes them when the hand is at `hand`. `None` when that
+/// says nothing.
+fn placed(base: &Figure, form: &Form, home: &[DVec2], motion: &Motion, hand: DVec2) -> Option<Vec<DVec2>> {
+    let moved = |i: usize, to: DVec2| {
+        let mut numbers = home.to_vec();
+        *numbers.get_mut(i)? = to;
+        Some(numbers)
+    };
+    match *motion {
+        Motion::Settle => None,
+        Motion::Body => {
+            let by = hand - DVec2::from(base.center());
+            // The axes of an ellipse go nowhere.
+            let last = if form.is_ellipse { 1 } else { home.len() };
+            Some(home.iter().enumerate().map(|(i, p)| if i < last { *p + by } else { *p }).collect())
         }
-        (Motion::Span { from }, _) => Some(spanned(base, from, hand)),
-        (Motion::Follow { .. }, Figure::Path { nodes, closed: false, .. }) => {
-            let start = nodes.get(nodes.len().checked_sub(2)?)?.at;
-            (hand.distance(start) >= 2.0 * MIN_ARM).then(|| with_node(base, nodes.len() - 1, hand))
+        Motion::Follow { anchor } if !form.is_closed => {
+            let last = home.len().checked_sub(1).filter(|last| *last > 0)?;
+            let (gone, off) = (hand - DVec2::from(anchor), home[last] - DVec2::from(anchor));
+            // Without a kink, also where the pen rests: relations are looked for along this.
+            let back = gone.dot(gone) / (BACK_UNDER_PEN.powi(2) * off.dot(off)).max(1e-12);
+            let to = hand + off * (1.0 - back).max(0.0).powi(2);
+            (to.distance(home[last - 1]) >= 2.0 * MIN_ARM).then(|| moved(last, to)).flatten()
         }
-        (Motion::Follow { anchor }, _) => {
-            let center = base.center();
-            let (from, to) = (anchor - center, hand - center);
+        Motion::Follow { anchor } => {
+            let center = DVec2::from(base.center());
+            let (from, to) = (DVec2::from(anchor) - center, hand - center);
             if from.length() < 4.0 * MIN_ARM || to.length() < MIN_ARM {
                 return None;
             }
             let scale = (to.length() / from.length()).clamp(SCALE_RANGE.0, SCALE_RANGE.1);
-            let turn = (to.angle() - from.angle() + PI).rem_euclid(TAU) - PI;
-            let turn = turn.signum() * (turn.abs() - TURN_DEAD_ZONE).max(0.0);
-            Some(base.transformed(&Affine::scale_rotate_about(center, scale, turn)))
+            let turn = (to.y.atan2(to.x) - from.y.atan2(from.x) + PI).rem_euclid(TAU) - PI;
+            let (sin, cos) = (turn.signum() * (turn.abs() - TURN_DEAD_ZONE).max(0.0)).sin_cos();
+            let turned = |p: DVec2| (p * cos + p.perp() * sin) * scale;
+            let about = |(i, p): (usize, &DVec2)| if form.is_ellipse && i > 0 { turned(*p) } else { center + turned(*p - center) };
+            Some(home.iter().enumerate().map(about).collect())
         }
-        (Motion::Handle(i), Figure::Ellipse { center, u, v }) => {
-            let (u, v) = main_axes(*u, *v);
-            let arm = if i < 2 { hand - *center } else { *center - hand };
-            if arm.length() < MIN_ARM {
+        Motion::Span { from } => Some(spanned(form, home, from.into(), hand)),
+        Motion::Handle(i) if form.is_ellipse => {
+            let (center, u, v) = (home[0], home[1], home[2]);
+            let arm = if i < 2 { hand - center } else { center - hand };
+            if i > 3 || arm.length() < MIN_ARM {
                 return None;
             }
             // The other axis keeps its length and stays square to this one.
-            let beside = |other: Vec2, pulled: Vec2| arm.normalized().perp() * (other.length() * pulled.cross(other).signum());
-            let (u, v) = if i % 2 == 0 { (arm, beside(v, u)) } else { (beside(u, v), arm) };
-            Some(Figure::Ellipse { center: *center, u, v })
+            let beside = |other: DVec2, pulled: DVec2| arm.perp() * (other.length() / arm.length() * pulled.cross(other).signum());
+            Some(if i % 2 == 0 { vec![center, arm, beside(v, u)] } else { vec![center, beside(u, v), arm] })
         }
-        (Motion::Handle(i), Figure::Path { nodes, arrow, .. }) if base.has_right_angles() => {
+        Motion::Handle(i) if base.has_right_angles() => {
             // The corner opposite stays, and so do the directions of all sides.
-            let at = |by: usize| nodes[(i + by) % nodes.len()].at;
+            let at = |by: usize| home[(i + by) % home.len()];
             let (across, side) = (at(2), at(1) - at(2));
-            let one = across + side * ((hand - across).dot(side) / side.length_sq());
-            let mut corners = [hand, one, across, hand + across - one].map(Node::corner);
-            corners.rotate_right(i % nodes.len());
-            Some(Figure::Path { nodes: corners.to_vec(), closed: true, arrow: *arrow })
+            let one = across + side * ((hand - across).dot(side) / side.dot(side));
+            let mut corners = vec![hand, one, across, hand + across - one];
+            corners.rotate_right(i % home.len());
+            Some(corners)
         }
-        (Motion::Handle(i), Figure::Path { nodes, .. }) => (i < nodes.len()).then(|| with_node(base, i, hand)),
+        Motion::Handle(i) => moved(i, hand),
     }
 }
 
-/// The path `base` with its node `i` at `at`.
-fn with_node(base: &Figure, i: usize, at: Vec2) -> Figure {
-    let mut figure = base.clone();
-    if let Figure::Path { nodes, .. } = &mut figure {
-        nodes[i].at = at;
+/// The numbers `base` of a figure stretched between two points. A line begins at `from` and ends at
+/// `to`; anything closed stays upright and fills the box between them.
+fn spanned(form: &Form, base: &[DVec2], from: DVec2, to: DVec2) -> Vec<DVec2> {
+    let places: Vec<DVec2> = if form.is_ellipse { (0..4).map(|i| form.point(Place::Tip(i), base)).collect() } else { base.to_vec() };
+    let least = |of: fn(&DVec2) -> f64| places.iter().map(of).fold(f64::INFINITY, f64::min);
+    let most = |of: fn(&DVec2) -> f64| places.iter().map(of).fold(f64::NEG_INFINITY, f64::max);
+    let (low, high) = (dvec2(least(|p| p.x), least(|p| p.y)), dvec2(most(|p| p.x), most(|p| p.y)));
+    let (start, end) = if form.is_closed { (dvec2(from.x.min(to.x), from.y.min(to.y)), dvec2(from.x.max(to.x), from.y.max(to.y))) } else { (from, to) };
+    // Exact at both ends.
+    let along = |v: f64, (low, high): (f64, f64), (start, end): (f64, f64)| {
+        let t = if high > low { (v - low) / (high - low) } else { 0.0 };
+        if t >= 1.0 { end } else { start + (end - start) * t }
+    };
+    let map = |p: DVec2| dvec2(along(p.x, (low.x, high.x), (start.x, end.x)), along(p.y, (low.y, high.y), (start.y, end.y)));
+    if form.is_ellipse {
+        let center = map(base[0]);
+        return vec![center, map(base[0] + base[1]) - center, map(base[0] + base[2]) - center];
     }
-    figure
-}
-
-/// `base` stretched between two points: a line begins at `from` and ends at `to`, anything closed fills the box between them.
-fn spanned(base: &Figure, from: Vec2, to: Vec2) -> Figure {
-    let (own, mut area) = (base.area(), Rect::from_corners(from, to));
-    if !base.is_closed() {
-        area = Rect { l: from.x, t: from.y, r: to.x, b: to.y };
-    }
-    let scale = |size: f32, own: f32| if own > 0.0 { size / own } else { 0.0 };
-    let (a, d) = (scale(area.r - area.l, own.width()), scale(area.b - area.t, own.height()));
-    let map = Affine { a, b: 0.0, c: 0.0, d, tx: area.l - a * own.l, ty: area.t - d * own.t };
-    match base {
-        Figure::Path { nodes, closed, arrow } => {
-            // Exact at the far edges, too.
-            let place = |p: Vec2| {
-                let mapped = map.apply(p);
-                vec2(if p.x == own.r { area.r } else { mapped.x }, if p.y == own.b { area.b } else { mapped.y })
-            };
-            Figure::Path { nodes: nodes.iter().map(|node| Node { at: place(node.at), ..*node }).collect(), closed: *closed, arrow: *arrow }
-        }
-        Figure::Ellipse { u, v, .. } => Figure::Ellipse { center: area.center(), u: vec2(a * u.x, d * u.y), v: vec2(a * v.x, d * v.y) },
-    }
+    base.iter().copied().map(map).collect()
 }
 
 /// Tells whether a hand is slow enough for something to catch.
@@ -203,6 +265,7 @@ impl Pace {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::geom::vec2;
     use crate::model::{ShapeKind, ShapeMeta};
     use crate::shapes::{line_shape, spanned_shape, Hand, SNAP_CATCHES};
     use std::f32::consts::FRAC_PI_2;
@@ -247,9 +310,11 @@ mod tests {
         assert!(close(places(&square)[0], vec2(-20.0, -20.0)), "twice the size");
         square.to(vec2(20.0, 1.0), true); // 2.9°: within the dead zone, no rotation
         assert!((places(&square)[0].y - places(&square)[1].y).abs() < 1e-3);
-        square.to(vec2(0.0, 10.0), true); // a quarter turn minus the dead zone
-        let top = places(&square)[1] - places(&square)[0];
-        assert!((top.angle() - (FRAC_PI_2 - TURN_DEAD_ZONE)).abs() < 1e-3);
+        let top = |square: &Pull| (places(square)[1] - places(square)[0]).angle();
+        square.go(vec2(0.0, 10.0)); // a quarter turn minus the dead zone
+        assert!((top(&square) - (FRAC_PI_2 - TURN_DEAD_ZONE as f32)).abs() < 1e-3);
+        square.to(vec2(0.0, 10.0), true); // that is nearly upright
+        assert!((top(&square) - FRAC_PI_2).abs() < 1e-4);
         square.to(vec2(f32::NAN, 0.0), true);
         square.to(vec2(0.1, 0.1), true); // at the centre: ignored
         assert!((places(&square)[1] - places(&square)[0]).length() > 19.0);

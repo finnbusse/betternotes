@@ -9,6 +9,41 @@ Expressive components, and gets out of the way of the page. Colour is an event, 
 under `docs/design/`). Every screen must look like it belongs next to that image. If your screenshot looks more colourful, heavier or busier than
 the specimen, it is wrong.
 
+## The idea everything follows from
+
+> **"Wer sucht, soll das auch finden. Wer es nicht braucht, wird nie damit konfrontiert."**
+> Whoever searches shall find it. Whoever does not need it is never confronted with it.
+
+BetterNotes can do a lot, and hardly anybody needs all of it. The way everybody takes every day (open a
+notebook, write, find it again) is as simple as it can be. Everything special is there in full, one
+obvious step beside that way. This is the core of the app: a new feature is only finished when it has
+found its place by this rule, and the rule decides before anything below does.
+
+**Where something belongs.** Ask how many people need it, and how often:
+
+| It is ... | It stands ... | Example |
+| --- | --- | --- |
+| needed by nearly everybody, nearly every time | in sight, as few of them as possible | name, colour and four papers of a new notebook |
+| a choice that has a good standard | behind "... anpassen", the standard is simply used | margin, distance of the lines, format, the other papers |
+| something one settles once | in the settings, as the user's own standard | "my paper has squares of 7.5 mm" |
+| only possible at times | not there at all until it is possible | what only a graph can do, while words are selected |
+
+**How it is built.**
+
+- *"... anpassen" is always in the same place:* the last tile of a row, the last row of a menu or of the
+  window of a tool. It says in small what applies now. Whoever has found it once finds it everywhere.
+- *One step, not two.* What is adjusted lies on one page, in the order in which it is wanted. There is one
+  control for one quality, and it applies at once.
+- *What is not as usual is seen in front* (a line, a chip), so that nobody wonders later why something
+  looks or behaves differently.
+- *Standards belong to the user.* They are never a fixed value in the code: everything that makes something
+  new asks for them, and whoever needs lines of 15 mm every day sets them once and never again.
+- *What is used many times in a lesson never moves a tap farther away.* Simple means fewer decisions, not
+  more taps.
+- *Moving things away is half the work.* The screen that stays is balanced anew: it must look as if it had
+  never been any other way, neither emptied nor full.
+- *Offered, never forced.* Nothing asks, blinks or explains itself while somebody writes.
+
 ## Principles
 
 1. **Quiet by default.** Neutral surfaces, one primary action per screen, no decoration without a
@@ -499,8 +534,33 @@ Two sheets of paper on one desk, not two windows.
 - An empty widget says in one line how it fills, and does it on a tap. Someone without a notebook
   gets the button for the first one, in the widget and in the sheet that asks for one.
 
+## What is new
+
+What a version brought is told in one place, `feature/news/News.kt`: the list behind the version in
+the settings, the window that shows a feature and the steps after an update all follow from it. No
+badge, no dot, no banner, no notification says that there is something new.
+
+- A new version is one more `Release` at the top of `News.all`, with its texts in `strings_news.xml`
+  in both languages. It can be written while the version is being made: nobody sees it before the app
+  has that number. `NewsTest` fails when the version is raised without an entry.
+- A `Feature` is something one notices. It has a name, one line that says what one gets from it (a
+  row must be one glance), and two or three sentences on what to do and where it is, in the words of
+  the app itself. Repairs and small things go into the one quiet line, `also`.
+- The film of a feature is found by its id (`Scenes.of`). Without one the stage shows the icon of the
+  feature on a sheet of paper, so a release never waits for a film.
+- The window follows from the room (`NewsForm`): narrow, it is a sheet almost as high as the screen
+  with the stage in the upper two fifths; wide, a window in the middle with the stage beside the
+  words, or above them where the room is higher than wide. It does not change its size from step to
+  step. One step says one thing: the version as a chip, the name in the serif, the text.
+- After an update the steps come once, by themselves (`UpdateNews`, `NewsAfterUpdate`): what has not
+  been shown yet, the newest version first, whole versions within about six steps. They wait until the
+  library is in front and nobody has touched anything for a second, and they never come after the
+  first installation, over a notebook, or when the app was opened for something else. A tap closes them.
+
 ## Review checklist (run it on your screenshots before calling a screen done)
 
+- Show it to somebody who has never seen it (or be that person): is there anything on it they do not need
+  today? Is everything else one obvious step away, where "... anpassen" always is?
 - Put your screenshot next to the specimen. Same calm? Same weights? Same amount of colour
   (almost none)?
 - Exactly one filled/ink element that marks the main action or active state?

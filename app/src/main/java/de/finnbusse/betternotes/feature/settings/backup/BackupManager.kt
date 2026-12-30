@@ -642,6 +642,7 @@ class BackupManager(
 
                 // 4. Preferences travel with the backup; then the previous files may go.
                 finishRestore(token) { CommitDurability.committedToDisk(app.db) }
+                app.news.onLibraryFrom(manifest.appVersion)
                 onProgress(1f)
                 RestoreResult.Success(manifest)
             } finally {

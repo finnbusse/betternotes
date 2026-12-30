@@ -11,19 +11,28 @@ on:
         type: choice
         options: [all, tests, preview]
         default: all
+      commit:
+        description: "A commit to build in place of the newest one of the branch."
+        default: ""
+      runner:
+        description: "The kind of machine, for when one kind does not start."
+        type: string
+        default: ubuntu-latest
 
 concurrency:
-  group: build-${{ github.ref }}-${{ inputs.what || 'all' }}
+  group: build-${{ github.ref }}-${{ inputs.what || 'all' }}-${{ inputs.commit }}
   cancel-in-progress: true
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner || 'ubuntu-latest' }}
     timeout-minutes: 120
     env:
       WHAT: ${{ inputs.what || 'all' }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.commit || github.ref }}
 
       - uses: actions/setup-java@v4
         with:
@@ -90,3 +99,10 @@ jobs:
         with:
           name: BetterNotes-debug-apk
           path: app/build/outputs/apk/debug/*.apk
+
+      # Without a keystore this one is signed with a debug key: it is signed again before it is given out.
+      - uses: actions/upload-artifact@v4
+        if: env.WHAT == 'all'
+        with:
+          name: BetterNotes-release-apk
+          path: app/build/outputs/apk/release/*.apk

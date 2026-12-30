@@ -1,0 +1,72 @@
+package de.finnbusse.betternotes.feature.news
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import de.finnbusse.betternotes.app.LocalAppContainer
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+
+/**
+ * Shows once what is new since the version before, as soon as somebody is in the library in peace:
+ * nothing else is open or on its way, and for a moment nobody has touched anything.
+ *
+ * @param isUsed whether there is anything in the library; null as long as that is not known
+ * @param quiet whether the library itself has nothing open and nothing to say
+ * @param onAll the way to everything that is new
+ */
+@Composable
+internal fun NewsAfterUpdate(isUsed: Boolean?, quiet: Boolean, onAll: () -> Unit) {
+    val app = LocalAppContainer.current
+    val news = app.news
+    val window = LocalWindowInfo.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val inPeace by rememberUpdatedState(quiet)
+    LaunchedEffect(news, news.turn, isUsed) {
+        if (isUsed == null) return@LaunchedEffect
+        // Over a notebook, behind the picker or the lock screen the library is not in front.
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            if (news.isOpenedForSomething || news.open.isNotEmpty()) return@repeatOnLifecycle
+            fun isPeace() = inPeace && window.isWindowFocused && !app.restoreLock.isLocked
+            while (true) {
+                snapshotFlow { inPeace && window.isWindowFocused }.first { it }
+                val rest = if (isPeace()) app.presence.restsIn(REST_MS) else REST_MS
+                if (rest > 0) {
+                    delay(rest)
+                    continue
+                }
+                val due = news.due(isUsed)
+                if (due.isEmpty()) break
+                // Looking it up took a moment, too.
+                if (isPeace()) {
+                    news.show(due)
+                    break
+                }
+            }
+        }
+    }
+    val scope = rememberCoroutineScope()
+    fun close() {
+        scope.launch { news.close() }
+    }
+    NewsWindow(
+        steps = remember(news.open) { news.open.flatMap { it.steps() } },
+        onAll = {
+            close()
+            onAll()
+        },
+        onClose = ::close,
+    )
+}
+
+/** So long nobody has touched anything before something comes by itself. */
+private const val REST_MS = 1_000L
