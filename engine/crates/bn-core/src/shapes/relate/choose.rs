@@ -129,6 +129,16 @@ struct Reading {
     work: usize,
 }
 
+/// How many times as likely a hand is where it is when it means any line of a row, compared with one that means
+/// only the nearest, which is `off` it. From line to line it is 1, and `wide` times what a hand is off.
+fn rows_of(off: f64, wide: f64) -> f64 {
+    if wide <= 1.0 {
+        // The hand could be anywhere.
+        return (0.5 * (off * wide).powi(2)).exp();
+    }
+    (-3..=3).map(|k| (-0.5 * wide * wide * ((off - f64::from(k)).powi(2) - off * off)).exp()).sum()
+}
+
 /// `order` with `first` at the beginning.
 fn led_by(mut first: Vec<usize>, order: &[usize]) -> Vec<usize> {
     let n = first.len();
@@ -220,10 +230,12 @@ impl Question<'_> {
             let off = gap[0].hypot(gap[1]);
             let rank = found.relation.rank();
             let at = crowd.add(&found, off, &rows[..rank], &gap);
-            let chance = match rank {
-                1 => found.span / (TAU.sqrt() * found.spread),
-                _ => (found.span / found.spread).powi(2) / TAU,
-            };
+            // Whoever means the squares means one of them: where they are smaller than what a hand is off, the
+            // nearest is still the best guess.
+            let chance: f64 = gap[..rank].iter().map(|gap| {
+                let alone = found.span / (TAU.sqrt() * found.spread);
+                if found.with == With::Squares { alone.max(1.0) * rows_of(gap / found.span, found.span / found.spread) } else { alone }
+            }).product();
             let name = found.relation.name();
             let held = self.held.iter().find(|held| held.name == name);
             if self.only_held && held.is_none() {
@@ -233,7 +245,8 @@ impl Question<'_> {
             let of = if self.is_drawn() { u64::MAX } else { self.form.numbers_of(&found.relation) };
             let bid = Bid { name, off, of, evidence, hold: if held.is_some() { HOLD } else { 0.0 }, found };
             // Most are too far off, whatever else there is.
-            if (held.is_some() || bid.at_best() + TOGETHER > 0.0) && bids.iter().all(|(_, other)| other.name != name) {
+            let is_own = self.is_drawn() && bid.found.with == With::Itself && bid.worth(0.5 * bid.off) > 0.0;
+            if (held.is_some() || is_own || bid.at_best() + TOGETHER > 0.0) && bids.iter().all(|(_, other)| other.name != name) {
                 bids.push((at, bid));
             }
         }
@@ -246,7 +259,9 @@ impl Question<'_> {
                 bid.evidence = bid.evidence.max(held.evidence);
             }
         }
-        Some(bids.into_iter().map(|(_, bid)| bid).filter(|bid| bid.at_best() > 0.0).collect())
+        // What the form is too far off may still be near when other things have been put right.
+        let is_open = |bid: &Bid| bid.at_best() > 0.0 || self.is_drawn() && bid.found.with == With::Itself;
+        Some(bids.into_iter().map(|(_, bid)| bid).filter(is_open).collect())
     }
 
     /// Takes one relation after the other that fits those taken before and is worth its way. `begun`: the first so
@@ -278,7 +293,9 @@ impl Question<'_> {
                 }
                 let gap = self.form.gap(relation, &reading.stand.numbers);
                 let more = bid.more(reading.taken.iter().map(|i| &bids[*i]));
-                if bid.worth(bid.off) + more <= 0.0 {
+                // For its form a figure is not charged again what the others have moved already.
+                let off = if self.is_drawn() && bid.found.with == With::Itself { bid.off.min(gap[0].hypot(gap[1])) } else { bid.off };
+                if bid.worth(off) + more <= 0.0 {
                     if gap[0].hypot(gap[1]) > self.steadiness.eye {
                         reading.refused.push(*i);
                     }
@@ -300,7 +317,7 @@ impl Question<'_> {
                 let sure = bid.evidence + bid.hold;
                 let worth = |free: &[f64]| {
                     let step: Vec<f64> = free.iter().zip(&reading.stand.free).map(|(a, b)| a - b).collect();
-                    (sure + more) * share - sure + bid.worth(self.freedom.farthest(&step).max(bid.off))
+                    (sure + more) * share - sure + bid.worth(self.freedom.farthest(&step).max(off))
                 };
                 let free: Vec<f64> = with.way().iter().zip(&drawn.free).map(|(way, from)| from + way).collect();
                 if worth(&free) > 0.0 {
@@ -326,13 +343,22 @@ impl Question<'_> {
                 break;
             }
         }
-        // What comes true by itself speaks for the reading. Less, the more it is off: what lies at the limit of
-        // what is seen must not come and go.
-        let also = reading.order.iter().filter(|i| !reading.taken.contains(i) && self.is_in_sight(&bids[**i].found, &reading.stand)).map(|i| {
-            let [x, y] = self.form.gap(&bids[*i].found.relation, &reading.stand.numbers);
-            (1.0 - x.hypot(y) / self.steadiness.eye).max(0.0)
-        });
-        reading.total += ALSO * also.sum::<f64>();
+        // Also what this reading was begun without.
+        let others = bids.iter().enumerate().filter(|(i, bid)| !reading.taken.contains(i) && self.is_in_sight(&bid.found, &reading.stand));
+        for (_, bid) in others {
+            let [x, y] = self.form.gap(&bid.found.relation, &reading.stand.numbers);
+            let gap = x.hypot(y);
+            reading.total += if gap < self.steadiness.eye {
+                // What comes true by itself speaks for the reading. Less, the more it is off: what lies at the
+                // limit of what is seen must not come and go.
+                ALSO * (1.0 - gap / self.steadiness.eye)
+            } else if self.is_drawn() && bid.found.with == With::Itself {
+                // And against it what the figure nearly is in the end, but is not: nobody draws that.
+                -bid.worth(gap).max(0.0)
+            } else {
+                0.0
+            };
+        }
         reading
     }
 
