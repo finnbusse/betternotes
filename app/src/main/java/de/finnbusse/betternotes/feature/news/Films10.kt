@@ -385,7 +385,7 @@ private fun noEdge(): Scene {
     val spot = FloatArray(2)
     val shots = arrayOf(
         Shot(0f, 0f, x = 14f, y = 4f, zoom = 1.34f, tilt = 41f, turn = -7f),
-        Shot(.8f, 1.7f, x = 176f, y = -36f, zoom = 1.40f, tilt = 39f, turn = -1f),
+        Shot(.5f, 1.2f, x = 176f, y = -36f, zoom = 1.40f, tilt = 39f, turn = -1f),
         Shot(2.2f, 1.3f, x = 340f, y = 28f, zoom = 1.40f, tilt = 39f, turn = 5f),
         Shot(4.1f, 1.8f, x = 102f, y = 14f, zoom = .54f, tilt = 38f, turn = -4f),
     )
