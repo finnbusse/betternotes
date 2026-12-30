@@ -64,10 +64,16 @@ const CARE: f64 = 0.03;
 const WOBBLE: f64 = 13.0;
 /// However hasty a hand is, it is not off its own form by more than this share.
 const HASTE: f64 = 0.1;
+/// For what is around it a figure goes no farther than so many times what its line was off itself and a hand is off a
+/// place.
+const REACH: f64 = 3.0;
 /// Other figures have a place where a hand could go every so many mm of the glass.
 pub(super) const SIGHT: f64 = 14.0;
 /// What nobody sees on the glass (mm).
 pub(super) const EYE: f64 = 0.02;
+/// Lines of paper that are closer together than this on the glass (mm) nobody can tell apart; a board prints fewer
+/// there (6 dp, `PaperGeometry.LOD_SCREEN_SPACING_DP`).
+const FINE: f64 = 0.95;
 /// How far (mm on the glass) a hint goes on beyond what it is about.
 const MARK: f64 = 6.0;
 /// Whoever has meant one relation has meant the next one of its sort three times as often (as a logarithm), and
@@ -131,6 +137,8 @@ pub(super) struct Steadiness {
     spread: f64,
     /// How far it is off a direction or a size, as a share.
     share: f64,
+    /// Farther than this (pt) nothing goes for what is not its own.
+    reach: f64,
     /// See [`SIGHT`], [`EYE`] and [`MARK`], in pt.
     sight: f64,
     eye: f64,
@@ -144,12 +152,12 @@ impl Steadiness {
         let share = CARE.hypot(WOBBLE * rough / size.max(1e-6)).min(HASTE);
         // What is small is not drawn as if it were large.
         let spread = (AIM / glass).min(HASTE * size);
-        Steadiness { spread, share, ..Steadiness::placing(glass) }
+        Steadiness { spread, share, reach: REACH * spread.hypot(rough), ..Steadiness::placing(glass) }
     }
 
     /// Of a hand that moves something.
     pub fn placing(glass: f64) -> Steadiness {
-        Steadiness { spread: PLACE / glass, share: 0.0, sight: SIGHT / glass, eye: EYE / glass, mark: MARK / glass }
+        Steadiness { spread: PLACE / glass, share: 0.0, reach: f64::INFINITY, sight: SIGHT / glass, eye: EYE / glass, mark: MARK / glass }
     }
 
     /// False when there is no measure for a hand: nothing is drawn yet, or nothing is known of the glass.
@@ -171,20 +179,24 @@ impl Steadiness {
 /// The printed grid.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Grid {
+    paper: PaperGrid,
     origin: DVec2,
     /// From line to line, 0 where there are none.
     step: DVec2,
 }
 
 impl Grid {
-    /// `None` when the paper has no lines.
-    pub fn of(paper: &PaperGrid) -> Option<Grid> {
+    /// `None` when the paper has no lines. `glass` is how many mm of the glass a pt is: of lines that are too close
+    /// together there only every second counts, or every fourth, as a board prints them.
+    pub fn of(paper: &PaperGrid, glass: f64) -> Option<Grid> {
         let (origin, step) = paper.origin_and_step();
         let has = |origin: f32, step: f32| origin.is_finite() && step.is_finite() && step > 0.0;
         let (x, y) = (has(origin.x, step.x), has(origin.y, step.y));
+        let seen = |step: f32| (FINE / (glass * f64::from(step))).log2().ceil().max(0.0).exp2() * f64::from(step);
         let grid = Grid {
+            paper: *paper,
             origin: dvec2(if x { origin.x.into() } else { 0.0 }, if y { origin.y.into() } else { 0.0 }),
-            step: dvec2(if x { step.x.into() } else { 0.0 }, if y { step.y.into() } else { 0.0 }),
+            step: dvec2(if x { seen(step.x) } else { 0.0 }, if y { seen(step.y) } else { 0.0 }),
         };
         (x || y).then_some(grid)
     }
@@ -202,17 +214,18 @@ impl Grid {
         (self.step.y > 0.0).then(|| self.origin.y + ((y - self.origin.y) / self.step.y).round() * self.step.y)
     }
 
-    /// Its lines next to `p`, each with the way to the next one.
+    /// Its lines next to `p`, each with the way to the next one, as far as they are printed there.
     fn lines_at(&self, p: DVec2) -> impl Iterator<Item = (Line, f64)> {
         let o = self.origin;
-        let upright = self.upright(p.x).map(|x| (Line { a: dvec2(x, o.y), b: dvec2(x, o.y + 1.0) }, self.step.x));
-        let level = self.level(p.y).map(|y| (Line { a: dvec2(o.x, y), b: dvec2(o.x + 1.0, y) }, self.step.y));
+        let upright = self.upright(p.x).filter(|x| self.paper.has(*x, p.y)).map(|x| (Line { a: dvec2(x, o.y), b: dvec2(x, o.y + 1.0) }, self.step.x));
+        let level = self.level(p.y).filter(|y| self.paper.has(p.x, *y)).map(|y| (Line { a: dvec2(o.x, y), b: dvec2(o.x + 1.0, y) }, self.step.y));
         upright.into_iter().chain(level)
     }
 
     /// Where two of its lines cross next to `p`, and the way to the next such place.
     fn point_at(&self, p: DVec2) -> Option<(DVec2, f64)> {
-        Some((dvec2(self.upright(p.x)?, self.level(p.y)?), self.step.x.min(self.step.y)))
+        let at = dvec2(self.upright(p.x)?, self.level(p.y)?);
+        self.paper.has(at.x, at.y).then_some((at, self.step.x.min(self.step.y)))
     }
 
     /// The unit vectors square to its lines.
