@@ -63,7 +63,7 @@ private fun pullPage(): Scene {
     return Scene(Mood.NIGHT, 5.8f, 2.15f) { t ->
         camera(t, shots)
         val pulled = soft(t, .7f, 2f)
-        val let = spring(t - 2.35f, .8f, .9f)
+        val let = spring(t - 2.35f, .95f, .9f)
         // where the last page ends, and where the new one begins
         val end = 92f - 116f * pulled - 176f * let
         val begins = end + 12f
@@ -71,7 +71,7 @@ private fun pullPage(): Scene {
         sheet(PaperTemplate.GRID, y = end - edge, under = 1) { for (line in above) write(line) }
         if (let > .001f) {
             // it comes out of the circle
-            sheet(PaperTemplate.GRID, y = mix(disc, begins + edge, let), z = 14f * (1f - let), scale = mix(.09f, 1f, let), under = 0, alpha = part(let, 0f, .06f), role = Role.PAGE_2) {
+            sheet(PaperTemplate.GRID, y = mix(disc, begins + edge, let), z = 14f * (1f - let), scale = mix(.09f, 1f, let), under = 0, alpha = part(let, 0f, .16f), role = Role.PAGE_2) {
                 write(first, written(t, 3.25f, 4.05f))
                 write(second, written(t, 4.2f, 5f))
             }
@@ -127,7 +127,7 @@ private fun pagesBeside(): Scene {
         camera(t, shots)
         val one = written(t, .7f, 1.65f)
         val two = written(t, 1.85f, 2.95f)
-        val turned = spring(t - 3.85f, .7f, .9f)
+        val turned = soft(t, 3.85f, 5f)
         if (turned < .999f) {
             sheet(PaperTemplate.RULED, x = -26f, y = -900f * turned, under = 0) {
                 write(title, one)
