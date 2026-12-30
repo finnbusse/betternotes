@@ -26,4 +26,37 @@
     <string name="film_news_selection">Auswahl auf andere Seiten</string>
     <string name="film_news_corners">Formen an den Ecken ziehen</string>
     <string name="film_news_next">Weiter</string>
+    <!-- 1.1 and 1.0 -->
+    <string name="film_light">Licht und Schatten</string>
+    <string name="film_print_water">Die Sonne erwärmt das Meer, und Wasser steigt\nals Dampf auf. In der Höhe kühlt er ab, und es\nbilden sich Wolken, aus denen Regen fällt. Ein\nTeil davon fließt in die Flüsse und zurück ins\nMeer, ein anderer versickert tief im Boden und\nspeist dort das Grundwasser. So geht nichts\nverloren, das Wasser bleibt im Kreislauf.</string>
+    <string name="film_print_chapters">Die Erde\nDer Mond\nPlaneten\nSterne</string>
+    <string name="film_poem_1">Über allen Gipfeln</string>
+    <string name="film_poem_2">ist Ruh,</string>
+    <string name="film_poem_3">in allen Wipfeln</string>
+    <string name="film_poem_4">spürest du</string>
+    <string name="film_poem_5">kaum einen Hauch;</string>
+    <string name="film_poem_6">die Vögelein schweigen</string>
+    <string name="film_poem_7">im Walde.</string>
+    <string name="film_poem_8">Warte nur, balde</string>
+    <string name="film_poem_9">ruhest du auch.</string>
+    <string name="film_orbit">Umlaufbahn</string>
+    <string name="film_print_volcano">Aufbau eines Vulkans</string>
+    <string name="film_crater">Krater</string>
+    <string name="film_ash">Asche</string>
+    <string name="film_magma">Magma</string>
+    <string name="film_storm">Gewitter</string>
+    <string name="film_storm_1">Warme Luft steigt auf</string>
+    <string name="film_storm_2">Wolken laden sich auf</string>
+    <string name="film_storm_3">Blitz und Donner</string>
+    <string name="film_storm_4">Schall: 340 m/s</string>
+    <string name="film_climate">Klima</string>
+    <string name="film_sea">Meer</string>
+    <string name="film_air">Luft</string>
+    <string name="film_ice">Eis</string>
+    <string name="film_forest">Wald</string>
+    <string name="film_print_query">Ebbe</string>
+    <string name="film_print_tide">Ebbe und Flut</string>
+    <string name="film_print_tide_book">Erdkunde</string>
+    <string name="film_print_tide_hit">Bei |Ebbe| zieht sich das Wasser …</string>
+    <string name="film_print_tide_text">Zweimal am Tag steigt und fällt das Meer.\nBei |Ebbe| zieht sich das Wasser zurück,\nbei Flut kommt es wieder. Den Takt gibt\nder Mond vor: Er zieht das Wasser an.</string>
 </resources>
