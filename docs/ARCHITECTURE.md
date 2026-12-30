@@ -1031,6 +1031,10 @@ Other additions in 1.2 (all additive, with defaults):
     which models are on the device so that it need not be asked. A loaded model is let go after 30 s
     without use and at once after the burst. Google's metrics transport stays in the manifest, the
     reason is written there.
+    Its parts are classes that only the manifest names, made by reflection: `proguard-rules.pro`
+    keeps their constructors, and `checkReleaseReflection` fails the release build when R8 removed
+    one, which no test on the debug build can see. Without a network ML Kit waits instead of
+    failing, so `MlKitInkBackend` looks for one, and for room, before a download (`HwrModelProblem`).
   - `LessonSimulationTest` counts what a lesson costs, `IndexerMomentsTest` covers the moments.
 - `AudioController.watch()`: level, clock and position of `AudioController.state` are kept up to
   date only while somebody shows them (the audio bar, the replayed ink). Who needs neither uses

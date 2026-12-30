@@ -24,6 +24,9 @@ internal const val LOG_TAG = "BnHandwriting"
 
 enum class HwrModelStatus { MISSING, DOWNLOADING, READY, FAILED }
 
+/** Why a model could not be loaded, as far as the user can do something about it. */
+enum class HwrModelProblem { OFFLINE, STORAGE, UNKNOWN }
+
 /** A recognition language offered in the settings. [tag] is a BCP-47 tag understood by ML Kit. */
 data class HwrLanguage(val tag: String, val displayName: String)
 
@@ -73,6 +76,11 @@ class HandwritingRecognizer internal constructor(
     /** State of the model for the currently selected language. */
     val status: StateFlow<HwrModelStatus> = _status
 
+    private val _problem = MutableStateFlow(HwrModelProblem.UNKNOWN)
+
+    /** What was in the way while [status] is [HwrModelStatus.FAILED]. */
+    val problem: StateFlow<HwrModelProblem> = _problem
+
     private val _readyLanguage = MutableStateFlow<String?>(null)
 
     /**
@@ -114,9 +122,10 @@ class HandwritingRecognizer internal constructor(
     }
 
     /** Sets [status] to what was found out about the model of [tag], unless the language changed meanwhile. */
-    private fun publish(tag: String, status: HwrModelStatus) = synchronized(stateLock) {
+    private fun publish(tag: String, status: HwrModelStatus, problem: HwrModelProblem = HwrModelProblem.UNKNOWN) = synchronized(stateLock) {
         if (language.value != tag) return@synchronized
         _readyLanguage.value = tag.takeIf { status == HwrModelStatus.READY }
+        _problem.value = problem
         _status.value = status
     }
 
@@ -154,9 +163,10 @@ class HandwritingRecognizer internal constructor(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
-                Log.w(LOG_TAG, "model download failed: ${e.javaClass.simpleName}")
+                val problem = (e as? ModelDownloadException)?.problem ?: HwrModelProblem.UNKNOWN
+                Log.w(LOG_TAG, "model download failed: $problem, ${(e.cause ?: e).javaClass.simpleName}")
                 synchronized(stateLock) { if (downloadingTag == tag) downloadingTag = null }
-                publish(tag, HwrModelStatus.FAILED)
+                publish(tag, HwrModelStatus.FAILED, problem)
                 return@launch
             }
             synchronized(stateLock) { if (downloadingTag == tag) downloadingTag = null }

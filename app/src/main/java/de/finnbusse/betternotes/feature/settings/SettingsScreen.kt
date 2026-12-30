@@ -68,6 +68,7 @@ import de.finnbusse.betternotes.core.ui.components.BnListRow
 import de.finnbusse.betternotes.core.ui.components.BnSectionHeader
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
 import de.finnbusse.betternotes.core.ui.theme.brandColorScheme
+import de.finnbusse.betternotes.feature.handwriting.HwrModelProblem
 import de.finnbusse.betternotes.feature.handwriting.HwrModelStatus
 import de.finnbusse.betternotes.feature.library.components.LocalShellChrome
 import de.finnbusse.betternotes.feature.library.components.PaneHeader
@@ -94,6 +95,7 @@ fun SettingsScreen(restoreFrom: Uri? = null, onRestoreHandled: () -> Unit = {}, 
     val vm: SettingsViewModel = viewModel(factory = SettingsViewModel.factory(app))
     val settings by vm.settings.collectAsStateWithLifecycle()
     val modelStatus by vm.modelStatus.collectAsStateWithLifecycle()
+    val modelProblem by vm.modelProblem.collectAsStateWithLifecycle()
     val storage by vm.storage.collectAsStateWithLifecycle()
     val chrome = LocalShellChrome.current
     val context = LocalContext.current
@@ -195,29 +197,7 @@ fun SettingsScreen(restoreFrom: Uri? = null, onRestoreHandled: () -> Unit = {}, 
                     icon = R.drawable.ms_language,
                     onClick = { sheet = SettingsSheet.LANGUAGE },
                 )
-                BnListRow(
-                    headline = stringResource(R.string.settings_hwr_model),
-                    supporting = stringResource(
-                        when (modelStatus) {
-                            HwrModelStatus.MISSING -> R.string.settings_hwr_missing
-                            HwrModelStatus.DOWNLOADING -> R.string.settings_hwr_downloading
-                            HwrModelStatus.READY -> R.string.settings_hwr_ready
-                            HwrModelStatus.FAILED -> R.string.settings_hwr_failed
-                        },
-                    ),
-                    icon = R.drawable.ms_download,
-                    trailing = {
-                        when (modelStatus) {
-                            HwrModelStatus.DOWNLOADING -> LoadingIndicator(Modifier.size(36.dp), color = MaterialTheme.colorScheme.onSurface)
-                            HwrModelStatus.READY -> TextButton(onClick = vm::deleteModel, shapes = ButtonDefaults.shapes()) {
-                                Text(stringResource(R.string.settings_hwr_delete), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            else -> FilledTonalButton(onClick = vm::downloadModel, shapes = ButtonDefaults.shapes()) {
-                                Text(stringResource(if (modelStatus == HwrModelStatus.FAILED) R.string.search_model_retry else R.string.search_model_download))
-                            }
-                        }
-                    },
-                )
+                ModelRow(modelStatus, modelProblem, onDownload = vm::downloadModel, onDelete = vm::deleteModel)
                 SwitchRow(stringResource(R.string.settings_hwr_index), stringResource(R.string.settings_hwr_index_text), settings.handwritingIndexing, keepsIconPlace = true) { on -> vm.update { it.copy(handwritingIndexing = on) } }
             }
 
@@ -351,6 +331,40 @@ private fun Group(title: Int, first: Boolean = false, content: @Composable Colum
     BnListGroup(content = content)
 }
 
+/** The handwriting model: whether it is there, what is in its way, and the button for it. */
+@Composable
+internal fun ModelRow(status: HwrModelStatus, problem: HwrModelProblem, onDownload: () -> Unit, onDelete: () -> Unit) {
+    BnListRow(
+        headline = stringResource(R.string.settings_hwr_model),
+        supporting = stringResource(
+            when (status) {
+                HwrModelStatus.MISSING -> R.string.settings_hwr_missing
+                HwrModelStatus.DOWNLOADING -> R.string.settings_hwr_downloading
+                HwrModelStatus.READY -> R.string.settings_hwr_ready
+                HwrModelStatus.FAILED -> when (problem) {
+                    HwrModelProblem.OFFLINE -> R.string.settings_hwr_offline
+                    HwrModelProblem.STORAGE -> R.string.settings_hwr_storage
+                    HwrModelProblem.UNKNOWN -> R.string.settings_hwr_failed
+                }
+            },
+        ),
+        supportingMaxLines = Int.MAX_VALUE,
+        icon = R.drawable.ms_download,
+        trailingMayDrop = true,
+        trailing = {
+            when (status) {
+                HwrModelStatus.DOWNLOADING -> LoadingIndicator(Modifier.size(36.dp), color = MaterialTheme.colorScheme.onSurface)
+                HwrModelStatus.READY -> TextButton(onClick = onDelete, shapes = ButtonDefaults.shapes()) {
+                    Text(stringResource(R.string.settings_hwr_delete), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                else -> FilledTonalButton(onClick = onDownload, shapes = ButtonDefaults.shapes()) {
+                    Text(stringResource(if (status == HwrModelStatus.FAILED) R.string.search_model_retry else R.string.search_model_download))
+                }
+            }
+        },
+    )
+}
+
 /** A row that is a switch as a whole: a tap anywhere turns it, and one name and one state are read out. */
 @Composable
 internal fun SwitchRow(
@@ -371,6 +385,8 @@ internal fun SwitchRow(
             haptics.toggle(it)
             onChange(it)
         },
+        // A phone has less room for the words than they need in German.
+        headlineMaxLines = 2,
         supporting = supporting,
         supportingMaxLines = supportingMaxLines,
         icon = icon,
