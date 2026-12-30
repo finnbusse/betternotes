@@ -13,6 +13,7 @@ use std::sync::Arc;
 
 use crate::error::{EngineError, Result};
 use crate::geom::{vec2, DVec2, Rect, Vec2};
+use crate::handwriting::written_near;
 use crate::model::{Brush, Sample, ShapeKind, ShapeMeta, Stroke, StrokeData, STROKE_EXACT_COLOR, WIDTH_RANGE};
 use crate::page::Page;
 use crate::shapes::{self, morph::Morph, ShapeDraft};
@@ -300,7 +301,9 @@ impl StrokeSession {
             return shape.kind as i32; // already a shape
         }
         let points: Vec<Vec2> = self.builder.samples().iter().map(Sample::pos).collect();
-        let asked = shapes::Asked { mask: allowed_mask, glass_mm_per_pt: 0.35, always: false, writing: None };
+        let glass_mm_per_pt = 0.35;
+        let writing = written_near(&self.page.view(), &Rect::from_points(points.iter().copied()), glass_mm_per_pt);
+        let asked = shapes::Asked { mask: allowed_mask, glass_mm_per_pt, always: false, writing };
         let stored = |found: shapes::Found| found.figure.store(&self.stroke_data(0, Vec::new(), None)).shape;
         let (Some(shape), Some(pen)) = (shapes::recognize(&points, &asked).and_then(stored), points.last()) else {
             return 0;
