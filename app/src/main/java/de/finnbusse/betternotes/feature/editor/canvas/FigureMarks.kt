@@ -98,17 +98,18 @@ internal class FigureMarks(private val c: CanvasEditorController) {
     private var separator = ','
     private var dotted = false
 
-    private val type = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG or Paint.LINEAR_TEXT_FLAG).apply {
+    // made for the first figure, when the typefaces are there
+    private val type by lazy { Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG or Paint.LINEAR_TEXT_FLAG).apply {
         typeface = TextFonts.typeface(TextFont.SANS)
         fontVariationSettings = "'wght' 500, 'opsz' 14, 'ROND' 100, 'slnt' 0"
         fontFeatureSettings = "tnum"
         textSize = TYPE_DP * dp
-    }
-    private val halo = Paint(type).apply {
+    } }
+    private val halo by lazy { Paint(type).apply {
         style = Paint.Style.STROKE
         strokeJoin = Paint.Join.ROUND
         strokeWidth = HALO * TYPE_DP * dp
-    }
+    } }
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
@@ -414,12 +415,13 @@ internal class FigureMarks(private val c: CanvasEditorController) {
             )
         }
         if (area.isEmpty) return
-        area.inset(-2 * dp, -2 * dp)
+        area.inset(-dp, -dp)
         out.union(area)
     }
 
+    /** A line that is level or upright has no area of its own, and [RectF] would leave it out. */
     private fun unite(l: Float, t: Float, r: Float, b: Float) {
-        if (r >= l && b >= t) area.union(l, t, r, b)
+        if (r >= l && b >= t) area.union(l - dp, t - dp, r + dp, b + dp)
     }
 
     private fun isSpoke(m: Measure) = figure.isRound && m.kind != MeasureKind.LENGTH && m.kind != MeasureKind.ANGLE
