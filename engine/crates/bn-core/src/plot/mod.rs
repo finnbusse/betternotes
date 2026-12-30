@@ -202,6 +202,11 @@ impl PageView {
         self.knobs.get_or_init(|| knobs::find(&self.elements))
     }
 
+    /// Whether the stroke belongs to a plot that remembers what it shows, so that it is no line of its own.
+    pub(crate) fn is_of_plot(&self, stroke: &Stroke) -> bool {
+        ink::is_part(self, stroke)
+    }
+
     /// The same as numbers (`NativeEngine.plotKnobs`), eleven for each.
     pub fn plot_knobs(&self) -> Vec<f32> {
         self.knobs().iter().flat_map(knobs::Knob::to_array).collect()

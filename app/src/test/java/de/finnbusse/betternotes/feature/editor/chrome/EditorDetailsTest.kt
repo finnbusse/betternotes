@@ -1,10 +1,8 @@
 package de.finnbusse.betternotes.feature.editor.chrome
 
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -24,8 +22,10 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.core.model.DocumentType
 import de.finnbusse.betternotes.core.model.PaperColors
+import de.finnbusse.betternotes.core.model.PaperStandards
 import de.finnbusse.betternotes.core.model.Tool
 import de.finnbusse.betternotes.core.model.ToolbarAnchor
+import de.finnbusse.betternotes.feature.paper.PaperSettings
 import de.finnbusse.betternotes.testing.TestApp
 import de.finnbusse.betternotes.testing.testContainer
 import kotlinx.coroutines.runBlocking
@@ -89,18 +89,18 @@ class EditorDetailsTest : EditorMotionBase() {
 
     @Test
     fun theFirstColourOfPaperStandsUnderItsLabel() {
-        var chosen by mutableStateOf(PaperColors.WHITE)
+        var paper by mutableStateOf(PaperStandards())
         val app = testContainer()
         compose.setContent {
-            TestApp(app) { Column(Modifier.padding(40.dp).width(600.dp)) { Text("Papierfarbe"); PaperColorRow(chosen, { chosen = it }) } }
+            TestApp(app) { PaperSettings(paper, { paper = it }, {}, Modifier.padding(40.dp).width(400.dp)) }
         }
         compose.waitForIdle()
         val label = compose.onNodeWithText("Papierfarbe").fetchSemanticsNode().boundsInRoot
         val first = compose.onNodeWithContentDescription("Weiß").fetchSemanticsNode().boundsInRoot
-        assertEquals("the dot of 30 dp in its 48 dp", dp(label.left), dp(first.center.x) - 15f, 0.7f)
+        assertEquals("the ring of the dot of 30 dp", dp(label.left), dp(first.center.x) - 15f - 4.5f, 0.7f)
         compose.onNodeWithContentDescription("Creme").performClick()
         compose.waitForIdle()
-        assertEquals(PaperColors.IVORY, chosen)
+        assertEquals(PaperColors.IVORY, paper.lightTone)
         compose.onAllNodesWithContentDescription("#", substring = true).fetchSemanticsNodes().let { assertTrue("$it", it.isEmpty()) }
     }
 

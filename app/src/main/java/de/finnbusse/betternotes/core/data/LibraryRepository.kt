@@ -8,13 +8,13 @@ import de.finnbusse.betternotes.core.data.db.DocumentTagCrossRef
 import de.finnbusse.betternotes.core.data.db.FolderEntity
 import de.finnbusse.betternotes.core.data.db.OpenTab
 import de.finnbusse.betternotes.core.data.db.OpenTabEntity
-import de.finnbusse.betternotes.core.data.db.PageEntity
 import de.finnbusse.betternotes.core.data.db.SearchKind
 import de.finnbusse.betternotes.core.data.db.TagEntity
 import de.finnbusse.betternotes.core.engine.PageStore
 import de.finnbusse.betternotes.core.model.DocumentType
 import de.finnbusse.betternotes.core.model.PageSpec
-import de.finnbusse.betternotes.core.model.PaperTemplate
+import de.finnbusse.betternotes.core.model.PaperPattern
+import de.finnbusse.betternotes.core.model.PaperStandards
 import de.finnbusse.betternotes.core.model.ScrollMode
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -130,18 +130,59 @@ class LibraryRepository(
      * Creates a document with its first page. Whiteboards get one infinite page; PDF documents
      * start without pages (the importer adds one per PDF page). Whoever has to find the document
      * again after a process death gives it an [id] of its own ([newId]).
+     *
+     * @throws IOException when [spec] is an own paper whose PDF cannot be copied into the document; there is none then
      */
     suspend fun createDocument(
         type: DocumentType,
         title: String,
         folderId: String? = null,
-        spec: PageSpec = PageSpec(595f, 842f, PaperTemplate.RULED, 0xFFFFFFFF.toInt()),
+        spec: PageSpec = PaperStandards(margin = false).spec(PaperPattern.LINED),
         coverColor: Int = 0,
         scrollMode: ScrollMode = ScrollMode.VERTICAL,
         id: String = newId(),
+    ): DocumentEntity {
+        // A whiteboard has no edges, and nothing that is only as large as a sheet.
+        val paper = if (type == DocumentType.WHITEBOARD) spec.copy(width = 0f, height = 0f, own = null) else spec
+        return withPaperOf(id, paper) { insertDocument(id, type, title, folderId, paper, coverColor, scrollMode) }
+    }
+
+    /**
+     * Runs [create] with the PDF of an own paper already in the folder of the new document [id].
+     * Until there is a row the folder is noted as deleted: what is left when the app ends in
+     * between is cleared away at the next start and no notebook that was lost.
+     */
+    private suspend fun withPaperOf(id: String, spec: PageSpec, create: suspend () -> DocumentEntity): DocumentEntity {
+        val own = spec.own ?: return create()
+        files.busy += id
+        try {
+            withContext(io) {
+                if (!files.notes.deleting(documents = listOf(id))) throw IOException("the new notebook could not be noted")
+                files.docDir(id)
+                if (!files.ensurePaper(id, own.paper)) throw IOException("the paper could not be copied into the notebook")
+            }
+            val document = create()
+            withContext(NonCancellable + io) { files.notes.forget(documents = listOf(id)) }
+            return document
+        } catch (t: Throwable) {
+            withContext(NonCancellable + io) {
+                val none = CommitDurability.failedCommitIsGone(db) && runCatching { documents.get(id) == null }.getOrDefault(false)
+                if (none) files.deleteDocument(id)
+            }
+            throw t
+        }
+    }
+
+    private suspend fun insertDocument(
+        id: String,
+        type: DocumentType,
+        title: String,
+        folderId: String?,
+        spec: PageSpec,
+        coverColor: Int,
+        scrollMode: ScrollMode,
     ): DocumentEntity = db.withTransaction {
         val now = System.currentTimeMillis()
-        val infinite = type == DocumentType.WHITEBOARD
         val doc = DocumentEntity(
             id = id,
             folderId = folderId,
@@ -152,30 +193,10 @@ class LibraryRepository(
             modifiedAt = now,
             lastOpenedAt = null,
             scrollMode = scrollMode,
-            defaultTemplate = spec.template,
-            defaultPaperColor = spec.paperColor,
-            defaultWidth = if (infinite) 0f else spec.width,
-            defaultHeight = if (infinite) 0f else spec.height,
-            defaultSpacing = spec.spacing,
-        )
+        ).withPaper(spec)
         documents.insert(doc)
         if (type == DocumentType.NOTEBOOK || type == DocumentType.WHITEBOARD) {
-            pages.insert(
-                listOf(
-                    PageEntity(
-                        id = newId(),
-                        docId = doc.id,
-                        position = 0,
-                        width = doc.defaultWidth,
-                        height = doc.defaultHeight,
-                        template = spec.template,
-                        paperColor = spec.paperColor,
-                        spacing = spec.spacing,
-                        createdAt = now,
-                        modifiedAt = now,
-                    ),
-                ),
-            )
+            pages.insert(listOf(spec.newPage(doc.id, 0, now)))
             documents.refreshPageCount(doc.id)
         }
         search.replace(doc.id, "", SearchKind.TITLE, doc.title, null)

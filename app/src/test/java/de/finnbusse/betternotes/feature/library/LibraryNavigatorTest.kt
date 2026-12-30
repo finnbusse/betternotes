@@ -1,5 +1,6 @@
 package de.finnbusse.betternotes.feature.library
 
+import androidx.compose.runtime.saveable.SaverScope
 import de.finnbusse.betternotes.core.data.db.FolderEntity
 import de.finnbusse.betternotes.core.model.DocumentType
 import org.junit.Assert.assertEquals
@@ -27,6 +28,29 @@ class LibraryNavigatorTest {
         nav.filter = DocumentFilter(type = DocumentType.PDF)
         nav.openFolder(null)
         assertFalse(nav.filter.isActive)
+    }
+
+    /** From another section the list begins at what narrows it; back from a notebook it stands where it was. */
+    @Test
+    fun aFilterIsShownToWhoComesToIt() {
+        val nav = LibraryNavigator()
+        nav.openTag("klausur")
+        assertTrue("it is new", nav.showsFilter)
+        nav.showsFilter = false // the list has done it
+        nav.filter = nav.filter.copy(type = DocumentType.PDF)
+        assertTrue("narrower than before", nav.showsFilter)
+        nav.showsFilter = false
+        nav.filter = nav.filter.copy(type = null)
+        assertFalse("one chip less", nav.showsFilter)
+        val saved = with(LibraryNavigator.Saver) { SaverScope { true }.save(nav) }!!
+        val back = LibraryNavigator.Saver.restore(saved)!!
+        assertEquals(nav.filter, back.filter)
+        assertFalse("back from a notebook", back.showsFilter)
+        back.open(LibrarySection.HOME)
+        back.open(LibrarySection.NOTES)
+        assertTrue("back from Start", back.showsFilter)
+        back.openFolder(null)
+        assertFalse("everything", back.showsFilter)
     }
 
     @Test

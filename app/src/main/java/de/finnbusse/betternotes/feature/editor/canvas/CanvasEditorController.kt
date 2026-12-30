@@ -168,6 +168,16 @@ class CanvasEditorController internal constructor(
     /** What lies on the pages and can be touched, and the one pill that says its measures. */
     internal val guests = PageGuests({ readOnly }) { pages -> if (pages) invalidate() else host?.invalidateOverlay() }
     internal val pill = MeasurePillState()
+    internal val marks = FigureMarks(this)
+
+    /** What the engine is to do with a figure in the hand, `NativeEngine.SNAP_*`. */
+    internal val snapOptions: Int get() = if (tools.snapFigures) NativeEngine.SNAP_CATCHES else 0
+
+    /** The figure whose line is within [reachDp] of the place ([x], [y]) (px) on [ps]; 0 when there is none. */
+    internal fun figureAt(ps: PageSlot, x: Float, y: Float, reachDp: Float): Long {
+        val ep = ps.engine ?: return 0L
+        return engineCall { NativeEngine.figureAt(ep.handle, toPageX(ps, x), toPageY(ps, y), reachDp * density / viewport.scale) } ?: 0L
+    }
     internal val setSquare = SetSquares(SetSquareOnController(this), guests, pill)
     internal val print = PrintRows(this)
     internal val gestures = PenGestures(this)
@@ -333,9 +343,10 @@ class CanvasEditorController internal constructor(
     /**
      * Bookkeeping after an engine mutation of [ps]: invalidates tiles in [d], refreshes box
      * elements, records [steps] undo steps and schedules the save. [layer] is given for a stroke
-     * that has just been finished: the only layer of tiles it can have changed.
+     * that has just been finished: the only layer of tiles it can have changed. Undo takes the steps back all at
+     * once, or [apart] one by one.
      */
-    internal fun applied(ps: PageSlot, d: FloatArray, steps: Int, groupWithLast: Boolean = false, record: Boolean = true, layer: Int? = null) {
+    internal fun applied(ps: PageSlot, d: FloatArray, steps: Int, groupWithLast: Boolean = false, record: Boolean = true, layer: Int? = null, apart: Boolean = false) {
         // the engine has it behind what an eraser has done by now, and gives what that does next a step of its own
         if (steps > 0) SharedPages.partErase(docId, ps.id)
         if (isDirty(d)) invalidateInk(ps, d, layer)
@@ -343,7 +354,11 @@ class CanvasEditorController internal constructor(
         if (steps > 0) {
             // page text records its steps itself (one undo step for all pages of an editing session)
             if (record) {
-                if (groupWithLast) history.extendLast(ps.id, steps) else history.push(ps.id, steps)
+                when {
+                    groupWithLast -> history.extendLast(ps.id, steps)
+                    apart -> repeat(steps) { history.push(ps.id, 1) }
+                    else -> history.push(ps.id, steps)
+                }
             }
             ps.engine?.let { app.pageStore.markChanged(it) }
         }
@@ -949,6 +964,17 @@ class CanvasEditorController internal constructor(
         return listOf(Rect(0f, 0f, w, viewport.padTop - gap), Rect(0f, viewport.height - viewport.padBottom + gap, w, viewport.height.toFloat()))
     }
 
+    /** The same for the numbers at a figure, for every frame. */
+    internal fun clearOfChrome(l: MeasureLayout) {
+        val gap = ChromeDefaults.Gap.value * density
+        val taken = graphDesk.taken
+        val w = viewport.width.toFloat()
+        val h = viewport.height.toFloat()
+        if (taken == null) return l.window(0f, viewport.padTop - gap, w, h - viewport.padBottom + gap)
+        l.window(0f, 0f, w, h)
+        for (i in taken.indices) taken[i].let { l.take(it.left, it.top, it.right, it.bottom) }
+    }
+
     /** Screen px → page-local pt. */
     internal fun toPageX(ps: PageSlot, sx: Float): Float = viewport.docX(sx) - pageLeft(ps)
     internal fun toPageY(ps: PageSlot, sy: Float): Float = viewport.docY(sy) - pageTop(ps)
@@ -1470,7 +1496,7 @@ class CanvasEditorController internal constructor(
 
     // ------------------------------------------------------------------ selection API
 
-    override val isSelectionMeasured: Boolean get() = selectionState.corners.isSaid
+    override val isSelectionMeasured: Boolean get() = marks.isSaid
 
     override fun clearSelection() {
         selectionState.clear()
@@ -1636,13 +1662,13 @@ class CanvasEditorController internal constructor(
 
     override fun groundColor(page: PageEntity): Int = slotsById[page.id]?.ground?.overall ?: super.groundColor(page)
 
-    override fun scaleSelectionStrokeWidth(factor: Float) {
-        val ps = selectionState.slot ?: return
-        val ep = ps.engine ?: return
-        if (engineCall { NativeEngine.selectionScaleWidth(ep.handle, factor, dirty) } == true) {
-            applied(ps, dirty, 1)
-            selectionState.refresh(ps)
-        }
+    override fun scaleSelectionStrokeWidth(factor: Float): Boolean {
+        val ps = selectionState.slot ?: return false
+        val ep = ps.engine ?: return false
+        if (engineCall { NativeEngine.selectionScaleWidth(ep.handle, factor, dirty) } != true) return false
+        applied(ps, dirty, 1)
+        selectionState.refresh(ps)
+        return true
     }
 
     override fun reorderSelection(toFront: Boolean) {

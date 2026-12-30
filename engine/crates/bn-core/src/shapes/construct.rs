@@ -1,5 +1,4 @@
-//! Shape construction: from the parametric description to the polyline that is stored and
-//! drawn, plus the interactive adjustment of a shape while the pen is still down.
+//! Shape construction: from the parametric description to the polyline that is stored and drawn.
 
 use std::f32::consts::{FRAC_PI_2, TAU};
 
@@ -10,11 +9,6 @@ use crate::model::{quantum, Sample, ShapeKind, ShapeMeta};
 const ELLIPSE_TOLERANCE: f32 = 0.01;
 /// Half opening angle of an arrow head in radians.
 const ARROW_HEAD_ANGLE: f32 = 0.5;
-/// Directions a line snaps to while it follows the pen (15°), and how close it must be (4°).
-const LINE_SNAP_STEP: f32 = TAU / 24.0;
-const LINE_SNAP_RANGE: f32 = 0.07;
-/// Rotations smaller than this (4°) are ignored while a shape follows the pen.
-const ROTATION_DEAD_ZONE: f32 = 0.07;
 
 /// The two barb end points of an arrow head at `tip` for a shaft starting at `from`.
 pub fn arrow_head(from: Vec2, tip: Vec2, barb: f32) -> [Vec2; 2] {
@@ -117,73 +111,6 @@ pub fn spanned_shape(kind: ShapeKind, first: Vec2, latest: Vec2) -> ShapeMeta {
     ShapeMeta { kind, points }
 }
 
-/// A recognised shape that keeps following the pen until it is lifted.
-#[derive(Clone, Debug)]
-pub struct ShapeDraft {
-    base: ShapeMeta,
-    center: Vec2,
-    /// Pen position at the moment of recognition.
-    anchor: Vec2,
-    current: ShapeMeta,
-}
-
-impl ShapeDraft {
-    /// Starts following the pen, which is at `pen` right now.
-    pub fn new(shape: ShapeMeta, pen: Vec2) -> ShapeDraft {
-        let center = match shape.kind {
-            ShapeKind::Ellipse => shape.points.first().copied().unwrap_or(pen),
-            _ => {
-                let corners = &shape.points[..shape.points.len().min(if shape.kind == ShapeKind::Arrow { 2 } else { usize::MAX })];
-                corners.iter().fold(Vec2::ZERO, |acc, p| acc + *p) * (1.0 / corners.len().max(1) as f32)
-            }
-        };
-        ShapeDraft { current: shape.clone(), base: shape, center, anchor: pen }
-    }
-
-    /// The shape as adjusted so far.
-    pub fn shape(&self) -> &ShapeMeta {
-        &self.current
-    }
-
-    /// Adjusts the shape to the pen position. A line keeps its start and its end follows the
-    /// pen, snapping gently to multiples of 15°. Other shapes scale uniformly and rotate about
-    /// their centre by the motion of the pen relative to where it was at recognition.
-    pub fn follow(&mut self, pen: Vec2) {
-        if !pen.is_finite() {
-            return;
-        }
-        match self.base.kind {
-            ShapeKind::Line | ShapeKind::Arrow => {
-                let start = self.base.points[0];
-                let delta = pen - start;
-                if delta.length() < 1.0 {
-                    return;
-                }
-                let angle = delta.angle();
-                let snapped = (angle / LINE_SNAP_STEP).round() * LINE_SNAP_STEP;
-                let end = if (angle - snapped).abs() <= LINE_SNAP_RANGE {
-                    let dir = vec2(1.0, 0.0).rotated(snapped);
-                    start + dir * delta.dot(dir)
-                } else {
-                    pen
-                };
-                self.current = line_shape(self.base.kind, start, end);
-            }
-            _ => {
-                let (from, to) = (self.anchor - self.center, pen - self.center);
-                if from.length() < 2.0 || to.length() < 0.5 {
-                    return;
-                }
-                let scale = (to.length() / from.length()).clamp(0.05, 50.0);
-                let mut turn = to.angle() - from.angle();
-                turn = (turn + std::f32::consts::PI).rem_euclid(TAU) - std::f32::consts::PI;
-                let turn = turn.signum() * (turn.abs() - ROTATION_DEAD_ZONE).max(0.0);
-                self.current = transform_shape(&self.base, &Affine::scale_rotate_about(self.center, scale, turn));
-            }
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -244,46 +171,5 @@ mod tests {
             let d = via_meta.windows(2).map(|w| crate::geom::dist_sq_point_segment(p, w[0], w[1])).fold(f32::INFINITY, f32::min);
             assert!(d.sqrt() < 0.02);
         }
-    }
-
-    #[test]
-    fn line_follows_the_pen_with_gentle_snapping() {
-        let mut draft = ShapeDraft::new(line_shape(ShapeKind::Line, vec2(0.0, 0.0), vec2(50.0, 5.0)), vec2(50.0, 5.0));
-        draft.follow(vec2(100.0, 3.0)); // 1.7° from horizontal: snaps
-        assert!(close(draft.shape().points[1], vec2(100.0, 0.0)), "{:?}", draft.shape().points[1]);
-        draft.follow(vec2(100.0, 14.0)); // 8°: between snap directions, follows freely
-        assert_eq!(draft.shape().points, [vec2(0.0, 0.0), vec2(100.0, 14.0)]);
-        draft.follow(vec2(71.0, 70.0)); // close to 45°
-        let end = draft.shape().points[1];
-        assert!((end.x - end.y).abs() < 1e-3 && (end.x - 70.5).abs() < 0.1);
-        draft.follow(vec2(0.2, 0.2)); // too close to the start: ignored
-        assert_eq!(draft.shape().points[1], end);
-
-        let mut arrow = ShapeDraft::new(line_shape(ShapeKind::Arrow, vec2(0.0, 0.0), vec2(50.0, 0.0)), vec2(50.0, 0.0));
-        arrow.follow(vec2(0.0, 80.0));
-        let points = &arrow.shape().points;
-        assert_eq!(points.len(), 4);
-        assert!(close(points[1], vec2(0.0, 80.0)) && points[2].y < 80.0 && points[3].y < 80.0, "head follows the tip");
-    }
-
-    #[test]
-    fn closed_shapes_scale_and_rotate_about_their_centre() {
-        let square = spanned_shape(ShapeKind::Rectangle, vec2(-10.0, -10.0), vec2(10.0, 10.0));
-        let mut draft = ShapeDraft::new(square.clone(), vec2(10.0, 0.0));
-        draft.follow(vec2(20.0, 0.0));
-        assert!(close(draft.shape().points[0], vec2(-20.0, -20.0)), "twice the size");
-        draft.follow(vec2(20.0, 1.0)); // 2.9°: within the dead zone, no rotation
-        assert!((draft.shape().points[0].y - draft.shape().points[1].y).abs() < 1e-3);
-        draft.follow(vec2(0.0, 10.0)); // a quarter turn minus the dead zone
-        let top = draft.shape().points[1] - draft.shape().points[0];
-        assert!((top.angle() - (FRAC_PI_2 - ROTATION_DEAD_ZONE)).abs() < 1e-3);
-        draft.follow(vec2(f32::NAN, 0.0));
-        draft.follow(vec2(0.1, 0.1)); // at the centre: ignored
-        assert!((draft.shape().points[1] - draft.shape().points[0]).length() > 19.0);
-
-        let ellipse = spanned_shape(ShapeKind::Ellipse, vec2(0.0, 0.0), vec2(40.0, 20.0));
-        let mut draft = ShapeDraft::new(ellipse, vec2(40.0, 10.0));
-        draft.follow(vec2(30.0, 10.0));
-        assert!(close(draft.shape().points[0], vec2(20.0, 10.0)) && close(draft.shape().points[1], vec2(30.0, 10.0)));
     }
 }

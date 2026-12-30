@@ -420,6 +420,9 @@ internal interface StrokeAssist {
     /** The pen rests, for the first time ([stage] 1) or longer ([stage] 2); true = this was meant for the helper. */
     fun hold(s: LiveStroke, stage: Int): Boolean = false
 
+    /** The stroke had become a figure, and the pen has drawn on from it: it is a drawn line again, all of it. */
+    fun drawsOn(s: LiveStroke) = Unit
+
     /**
      * The pen leaves the glass, and the stroke is about to become ink: the last chance to set or
      * change its guide, or to add a sample. True = that was done, the stroke looks different now.
@@ -497,6 +500,11 @@ internal class StrokeAssists(private vararg val all: StrokeAssist) {
             if (done || stroke.guided) return true
         }
         return false
+    }
+
+    /** See [StrokeAssist.drawsOn]. */
+    fun drawsOn() {
+        if (live && leader == null) for (i in all.indices) all[i].drawsOn(stroke)
     }
 
     /** The pen leaves the glass; true = a helper has made another stroke of it. */

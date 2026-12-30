@@ -173,9 +173,19 @@ interface PageDao {
     /** Changes only the paper columns (other columns, e.g. position, may change concurrently). */
     @Query(
         "UPDATE pages SET template = :template, paperColor = :paperColor, spacing = :spacing, width = :width, " +
-            "height = :height, modifiedAt = :now, thumbVersion = thumbVersion + 1 WHERE id = :id",
+            "height = :height, pdfAsset = :pdfAsset, pdfPageIndex = :pdfPageIndex, modifiedAt = :now, thumbVersion = thumbVersion + 1 WHERE id = :id",
     )
-    suspend fun setPaper(id: String, template: PaperTemplate, paperColor: Int, spacing: Float, width: Float, height: Float, now: Long)
+    suspend fun setPaper(
+        id: String,
+        template: PaperTemplate,
+        paperColor: Int,
+        spacing: Float,
+        width: Float,
+        height: Float,
+        pdfAsset: String?,
+        pdfPageIndex: Int,
+        now: Long,
+    )
 
     @Query("UPDATE pages SET bookmarked = :bookmarked WHERE id = :id")
     suspend fun setBookmarked(id: String, bookmarked: Boolean)

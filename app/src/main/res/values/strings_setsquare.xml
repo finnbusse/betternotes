@@ -2,7 +2,6 @@
 <resources>
     <!-- Row of the shapes popover -->
     <string name="set_square">Set square</string>
-    <string name="set_square_text">True to scale, guides the pen</string>
 
     <!-- TalkBack: the set square on the page. An angle, and how it lies to the line that was drawn last -->
     <plurals name="set_square_spoken">

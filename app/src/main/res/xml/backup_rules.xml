@@ -2,5 +2,6 @@
 <!-- Android 11 and older. Same reasoning as data_extraction_rules.xml: stay far below the 25 MB quota. -->
 <full-backup-content>
     <include domain="file" path="stickers/" />
+    <exclude domain="file" path="stickers/papers/" />
     <include domain="file" path="datastore/" />
 </full-backup-content>

@@ -32,6 +32,8 @@ import androidx.compose.ui.unit.dp
 import androidx.activity.ComponentActivity
 import com.github.takahirom.roborazzi.captureRoboImage
 import de.finnbusse.betternotes.R
+import de.finnbusse.betternotes.core.data.paper
+import de.finnbusse.betternotes.core.model.PaperPattern
 import de.finnbusse.betternotes.testing.TestApp
 import org.junit.Assert.assertTrue
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -101,8 +103,8 @@ internal class EditorFixture(val container: AppContainer = testContainer(), writ
                 repeat(23) { container.pages.addPage(main.id) }
                 val all = container.pages.getPages(main.id)
                 listOf(1, 4, 9).forEach { container.pages.setBookmarked(all[it].id, true) }
-                container.pages.updatePaper(listOf(all[3].id), template = PaperTemplate.GRID, paperColor = PaperColors.IVORY)
-                container.pages.updatePaper(listOf(all[5].id), template = PaperTemplate.DOTTED, paperColor = PaperColors.SLATE)
+                container.pages.updatePaper(listOf(all[3].id)) { it.paper().with(PaperPattern.SQUARED).copy(paperColor = PaperColors.IVORY) }
+                container.pages.updatePaper(listOf(all[5].id)) { it.paper().with(PaperPattern.DOTTED).copy(paperColor = PaperColors.SLATE) }
             }
             val second = container.library.createDocument(DocumentType.NOTEBOOK, "Biologie LK")
             val third = container.library.createDocument(DocumentType.WHITEBOARD, "Ideen")

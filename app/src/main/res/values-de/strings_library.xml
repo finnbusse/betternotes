@@ -35,11 +35,9 @@
     <string name="library_field_name">Name</string>
     <string name="library_field_color">Farbe</string>
     <string name="library_field_folder">Ordner</string>
-    <string name="library_field_paper_color">Papierfarbe</string>
     <string name="library_color_n">Farbe %1$d</string>
     <string name="library_folder_root">Notizen</string>
     <string name="library_folder_choose">Ordner wählen</string>
-    <string name="library_folder_options">Ordneroptionen</string>
     <string name="library_import_running">Import läuft</string>
     <string name="library_import_running_text">Die Seiten werden in deine Bibliothek kopiert. Bei großen Dateien dauert das einen Moment.</string>
     <string name="library_import_locked_title">Dieses PDF ist geschützt</string>
@@ -53,7 +51,7 @@
     <string name="library_import_unsupported_text">Es gehen PDFs, Bilder, ZIP-Dateien mit PDFs und Backups von BetterNotes. Word- und PowerPoint-Dateien kannst du vorher als PDF speichern.</string>
     <string name="library_import_goodnotes_title">Diese Datei kann nur GoodNotes öffnen</string>
     <string name="library_import_goodnotes_text">Wähle in GoodNotes „Alle exportieren“ als PDF. Die ZIP-Datei, die dabei entsteht, kannst du hier importieren.</string>
-    <string name="library_sort">Sortieren nach</string>
+    <string name="library_sort">Sortieren</string>
     <string name="library_sort_opened">Zuletzt geöffnet</string>
     <string name="library_show">Anzeigen</string>
     <string name="library_options">Sortieren und mehr</string>
@@ -66,11 +64,13 @@
     <string name="library_layout_list_short">Liste</string>
     <string name="library_msg_folder_moved_to">„%1$s“ nach „%2$s“ verschoben</string>
     <string name="library_msg_folder_moved_root">„%1$s“ nach Notizen verschoben</string>
+    <string name="library_filter">Filtern</string>
     <string name="library_filter_all">Alle</string>
     <string name="library_filter_notebooks">Hefte</string>
     <string name="library_filter_whiteboards">Whiteboards</string>
     <string name="library_filter_pdfs">PDFs</string>
     <string name="library_filter_reset">Filter zurücksetzen</string>
+    <string name="library_filter_remove">Filter entfernen</string>
     <string name="library_pinned">Angepinnt</string>
     <string name="library_action_select">Auswählen</string>
     <string name="library_action_pin">Anpinnen</string>
@@ -108,6 +108,7 @@
     <string name="library_delete_folder_title">„%1$s“ löschen?</string>
     <string name="library_delete_folder_folders">Auch die Unterordner werden gelöscht.</string>
     <string name="library_delete_folder_notebooks">Die Hefte darin kommen in den Papierkorb.</string>
+    <string name="library_msg_not_created">Das Heft konnte nicht angelegt werden. Vielleicht ist der Speicher voll.</string>
     <string name="library_msg_folder_deleted">„%1$s“ gelöscht</string>
     <string name="library_trash_restore">Wiederherstellen</string>
     <string name="library_trash_empty_action">Papierkorb leeren</string>

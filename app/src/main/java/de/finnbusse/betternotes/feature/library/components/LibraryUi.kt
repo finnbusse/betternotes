@@ -103,6 +103,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
@@ -139,7 +141,6 @@ import de.finnbusse.betternotes.core.ui.theme.BnTheme
 import de.finnbusse.betternotes.feature.editor.chrome.ColorSwatch
 import de.finnbusse.betternotes.feature.editor.chrome.MenuRow
 import de.finnbusse.betternotes.feature.editor.chrome.MenuTile
-import de.finnbusse.betternotes.feature.editor.chrome.SectionLabel
 import de.finnbusse.betternotes.feature.editor.chrome.withLetters
 import de.finnbusse.betternotes.feature.library.LibraryLogic
 import de.finnbusse.betternotes.feature.library.RelativeTime
@@ -541,8 +542,8 @@ internal val SwatchInset = 10.dp
 
 /** One colour of the library in a 44dp target: the swatch of the app, a [SwatchInset] of room around its dot. */
 @Composable
-fun Swatch(color: Color, selected: Boolean, label: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) =
-    ColorSwatch(color.toArgb(), selected, onClick, label, modifier, dotSize = 24.dp, width = 44.dp, height = 44.dp, enabled = enabled)
+fun Swatch(color: Color, selected: Boolean, label: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, width: Dp = 44.dp, height: Dp = 44.dp) =
+    ColorSwatch(color.toArgb(), selected, onClick, label, modifier, dotSize = 24.dp, width = width, height = height, enabled = enabled)
 
 /** How far the mark of something [rememberChosen] is there: a ring around a colour, a tick in its disc. */
 @Stable
@@ -630,7 +631,7 @@ fun LibraryMenuItem(
     MenuRow(label, icon = icon, onClick = onClick, destructive = destructive, enabled = enabled)
 }
 
-/** One of several choices of which exactly one holds, in a [BnListGroup] below its [SectionLabel]. */
+/** One of several choices of which exactly one holds, in a [BnListGroup]. */
 @Composable
 fun LibraryMenuChoice(label: String, selected: Boolean, onClick: () -> Unit) {
     MenuRow(
@@ -641,13 +642,31 @@ fun LibraryMenuChoice(label: String, selected: Boolean, onClick: () -> Unit) {
         },
         selected = selected,
         onClick = onClick,
-        trailing = if (selected) ({ BnIcon(R.drawable.ms_check, null, Modifier.size(20.dp), MaterialTheme.colorScheme.onSurface) }) else null,
+        trailing = { ChoiceTick(selected) },
     )
 }
 
-/** Caption of a group inside a [LibraryPopover], in line with the text of its rows. */
+/** One of several choices that each hold or not, with its [mark] in the place of an icon. */
 @Composable
-fun LibraryMenuLabel(text: String) = SectionLabel(text, Modifier.padding(start = 16.dp, top = 4.dp))
+fun LibraryMenuToggle(label: String, on: Boolean, onClick: () -> Unit, mark: @Composable () -> Unit) {
+    MenuRow(
+        label,
+        modifier = Modifier.semantics {
+            toggleableState = ToggleableState(on)
+            role = Role.Checkbox
+        },
+        selected = on,
+        onClick = onClick,
+        trailing = { ChoiceTick(on) },
+        leading = mark,
+    )
+}
+
+/** Its room is always there: a name does not break anew for being chosen. */
+@Composable
+private fun ChoiceTick(there: Boolean) = Box(Modifier.size(20.dp)) {
+    if (there) BnIcon(R.drawable.ms_check, null, Modifier.size(20.dp), MaterialTheme.colorScheme.onSurface)
+}
 
 // ---------------------------------------------------------------------------------------------
 // Sheets and dialogs
@@ -900,7 +919,7 @@ fun <T> ShortListGroup(items: List<T>, key: (T) -> Any, modifier: Modifier = Mod
 private val RowGap = 2.dp
 
 /** The rows of a [ShortListGroup]: those there are, and in their old places those that are going. */
-private class ShortListRows<T> {
+internal class ShortListRows<T> {
     class Row<T>(val key: Any, item: T, there: Boolean) {
         var item by mutableStateOf(item)
         val visible = MutableTransitionState(there)

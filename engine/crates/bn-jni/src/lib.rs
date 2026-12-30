@@ -4,10 +4,12 @@
 //! - [`pdf`]: `de.finnbusse.betternotes.core.engine.NativePdf` (PDF toolkit, `bn-pdf`)
 //!
 //! The functions of single features have a module each: [`ext_gestures`], [`ext_setsquare`],
-//! [`ext_room`], [`ext_shapes`], [`ext_plot`] (all `NativeEngine`) and [`ext_rows`] (`NativePdf`).
+//! [`ext_room`], [`ext_shapes`], [`ext_figures`], [`ext_plot`] (all `NativeEngine`) and [`ext_rows`]
+//! (`NativePdf`).
 //! `contract_tests` compares every signature with the Kotlin declaration it implements.
 
 mod engine;
+mod ext_figures;
 mod ext_gestures;
 mod ext_plot;
 mod ext_room;

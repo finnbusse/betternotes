@@ -234,6 +234,8 @@ class EarlierStatesScreenTest {
         open(chrome = EditorChromeState())
         compose.onNodeWithContentDescription("Mehr").performClick()
         settle()
+        compose.onNodeWithText("Whiteboard anpassen").performClick()
+        settle()
         capture("states_whiteboard_menu")
         compose.onNodeWithText("Frühere Stände").performClick()
         settle()

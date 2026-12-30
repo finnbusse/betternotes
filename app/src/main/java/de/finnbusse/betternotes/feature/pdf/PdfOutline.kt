@@ -1,6 +1,7 @@
 package de.finnbusse.betternotes.feature.pdf
 
 import de.finnbusse.betternotes.core.data.db.PageEntity
+import de.finnbusse.betternotes.core.data.isImported
 
 /**
  * One line of a document's table of contents, already mapped onto the document: [pageIndex] is
@@ -18,10 +19,10 @@ const val MAX_TOC_LEVEL = 4
  * outline item points at the page that now shows its PDF page. When that page was deleted the
  * entry points at the next remaining page of its section (up to the next heading on the same or a
  * higher level); when nothing of the section is left the entry is dropped. Several PDFs inserted into one document contribute their outlines in the
- * order they first appear. Pure, for tests.
+ * order they first appear. An own paper has none: it is written on, not read. Pure, for tests.
  */
 fun tableOfContents(outlines: Map<String, List<PdfOutlineItem>>, pages: List<PageEntity>): List<TocEntry> {
-    val assets = pages.mapNotNull { it.pdfAsset }.distinct()
+    val assets = pages.filter { it.isImported }.mapNotNull { it.pdfAsset }.distinct()
     return assets.flatMap { asset ->
         // PDF page index -> document position; the first occurrence wins (duplicated pages).
         val positions = sortedMapOf<Int, Int>()

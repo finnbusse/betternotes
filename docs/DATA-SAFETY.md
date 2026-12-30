@@ -40,6 +40,7 @@ names its own.
 | Images and imported PDF files | `files/docs/<doc>/assets/` | canvas, PDF importer | with the notebook | the image / PDF background |
 | Recordings | `files/docs/<doc>/audio/<id>.aac` (`.m4a` up to 1.1) | audio | until deleted | the recording |
 | Stickers | `files/stickers/` | chrome | until deleted | the sticker |
+| Own papers | `files/stickers/papers/` | `PaperCollection` | until taken out of the collection | the paper for new pages; notebooks have their own copy |
 | Deleted pages and recordings (section 16) | `files/trash/<doc>/<id>/` | `TrashStore` | 30 days, no limit by size | what was deleted in the last 30 days |
 | Settings and tool state | `files/datastore/settings.preferences_pb` | `SettingsRepository` | | a few choices |
 | **Safety nets inside the app** | | | | losing one costs nothing by itself |
@@ -357,6 +358,7 @@ interruption leaves something harmless:
 | Move pages to another notebook | files copied to the target first; one transaction inserts the target rows and deletes the source rows; source files removed once that is on disk | before the commit: pages stay in the source, copied files are removed; after it: the next start removes the source files once the pages have arrived (section 15), unless they hold ink the move could not carry along |
 | Paste of images into another notebook | image files copied to the target first (synced), then the elements are pasted | an image file nobody uses |
 | PDF import | PDF copied to a temporary file and read; then the document row, the file renamed into `assets/`, the page rows | a document without pages or an unused PDF file; the importer removes its half-made document when it fails while the app runs |
+| A page gets an own paper, or is added on one | the PDF is copied into `assets/` of the notebook and synced, then the page rows; without room for it nothing changes | an unused PDF file in the notebook; a notebook that was just being made is noted as deleted until it has its row, so the next start clears its folder away (`OwnPaperPagesTest`) |
 | Scan of a worksheet | the scanner's PDF stays in the cache until its pages are in the notebook, or the user was told that they could not be (`PdfInserts`) | the scan has to be made again; nothing else is touched |
 | Files shared by another app | copied to the cache at once; once a place was chosen the PDFs are renamed into `assets/` (synced), then the page rows with their texts (one transaction) | before the choice: the sheet comes back with the copies; before the commit: it fetches the PDFs out of the notebook again (`ShareImport.fetchBack`); after it: it finds its pages by the name of their PDF and adds none. Pictures that go on a page stay in the cache with a note of the page (`PictureNote`) until the page that shows them is on disk |
 | Restore of a backup | unpack and validate in `files/restore-staging`, journal, swap folders by rename, replace tables in one transaction, take over the settings, put the previous files aside for 30 days (section 17); each step is on disk before the next | `BackupManager.recoverInterruptedRestore` finishes or rolls back at the next start, before the library opens |
@@ -530,6 +532,10 @@ what was typed or written on them (`missingPages`). **The check reports and neve
   them: they never look there, their backups leave both out, and a restore of a 1.2 backup unpacks
   `files/trash/…` into its staging folder, takes `docs` and `stickers` from there and deletes the
   rest. The library is whole, the deleted pages in that backup are only offered by 1.2.
+- **Own papers (1.5) in earlier versions.** A page on one is a page with a PDF behind it, which every
+  version shows. The collection lies in `files/stickers/papers/`: versions 1.0 to 1.4 restore and
+  back up everything below `files/stickers/` and list only the `.png` files directly in it, so they
+  carry it along unseen. (A folder of its own beside `stickers` they would unpack and delete.)
 - **Backup marker.** Because of the data-safety work **no marker has to be raised**:
   `BackupManager.FORMAT` stays 1 and the database schema stays 1. Raise `BackupManager.FORMAT`
   when another change of a release writes page content that older versions cannot read (a new
@@ -591,7 +597,7 @@ that version's own code: `databases/`, `files/` (docs, stickers, datastore; sinc
 trash, earlier and `library.json`), the backup archive that version exported (`backup.zip`) and
 `expected.json`, what that version saw in its own library. The folders for 1.0 (`ffa6a4e`), 1.1
 (`65be446`), 1.2 (`16462ad`), 1.2.1 (`32b1aeb`), 1.2.2 (`309f399`), 1.2.3 (`f3afb57`),
-1.3.0 (`8cdd2c1`), 1.4.0 (`13e7b99`) and 1.4.1 (`02fb2b0`) were produced by checking out the release in a temporary worktree and running a throw-away
+1.3.0 (`8cdd2c1`), 1.4.0 (`13e7b99`), 1.4.1 (`02fb2b0`) and 1.4.2 (`8a8878c`) were produced by checking out the release in a temporary worktree and running a throw-away
 test there that built the library through that version's repositories, engine, PDF importer and `BackupManager`.
 
 The library of 1.2.1 is one whose app was killed in the middle of writing: a page of it has its last
@@ -601,7 +607,7 @@ earlier states and recordings as `.aac`. `backup.zip` and `expected.json` are fr
 it does not ask the earlier states, which are not in there by design (section 16). The library of
 1.2.2 has the same content and, in `no_backup/widgets.json`, what was chosen for four widgets; 1.2.3
 wrote the same again. 1.3.0 also has the notebook "Funktionen": two graphs with sliders, one of them pulled
-after it was finished. They have to be graphs with sliders again, with the same values. 1.4.0 and 1.4.1 wrote the same again.
+after it was finished. They have to be graphs with sliders again, with the same values. 1.4.0 to 1.4.2 wrote the same again.
 
 Before the first change after a release:
 
@@ -1170,6 +1176,11 @@ and rename it (`DurableFiles`), before the page may refer to it. An image the sy
 completely is an error the user is told about, not half an image. Images pasted into another notebook
 and PDF files were handled like this already (section 4). *Tests:* `ImageSafetyTest`,
 `DataSafetyTest`.
+
+An own paper is in the collection once its PDF and then its note are on disk; without a note it is
+offered under a general name. Taking it out moves both into `.removed`, which no backup looks into,
+until the undo is over or the app starts again. The cloud backup of the system leaves the papers out:
+above its quota it would not even keep the settings. *Tests:* `PaperCollectionTest`.
 
 ### What can still be lost
 

@@ -103,8 +103,8 @@ sealed interface RestoreResult {
  *
  * A backup is one ZIP: `manifest.json`, `settings.json`, a JSON dump of every database table
  * (`db/<table>.json`, independent of SQLite file internals) and the user files (`files/docs/…`,
- * `files/stickers/…`, and deleted pages and recordings in `files/trash/…`, which versions before
- * 1.2 unpack and leave alone). Earlier states of pages stay on the device.
+ * `files/stickers/…` with the own papers in it, and deleted pages and recordings in
+ * `files/trash/…`, which versions before 1.2 unpack and leave alone). Earlier states of pages stay on the device.
  *
  * Restoring never puts existing data at risk: the archive is unpacked and validated in a staging
  * directory first; only then are the file trees swapped by rename and the tables replaced in a
@@ -152,7 +152,7 @@ class BackupManager(
         return "BetterNotes-Backup-$date.zip"
     }
 
-    /** Bytes used by documents, stickers, the trash, earlier states, the database with its safety copies and replaced libraries that are still kept. */
+    /** Bytes used by documents, stickers and own papers, the trash, earlier states, the database with its safety copies and replaced libraries that are still kept. */
     suspend fun storageUsed(): Long = withContext(io) {
         val files = sequenceOf(app.files.docsRoot, app.files.stickersDir, app.files.trashRoot, app.files.earlierRoot)
             .flatMap { it.walkTopDown() }
@@ -230,6 +230,7 @@ class BackupManager(
     /** What the user knows the library file [file] as part of; null when it belongs to nothing any more. */
     private suspend fun ownerOf(file: File): String? {
         val path = file.relativeTo(filesDir).invariantSeparatorsPath.split('/')
+        if (file.parentFile == app.files.papersDir) return app.context.getString(R.string.pdf_own_paper)
         if (path.first() == "stickers") return app.context.getString(R.string.editor_stickers_title)
         if (path.first() == "trash") {
             // The notebook is complete without it, unless it was put back while the backup was written.
@@ -793,6 +794,7 @@ class BackupManager(
         onStep()
         File(app.context.cacheDir, "thumbs").deleteRecursively()
         app.librarySafety.onLibraryReplaced()
+        app.ownPapers.refresh()
         onStep()
         // Notebooks on the server that the restored library lacks were not deleted here.
         val told = runCatching {

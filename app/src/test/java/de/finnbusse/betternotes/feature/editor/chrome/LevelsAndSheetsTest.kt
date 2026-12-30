@@ -43,7 +43,7 @@ class LevelsAndSheetsTest : EditorMotionBase() {
         chrome.popover = ChromePopover.Overflow(Rect(1214f, 22f, 1258f, 66f))
         settle()
         val home = leftOf(R.string.editor_read_mode)!!
-        words(R.string.editor_menu_more).performClick()
+        words(R.string.editor_pages_adjust).performClick()
         val deeper = way(R.string.editor_menu_scroll)
         assertEquals("from the end", 24f, deeper.first() - deeper.last(), 6f)
         assertNull("the first level is gone", leftOf(R.string.editor_read_mode))
@@ -59,7 +59,7 @@ class LevelsAndSheetsTest : EditorMotionBase() {
         show()
         chrome.popover = ChromePopover.Overflow(Rect(1214f, 22f, 1258f, 66f))
         settle()
-        words(R.string.editor_menu_more).performClick()
+        words(R.string.editor_pages_adjust).performClick()
         frame(4)
         back()
         frame(2)
@@ -71,19 +71,19 @@ class LevelsAndSheetsTest : EditorMotionBase() {
         assertNull(leftOf(R.string.editor_read_mode))
     }
 
-    /** A row of the second level may lie where "More options" was. */
+    /** A row of the second level may lie where "Adjust pages" was. */
     @Test
     fun theSecondOfTwoQuickTapsMeansNoRowOfTheSecondLevel() {
         show()
-        val more = string(R.string.editor_menu_more)
+        val more = string(R.string.editor_pages_adjust)
         fun open() {
             chrome.popover = ChromePopover.Overflow(Rect(1214f, 22f, 1258f, 66f))
             settle()
         }
         open()
-        words(R.string.editor_menu_more).performClick()
+        words(R.string.editor_pages_adjust).performClick()
         settle()
-        val row = placeOf(string(R.string.editor_menu_zoom_fit)).center
+        val row = placeOf(string(R.string.editor_zoom_width)).center
         for (gap in listOf(2, 5, 9, 15)) {
             chrome.popover = null
             settle()
@@ -92,7 +92,7 @@ class LevelsAndSheetsTest : EditorMotionBase() {
             frame(gap)
             tap(row)
             frame(20)
-            assertTrue("after $gap frames", chrome.popover is ChromePopover.Overflow && shown(R.string.editor_menu_zoom_fit))
+            assertTrue("after $gap frames", chrome.popover is ChromePopover.Overflow && shown(R.string.editor_zoom_width))
         }
         tap(row)
         frame(2)
@@ -108,12 +108,10 @@ class LevelsAndSheetsTest : EditorMotionBase() {
         val busy = composedIn(60)
         assertTrue("composed in $busy of 60 frames", busy <= 10)
         assertFalse(shown(R.string.editor_selection_cut))
+        assertTrue(shown(R.string.editor_selection_thinner))
         back()
         frame(5)
         assertTrue("the buttons are there and take touches", shown(R.string.editor_selection_cut))
-        button(R.string.editor_selection_width).performClick()
-        frame(20)
-        assertTrue(shown(R.string.editor_selection_thinner))
     }
 
     private val sheet: Dialog get() = ShadowDialog.getLatestDialog()

@@ -260,7 +260,9 @@ class FreePlaceTest {
         val all = ruled.crossings(0f, 0f, 1f, Rect(0f, 0f, 595f, 842f), 1f)
         assertEquals(76.5f, all.y0, 0.01f)
         assertEquals(29, all.rows - 1)
-        assertArrayEquals(floatArrayOf(ruled.x0, 76.5f, 0f, 25.5f), ruled.forEngine(), 0.001f)
+        assertArrayEquals(floatArrayOf(ruled.x0, 76.5f, 0f, 25.5f, 0f, 76.5f, 595f, 816.5f), ruled.forEngine(), 0.001f)
+        // a board has no end
+        assertTrue(PrintedGrid.of(PaperTemplate.GRID, 14.17f, 0f, 0f).forEngine()!!.drop(4).all { it.isInfinite() })
         assertNull(PrintedGrid.of(PaperTemplate.BLANK, 0f, 595f, 842f).forEngine())
     }
 

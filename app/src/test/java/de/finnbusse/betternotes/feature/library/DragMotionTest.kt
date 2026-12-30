@@ -97,7 +97,8 @@ class DragMotionTest {
 
     @Test
     fun letGoAnywhereElseItGoesHomeAlsoWhenTheListWentOn() = with(stage) {
-        show(list = true)
+        // Longer than the window: without filters the list begins right under the title.
+        show(list = true) { repeat(3) { library.createDocument(DocumentType.NOTEBOOK, "Heft $it") } }
         val before = at("Biologie LK")!!
         hold(before.center)
         // Near the lower end the list goes on by itself.

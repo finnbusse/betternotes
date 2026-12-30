@@ -106,11 +106,86 @@ class PenGesturesTest {
     fun aPenThatHasGoneOnRestsForTheFirstTimeOnly() {
         val h = hold()
         assertTrue(h.check(700))
+        h.keep()
         h.add(110f, 0f, 710)
         assertTrue(h.isOver)
+        assertFalse(h.check(9000))
         assertFalse(h.checkLonger(9000))
         h.reset(0f, 0f, 10_000)
         assertFalse("the next stroke is another one", h.isOver)
+    }
+
+    @Test
+    fun aRestThatMeantNothingDoesNotEndTheMatter() {
+        val h = hold()
+        assertTrue(h.check(700))
+        assertTrue("it may mean something when it lasts", h.checkLonger(5000))
+        assertTrue(h.isOver)
+        assertFalse("the same rest is not looked at again", h.check(5000))
+        assertFalse(h.checkLonger(5000))
+        h.add(103f, 0f, 5010) // a hand trembles
+        assertFalse(h.check(9000))
+        h.add(140f, 0f, 9010)
+        assertFalse(h.isOver)
+        assertFalse("another rest takes as long", h.check(9400))
+        assertTrue(h.check(9460))
+        assertTrue("and may last", h.checkLonger(9010 + 1050))
+    }
+
+    /** A corner on the way was only a pause: the pen goes on drawing, and its next rest is one like the first. */
+    @Test
+    fun aPenThatDrawsOnRestsAgain() {
+        val h = hold()
+        assertTrue(h.check(700))
+        h.keep()
+        h.add(140f, 0f, 710)
+        h.add(200f, 0f, 730)
+        assertFalse("the figure goes along with the pen", h.check(5000))
+        h.drawsOn()
+        h.add(300f, 0f, 5010)
+        assertFalse(h.isOver)
+        assertFalse(h.check(5400))
+        assertTrue(h.check(5460))
+        assertTrue(h.checkLonger(5010 + 1050))
+    }
+
+    @Test
+    fun aPressIsLookedAtTwiceAndEndsWhenThePenGoesOn() {
+        val h = HoldDetector(radius = 6f, minTravel = 16f)
+        h.reset(0f, 0f, 0)
+        assertFalse(h.checkLongPress(5000))
+        assertFalse(h.checkPress(449))
+        assertTrue(h.checkPress(450))
+        assertFalse("once", h.checkPress(460))
+        h.add(3f, 2f, 700)
+        assertFalse(h.checkLongPress(1049))
+        assertTrue(h.canPress)
+        assertTrue(h.checkLongPress(1050))
+        assertFalse(h.canPress)
+        h.reset(0f, 0f, 10_000)
+        assertTrue(h.checkPress(10_450))
+        h.add(9f, 0f, 10_500)
+        assertFalse("it draws", h.canPress)
+        assertFalse(h.checkLongPress(20_000))
+    }
+
+    // ------------------------------------------------------------------ what a line goes around
+
+    @Test
+    fun aLineGoesAroundWhatFillsItAndNotAroundAMark() {
+        val line = loop(PenHand.ellipse(100f, 100f, 200f, 150f))!!
+        assertTrue("a word", PenLoop.isFilled(line, floatArrayOf(112f, 115f, 188f, 130f)))
+        assertTrue("a number", PenLoop.isFilled(line, floatArrayOf(146f, 112f, 154f, 138f)))
+        assertFalse("the mark of the middle", PenLoop.isFilled(line, floatArrayOf(146f, 121f, 154f, 129f)))
+    }
+
+    @Test
+    fun figuresMeetWhereOneWasPutOnTheOther() {
+        val square = floatArrayOf(0f, 0f, 100f, 0f, 100f, 100f, 0f, 100f, 0f, 0f)
+        val round = FloatArray(2 * 73) { i -> 50f + 50f * (if (i % 2 == 0) kotlin.math.cos(i / 2 * Math.PI / 36) else kotlin.math.sin(i / 2 * Math.PI / 36)).toFloat() }
+        assertTrue("a circle in a square", PenLoop.meet(square, round) && PenLoop.meet(round, square))
+        val smaller = FloatArray(round.size) { 50f + (round[it] - 50f) * 0.96f }
+        assertFalse("beside it", PenLoop.meet(square, smaller) || PenLoop.meet(smaller, square))
     }
 
     // ------------------------------------------------------------------ how a line closes round something

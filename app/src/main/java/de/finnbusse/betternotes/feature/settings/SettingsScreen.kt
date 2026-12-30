@@ -55,8 +55,6 @@ import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.app.LocalAppContainer
 import de.finnbusse.betternotes.core.model.AccentColor
 import de.finnbusse.betternotes.core.model.AppSettings
-import de.finnbusse.betternotes.core.model.PaperSize
-import de.finnbusse.betternotes.core.model.PaperTemplate
 import de.finnbusse.betternotes.core.model.StylusButtonAction
 import de.finnbusse.betternotes.core.model.ThemeMode
 import de.finnbusse.betternotes.core.ui.SheetHost
@@ -78,6 +76,8 @@ import de.finnbusse.betternotes.feature.library.components.overhanging
 import de.finnbusse.betternotes.feature.library.components.rememberHaptics
 import de.finnbusse.betternotes.feature.library.components.toPaneEnd
 import de.finnbusse.betternotes.feature.library.create.ChoiceRow
+import de.finnbusse.betternotes.feature.paper.chosen
+import de.finnbusse.betternotes.feature.paper.rememberPaperWords
 import de.finnbusse.betternotes.feature.settings.backup.AutoBackupError
 import de.finnbusse.betternotes.feature.settings.backup.AutoBackupState
 import de.finnbusse.betternotes.feature.settings.backup.BackupManager
@@ -184,6 +184,7 @@ fun SettingsScreen(restoreFrom: Uri? = null, onRestoreHandled: () -> Unit = {}, 
                 BnListRow(
                     headline = stringResource(R.string.settings_paper_default),
                     supporting = paperSummary(settings),
+                    supportingMaxLines = 3,
                     icon = R.drawable.ms_description,
                     onClick = { sheet = SettingsSheet.PAPER },
                 )
@@ -502,33 +503,11 @@ private val AccentColor.label: Int
         AccentColor.OCEAN -> R.string.settings_accent_ocean
     }
 
+/** "Liniert mit Rand, 9 mm, A4", or the name of an own paper. */
 @Composable
-private fun paperSummary(settings: AppSettings): String = listOf(
-    stringResource(settings.defaultTemplate.label),
-    stringResource(settings.defaultPaperSize.label),
-    stringResource(if (settings.defaultLandscape) R.string.settings_paper_landscape else R.string.settings_paper_portrait),
-).joinToString(" · ")
-
-internal val PaperTemplate.label: Int
-    get() = when (this) {
-        PaperTemplate.BLANK -> R.string.template_blank
-        PaperTemplate.RULED -> R.string.template_ruled
-        PaperTemplate.RULED_MARGIN -> R.string.template_ruled_margin
-        PaperTemplate.GRID -> R.string.template_grid
-        PaperTemplate.GRID_MARGIN -> R.string.template_grid_margin
-        PaperTemplate.DOTTED -> R.string.template_dotted
-        PaperTemplate.CORNELL -> R.string.template_cornell
-        PaperTemplate.GRAPH_MM -> R.string.template_graph_mm
-        PaperTemplate.ISOMETRIC -> R.string.template_isometric
-        PaperTemplate.MUSIC -> R.string.template_music
-    }
-
-internal val PaperSize.label: Int
-    get() = when (this) {
-        PaperSize.A4 -> R.string.settings_size_a4
-        PaperSize.A5 -> R.string.settings_size_a5
-        PaperSize.A3 -> R.string.settings_size_a3
-        PaperSize.LETTER -> R.string.settings_size_letter
-        PaperSize.TABLET -> R.string.settings_size_tablet
-        PaperSize.SQUARE -> R.string.settings_size_square
-    }
+private fun paperSummary(settings: AppSettings): String {
+    val own by LocalAppContainer.current.ownPapers.papers.collectAsStateWithLifecycle()
+    val words = rememberPaperWords()
+    val paper = settings.paper
+    return own.firstOrNull { it.id == paper.own?.paper }?.name ?: words.summary(paper.copy(own = null).chosen())
+}

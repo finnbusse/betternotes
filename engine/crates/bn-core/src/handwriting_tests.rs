@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use crate::geom::{vec2, Rect};
-use crate::handwriting::{handwriting_lines, ink_lines};
+use crate::handwriting::{handwriting_lines, ink_lines, written_near};
 use crate::model::{Brush, Sample, ShapeKind, ShapeMeta, Stroke, StrokeData, STROKE_POLYLINE};
 use crate::page::{Page, PageView};
 use crate::testutil::{handwriting, line_samples, open_page, stroke_data, Rng};
@@ -288,4 +288,34 @@ fn ink_lines_describe_the_lines() {
     assert_eq!(only_middle.len(), 1);
     assert_eq!(only_middle[0].ids, expected[1]);
     assert!(ink_lines(&view, |_| false).is_empty());
+}
+
+#[test]
+fn the_height_of_what_was_written_near_by() {
+    let page = open_page("written-near");
+    let glass = 25.4 / 72.0;
+    let area = Rect::from_points([vec2(100.0, 100.0), vec2(140.0, 130.0)]);
+    let near = || written_near(&page.view(), &area, glass);
+    assert_eq!(near(), None);
+    let add = |a: (f32, f32), b: (f32, f32), flags: u8| {
+        page.add_stroke(|id| {
+            let mut stroke = stroke_data(id, Brush::Fountain, 1.0, line_samples(vec2(a.0, a.1), vec2(b.0, b.1), 2.0));
+            stroke.flags |= flags;
+            Stroke::new(stroke)
+        });
+    };
+    add((60.0, 100.0), (64.0, 112.0), 0);
+    let height = near().expect("a letter beside it");
+    assert!((height - 12.0).abs() < 0.1, "{height}");
+    // Far away, and as large as a drawing: neither is a letter.
+    add((500.0, 500.0), (500.0, 540.0), 0);
+    add((90.0, 40.0), (90.0, 200.0), 0);
+    assert_eq!(near(), Some(height));
+    // A little lower ones beside it change nothing, and drawings push the letters into the past.
+    add((70.0, 104.0), (70.0, 110.0), 0);
+    assert_eq!(near(), Some(height));
+    for i in 0..6 {
+        add((100.0, 140.0 + i as f32), (130.0, 145.0), STROKE_POLYLINE);
+    }
+    assert_eq!(near(), Some(0.0));
 }

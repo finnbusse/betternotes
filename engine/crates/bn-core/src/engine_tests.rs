@@ -1,15 +1,13 @@
 //! End-to-end tests through the handle API, the way the JNI layer drives the engine.
 
 use crate::error::EngineError;
-use crate::geom::{vec2, Rect, Vec2};
+use crate::geom::{vec2, Affine, Rect, Vec2};
 use crate::model::{kind, Brush, Sample, ShapeKind};
 use crate::render_tests::{fixture, parse_wire};
 use crate::session::STROKE_STRAIGHTEN;
-use crate::shapes::{shape_polyline, spanned_shape};
+use crate::shapes::{shape_polyline, spanned_shape, Hand, SHAPE_MASK_ALL};
 use crate::stroke::{build_contours, Contours};
-use crate::testutil::{handwriting, Rng};
-
-const SHAPE_MASK_ALL: u32 = 0x7E;
+use crate::testutil::{hand, handwriting, stored, Rng};
 
 /// Flattens points into `strokeAdd` samples, 4 ms apart, with neutral pressure.
 fn samples(points: &[Vec2], first_index: usize) -> Vec<f32> {
@@ -40,9 +38,9 @@ fn hold_to_shape_snaps_and_follows_the_pen() {
     assert!(!reset && !frozen.is_empty(), "freehand ink freezes while drawing");
 
     // Only lines allowed: the rectangle is not a line. Then with everything allowed.
-    assert_eq!(f.engine.stroke_snap_shape(stroke, 1 << 1).expect("snap"), 0);
-    assert_eq!(f.engine.stroke_snap_shape(stroke, SHAPE_MASK_ALL).expect("snap"), ShapeKind::Rectangle as i32);
-    assert_eq!(f.engine.stroke_snap_shape(stroke, SHAPE_MASK_ALL).expect("snap again"), ShapeKind::Rectangle as i32);
+    assert_eq!(f.engine.stroke_snap_shape(stroke, 1 << 1, hand(), 0).expect("snap"), 0);
+    assert_eq!(f.engine.stroke_snap_shape(stroke, SHAPE_MASK_ALL, hand(), 0).expect("snap"), ShapeKind::Rectangle as i32);
+    assert_eq!(f.engine.stroke_snap_shape(stroke, SHAPE_MASK_ALL, hand(), 0).expect("snap again"), ShapeKind::Rectangle as i32);
 
     // The next add resets the wet ink to the clean shape; it is all tail from now on.
     let hold = [vec2(20.0, 21.0)];
@@ -76,7 +74,7 @@ fn handwriting_does_not_snap_and_keeps_its_ink() {
     let stroke = f.engine.stroke_begin(f.handle, Brush::Fountain as i32, 0xFF00_0000, 1.5, 1.0, 0, 0).expect("begin");
     let flat: Vec<f32> = glyphs[0].iter().flat_map(|s| [s.x, s.y, s.pressure, s.tilt, s.dt_ms]).collect();
     f.engine.stroke_add(stroke, &flat, glyphs[0].len(), &[], 0).expect("add");
-    assert_eq!(f.engine.stroke_snap_shape(stroke, SHAPE_MASK_ALL).expect("snap"), 0);
+    assert_eq!(f.engine.stroke_snap_shape(stroke, SHAPE_MASK_ALL, hand(), 0).expect("snap"), 0);
     let wire = f.engine.stroke_add(stroke, &flat[flat.len() - 5..], 1, &flat[..10], 2).expect("add with prediction");
     assert!(!parse_wire(&wire).0, "no reset without a shape");
     let (id, _) = f.engine.stroke_end(stroke).expect("end");
@@ -89,7 +87,7 @@ fn handwriting_does_not_snap_and_keeps_its_ink() {
     let other = f.engine.stroke_begin(f.handle, 1, 0, 1.0, 1.0, 0, 0).expect("begin");
     assert!(f.engine.stroke_add(other, &[1.0, 2.0, 0.5], 1, &[], 0).is_err(), "short sample array");
     assert!(f.engine.stroke_add(other, &[], 0, &[1.0], 1).is_err(), "short prediction array");
-    assert!(f.engine.stroke_set_shape(other, 0).is_err() && f.engine.stroke_set_shape(other, 7).is_err());
+    assert!(f.engine.stroke_set_shape(other, 0, hand()).is_err() && f.engine.stroke_set_shape(other, 7, hand()).is_err());
     assert_eq!(f.engine.stroke_end(other).expect("empty stroke"), (0, Rect::EMPTY));
     assert!(f.engine.stroke_begin(f.handle, 9, 0, 1.0, 1.0, 0, 0).is_err(), "unknown brush");
     assert!(f.engine.stroke_begin(f.handle, 1, 0, -1.0, 1.0, 0, 0).is_err(), "bad width");
@@ -161,7 +159,7 @@ fn a_snapped_shape_follows_samples_fed_without_geometry() {
     let commit = |per_event: bool| {
         let stroke = f.engine.stroke_begin(f.handle, Brush::Ballpoint as i32, 0xFF22_3344, 2.0, 1.0, 0, 1).expect("begin");
         f.engine.stroke_feed(stroke, &samples(&path, 0), path.len()).expect("feed");
-        assert_eq!(f.engine.stroke_snap_shape(stroke, SHAPE_MASK_ALL).expect("snap"), ShapeKind::Line as i32);
+        assert_eq!(f.engine.stroke_snap_shape(stroke, SHAPE_MASK_ALL, hand(), 0).expect("snap"), ShapeKind::Line as i32);
         for (i, pull) in pulls.iter().enumerate() {
             let event = samples(&[*pull], path.len() + i);
             if per_event {
@@ -193,7 +191,7 @@ fn shape_tool_drags_shapes_from_first_to_latest_sample() {
     for (code, kind_expected) in [(1, ShapeKind::Line), (2, ShapeKind::Arrow), (3, ShapeKind::Rectangle), (4, ShapeKind::Ellipse), (5, ShapeKind::Triangle), (6, ShapeKind::Polygon)] {
         let stroke = f.engine.stroke_begin(f.handle, Brush::Shape as i32, 0xFF00_7F00, 3.0, 1.0, 0, 1).expect("begin");
         f.engine.stroke_add(stroke, &samples(&[vec2(10.0, 10.0)], 0), 1, &[], 0).expect("add");
-        f.engine.stroke_set_shape(stroke, code).expect("set shape");
+        f.engine.stroke_set_shape(stroke, code, hand()).expect("set shape");
         let wire = f.engine.stroke_add(stroke, &samples(&[vec2(60.0, 30.0), vec2(110.0, 60.0)], 1), 2, &[], 0).expect("add");
         let (reset, frozen, tail) = parse_wire(&wire);
         assert!(reset && frozen.is_empty());
@@ -213,12 +211,12 @@ fn shape_tool_drags_shapes_from_first_to_latest_sample() {
     // A tap with the shape tool adds nothing.
     let stroke = f.engine.stroke_begin(f.handle, Brush::Shape as i32, 0xFF00_0000, 3.0, 1.0, 0, 1).expect("begin");
     f.engine.stroke_add(stroke, &samples(&[vec2(10.0, 10.0)], 0), 1, &[], 0).expect("add");
-    f.engine.stroke_set_shape(stroke, 3).expect("set shape");
+    f.engine.stroke_set_shape(stroke, 3, hand()).expect("set shape");
     assert_eq!(f.engine.stroke_end(stroke).expect("end"), (0, Rect::EMPTY));
 
     // A highlighter shape stays a highlighter.
     let stroke = f.engine.stroke_begin(f.handle, Brush::Highlighter as i32, 0x80FF_FF00, 10.0, 1.0, 0, 1).expect("begin");
-    f.engine.stroke_set_shape(stroke, 1).expect("set shape");
+    f.engine.stroke_set_shape(stroke, 1, hand()).expect("set shape");
     f.engine.stroke_add(stroke, &samples(&[vec2(10.0, 100.0), vec2(200.0, 100.0)], 0), 2, &[], 0).expect("add");
     f.engine.stroke_end(stroke).expect("end");
     assert_eq!(f.page.element_count(kind::HIGHLIGHT), 1);
@@ -292,4 +290,109 @@ fn erase_sessions_and_clipboard_through_handles() {
     f.engine.page_close(second).expect("close");
     f.engine.stroke_add(late, &samples(&line, 0), line.len(), &[], 0).expect("add after close");
     assert_ne!(f.engine.stroke_end(late).expect("end").0, 0);
+}
+
+/// Numbers nobody should send, among some that make sense.
+fn odd(rng: &mut Rng) -> f32 {
+    const ODD: [f32; 12] = [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, f32::MAX, f32::MIN, 1e30, -4.3e6, 1e7, 0.0, -0.0, 1e-30, 1e-3];
+    match (rng.unit() * 40.0) as usize {
+        i if i < ODD.len() => ODD[i],
+        _ => rng.range(-50.0, 400.0),
+    }
+}
+
+/// Strokes, figures and pulls all at once, with senseless numbers, handles that are gone, and somebody else at work on
+/// the page: nothing panics, and no element is lost, doubled or damaged.
+#[test]
+fn whatever_the_hand_does_no_figure_is_lost_or_doubled() {
+    for seed in 1..=40 {
+        let f = fixture("engine-odd-figures");
+        let mut rng = Rng(seed * 7_919);
+        let rng = &mut rng;
+        let (mut strokes, mut pulls): (Vec<u64>, Vec<u64>) = (Vec::new(), Vec::new());
+        let any = |ids: &[u64], rng: &mut Rng| ids.get((rng.unit() * (ids.len() + 1) as f32) as usize).copied().unwrap_or(12_345);
+        for step in 0..160 {
+            let ids = || f.page.element_ids();
+            let before = ids();
+            let odd_hand = |rng: &mut Rng| Hand::new(odd(rng), None, (rng.unit() * 8.0) as u32);
+            match (rng.unit() * 15.0) as usize {
+                0 | 1 => {
+                    let brush = (rng.unit() * 6.0) as i32;
+                    strokes.extend(f.engine.stroke_begin(f.handle, brush, 0xFF00_0000, 0.1 + 5.0 * rng.unit(), 1.0, 0, step));
+                }
+                2..=4 => {
+                    let n = if rng.unit() < 0.1 { 3_000 } else { 30 };
+                    let (from, way) = (vec2(odd(rng), odd(rng)), vec2(rng.range(-9.0, 9.0), rng.range(-9.0, 9.0)));
+                    let is_wild = rng.unit() < 0.3;
+                    let points: Vec<f32> = (0..n)
+                        .flat_map(|i| {
+                            let p = if is_wild { vec2(odd(rng), odd(rng)) } else { from + way * i as f32 + way.perp() * (0.2 * i as f32).sin() };
+                            [p.x, p.y, odd(rng), odd(rng), odd(rng)]
+                        })
+                        .collect();
+                    let _ = f.engine.stroke_feed(any(&strokes, rng), &points, n);
+                }
+                5 => drop(f.engine.stroke_snap_shape(any(&strokes, rng), SHAPE_MASK_ALL, odd_hand(rng), (rng.unit() * 8.0) as u32)),
+                6 => drop(f.engine.stroke_set_shape(any(&strokes, rng), (rng.unit() * 10.0) as i32 - 1, odd_hand(rng))),
+                7 => {
+                    let stroke = any(&strokes, rng);
+                    let _ = (f.engine.stroke_figure(stroke), f.engine.stroke_morph(stroke, odd(rng)), f.engine.stroke_add(stroke, &[], 0, &[], 0));
+                }
+                8 | 9 => {
+                    let stroke = any(&strokes, rng);
+                    let depth = f.page.undo_depth_for_tests();
+                    let steps = f.engine.stroke_steps(stroke);
+                    let end = f.engine.stroke_end(stroke);
+                    assert_eq!(steps.is_ok(), end.is_ok());
+                    let id = end.map_or(0, |(id, _)| id);
+                    assert_eq!(id != 0, steps.as_ref().is_ok_and(|steps| *steps > 0));
+                    assert_eq!(f.page.undo_depth_for_tests(), depth + steps.unwrap_or(0), "as many steps as promised");
+                    assert_eq!(ids(), before.iter().copied().chain((id != 0).then_some(id)).collect::<Vec<_>>());
+                    strokes.retain(|other| *other != stroke);
+                }
+                10 | 11 => {
+                    let handle = (rng.unit() * 9.0) as i32 - 2;
+                    let handle = if rng.unit() < 0.1 { i32::MIN } else { handle };
+                    pulls.extend(f.engine.figure_begin(f.handle, any(&before, rng), handle, vec2(odd(rng), odd(rng)), odd_hand(rng)));
+                }
+                12 => {
+                    for _ in 0..5 {
+                        let pull = any(&pulls, rng);
+                        if let Ok(state) = f.engine.figure_move(pull, vec2(odd(rng), odd(rng)), odd(rng)) {
+                            assert_eq!(state.len(), 7 + 3 * state[3] as usize + 4 * state[6 + 3 * state[3] as usize] as usize, "{state:?}");
+                            assert!(state.iter().all(|v| v.is_finite()), "{state:?}");
+                        }
+                        assert!(f.engine.figure_outline(pull).unwrap_or_default().iter().all(|v| v.is_finite()));
+                    }
+                }
+                13 => {
+                    let pull = any(&pulls, rng);
+                    let _ = f.engine.figure_end(pull);
+                    assert_eq!(ids(), before, "a pull adds nothing and takes nothing away");
+                    pulls.retain(|other| *other != pull);
+                }
+                _ => match (rng.unit() * 4.0) as usize {
+                    0 => drop(f.page.undo()),
+                    1 => drop(f.page.redo()),
+                    2 => drop(f.page.remove_element(any(&before, rng))),
+                    _ => {
+                        f.page.select_all(kind::ALL);
+                        let _ = f.page.selection_transform(&Affine { a: odd(rng), b: 0.0, c: 0.0, d: odd(rng), tx: odd(rng), ty: odd(rng) });
+                    }
+                },
+            }
+            let view = f.page.view();
+            for id in ids() {
+                let state = view.figure_state(id);
+                assert_eq!((state.is_some(), state.is_some()), (view.figure(id).is_some(), view.figure_line(id).is_some()));
+            }
+            let mut unique = ids();
+            unique.sort_unstable();
+            unique.dedup();
+            assert_eq!(unique.len(), view.elements.len());
+        }
+        let _ = f.page.save();
+        let reloaded = crate::storage::load(f.page.path()).expect("the page can be read again");
+        assert_eq!(stored(&reloaded.elements), stored(&f.page.view().elements), "seed {seed}");
+    }
 }

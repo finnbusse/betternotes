@@ -18,13 +18,13 @@
     <string name="news_shapes_snap_text">Zeichne eine Form und halte den Stift am Ende still. Sie legt sich an die Kästchen und an andere Formen in der Nähe. Abschalten kannst du „Einrasten“ beim Stift.</string>
     <string name="news_shapes_edit">Formen antippen und ändern</string>
     <string name="news_shapes_edit_line">Mit Längen und Winkeln an der Form</string>
-    <string name="news_shapes_edit_text">Tippe mit dem Finger auf eine Form und zieh an ihren Punkten. Das Lasso brauchst du dafür nicht mehr.</string>
+    <string name="news_shapes_edit_text">Tippe mit dem Finger auf die Linie einer Form und zieh an ihren Punkten. Das Lasso brauchst du dafür nicht mehr. Zeichnest du mit dem Finger, dann halte ihn dort kurz still.</string>
     <string name="news_paper_adapt">Papier anpassen</string>
     <string name="news_paper_adapt_line">Vier Papiere vorne, alles andere dahinter</string>
     <string name="news_paper_adapt_text">Punktiert, kariert, liniert oder blanko wählst du sofort. Hinter „Papier anpassen“ stehen Rand, Abstand, Farbe und Format, deinen Standard legst du in den Einstellungen fest.</string>
     <string name="news_paper_pdf">PDF als Papier</string>
     <string name="news_paper_pdf_line">Zum Beispiel Briefpapier mit Logo</string>
-    <string name="news_paper_pdf_text">Wähle ein PDF, und jede neue Seite im Heft bekommt dieses Blatt. Du findest es hinter „Papier anpassen“, am Ende der Muster.</string>
+    <string name="news_paper_pdf_text">Wähle ein PDF, und dein neues Heft hat dieses Blatt. Neue Seiten übernehmen es von der Seite davor. Du findest es hinter „Papier anpassen“, unter den Mustern.</string>
     <string name="news_menus">Aufgeräumte Menüs</string>
     <string name="news_menus_line">Vorne, was du oft brauchst, der Rest dahinter</string>
     <string name="news_menus_text">In Notizen findest du Sortieren und Filtern jetzt hinter ⋮. Im Heft und beim Stift führt die letzte Zeile zu allem, was man nur einmal einstellt.</string>
