@@ -64,13 +64,13 @@ private fun tabAside(): Scene {
         paint.color = colors.light.ink
         canvas.drawRoundRect(-95f, -183f, 95f, 183f, 26f, 26f, paint)
     }
-    val title = hand(R.string.film_breathing, -160f, Sheet.line(3), 46f)
-    val text = hand("C₆H₁₂O₆ + 6 O₂", -160f, Sheet.line(5), 38f)
-    val graphs = hand(R.string.film_parabolas, -11f * Sheet.SQUARE, -13f * Sheet.SQUARE, 46f)
+    val title = hand(R.string.film_breathing, -160f + Sheet.ASIDE, Sheet.line(3), 46f)
+    val text = hand("C₆H₁₂O₆ + 6 O₂", -160f + Sheet.ASIDE, Sheet.line(5), 38f)
+    val graphs = hand(R.string.film_parabolas, -11f * Sheet.SQUARE - Sheet.ASIDE, -11f * Sheet.SQUARE, 46f)
     val curve = Curve()
     val shots = arrayOf(
-        Shot(0f, 0f, x = -14f, y = -34f, z = 20f, zoom = .98f, tilt = 42f, turn = -9f),
-        Shot(1.2f, 3f, x = 4f, y = -20f, z = 20f, zoom = .90f, tilt = 38f, turn = 5f),
+        Shot(0f, 0f, x = -14f, y = -52f, z = 20f, zoom = 1.06f, tilt = 39f, turn = -9f),
+        Shot(1.2f, 3f, x = -12f, y = -34f, z = 20f, zoom = .97f, tilt = 34f, turn = 5f),
     )
     return Scene(Mood.NIGHT, 5.2f, 2.55f) { t ->
         camera(t, shots)
@@ -79,15 +79,15 @@ private fun tabAside(): Scene {
         val pulled = soft(t, 1.4f, 2.45f)
         val beside = spring(t - 2.8f, .85f, .86f)
         val put = part(t, 2.8f, 3f)
-        sheet(PaperTemplate.RULED, x = -119f * beside, y = 62f, scale = mix(.80f, .58f, beside)) {
+        sheet(PaperTemplate.RULED, x = mix(-30f, -180f, beside), y = 12f, scale = mix(.80f, .62f, beside)) {
             write(title)
             write(text)
         }
         if (beside > 0f) {
-            sheet(PaperTemplate.GRID, x = 119f, y = mix(430f, 62f, beside), scale = .58f, role = Role.PAGE_2) {
+            sheet(PaperTemplate.GRID, x = 180f, y = mix(480f, 12f, beside), scale = .62f, role = Role.PAGE_2) {
                 write(graphs)
-                axes(0f, 2f * UNIT, 5f, 5f, 3f, 5f)
-                trace(curve.set(-2.5f, 2.5f, 0f, 2f * UNIT) { it * it - 2f }, 1f, 4f, mood.ink)
+                axes(-Sheet.ASIDE, 2f * UNIT, 5f, 5f, 3f, 5f)
+                trace(curve.set(-2.5f, 2.5f, -Sheet.ASIDE, 2f * UNIT) { it * it - 2f }, 1f, 4f, mood.ink)
             }
         }
         val aimed = part(t, 1.9f, 2.2f) - put
@@ -130,7 +130,7 @@ private fun setSquare(): Scene {
     val up = SetSquareShape.MIDDLE_MM * SetSquareShape.PT_PER_MM
     val high = SetSquareShape.HALF_MM * SetSquareShape.PT_PER_MM / 2f
     val shots = arrayOf(
-        Shot(0f, 0f, x = -6f, y = -48f, zoom = .98f, tilt = 42f, turn = 8f),
+        Shot(0f, 0f, x = -6f, y = -46f, zoom = 1.04f, tilt = 41f, turn = 8f),
         Shot(.8f, 1.8f, x = 0f, y = -34f, zoom = 1.04f, tilt = 41f, turn = 2f),
         Shot(2.9f, 2.2f, x = 40f, y = -18f, zoom = 1.18f, tilt = 40f, turn = -5f),
     )
@@ -178,8 +178,8 @@ private fun coordinates(): Scene {
     val first = hand("f", 1.95f * unit, -2.25f * unit, 34f, Pencil.COLOURED)
     val second = hand("f'", -1.35f * unit, -2.1f * unit, 34f, black)
     val shots = arrayOf(
-        Shot(0f, 0f, x = 8f, y = 14f, zoom = .96f, tilt = 44f, turn = 9f),
-        Shot(1.9f, 3f, x = 6f, y = -8f, zoom = 1.04f, tilt = 41f, turn = -7f),
+        Shot(0f, 0f, x = 8f, y = 10f, zoom = 1.04f, tilt = 42f, turn = 9f),
+        Shot(1.9f, 3f, x = 6f, y = -10f, zoom = 1.10f, tilt = 41f, turn = -7f),
     )
     return Scene(Mood.SEA, 6.4f, 4f) { t ->
         camera(t, shots)
@@ -228,9 +228,9 @@ private fun makeRoom(): Scene {
     val count = Picture(106f, 44f, 20f) { surface(102f, 40f, 20f) }
     val gap = Sheet.line(5) + 13f
     val shots = arrayOf(
-        Shot(0f, 0f, x = -34f, y = -140f, zoom = 1.06f, tilt = 46f, turn = 9f),
-        Shot(.6f, 2.6f, x = -20f, y = -112f, zoom = 1.18f, tilt = 43f, turn = 3f),
-        Shot(3.8f, 2.4f, x = -26f, y = -116f, zoom = 1.24f, tilt = 45f, turn = -6f),
+        Shot(0f, 0f, x = -34f, y = -128f, zoom = 1.18f, tilt = 43f, turn = 9f),
+        Shot(.6f, 2.6f, x = -20f, y = -110f, zoom = 1.24f, tilt = 42f, turn = 3f),
+        Shot(3.8f, 2.4f, x = -26f, y = -114f, zoom = 1.30f, tilt = 43f, turn = -6f),
     )
     return Scene(Mood.DAWN, 6.8f, 3.45f) { t ->
         camera(t, shots)
@@ -295,36 +295,36 @@ private fun shareInto(): Scene {
         round(0f, 0f, wide - 16f, 60f, 18f, colors.chosen)
         row(0f)
     }
-    val title = hand(R.string.film_photosynthesis, -10f * Sheet.SQUARE, Sheet.line(3), 42f)
-    val text = hand("6 CO₂ + 6 H₂O", -10f * Sheet.SQUARE, Sheet.line(5), 34f)
-    val side = Sheet.WIDTH + 8f
+    val title = hand(R.string.film_photosynthesis, -12f * Sheet.SQUARE + Sheet.ASIDE, Sheet.line(1), 38f)
+    val text = hand("6 CO₂ + 6 H₂O", -12f * Sheet.SQUARE + Sheet.ASIDE, Sheet.line(3), 32f)
+    val side = Sheet.WIDTH + 8f - Sheet.ASIDE
     val shots = arrayOf(
-        Shot(0f, 0f, x = 6f, y = -52f, z = 50f, zoom = .90f, tilt = 38f, turn = -10f),
-        Shot(1.45f, 2.6f, x = side * .56f, y = -24f, zoom = .68f, tilt = 42f, turn = 6f),
+        Shot(0f, 0f, x = 2f, y = -56f, z = 40f, zoom = .96f, tilt = 34f, turn = -10f),
+        Shot(1.45f, 2.6f, x = side * .69f, y = -52f, zoom = .86f, tilt = 41f, turn = 6f),
     )
     return Scene(Mood.PLUM, 5.4f, 1.25f) { t ->
         camera(t, shots)
         val press = part(t, 1.02f, 1.14f) - part(t, 1.4f, 1.6f)
         val gone = soft(t, 1.4f, 1.85f)
         val put = soft(t, 1.5f, 2.9f)
-        sheet(PaperTemplate.RULED) {
+        sheet(PaperTemplate.RULED, x = -Sheet.ASIDE) {
             write(title)
             write(text)
         }
         if (gone < 1f) layer(Role.CARD, card, x = -10f, y = 62f + 70f * gone, z = 52f - 20f * gone, scale = 1f - .08f * gone, alpha = 1f - gone) { picture(touched, 0f, -46f, alpha = press) }
         val high = 1f - put
         sheet(
-            PaperTemplate.BLANK, x = mix(84f, side, put), y = mix(-158f, 0f, put) - 40f * sin(PI.toFloat() * put), z = 88f * high + 30f * sin(PI.toFloat() * put),
-            scale = mix(.36f, 1f, put), turn = 8f * high, under = 0, role = if (put < .5f) Role.CARD_2 else Role.PAGE_2,
+            PaperTemplate.BLANK, x = mix(116f, side, put), y = mix(-140f, 0f, put) - 40f * sin(PI.toFloat() * put), z = 88f * high + 30f * sin(PI.toFloat() * put),
+            scale = mix(.24f, 1f, put), turn = 8f * high, under = 0, role = if (put < .5f) Role.CARD_2 else Role.PAGE_2,
         ) {
-            picture(worksheet)
+            picture(worksheet, -Sheet.ASIDE * put, -60f * (1f - put), scale = mix(1.3f, 1f, put))
         }
         finger(58f, 34f, 54f, here = spring(t - .25f, .75f) - soft(t, 1.35f, 1.9f), press = press, since = t - 1.1f)
     }
 }
 
 /** A printed page as teachers hand it out: a heading, a leaf with names to fill in and a few lines. */
-private val worksheet = Picture(PRINT_WIDE, PRINT_HIGH, shadow = false, near = 1.2f) {
+internal val worksheet = Picture(PRINT_WIDE, PRINT_HIGH, shadow = false, near = 1.2f) {
     val ink = 0xFF2A2D3A.toInt()
     text(string(R.string.film_print_leaf), -160f, -226f, 27f, ink, 650)
     print(-160f, -190f, 320f, 2)
@@ -396,9 +396,9 @@ private fun alongTheLine(): Scene {
     val straight = Prop { end.make(this).let { to -> FloatArray(2 * n) { if (it % 2 == 0) mix(PRINT_X - 1f, to + 1f, (it / 2) / (n - 1f)) else rowY(row) } } }
     val now = FloatArray(2 * n)
     val shots = arrayOf(
-        Shot(0f, 0f, x = -20f, y = -92f, zoom = 1.02f, tilt = 46f, turn = 10f),
-        Shot(.2f, 2.4f, x = -26f, y = -78f, zoom = 1.30f, tilt = 43f, turn = 2f),
-        Shot(2.9f, 2f, x = 4f, y = -72f, zoom = 1.08f, tilt = 44f, turn = -6f),
+        Shot(0f, 0f, x = -14f, y = -84f, zoom = 1.12f, tilt = 43f, turn = 10f),
+        Shot(.2f, 2.4f, x = -8f, y = -76f, zoom = 1.24f, tilt = 42f, turn = 2f),
+        Shot(2.9f, 2f, x = 0f, y = -72f, zoom = 1.18f, tilt = 42f, turn = -6f),
     )
     return Scene(Mood.CLAY, 4.8f, 2.2f) { t ->
         camera(t, shots)

@@ -31,6 +31,9 @@ internal object Sheet {
     const val WIDTH = 40 * SQUARE
     const val HEIGHT = 58 * SQUARE
 
+    /** So far writing lies nearer to the middle of an open notebook than to the middle of its page. */
+    const val ASIDE = 6 * SQUARE
+
     /** Where writing stands on the ruled line number [n], counted from one a little above the middle of the page. */
     fun line(n: Int): Float = PaperTemplate.RULED.defaultSpacing.let { PaperGeometry.ruledTop(it) + (n + 4) * it } - HEIGHT / 2f
 }
@@ -382,7 +385,7 @@ internal class StageScope(private val pictures: Pictures) {
             var step = 0
             while (step < Pictures.Blurs.size - 2 && Pictures.Blurs[step + 1] < blur) step++
             val u = part(blur, Pictures.Blurs[step], Pictures.Blurs[step + 1])
-            val strength = alpha * g.alpha * (.42f + .16f * part(h, 0f, 20f)) / (1f + h * .004f)
+            val strength = alpha * g.alpha * (.36f + .12f * part(h, 0f, 20f)) / (1f + h * .004f)
             val x = pose.x + h * LIGHT_X
             val y = pose.y + h * LIGHT_Y
             var through = -1
@@ -522,8 +525,8 @@ internal class StageScope(private val pictures: Pictures) {
 
         /** So far inside its edge a sheet hides everything, also where the edge is smooth. */
         private const val INSIDE = 6f
-        private const val LIGHT_X = .34f
-        private const val LIGHT_Y = .46f
+        private const val LIGHT_X = .22f
+        private const val LIGHT_Y = .34f
         private const val RIPPLE = .55f
 
         private val sheetShape = Picture(Sheet.WIDTH, Sheet.HEIGHT, near = .1f) {}
