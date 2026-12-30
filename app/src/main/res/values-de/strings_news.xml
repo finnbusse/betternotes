@@ -1,0 +1,184 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="news_title">Neuerungen</string>
+    <string name="news_new_in">Neu in %1$s</string>
+    <string name="news_next">Weiter</string>
+    <string name="news_skip">Überspringen</string>
+    <string name="news_all">Alle Neuerungen</string>
+
+    <!-- TalkBack -->
+    <string name="news_step">%1$d von %2$d</string>
+    <string name="news_menu_sign">Menü</string>
+
+    <!-- What each version brought (feature/news/News.kt): the name, one short line, and what it does and where it is. -->
+
+    <!-- 1.5: What is being built for 1.5; not shown before the app is 1.5 -->
+    <string name="news_shapes_snap">Formen, die einrasten</string>
+    <string name="news_shapes_snap_line">An Kästchen, an Ecken und aneinander</string>
+    <string name="news_shapes_snap_text">Zeichne eine Form und halte den Stift am Ende still. Sie legt sich an die Kästchen und an andere Formen in der Nähe. Abschalten kannst du „Einrasten“ beim Stift.</string>
+    <string name="news_shapes_edit">Formen antippen und ändern</string>
+    <string name="news_shapes_edit_line">Mit Längen und Winkeln an der Form</string>
+    <string name="news_shapes_edit_text">Tippe mit dem Finger auf eine Form und zieh an ihren Punkten. Das Lasso brauchst du dafür nicht mehr.</string>
+    <string name="news_paper_adapt">Papier anpassen</string>
+    <string name="news_paper_adapt_line">Vier Papiere vorne, alles andere dahinter</string>
+    <string name="news_paper_adapt_text">Punktiert, kariert, liniert oder blanko wählst du sofort. Hinter „Papier anpassen“ stehen Rand, Abstand, Farbe und Format, deinen Standard legst du in den Einstellungen fest.</string>
+    <string name="news_paper_pdf">PDF als Papier</string>
+    <string name="news_paper_pdf_line">Zum Beispiel Briefpapier mit Logo</string>
+    <string name="news_paper_pdf_text">Wähle ein PDF, und jede neue Seite im Heft bekommt dieses Blatt. Du findest es hinter „Papier anpassen“, am Ende der Muster.</string>
+    <string name="news_menus">Aufgeräumte Menüs</string>
+    <string name="news_menus_line">Vorne, was du oft brauchst, der Rest dahinter</string>
+    <string name="news_menus_text">In Notizen findest du Sortieren und Filtern jetzt hinter ⋮. Im Heft und beim Stift führt die letzte Zeile zu allem, was man nur einmal einstellt.</string>
+
+    <!-- 1.4.2 -->
+    <string name="news_changelog">Alle Neuerungen</string>
+    <string name="news_changelog_line">Was jede Version gebracht hat</string>
+    <string name="news_changelog_text">Du findest sie in den Einstellungen hinter der Version. Tippe auf einen Eintrag, und ein kleiner Film zeigt dir, wie es geht.</string>
+    <string name="news_1_4_2_also">Fehlt für das Modell der Handschrifterkennung das Internet oder der Platz, steht das jetzt in den Einstellungen.</string>
+
+    <!-- 1.4.1 -->
+    <string name="news_1_4_1_also">Das Modell für die Handschrifterkennung ließ sich nicht laden. Jetzt geht es, in den Einstellungen unter Handschrifterkennung. Danach findet die Suche auch deine Handschrift.</string>
+
+    <!-- 1.4 -->
+    <string name="news_scratch_out">Durchkritzeln löscht</string>
+    <string name="news_scratch_out_line">Weg damit, ohne den Radierer zu holen</string>
+    <string name="news_scratch_out_text">Kritzle mit dem Stift über ein Wort, und es verschwindet. Der Bleistift löscht nicht, damit du schattieren kannst. Abschalten kannst du es beim Radierer.</string>
+    <string name="news_encircle">Einkreisen wählt aus</string>
+    <string name="news_encircle_line">Linie darum, Stift am Ende still halten</string>
+    <string name="news_encircle_text">Was in der Linie liegt, ist dann ausgewählt, und du kannst es gleich wegziehen, ohne den Stift abzusetzen.</string>
+    <string name="news_pull_selection">Auswahl auf andere Seiten</string>
+    <string name="news_pull_selection_line">Hinüberziehen statt ausschneiden und einfügen</string>
+    <string name="news_pull_selection_text">Zieh eine Auswahl auf eine andere Seite oder ins Heft daneben. In einem anderen Heft kommt eine Kopie an.</string>
+    <string name="news_shape_corners">Formen an den Ecken ziehen</string>
+    <string name="news_shape_corners_line">Mit Länge und Winkel, während du ziehst</string>
+    <string name="news_shape_corners_text">Wähle eine Linie, einen Pfeil, ein Dreieck oder ein Vieleck mit dem Lasso aus und zieh an einem der Punkte.</string>
+    <string name="news_1_4_also">Nach dem Öffnen eines Hefts kannst du sofort schreiben. Eine kleine Auswahl lässt sich in der Mitte fassen und verschieben.</string>
+
+    <!-- 1.3 -->
+    <string name="news_sliders">Regler für Buchstaben</string>
+    <string name="news_sliders_line">An a ziehen und sehen, wie sich die Kurve ändert</string>
+    <string name="news_sliders_text">Schreib einen Buchstaben in die Funktion, zum Beispiel a·x². Dann liegt ein Regler auf der Seite, den du auch später mit dem Finger ziehen kannst.</string>
+    <string name="news_formula_keys">Formeltastatur</string>
+    <string name="news_formula_keys_line">Eigene Tasten für x², Wurzel, sin und π</string>
+    <string name="news_formula_keys_text">Sie erscheint beim Koordinatensystem, sobald du eine Funktion eingibst. Der Graph ändert sich mit jeder Taste.</string>
+    <string name="news_along_curve">Mit dem Finger auf der Kurve</string>
+    <string name="news_along_curve_line">Nullstellen, Hochpunkte, Schnittpunkte ablesen</string>
+    <string name="news_along_curve_text">Fahr bei einem offenen Graphen mit dem Finger über die Kurve. An besonderen Punkten hält sie dich kurz fest, und mit einem Tipp setzt du dort ein Kreuz.</string>
+    <string name="news_graph_again">Graphen wieder öffnen</string>
+    <string name="news_graph_again_line">Auf die Kurve tippen und weiter ändern</string>
+    <string name="news_graph_again_text">Funktion, Farben und Einheiten lassen sich auch später ändern. Tippe mit dem Finger auf die Kurve.</string>
+    <string name="news_1_3_also">Die Seitenleiste ist beim nächsten Heft so, wie du sie verlassen hast, und ein Heft öffnet genau an der alten Stelle.</string>
+
+    <!-- 1.2.3 -->
+    <string name="news_tabs_aside">Tabs neben das Heft ziehen</string>
+    <string name="news_tabs_aside_line">Zwei Hefte, auch übereinander</string>
+    <string name="news_tabs_aside_text">Halte einen Tab gedrückt und zieh ihn auf die Hälfte, in der das Heft liegen soll. Hält man das Tablet hochkant, liegen die Hefte übereinander.</string>
+    <string name="news_set_square">Geodreieck</string>
+    <string name="news_set_square_line">Maßstabsgetreu, der Stift läuft an der Kante</string>
+    <string name="news_set_square_text">Verschiebe und dreh es mit den Fingern, Winkel und Länge stehen daneben. Tippe bei gewählten Formen noch einmal darauf und dann auf Geodreieck.</string>
+    <string name="news_coordinates">Koordinatensystem</string>
+    <string name="news_coordinates_line">Funktion eintippen, Graph auf der Seite</string>
+    <string name="news_coordinates_text">Der Graph liegt als Tinte im Heft, auf Wunsch mit Ableitung und Tangente. Tippe bei gewählten Formen noch einmal darauf und dann auf Koordinatensystem.</string>
+    <string name="news_make_room">Platz schaffen</string>
+    <string name="news_make_room_line">Zeilen auseinanderziehen, wenn etwas fehlt</string>
+    <string name="news_make_room_text">Halte den Finger auf die Stelle und tippe auf Platz schaffen. Was darunter steht, rutscht nach unten, und was nicht mehr passt, kommt auf eine neue Seite.</string>
+    <string name="news_share_into">Ins Heft teilen</string>
+    <string name="news_share_into_line">Arbeitsblätter und Fotos aus anderen Apps</string>
+    <string name="news_share_into_text">Teile ein PDF oder Foto mit BetterNotes und wähle unter „Wohin?“ das Heft. Vorgeschlagen wird zuerst die Seite, an der du zuletzt warst.</string>
+    <string name="news_line_marker">Textmarker auf der Zeile</string>
+    <string name="news_line_marker_line">In PDFs genau so hoch wie der Druck</string>
+    <string name="news_line_marker_text">Fährst du eine gedruckte Zeile entlang, legt sich die Markierung gerade darauf. Abschalten kannst du das beim Textmarker unter Gerade ziehen.</string>
+    <string name="news_1_2_3_also">Beim Teilen gibt es „Heute“: nur die Seiten, an denen du heute gearbeitet hast. Zwei Hefte lassen sich tauschen.</string>
+
+    <!-- 1.2.2 -->
+    <string name="news_widget">Dein Heft als Widget</string>
+    <string name="news_widget_line">Die letzte Seite auf dem Startbildschirm</string>
+    <string name="news_widget_text">Ein Tipp öffnet das Heft, das Plus legt eine neue Seite an. Es gibt auch Widgets für zuletzt geöffnete und angepinnte Hefte und für einen Ordner. In den Einstellungen unter Widgets.</string>
+    <string name="news_quick_access">Schnellzugriff</string>
+    <string name="news_quick_access_line">Neues Heft, Importieren, Suchen, Whiteboard</string>
+    <string name="news_quick_access_text">Als Widget auf dem Startbildschirm, oder halte das App-Symbol gedrückt.</string>
+    <string name="news_out_of_card">Hefte wachsen aus der Karte</string>
+    <string name="news_out_of_card_line">Und gehen beim Schließen dorthin zurück</string>
+    <string name="news_out_of_card_text">Ein Heft öffnet sich dort, wo du es antippst. Mit der Zurück-Geste ziehst du es am Finger wieder in seine Karte.</string>
+    <string name="news_1_2_2_also">Die Seitenübersicht hat nur noch eine Reihe Werkzeuge, und Suchtreffer im Heft liegen immer im freien Teil des Fensters.</string>
+
+    <!-- 1.2.1 -->
+    <string name="news_two_notebooks">Zwei Hefte nebeneinander</string>
+    <string name="news_two_notebooks_line">Links lesen, rechts schreiben</string>
+    <string name="news_two_notebooks_text">In beiden Hälften kannst du schreiben, blättern und zoomen. Auf dem Tablet hinter ⋮ und Zwei Hefte.</string>
+    <string name="news_earlier">Frühere Stände</string>
+    <string name="news_earlier_line">Eine Seite so, wie sie vorher aussah</string>
+    <string name="news_earlier_text">Frühere Stände bleiben bis zu 30\u00A0Tage. Wähle die Seite in der Übersicht aus und tippe auf Frühere Stände.</string>
+    <string name="news_page_trash">Papierkorb für Seiten</string>
+    <string name="news_page_trash_line">Auch einzelne Seiten und Aufnahmen kommen zurück</string>
+    <string name="news_page_trash_text">Gelöschte Seiten und Aufnahmen bleiben 30\u00A0Tage im Papierkorb. Beim Wiederherstellen landen sie wieder an ihrem Platz.</string>
+    <string name="news_device_copy">Kopie auf diesem Gerät</string>
+    <string name="news_device_copy_line">Bleibt, auch wenn die App gelöscht wird</string>
+    <string name="news_device_copy_text">Im Ordner Documents/BetterNotes liegt eine Kopie aller deiner Hefte. In den Einstellungen unter Daten.</string>
+    <string name="news_readable_ink">Tinte bleibt lesbar</string>
+    <string name="news_readable_ink_line">Schwarz wird hell, wo der Untergrund dunkel ist</string>
+    <string name="news_readable_ink_text">Das gilt für schwarze und weiße Tinte auf dunklem Papier, Bildern und PDFs, Farben bleiben. Abschalten kannst du es in den Einstellungen unter Stift &amp; Eingabe.</string>
+    <string name="news_pin">Hefte anpinnen</string>
+    <string name="news_pin_line">Was du gerade brauchst, steht vorne</string>
+    <string name="news_pin_text">Halte ein Heft gedrückt und tippe auf Anpinnen.</string>
+    <string name="news_1_2_1_also">Ordner liegen zwischen den Heften, „Importieren“ erkennt die Art der Datei selbst, und das Menü im Heft ist kürzer. Jeder fertige Strich ist sofort gespeichert. Dazu ein neues App-Symbol.</string>
+
+    <!-- 1.2 -->
+    <string name="news_pull_page">Ziehen für eine neue Seite</string>
+    <string name="news_pull_page_line">Am Ende des Hefts mit dem Finger weiterziehen</string>
+    <string name="news_pull_page_text">Zieh auf der letzten Seite weiter, bis sich der Kreis gefüllt hat, und lass los.</string>
+    <string name="news_page_panel">Seiten neben dem Heft</string>
+    <string name="news_page_panel_line">Blättern, ordnen, in andere Hefte verschieben</string>
+    <string name="news_page_panel_text">Die Übersicht bleibt offen, während du schreibst. Auf dem Tablet über das Symbol oben rechts, auf dem Handy hinter ⋮.</string>
+    <string name="news_scan">Arbeitsblätter scannen</string>
+    <string name="news_scan_line">Mit der Kamera direkt ins Heft</string>
+    <string name="news_scan_text">Das gescannte Blatt wird eine Seite in deinem Heft. Im Heft über + und Scannen.</string>
+    <string name="news_goodnotes">Aus GoodNotes importieren</string>
+    <string name="news_goodnotes_line">Alle Hefte auf einmal, samt Ordnern</string>
+    <string name="news_goodnotes_text">Wähle in GoodNotes „Alle exportieren“ als PDF und hier die ZIP-Datei. Du kannst auf den Seiten weiterschreiben, die alten Striche aber nicht bearbeiten. In den Einstellungen unter Daten.</string>
+    <string name="news_server">Backup auf dem Schulserver</string>
+    <string name="news_server_line">IServ oder Nextcloud, nur was sich geändert hat</string>
+    <string name="news_server_text">Geänderte Hefte werden von selbst auf deinen Server gesichert. In den Einstellungen unter Daten: Backup auf einen Server.</string>
+    <string name="news_into_folder">In Ordner ziehen</string>
+    <string name="news_into_folder_line">Heft gedrückt halten, auf den Ordner, loslassen</string>
+    <string name="news_into_folder_text">So räumst du die Bibliothek auf, ohne ein Menü zu öffnen. Ordner lassen sich genauso verschieben.</string>
+    <string name="news_1_2_also">Lässt sich eine Seite nicht lesen, kommt die zuvor gespeicherte Fassung zurück. Emojis liegen jetzt bei den Stickern.</string>
+
+    <!-- 1.1 -->
+    <string name="news_pencil">Bleistift</string>
+    <string name="news_pencil_line">Mit Körnung, flach gehalten wird er breiter</string>
+    <string name="news_pencil_text">Leicht aufgedrückt bleibt er blass, fester wird er dunkel. Tippe den gewählten Stift noch einmal an und wähle Bleistift.</string>
+    <string name="news_page_text">Seitentext</string>
+    <string name="news_page_text_line">Tippen über ganze Seiten statt in Textfeldern</string>
+    <string name="news_page_text_text">Was nicht mehr auf die Seite passt, läuft auf die nächste. Im Heft über + und Seitentext.</string>
+    <string name="news_pdf_contents">Inhalt von PDFs</string>
+    <string name="news_pdf_contents_line">Vom Kapitel direkt auf die Seite</string>
+    <string name="news_pdf_contents_text">Hat ein PDF ein Inhaltsverzeichnis, findest du es in der Seitenübersicht unter „Inhalt“.</string>
+    <string name="news_read_mode">Lesemodus</string>
+    <string name="news_read_mode_line">Blättern und zoomen, ohne etwas zu verändern</string>
+    <string name="news_read_mode_text">Im Heft hinter ⋮. Mit „Beenden“ schreibst du weiter.</string>
+    <string name="news_folder_backup">Backup in einen Ordner</string>
+    <string name="news_folder_backup_line">Einmal am Tag, von selbst</string>
+    <string name="news_folder_backup_text">Hat sich etwas geändert, landet ein vollständiges Backup in einem Ordner deiner Wahl. Die neuesten drei bleiben. In den Einstellungen unter Daten.</string>
+    <string name="news_1_1_also">Drucken geht über „Teilen“, Texte und Bilder aus anderen Apps lassen sich einfügen, und für Textfelder gibt es zwei weitere Schriften.</string>
+
+    <!-- 1.0 -->
+    <string name="news_pens">Schreiben mit dem Stift</string>
+    <string name="news_pens_line">Füller, Kuli, Filzstift und Textmarker</string>
+    <string name="news_pens_text">Die Stifte reagieren auf Druck, und die Hand darf aufliegen. Tippe den gewählten Stift noch einmal an, um Strichstärke und Farbe einzustellen.</string>
+    <string name="news_hold_shape">Halten für Form</string>
+    <string name="news_hold_shape_line">Strich ziehen, still halten, sauber</string>
+    <string name="news_hold_shape_text">Zeichne eine Linie, ein Rechteck oder einen Kreis und halte den Stift am Ende kurz still. Abschalten kannst du das beim Stift.</string>
+    <string name="news_pdf_ink">PDFs beschriften</string>
+    <string name="news_pdf_ink_line">Öffnen, hineinschreiben, wieder als PDF teilen</string>
+    <string name="news_pdf_ink_text">Beim Teilen bleiben die Seiten, Links und das Inhaltsverzeichnis des Originals erhalten. In der Bibliothek über + und Importieren.</string>
+    <string name="news_recordings">Aufnahmen</string>
+    <string name="news_recordings_line">Beim Abspielen auf ein Wort tippen und hinhören</string>
+    <string name="news_recordings_text">Nimm auf, während du schreibst. Tippst du beim Abspielen auf deine Schrift, hörst du, was in dem Moment gesagt wurde. Das Mikrofon ist oben im Heft, auf dem Handy hinter ⋮.</string>
+    <string name="news_whiteboard">Whiteboard</string>
+    <string name="news_whiteboard_line">Eine Seite, die in alle Richtungen weitergeht</string>
+    <string name="news_whiteboard_text">Es gibt keinen Rand, du schreibst einfach weiter. In der Bibliothek über + und Whiteboard.</string>
+    <string name="news_search">Suche</string>
+    <string name="news_search_line">Titel, getippter Text und Text in PDFs</string>
+    <string name="news_search_text">Ein Treffer öffnet das Heft auf der richtigen Seite. Die Suche ist in der Bibliothek, in einem Heft findest du sie hinter ⋮.</string>
+    <string name="news_1_0_also">Dazu Ordner, Tags, Papierkorb, Tabs, Sticker, Textfelder, zehn Arten Papier und ein Backup in eine Datei.</string>
+</resources>

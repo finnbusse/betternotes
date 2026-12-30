@@ -90,6 +90,8 @@ import de.finnbusse.betternotes.feature.library.shell.NavEdge
 import de.finnbusse.betternotes.feature.library.shell.NavExpandedWidth
 import de.finnbusse.betternotes.feature.library.shell.rememberNavEdge
 import de.finnbusse.betternotes.feature.library.trash.TrashScreen
+import de.finnbusse.betternotes.feature.news.NewsAfterUpdate
+import de.finnbusse.betternotes.feature.news.NewsScreen
 import de.finnbusse.betternotes.feature.search.SearchScreen
 import de.finnbusse.betternotes.feature.settings.SettingsScreen
 import de.finnbusse.betternotes.feature.settings.TabletCopySheet
@@ -316,7 +318,15 @@ internal fun LibraryShell(
                                     onAnew = { nav.searchesAnew = false },
                                 )
                                 LibrarySection.TRASH -> TrashScreen(data, actions)
-                                LibrarySection.SETTINGS -> SettingsScreen(restoreFrom, onRestoreHandled = { restoreFrom = null })
+                                LibrarySection.SETTINGS -> StepContent(nav.showsNews, depth = { if (it) 1 else 0 }) { news ->
+                                    places.SaveableStateProvider(if (news) "news" else "settings") {
+                                        if (news) {
+                                            NewsScreen(onBack = { nav.back(data.foldersById) })
+                                        } else {
+                                            SettingsScreen(restoreFrom, onRestoreHandled = { restoreFrom = null }, onNews = nav::openNews)
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -392,6 +402,12 @@ internal fun LibraryShell(
             PdfImportSheet(vm, onPickAnother = { actions.importFiles(importFolder) })
             SheetHost(Unit.takeIf { importOpen }) { GoodNotesImportSheet(onDismiss = { importOpen = false }) }
             SheetHost(Unit.takeIf { copiesOpen }) { TabletCopySheet(offer = true, onDismiss = { copiesOpen = false }) }
+            NewsAfterUpdate(
+                isUsed = if (library.loaded) library.documents.isNotEmpty() || library.trash.isNotEmpty() else null,
+                quiet = nav.section.isPlace && request == null && importPdfUri == null && overlay == null && !importOpen && !copiesOpen &&
+                    drawer.isClosed && drag.carried == null && snackbar.currentSnackbarData == null,
+                onAll = nav::openNews,
+            )
             LibraryOverlays(overlay, data, actions, onDismiss = { overlay = null }, onOpenDocument = { onOpenDocument(it, null) })
         }
     }
