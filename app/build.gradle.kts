@@ -141,9 +141,56 @@ abstract class CargoNdkTask : DefaultTask() {
     }
 }
 
+/**
+ * Libraries that find their parts by the class names in the manifest (`<meta-data android:name="…:class">`,
+ * as ML Kit does) make them with the constructor without arguments. Nothing calls that constructor in
+ * the code, so R8 removes it unless a keep rule names it, and the part is missing at runtime: only in
+ * the release, where no unit test looks, and without a crash.
+ */
+abstract class ReflectionCheckTask : DefaultTask() {
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val mergedManifest: RegularFileProperty
+
+    /** Lists every method that is left, under the original name of its class. */
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val mapping: RegularFileProperty
+
+    @TaskAction
+    fun check() {
+        val named = Regex("<meta-data[^>]*android:name=\"[\\w.-]+:([\\w.$]+)\"").findAll(mergedManifest.get().asFile.readText())
+            .mapTo(sortedSetOf()) { it.groupValues[1] }
+        val made = HashSet<String>()
+        var current = ""
+        mapping.get().asFile.forEachLine { line ->
+            if (line.isNotEmpty() && !line[0].isWhitespace() && line[0] != '#') current = line.substringBefore(" -> ")
+            if (current in named && NO_ARGUMENTS.matches(line)) made += current
+        }
+        if (named.isEmpty()) throw GradleException("no class is named in the manifest any more: this check looks at nothing")
+        val lost = named - made
+        if (lost.isNotEmpty()) {
+            throw GradleException("R8 removed the constructor of classes that are only made by reflection, see app/proguard-rules.pro: $lost")
+        }
+    }
+
+    private companion object {
+        val NO_ARGUMENTS = Regex("\\s+(\\d+:\\d+:)?void <init>\\(\\)(:\\d+)*( -> <init>)")
+    }
+}
+
 androidComponents {
     onVariants { variant ->
         val name = variant.name.replaceFirstChar { it.uppercase() }
+        if ((variant as? com.android.build.api.variant.CanMinifyCode)?.isMinifyEnabled == true) {
+            val check = tasks.register<ReflectionCheckTask>("check${name}Reflection") {
+                group = "verification"
+                description = "Looks whether R8 left what the ${variant.name} variant makes by reflection"
+                mergedManifest.set(variant.artifacts.get(com.android.build.api.artifact.SingleArtifact.MERGED_MANIFEST))
+                mapping.set(variant.artifacts.get(com.android.build.api.artifact.SingleArtifact.OBFUSCATION_MAPPING_FILE))
+            }
+            tasks.matching { it.name == "assemble$name" || it.name == "bundle$name" }.configureEach { dependsOn(check) }
+        }
         val cargo = tasks.register<CargoNdkTask>("cargoNdk$name") {
             group = "rust"
             description = "Builds the Rust engine for the ${variant.name} variant"
