@@ -129,6 +129,12 @@ internal class FigureMarks(private val c: CanvasEditorController) {
     val isSaid: Boolean get() = isWritten || c.pill.isSeenAt(place)
     private var isWritten by mutableStateOf(false)
 
+    /** The numbers that stand on the figure now, as they are written there. */
+    fun numbers(): List<String> {
+        place()
+        return if (!measured) emptyList() else (0 until measures.count).filter { layout[it].isShown }.map { String(texts, it * LONGEST, lengths[it]) }
+    }
+
     /**
      * The figure in the hand is [state] now, on [ps]. [handle] is what of it the hand has: a handle, [ALL] when it changes
      * all of it, or [BODY] when it only moves it: then nothing is measured. The hand is at ([sx], [sy]) (px), and the pen
