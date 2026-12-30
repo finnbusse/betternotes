@@ -69,6 +69,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -198,7 +199,8 @@ internal fun QuietToggleButton(
 
 /**
  * Row of a menu inside a popover (group them with `BnListGroup`): the look of `BnListRow`, with
- * tones that stay visible on the floating surface in dark mode.
+ * tones that stay visible on the floating surface in dark mode. [leading] stands in the place of an
+ * [icon] where the mark is something else, a dot of colour for instance.
  */
 @Composable
 internal fun MenuRow(
@@ -212,6 +214,7 @@ internal fun MenuRow(
     headlineStyle: androidx.compose.ui.text.TextStyle? = null,
     destructive: Boolean = false,
     enabled: Boolean = true,
+    leading: (@Composable () -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     val dim = if (enabled) 1f else DisabledAlpha
@@ -228,6 +231,9 @@ internal fun MenuRow(
         if (icon != null) {
             val tint = if (destructive) scheme.error else if (selected) scheme.onSurface else scheme.onSurfaceVariant
             BnIcon(icon, null, Modifier.size(22.dp), tint.copy(alpha = dim))
+            Spacer(Modifier.width(16.dp))
+        } else if (leading != null) {
+            Box(Modifier.size(22.dp), contentAlignment = Alignment.Center) { leading() }
             Spacer(Modifier.width(16.dp))
         }
         Column(Modifier.weight(1f)) {
@@ -271,6 +277,7 @@ internal fun Dp.withLetters(): Dp = this * LocalDensity.current.fontScale.coerce
  *
  * @param description what a screen reader says when the short [label] alone is not clear enough
  * @param selected for tiles that switch something on and off: a neutral darker tone, never ink
+ * @param state what is on behind a tile that leads on: it looks chosen, and a screen reader says it
  */
 @Composable
 internal fun RowScope.MenuTile(
@@ -281,8 +288,9 @@ internal fun RowScope.MenuTile(
     description: String? = null,
     selected: Boolean? = null,
     @DrawableRes selectedIcon: Int = icon,
+    state: String? = null,
 ) {
-    val on = selected == true
+    val on = selected == true || state != null
     val fill = animateColorAsState(
         if (on) ChromeDefaults.wellSelectedColor else ChromeDefaults.wellColor,
         MaterialTheme.motionScheme.fastEffectsSpec(),
@@ -303,7 +311,10 @@ internal fun RowScope.MenuTile(
                     Modifier.toggleable(value = on, enabled = enabled, role = Role.Switch, onValueChange = { onClick() })
                 },
             )
-            .then(if (description != null) Modifier.semantics { contentDescription = description } else Modifier)
+            .semantics {
+                if (description != null) contentDescription = description
+                if (state != null) stateDescription = state
+            }
             .padding(horizontal = 2.dp, vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,

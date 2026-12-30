@@ -39,7 +39,6 @@
     <string name="library_color_n">Colour %1$d</string>
     <string name="library_folder_root">Notes</string>
     <string name="library_folder_choose">Choose folder</string>
-    <string name="library_folder_options">Folder options</string>
     <string name="library_import_running">Importing</string>
     <string name="library_import_running_text">The pages are being copied into your library. This takes a moment for large files.</string>
     <string name="library_import_locked_title">This PDF is locked</string>
@@ -53,7 +52,7 @@
     <string name="library_import_unsupported_text">You can import PDFs, pictures, ZIP files with PDFs and BetterNotes backups. Save Word and PowerPoint files as PDF first.</string>
     <string name="library_import_goodnotes_title">Only GoodNotes can open this file</string>
     <string name="library_import_goodnotes_text">In GoodNotes choose “Export All” as PDF. You can import the ZIP file it makes here.</string>
-    <string name="library_sort">Sort by</string>
+    <string name="library_sort">Sort</string>
     <string name="library_sort_opened">Last opened</string>
     <string name="library_show">Show</string>
     <string name="library_options">Sort and more</string>
@@ -66,11 +65,13 @@
     <string name="library_layout_list_short">List</string>
     <string name="library_msg_folder_moved_to">“%1$s” moved to “%2$s”</string>
     <string name="library_msg_folder_moved_root">“%1$s” moved to Notes</string>
+    <string name="library_filter">Filter</string>
     <string name="library_filter_all">All</string>
     <string name="library_filter_notebooks">Notebooks</string>
     <string name="library_filter_whiteboards">Whiteboards</string>
     <string name="library_filter_pdfs">PDFs</string>
     <string name="library_filter_reset">Clear filters</string>
+    <string name="library_filter_remove">Remove filter</string>
     <string name="library_pinned">Pinned</string>
     <string name="library_action_select">Select</string>
     <string name="library_action_pin">Pin</string>
