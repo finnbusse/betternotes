@@ -49,3 +49,9 @@ class Shot(
     val tilt: Float = 40f,
     val turn: Float = 0f,
 )
+
+/** Every number of [a] on its way to that of [b], put into [out]. */
+internal fun mix(a: FloatArray, b: FloatArray, u: Float, out: FloatArray): FloatArray {
+    for (i in out.indices) out[i] = mix(a[i], b[i], u)
+    return out
+}

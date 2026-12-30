@@ -4,6 +4,7 @@ import android.graphics.Canvas
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.PathMeasure
 import android.graphics.RectF
 import de.finnbusse.betternotes.core.model.TextFont
 import de.finnbusse.betternotes.feature.editor.render.TextFonts
@@ -56,6 +57,15 @@ internal class Pencil(private val pictures: Pictures, private val space: Space) 
         block()
         drop()
     }
+
+    /** What [block] draws is moved by ([dx], [dy]). */
+    inline fun moved(dx: Float, dy: Float, block: Pencil.() -> Unit) {
+        shift(dx, dy)
+        block()
+        shift(-dx, -dy)
+    }
+
+    internal fun shift(dx: Float, dy: Float) = canvas.translate(dx, dy)
 
     internal fun lift(z: Float) {
         canvas.restore()
@@ -125,21 +135,26 @@ internal class Pencil(private val pictures: Pictures, private val space: Space) 
         }
     }
 
-    /** Dashes along [points], as a selection has them. [gap] 0..1 closes the gaps. */
-    fun dashes(points: FloatArray, upTo: Float = 1f, width: Float = 1.8f, color: Int = 0, alpha: Float = 1f, dash: Int = 3, gap: Int = 2) {
+    /** A closed line along [points] in dashes. [gap] 1 has gaps as long as the dashes, 0 none any more: so a loop becomes a frame. */
+    fun dashes(points: FloatArray, gap: Float = 1f, width: Float = 1.8f, color: Int = 0, alpha: Float = 1f) {
+        if (gap <= 0f) return trace(points, 1f, width, color, alpha, closed = true)
         val last = points.size / 2 - 1
-        val until = (upTo.coerceIn(0f, 1f) * last).toInt()
         stroke.strokeWidth = width
         stroke.set(color, alpha)
+        path.rewind()
         var i = 0
-        while (i < until) {
-            path.rewind()
+        while (i < last) {
+            val to = i + DASH * (1f - gap / 2f)
+            val whole = to.toInt().coerceAtMost(last)
             path.moveTo(points[2 * i], points[2 * i + 1])
-            val to = minOf(i + dash, until)
-            for (k in i + 1..to) path.lineTo(points[2 * k], points[2 * k + 1])
-            canvas.drawPath(path, stroke)
-            i = to + gap
+            for (k in i + 1..whole) path.lineTo(points[2 * k], points[2 * k + 1])
+            if (whole < last) {
+                val u = to - whole
+                path.lineTo(mix(points[2 * whole], points[2 * whole + 2], u), mix(points[2 * whole + 1], points[2 * whole + 3], u))
+            }
+            i += DASH
         }
+        canvas.drawPath(path, stroke)
     }
 
     /** Handwriting, as far as it is written at [upTo]; moved by ([dx], [dy]). */
@@ -195,6 +210,9 @@ internal class Pencil(private val pictures: Pictures, private val space: Space) 
         canvas.drawText(words.signs, 0, words.length, x, y + size * .35f, type.set(color, alpha))
     }
 
+    /** Something of the film that depends on the language or the theme. */
+    operator fun <T> Prop<T>.invoke(): T = pictures[this]
+
     /** Where the pen is in [line] at [upTo]: x, y and its height above the paper. */
     fun tip(line: Prop<Writing>, upTo: Float): FloatArray {
         pictures[line].tip(upTo, point)
@@ -209,7 +227,47 @@ internal class Pencil(private val pictures: Pictures, private val space: Space) 
         canvas.drawArc(box, -90f, 360f * of.coerceAtMost(1f), false, stroke.set(color, alpha))
     }
 
+    /** The four places to pull at of what is selected. */
+    fun handles(x: Float, y: Float, width: Float, height: Float, size: Float = 1f, color: Int = 0, alpha: Float = 1f) {
+        for (i in 0 until 4) handle(x + (if (i % 2 == 0) -width else width) / 2f, y + (if (i < 2) -height else height) / 2f, size, color, alpha)
+    }
+
+    /** A small pen drawn on the layer, with its tip at ([x], [y]): for a film within a film. */
+    fun smallPen(x: Float, y: Float, scale: Float, mood: Mood, alpha: Float = 1f) {
+        val half = Props.PEN / 2f * scale
+        picture(Props.pens[mood.ordinal], x + half * .60f, y - half * .80f, scale, -53.13f, alpha)
+    }
+
     companion object {
+        /** So many points of a line make a dash and its gap. */
+        private const val DASH = 4
+
+        /** Points of a frame with round corners, as many as an [oval] has, from the middle of its upper side round to there. */
+        fun frame(x: Float, y: Float, width: Float, height: Float, corner: Float = 8f, n: Int = 96): FloatArray {
+            val path = Path()
+            val w = width / 2f
+            val h = height / 2f
+            path.moveTo(x, y - h)
+            path.lineTo(x + w - corner, y - h)
+            path.quadTo(x + w, y - h, x + w, y - h + corner)
+            path.lineTo(x + w, y + h - corner)
+            path.quadTo(x + w, y + h, x + w - corner, y + h)
+            path.lineTo(x - w + corner, y + h)
+            path.quadTo(x - w, y + h, x - w, y + h - corner)
+            path.lineTo(x - w, y - h + corner)
+            path.quadTo(x - w, y - h, x - w + corner, y - h)
+            path.lineTo(x, y - h)
+            val measure = PathMeasure(path, false)
+            val at = FloatArray(2)
+            val points = FloatArray(2 * n + 2)
+            for (i in 0..n) {
+                measure.getPosTan(measure.length * i / n, at, null)
+                points[2 * i] = at[0]
+                points[2 * i + 1] = at[1]
+            }
+            return points
+        }
+
         /** Points of an ellipse, from the top round to where it began. */
         fun oval(x: Float, y: Float, rx: Float, ry: Float = rx, n: Int = 96): FloatArray = FloatArray(2 * n + 2) {
             val w = 2f * PI.toFloat() * (it / 2) / n - PI.toFloat() / 2f

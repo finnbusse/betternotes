@@ -5,4 +5,15 @@
     <string name="film_place">Place:</string>
     <string name="film_nucleus">nucleus</string>
     <string name="film_mitochondria">mitochondria</string>
+    <string name="film_forces">Forces</string>
+    <string name="film_cell">Plant cell</string>
+    <string name="film_cell_wall">Cell wall, nucleus</string>
+    <string name="film_exam">For the exam</string>
+    <string name="film_exam_draw">Draw and label:</string>
+    <string name="film_news_title">What’s new</string>
+    <string name="film_news_scribble">Scribbling out erases</string>
+    <string name="film_news_encircle">Circling selects</string>
+    <string name="film_news_selection">Selections to other pages</string>
+    <string name="film_news_corners">Pull shapes at their corners</string>
+    <string name="film_news_next">Next</string>
 </resources>

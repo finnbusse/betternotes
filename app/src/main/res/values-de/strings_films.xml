@@ -4,4 +4,15 @@
     <string name="film_place">Ort:</string>
     <string name="film_nucleus">Zellkern</string>
     <string name="film_mitochondria">Mitochondrien</string>
+    <string name="film_forces">Kräfte</string>
+    <string name="film_cell">Pflanzenzelle</string>
+    <string name="film_cell_wall">Zellwand, Zellkern</string>
+    <string name="film_exam">Für die Klausur</string>
+    <string name="film_exam_draw">Skizze mit Namen:</string>
+    <string name="film_news_title">Neuerungen</string>
+    <string name="film_news_scribble">Durchkritzeln löscht</string>
+    <string name="film_news_encircle">Einkreisen wählt aus</string>
+    <string name="film_news_selection">Auswahl auf andere Seiten</string>
+    <string name="film_news_corners">Formen an den Ecken ziehen</string>
+    <string name="film_news_next">Weiter</string>
 </resources>

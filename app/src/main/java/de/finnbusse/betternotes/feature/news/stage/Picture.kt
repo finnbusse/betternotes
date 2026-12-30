@@ -34,9 +34,10 @@ internal class StageColors(
 
 /**
  * A flat thing that does not change while a film runs (a bar, a card, a word): painted once, then only moved. The origin is its
- * middle. [corner] is the radius of its corners, for its shadow; [near] how much larger than at a zoom of 1 it is still sharp.
+ * middle. [corner] is the radius of its corners, for its shadow; ink without a ground of its own has none ([shadow]). [near] says how
+ * much larger than at a zoom of 1 it is still sharp.
  */
-internal class Picture(val width: Float, val height: Float, val corner: Float = 0f, val near: Float = 1.5f, val paint: Painter.() -> Unit)
+internal class Picture(val width: Float, val height: Float, val corner: Float = 0f, val near: Float = 1.5f, val shadow: Boolean = true, val paint: Painter.() -> Unit)
 
 /** Something a film needs that depends on the language or the theme: made once, when it is first used. */
 internal class Prop<T>(val make: Painter.() -> T)
