@@ -181,7 +181,7 @@ internal fun PaperRow(paper: PaperStandards, onChange: (PaperStandards) -> Unit,
         val width = (maxWidth - TileGap * patterns.size) / (patterns.size + 1)
         val measures = remember(width) { TileMeasures(width) }
         val specs = patterns.map { of -> paper.with(of, board).chosen(board) }
-        val scale = commonScale(if (other && spec.own == null) specs + spec else specs, measures.pictureWidth, density)
+        val scale = commonScale(specs, measures.pictureWidth, density)
         val adjust = stringResource(R.string.paper_adjust)
         val words = patterns.map { stringResource(it.label) }
         val last = when {
@@ -192,11 +192,12 @@ internal fun PaperRow(paper: PaperStandards, onChange: (PaperStandards) -> Unit,
         }
         val style = rememberTileWords(if (spec.own != null) words else words + last, width)
         // In a low window what stands below them would not be seen at all.
-        val shape = Modifier.height(min(measures.pictureWidth * spec.ratio.coerceIn(0.62f, 1.5f), window * 0.25f))
+        val high = min(measures.pictureWidth * spec.ratio.coerceIn(0.62f, 1.5f), window * 0.25f)
+        val shape = Modifier.height(high)
         Row(Modifier.height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(TileGap)) {
             patterns.forEachIndexed { index, of ->
                 PaperTile(words[index], chosen = !other && of == pattern, onClick = { onChange(paper.with(of, board)) }, width = width, style = style) {
-                    PaperPicture(specs[index], it.then(shape), scale, corner = measures.picture)
+                    PaperPicture(specs[index], it.then(shape), lineScale(specs[index], scale, measures.pictureWidth, high), corner = measures.picture)
                 }
             }
             PaperTile(
@@ -204,7 +205,9 @@ internal fun PaperRow(paper: PaperStandards, onChange: (PaperStandards) -> Unit,
                 spoken = if (other) "$last, $adjust" else adjust, ownWord = spec.own != null,
             ) {
                 if (other) {
-                    PaperPicture(spec, it.then(shape), scale.takeIf { spec.own == null }, corner = measures.picture) { AdjustDisc(Modifier.align(Alignment.BottomEnd)) }
+                    // At a scale of its own: choosing it changes nothing about the others.
+                    val near = if (spec.own == null) commonScale(listOf(spec), measures.pictureWidth, density) else null
+                    PaperPicture(spec, it.then(shape), near, corner = measures.picture) { AdjustDisc(Modifier.align(Alignment.BottomEnd)) }
                 } else {
                     Hollow(R.drawable.ms_tune, measures, it.then(shape))
                 }

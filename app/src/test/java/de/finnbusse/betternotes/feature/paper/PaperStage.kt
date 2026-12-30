@@ -108,10 +108,10 @@ internal class PaperStage(private val rule: ComposeContentTestRule, val app: App
 }
 
 /** Puts [papers] in the place of the collection of this app. */
-internal fun AppContainer.withPapers(papers: OwnPapers) {
-    val field = javaClass.declaredFields.first { it.name.startsWith("ownPapers") }.apply { isAccessible = true }
-    field.set(this, if (field.type == Lazy::class.java) lazyOf(papers) else papers)
-}
+internal fun AppContainer.withPapers(papers: OwnPapers) = put("ownPapers", papers)
+
+/** Puts [value] in the place of the lazy [part] of this app. */
+internal fun AppContainer.put(part: String, value: Any) = javaClass.getDeclaredField("$part\$delegate").apply { isAccessible = true }.set(this, lazyOf(value))
 
 /** A collection in memory; its sheets look like letter paper. */
 internal class PapersInMemory(vararg first: OwnPaper) : OwnPapers {
@@ -122,7 +122,9 @@ internal class PapersInMemory(vararg first: OwnPaper) : OwnPapers {
     override fun has(id: String) = papers.value.any { it.id == id }
     override suspend fun add(uri: Uri, onProgress: (Float) -> Unit): PaperResult = next!!.also { if (it is PaperResult.Added) papers.value += it.paper }
 
-    override suspend fun picture(sheet: OwnSheet, widthPx: Int): Bitmap? {
+    override suspend fun picture(sheet: OwnSheet, widthPx: Int): Bitmap? = if (has(sheet.paper)) letterhead(sheet, widthPx) else null
+
+    private fun letterhead(sheet: OwnSheet, widthPx: Int): Bitmap {
         val bitmap = Bitmap.createBitmap(widthPx, (widthPx * sheet.height / sheet.width).toInt(), Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         val ink = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -159,6 +161,7 @@ internal class PapersInMemory(vararg first: OwnPaper) : OwnPapers {
     }
 
     companion object {
-        fun letter(id: String = "ab12", name: String = "Briefpapier", pages: Int = 2) = OwnPaper(id, name, List(pages) { OwnSheet(id, it, 595f, 842f) })
+        fun letter(id: String = "ab12", name: String = "Briefpapier", pages: Int = 2, width: Float = 595f, height: Float = 842f) =
+            OwnPaper(id, name, List(pages) { OwnSheet(id, it, width, height) })
     }
 }

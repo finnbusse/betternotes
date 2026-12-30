@@ -23,6 +23,8 @@
     <string name="paper_dot_spacing">Punktabstand</string>
     <string name="paper_side_length">Seitenlänge</string>
     <string name="paper_own_distance">Eigener</string>
+    <!-- The same for a square size and a side length -->
+    <string name="paper_own_size">Eigene</string>
     <string name="paper_colour">Papierfarbe</string>
     <string name="paper_own_colour">Eigene Farbe</string>
     <string name="paper_format">Format</string>

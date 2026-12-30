@@ -95,6 +95,14 @@ internal val PaperPattern.distanceLabel: Int
         else -> R.string.paper_line_spacing
     }
 
+/** The last place in the row of its distances, in the gender of [distanceLabel]. */
+@get:StringRes
+internal val PaperPattern.ownDistanceLabel: Int
+    get() = when (this) {
+        PaperPattern.SQUARED, PaperPattern.ISOMETRIC -> R.string.paper_own_size
+        else -> R.string.paper_own_distance
+    }
+
 @get:StringRes
 internal val PaperSize.label: Int
     get() = when (this) {

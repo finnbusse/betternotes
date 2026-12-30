@@ -92,12 +92,14 @@ class EditorDetailsTest : EditorMotionBase() {
         var paper by mutableStateOf(PaperStandards())
         val app = testContainer()
         compose.setContent {
-            TestApp(app) { PaperSettings(paper, { paper = it }, {}, Modifier.padding(40.dp).width(400.dp)) }
+            TestApp(app) { Box(Modifier.padding(40.dp)) { PaperSettings(paper, { paper = it }, {}, Modifier.width(400.dp)) } }
         }
         compose.waitForIdle()
         val label = compose.onNodeWithText("Papierfarbe").fetchSemanticsNode().boundsInRoot
-        val first = compose.onNodeWithContentDescription("Weiß").fetchSemanticsNode().boundsInRoot
-        assertEquals("the ring of the dot of 30 dp", dp(label.left), dp(first.center.x) - 15f - 4.5f, 0.7f)
+        val first = compose.onNodeWithContentDescription("Weiß").fetchSemanticsNode()
+        // Its room reaches beyond the edge, where nothing of it is seen: the dot stands in the middle of all of it.
+        val middle = first.positionInRoot.x + first.size.width / 2f
+        assertEquals("the ring of the dot of 30 dp", dp(label.left), dp(middle) - 15f - 4.5f, 0.7f)
         compose.onNodeWithContentDescription("Creme").performClick()
         compose.waitForIdle()
         assertEquals(PaperColors.IVORY, paper.lightTone)

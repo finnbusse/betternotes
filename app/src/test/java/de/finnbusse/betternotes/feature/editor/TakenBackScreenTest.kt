@@ -139,7 +139,7 @@ class TakenBackScreenTest {
         settle()
         val before = pages().map { Triple(it.template, it.paperColor, it.spacing) }
         val document = runBlocking { app.library.getDocument(docId)!! }
-        compose.onNodeWithText("Kariert").performClick()
+        compose.onNodeWithContentDescription("Kariert").performClick()
         settle()
         compose.onNodeWithText("Anwenden").performClick()
         settle()
