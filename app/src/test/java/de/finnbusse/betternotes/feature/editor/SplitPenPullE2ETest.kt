@@ -161,6 +161,8 @@ internal class SplitPenPullE2ETest : SplitMotionBase() {
         undo(left)
         assertEquals("the line is ink", listOf(listOf(n + 1), listOf(0)), counts())
         undo(left)
+        assertEquals("as it was drawn", listOf(listOf(n + 1), listOf(0)), counts())
+        undo(left)
         assertEquals(listOf(listOf(n), listOf(0)), counts())
     }
 
