@@ -41,8 +41,8 @@ private fun slider(): Scene {
     val curve = Curve()
     val value = Prop { Words(16) }
     val shots = arrayOf(
-        Shot(0f, 0f, x = -10f, y = -36f, zoom = .98f, tilt = 45f, turn = 10f),
-        Shot(.4f, 4f, x = 8f, y = -20f, zoom = 1.08f, tilt = 42f, turn = -7f),
+        Shot(0f, 0f, x = -8f, y = -26f, zoom = 1.05f, tilt = 42f, turn = 10f),
+        Shot(.4f, 4f, x = 4f, y = -13f, zoom = 1.10f, tilt = 40f, turn = -7f),
     )
     return Scene(Mood.PLUM, 5.8f, 2.35f) { t ->
         camera(t, shots)
@@ -113,8 +113,8 @@ private fun formulaKeys(): Scene {
     val lines = listOf("f(x) =", "f(x) = x", "f(x) = x²", "f(x) = x² −", "f(x) = x² − 2").map(::Words)
     val line = Curve()
     val shots = arrayOf(
-        Shot(0f, 0f, x = 6f, y = 4f, z = 16f, zoom = .90f, tilt = 47f, turn = -9f),
-        Shot(.6f, 4f, x = 0f, y = -4f, z = 16f, zoom = .95f, tilt = 43f, turn = 6f),
+        Shot(0f, 0f, x = 6f, y = 2f, z = 16f, zoom = .96f, tilt = 43f, turn = -9f),
+        Shot(.6f, 4f, x = 0f, y = -4f, z = 16f, zoom = 1.0f, tilt = 41f, turn = 6f),
     )
     return Scene(Mood.NIGHT, 5.4f, 2.5f) { t ->
         camera(t, shots)
@@ -164,9 +164,9 @@ private fun alongTheCurve(): Scene {
     val pill = Picture(124f, 46f, 21f) { surface(120f, 42f, 21f) }
     val said = Prop { Words(24) }
     val shots = arrayOf(
-        Shot(0f, 0f, x = 22f, y = -34f, zoom = 1.0f, tilt = 45f, turn = -10f),
-        Shot(.5f, 2.6f, x = 4f, y = -36f, zoom = 1.12f, tilt = 42f, turn = 2f),
-        Shot(3.7f, 1.6f, x = 6f, y = -30f, zoom = 1.08f, tilt = 45f, turn = 8f),
+        Shot(0f, 0f, x = 26f, y = -28f, zoom = 1.18f, tilt = 43f, turn = -10f),
+        Shot(.5f, 2.6f, x = 12f, y = -32f, zoom = 1.30f, tilt = 41f, turn = 2f),
+        Shot(3.7f, 1.6f, x = 18f, y = -26f, zoom = 1.26f, tilt = 42f, turn = 8f),
     )
     return Scene(Mood.SEA, 5.6f, 2.6f) { t ->
         camera(t, shots)
@@ -218,8 +218,8 @@ private fun openAgain(): Scene {
     val lines = said.map(::Words)
     val ends = Prop { FloatArray(said.size) { width(said[it], 24f, 550) } }
     val shots = arrayOf(
-        Shot(0f, 0f, x = -8f, y = -62f, zoom = .96f, tilt = 47f, turn = -10f),
-        Shot(.8f, 3.6f, x = 6f, y = -10f, zoom = 1.12f, tilt = 42f, turn = 7f),
+        Shot(0f, 0f, x = 0f, y = -38f, zoom = 1.06f, tilt = 42f, turn = -10f),
+        Shot(.8f, 3.6f, x = 6f, y = -10f, zoom = 1.16f, tilt = 41f, turn = 7f),
     )
     return Scene(Mood.CLAY, 5.4f, 2.9f) { t ->
         camera(t, shots)
