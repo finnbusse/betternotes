@@ -4,6 +4,9 @@ Handwriting-first notes for Android tablets: notebooks, infinite whiteboards and
 with audio-synced ink and full text search. Material 3 Expressive UI ("ink & paper") on a native
 Rust ink engine.
 
+One idea decides where everything goes: whoever searches shall find it, whoever does not need it is never
+confronted with it (`docs/DESIGN.md`).
+
 ## Features
 
 - **Notebooks** with page formats and paper templates (blank, ruled, squared, dotted, Cornell,
