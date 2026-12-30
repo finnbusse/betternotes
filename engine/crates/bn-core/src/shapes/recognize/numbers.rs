@@ -43,9 +43,12 @@ pub(super) fn of_path(joints: &[DVec2], closed: bool) -> f64 {
         numbers[2..].sort_by(f64::total_cmp);
         numbers.truncate(numbers.len() - 2);
     }
-    // Beside its numbers a side has to be worth its while: the pen slips farther than some are long.
-    let sides = sides.iter().map(|(length, _)| HAND.piece + HAND.tiny / (1.0 + (length / HAND.tiny_at).powi(4)));
-    2.0 + numbers.iter().sum::<f64>() + sides.sum::<f64>()
+    2.0 + numbers.iter().sum::<f64>() + sides.iter().map(|side| worth(side.0)).sum::<f64>()
+}
+
+/// Beside its numbers a side of this length has to be worth its while: the pen slips farther than some are long.
+pub(super) fn worth(length: f64) -> f64 {
+    HAND.piece + HAND.tiny / (1.0 + (length / HAND.tiny_at).powi(4))
 }
 
 /// The numbers of an ellipse that is not round and does not lie straight.

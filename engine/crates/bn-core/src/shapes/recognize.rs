@@ -1,7 +1,7 @@
 //! What a drawn line was meant to be: the simplest figure that explains it as exactly as a hand draws.
 //!
-//! There is no list of shapes. A figure is a path of straight lines and arcs, open or closed, with or
-//! without the head of an arrow, or it is an ellipse. Each explains the drawn line at a cost:
+//! There is no list of shapes. A figure is a path of straight lines, arcs and smooth curves, open or closed,
+//! with or without the head of an arrow, or it is an ellipse. Each explains the drawn line at a cost:
 //! - the **price** of the figure: how many numbers it takes to say what it is ([`numbers`]). A side that is
 //!   as long as another one or square to it needs none of its own.
 //! - how far the drawn line is **off** it, in units of what a hand usually is ([`hand`]): in place and in
@@ -14,17 +14,21 @@
 //! from a path that follows everything to one that says only the most important. Corners are where the
 //! pieces cross and not points of the line ([`joined`]).
 //!
+//! A corner is one because the hand has made it. When an open path is the cheapest, the smooth lines through its
+//! divisions are weighed against it once more ([`curve`]), and then it counts how blunt its corners are and how
+//! bowed its sides: a parabola is no V and a wave no zigzag.
+//!
 //! What such a figure is called, and whether sides that are nearly the same are made the same, is not asked
 //! here.
 
 mod closing;
+mod curve;
 mod drawn;
 mod fit;
 mod hand;
 mod joined;
 mod numbers;
 mod pieces;
-mod regular;
 mod round;
 #[cfg(test)]
 mod tests;
@@ -32,6 +36,7 @@ mod writing;
 
 use std::ops::Range;
 
+use self::curve::Curve;
 use self::drawn::Drawn;
 use self::hand::HAND;
 use self::joined::Joined;
@@ -42,6 +47,8 @@ use crate::geom::{dist_sq_point_segment, Rect, Vec2};
 
 /// A path has this many pieces at most. Stairs have two for every step.
 const MOST_PIECES: usize = 20;
+/// A smooth line goes through this many points at most between its corners.
+const MOST_NODES: usize = 10;
 /// The largest weight of being off a path is looked for with, each next one is half of the one before, and
 /// how many there are.
 const WEIGHT: f64 = 8.0;
@@ -87,6 +94,8 @@ struct Guess {
     off: f64,
     /// How many times on the way a hand is off in another direction.
     parts: f64,
+    /// What speaks for a smooth line in its place, when it is an open path.
+    unmade: Option<f64>,
 }
 
 impl Guess {
@@ -109,6 +118,8 @@ struct Search<'a> {
     /// Square of what a hand is off at least, whatever the size of the piece it draws.
     floor: f64,
     best: Option<(f64, Guess)>,
+    /// The divisions of the open line that have been tried.
+    divisions: Vec<Vec<Stretch>>,
 }
 
 impl Search<'_> {
@@ -130,6 +141,7 @@ impl Search<'_> {
             price: numbers::of_ellipse(round.u, round.v) + more,
             off: round.off + beyond,
             parts: round.parts,
+            unmade: None,
         });
     }
 
@@ -160,6 +172,43 @@ impl Search<'_> {
                     self.path(pieces, &whole.part(0..last + 1).reaching(Some(tip)), first, true, beyond + before + off);
                 }
             }
+            self.divisions.push(stretches);
+        }
+    }
+
+    /// Whether a smooth line explains it better than the open path with corners that is the best so far: a corner is
+    /// one because the hand has made it.
+    fn smooth(&mut self, pieces: &Pieces) {
+        let Some((cost, Guess { unmade: Some(unmade), .. })) = &self.best else { return };
+        let mut least = cost + unmade;
+        for stretches in std::mem::take(&mut self.divisions).iter().filter(|division| !division.iter().any(Stretch::is_arc)) {
+            let joined = Joined::new(pieces, stretches, false);
+            let joined = joined.part(0..stretches.len()).reaching(None);
+            let tiny: f64 = joined.joints().windows(2).map(|side| numbers::worth(side[0].distance(side[1]))).sum();
+            let slipped: f64 = pieces.slipped(stretches).iter().sum();
+            for curve in Curve::all(pieces, &joined) {
+                let (nodes, sides, lines) = curve.bends();
+                let price = numbers::of_path(&curve.corners(), false) + tiny
+                    + HAND.curve * lines as f64 + HAND.side * sides as f64 + HAND.node * nodes as f64;
+                let off = curve.sharp + slipped;
+                if nodes > MOST_NODES || price + off.min(1.0) >= least {
+                    continue;
+                }
+                let curve = curve.fitted(pieces);
+                let nodes = curve.nodes().map(|(at, smooth)| Node { at: self.drawn.on_page(at), smooth }).collect();
+                let guess = Guess {
+                    figure: Figure::Path { nodes, closed: false, arrow: false },
+                    of: stretches[0].from..stretches[stretches.len() - 1].to + 1,
+                    price,
+                    off: curve.off(pieces) + off,
+                    parts: curve.nodes().count() as f64 - 1.0,
+                    unmade: None,
+                };
+                let cost = if guess.off.is_finite() { guess.cost() } else { f64::INFINITY };
+                if cost < least {
+                    (least, self.best) = (cost, Some((cost, guess)));
+                }
+            }
         }
     }
 
@@ -180,6 +229,7 @@ impl Search<'_> {
             price: numbers::of_path(joined.joints(), closed) + bends + more,
             off: pieces.off(stretches) + joined.corners() + beyond,
             parts: pieces.turns(stretches),
+            unmade: (!closed && !arrow).then(|| joined.unmade()),
         });
     }
 
@@ -229,8 +279,8 @@ pub fn recognize(points: &[Vec2], asked: &Asked) -> Option<Found> {
     let floor = HAND.floor * HAND.floor + (HAND.glass / size).powi(2);
     let count = drawn.points.len();
     let closings = closing::closings(&drawn.points, drawn.step, floor);
-    let mut search = Search { drawn: &drawn, floor, best: None };
-    let open = Pieces::new(&drawn.points, drawn.step, floor);
+    let mut search = Search { drawn: &drawn, floor, best: None, divisions: Vec::new() };
+    let open = Pieces::new(&drawn.points, drawn.step, floor, HAND.slip * drawn.large * drawn.large);
     search.round(0..count, 0.0);
     search.paths(&open, 0, 0.0);
     for closing in closings.into_iter().filter(|closing| closing.cost < OPEN) {
@@ -238,6 +288,7 @@ pub fn recognize(points: &[Vec2], asked: &Asked) -> Option<Found> {
         let pieces = open.closed(closing.of.clone());
         search.paths(&pieces, closing.of.end - pieces.count(), closing.cost);
     }
+    search.smooth(&open);
     let (_, guess) = search.best?;
     let line = guess.figure.polyline();
     let evidence = Evidence {
@@ -253,5 +304,5 @@ pub fn recognize(points: &[Vec2], asked: &Asked) -> Option<Found> {
         return None;
     }
     let own = drawn.points[guess.of].iter().map(|p| drawn.on_page(*p));
-    Some(Found { rough: rough(own, &line), figure: regular::made_regular(guess.figure) })
+    Some(Found { rough: rough(own, &line), figure: guess.figure })
 }

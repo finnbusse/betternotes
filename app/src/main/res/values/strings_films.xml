@@ -32,7 +32,6 @@
     <string name="film_server">School server</string>
     <string name="film_school">School</string>
     <string name="film_pdf_paper">PDF as paper</string>
-    <string name="film_dear">Dear class 10b,</string>
     <string name="film_orchestra">School orchestra</string>
     <string name="film_adjust_pages">Adjust pages</string>
     <string name="film_fit_width">Show the full width</string>
@@ -69,7 +68,6 @@
     <string name="film_crater">Crater</string>
     <string name="film_ash">Ash</string>
     <string name="film_magma">Magma</string>
-    <string name="film_storm">Thunderstorm</string>
     <string name="film_storm_1">Warm air rises</string>
     <string name="film_storm_2">Clouds become charged</string>
     <string name="film_storm_3">Lightning and thunder</string>

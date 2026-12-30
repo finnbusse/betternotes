@@ -52,7 +52,7 @@ private fun twoNotebooks(): Scene {
     val shots = arrayOf(
         Shot(0f, 0f, x = -14f, y = -80f, zoom = 1.12f, tilt = 41f, turn = 9f),
         Shot(.35f, 2f, x = 14f, y = -72f, zoom = .80f, tilt = 41f, turn = -4f),
-        Shot(2.4f, 3f, x = 62f, y = -92f, zoom = .92f, tilt = 41f, turn = 4f),
+        Shot(2.4f, 3f, x = 78f, y = -90f, zoom = .92f, tilt = 40f, turn = 4f),
     )
     return Scene(Mood.CLAY, 6.4f, 4.3f) { t ->
         camera(t, shots)

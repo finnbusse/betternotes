@@ -77,12 +77,12 @@ private fun shading(): Scene {
         val r = BALL * (1f + .012f * sin(2f * w + 1f))
         if (it % 2 == 0) r * cos(w) else r * sin(w)
     }
-    val pale = hatching(.16f, 8, 19f)
-    val darker = hatching(.46f, 6, 16f)
-    val darkest = hatching(.74f, 4, 13f)
+    val pale = hatching(.16f, 6, 23f)
+    val darker = hatching(.46f, 5, 18f)
+    val darkest = hatching(.74f, 3, 15f)
     // what the ball throws on the table: strokes from side to side, short at its ends
-    val below = List(5) { row ->
-        val v = (row - 2) / 2.5f
+    val below = List(4) { row ->
+        val v = (row - 1.5f) / 2f
         val half = 74f * sqrt(1f - v * v)
         FloatArray(2 * STROKE) {
             val u = (it / 2) / (STROKE - 1f)
@@ -95,22 +95,22 @@ private fun shading(): Scene {
     val at = FloatArray(2)
     val shots = arrayOf(
         Shot(0f, 0f, x = 0f, y = -26f, zoom = 1.30f, tilt = 41f, turn = 8f),
-        Shot(.3f, 2.4f, x = 16f, y = 0f, zoom = 1.56f, tilt = 38f, turn = -3f),
-        Shot(3.7f, 1.8f, x = 14f, y = -14f, zoom = 1.30f, tilt = 40f, turn = -7f),
+        Shot(.3f, 2.4f, x = 16f, y = 0f, zoom = 1.50f, tilt = 38f, turn = -3f),
+        Shot(4.4f, 1.8f, x = 14f, y = -14f, zoom = 1.30f, tilt = 40f, turn = -7f),
     )
-    return Scene(Mood.NIGHT, 5.8f, 3.2f) { t ->
+    return Scene(Mood.NIGHT, 6.6f, 3.3f) { t ->
         camera(t, shots)
         val lined = soft(t, .55f, 1.3f)
-        val first = part(t, 1.6f, 2.5f)
-        val second = part(t, 2.6f, 3.3f)
-        val third = part(t, 3.4f, 3.9f)
-        val ground = part(t, 4.05f, 4.5f)
+        val first = part(t, 1.6f, 2.7f)
+        val second = part(t, 2.8f, 3.7f)
+        val third = part(t, 3.8f, 4.45f)
+        val ground = part(t, 4.6f, 5.3f)
         sheet(PaperTemplate.BLANK) {
-            strokes(below, ground, 13f, .36f)
+            strokes(below, ground, 14f, .36f)
             area(inside, PaperColors.WHITE)
-            strokes(pale, first, 19f, .20f)
-            strokes(darker, second, 16f, .28f)
-            strokes(darkest, third, 13f, .42f)
+            strokes(pale, first, 23f, .20f)
+            strokes(darker, second, 18f, .28f)
+            strokes(darkest, third, 15f, .42f)
             trace(round, lined, 2.2f, LEAD, .85f)
             picture(tooth, 36f, 4f)
             write(title)
@@ -121,14 +121,14 @@ private fun shading(): Scene {
         var y = at[1]
         var lift = 0f
         for (i in 0..3) {
-            val go = when (i) { 0 -> soft(t, 1.3f, 1.6f); 1 -> soft(t, 2.5f, 2.6f); 2 -> soft(t, 3.3f, 3.4f); else -> soft(t, 3.9f, 4.05f) }
+            val go = when (i) { 0 -> soft(t, 1.3f, 1.6f); 1 -> soft(t, 2.7f, 2.8f); 2 -> soft(t, 3.7f, 3.8f); else -> soft(t, 4.45f, 4.6f) }
             if (go <= 0f) break
             when (i) { 0 -> handAt(pale, first, at); 1 -> handAt(darker, second, at); 2 -> handAt(darkest, third, at); else -> handAt(below, ground, at) }
             x = mix(x, at[0], go)
             y = mix(y, at[1], go)
             lift = if (go < 1f) 9f * sin(PI.toFloat() * go) else 0f
         }
-        pen(x, y, lift, here = spring(t - .1f, .7f) - soft(t, 4.6f, 5.2f), sway = t * 4f, flat = soft(t, 1.3f, 1.6f))
+        pen(x, y, lift, here = spring(t - .1f, .7f) - soft(t, 5.4f, 6f), sway = t * 4f, flat = soft(t, 1.3f, 1.6f))
     }
 }
 
@@ -138,14 +138,27 @@ private const val STROKE = 14
 /** Strokes one after the other: each lies over the edge of the one before, and there the lead is darker. */
 private fun Pencil.strokes(rows: List<FloatArray>, upTo: Float, width: Float, alpha: Float) {
     val at = upTo * rows.size
-    for (i in rows.indices) if (at > i) trace(rows[i], (at - i).coerceAtMost(1f), width, LEAD, alpha)
+    for (i in rows.indices) trace(rows[i], part(at, i.toFloat(), i + ROW), width, LEAD, alpha)
 }
 
 /** Where the hand is that has drawn these strokes as far as [upTo]. */
 private fun handAt(rows: List<FloatArray>, upTo: Float, out: FloatArray): FloatArray {
-    val i = (upTo * rows.size).toInt().coerceAtMost(rows.size - 1)
-    return handAt(rows[i], upTo * rows.size - i, out)
+    val at = upTo * rows.size
+    val i = at.toInt().coerceAtMost(rows.size - 1)
+    handAt(rows[i], (at - i) / ROW, out)
+    val next = if (i < rows.size - 1) soft(at - i, ROW, 1f) else 0f
+    if (next > 0f) {
+        val x = out[0]
+        val y = out[1]
+        handAt(rows[i + 1], 0f, out)
+        out[0] = mix(x, out[0], next)
+        out[1] = mix(y, out[1], next)
+    }
+    return out
 }
+
+/** So much of the time for a stroke goes into the stroke, the rest into the way to the next. */
+private const val ROW = .86f
 
 /** The shaded side of the ball, from [from] (0: through its middle, 1: its edge) on: [count] strokes [width] wide from pole to pole and back. */
 private fun hatching(from: Float, count: Int, width: Float): List<FloatArray> {
@@ -276,7 +289,7 @@ private fun toTheChapter(): Scene {
     return Scene(Mood.NIGHT, 4.8f, 2.6f) { t ->
         camera(t, shots)
         val tapped = part(t, 1.2f, 1.32f)
-        val gone = 1f - (1f - part(t, 1.4f, 2.3f)).let { it * it * it * it }
+        val gone = soft(t, 1.4f, 2.5f)
         val dy = away * gone
         sheet(PaperTemplate.BLANK, x = 86f, y = 110f - dy) { picture(earth) }
         if (gone > 0f) sheet(PaperTemplate.BLANK, x = 86f, y = 110f + away - dy, role = Role.PAGE_2) { picture(planets) }
@@ -398,8 +411,8 @@ private fun onlyReading(): Scene {
         // the hand pulls it on its way, then it goes by itself
         val pulled = 170f * soft(t, 1.75f, 2.65f)
         val dx = pulled + (away - 170f) * soft(t, 2.2f, 3.25f)
-        sheet(x = -dx, y = HIGHER, scale = LEAF, spacing = VERSE) { for (line in first) write(line) }
-        if (dx > 0f) sheet(x = away - dx, y = HIGHER, scale = LEAF, spacing = VERSE, role = Role.PAGE_2) { for (line in second) write(line) }
+        sheet(x = -dx, y = HIGHER, scale = LEAF, spacing = VERSE) { for (i in first.indices) write(first[i]) }
+        if (dx > 0f) sheet(x = away - dx, y = HIGHER, scale = LEAF, spacing = VERSE, role = Role.PAGE_2) { for (i in second.indices) write(second[i]) }
         val sunk = soft(t, .45f, .95f)
         val here = spring(t - .8f, .55f, .82f)
         if (sunk < 1f) layer(Role.TOOLS, tools, y = 107f + 60f * sunk, z = 40f - 24f * sunk, alpha = 1f - sunk)
@@ -439,7 +452,7 @@ private fun everyDay(): Scene {
         camera(t, shots)
         val fourth = spring(t - .7f, .95f, .88f)
         val fifth = spring(t - 2.6f, .95f, .88f)
-        sheet { for (line in lines) write(line) }
+        sheet { for (i in lines.indices) write(lines[i]) }
         layer(Role.TOOLS, back, y = 58f, z = 20f)
         for (i in DAYS.indices) {
             // how many newer ones lie before it

@@ -236,7 +236,7 @@ internal class MeasureLayout(private val density: Float) {
         val least = min(ARC_DP * dp, ARC_OF_SIDE * shorter)
         if (m.isRight) {
             // the mark says it
-            l.arc = least
+            l.arc = min(RIGHT_DP * dp, ARC_OF_SIDE * shorter)
             return
         }
         var ux = ax + bx
@@ -466,6 +466,9 @@ internal class MeasureLayout(private val density: Float) {
         const val ARC_DP = 15f
         const val ARC_MOST_DP = 40f
         const val ARC_GAP_DP = 3f
+
+        /** The mark of a right angle: so large that what is in it is seen beside the dot one pulls, and beside the ring around that. */
+        const val RIGHT_DP = 28f
 
         /** Kept free around a corner: the dot one pulls, also in the hand. */
         const val HANDLE_DP = 7f

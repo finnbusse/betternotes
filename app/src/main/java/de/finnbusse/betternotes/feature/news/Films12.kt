@@ -63,7 +63,7 @@ private fun pullPage(): Scene {
     return Scene(Mood.NIGHT, 5.8f, 2.15f) { t ->
         camera(t, shots)
         val pulled = soft(t, .7f, 2f)
-        val let = spring(t - 2.35f, .8f, .9f)
+        val let = spring(t - 2.35f, .95f, .9f)
         // where the last page ends, and where the new one begins
         val end = 92f - 116f * pulled - 176f * let
         val begins = end + 12f
@@ -71,7 +71,7 @@ private fun pullPage(): Scene {
         sheet(PaperTemplate.GRID, y = end - edge, under = 1) { for (line in above) write(line) }
         if (let > .001f) {
             // it comes out of the circle
-            sheet(PaperTemplate.GRID, y = mix(disc, begins + edge, let), z = 14f * (1f - let), scale = mix(.09f, 1f, let), under = 0, alpha = part(let, 0f, .06f), role = Role.PAGE_2) {
+            sheet(PaperTemplate.GRID, y = mix(disc, begins + edge, let), z = 14f * (1f - let), scale = mix(.09f, 1f, let), under = 0, alpha = part(let, 0f, .16f), role = Role.PAGE_2) {
                 write(first, written(t, 3.25f, 4.05f))
                 write(second, written(t, 4.2f, 5f))
             }
@@ -127,7 +127,7 @@ private fun pagesBeside(): Scene {
         camera(t, shots)
         val one = written(t, .7f, 1.65f)
         val two = written(t, 1.85f, 2.95f)
-        val turned = spring(t - 3.85f, .7f, .9f)
+        val turned = soft(t, 3.85f, 5f)
         if (turned < .999f) {
             sheet(PaperTemplate.RULED, x = -26f, y = -900f * turned, under = 0) {
                 write(title, one)
@@ -165,10 +165,10 @@ private fun pagesBeside(): Scene {
 
 /** An empty small page as part of a picture, its middle at ([x], [y]). */
 private fun Painter.page(paper: PaperTemplate, x: Float, y: Float, scale: Float) {
+    paper(x, y, Sheet.WIDTH * scale, Sheet.HEIGHT * scale, 5f)
     canvas.save()
     canvas.translate(x, y)
     canvas.scale(scale, scale)
-    round(0f, 0f, Sheet.WIDTH, Sheet.HEIGHT, 5f / scale, Color.WHITE)
     canvas.translate(-Sheet.WIDTH / 2f, -Sheet.HEIGHT / 2f)
     PaperPainter().draw(canvas, paper, paper.defaultSpacing, Color.WHITE, Sheet.WIDTH, Sheet.HEIGHT, 0f, 0f, Sheet.WIDTH, Sheet.HEIGHT, scale, drawPaper = false)
     canvas.restore()
@@ -239,7 +239,7 @@ private fun fromGoodNotes(): Scene {
         Shot(.7f, 2.2f, x = -14f, y = -66f, zoom = 1.0f, tilt = 38f, turn = -5f),
         Shot(3f, 2f, x = -54f, y = -84f, zoom = 1.06f, tilt = 36f, turn = 5f),
     )
-    return Scene(Mood.PLUM, 5.4f, 3.6f) { t ->
+    return Scene(Mood.PLUM, 5.4f, 1.75f) { t ->
         camera(t, shots)
         layer(Role.TOOLS, shelf, z = 0f)
         val press = part(t, .95f, 1.06f) - part(t, 1.2f, 1.32f)
