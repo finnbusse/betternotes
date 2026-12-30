@@ -17,6 +17,7 @@ import de.finnbusse.betternotes.core.model.ShapeKind
 import de.finnbusse.betternotes.core.model.Tool
 import de.finnbusse.betternotes.feature.editor.EditorEvent
 import de.finnbusse.betternotes.testing.Devices
+import de.finnbusse.betternotes.testing.Figures
 import de.finnbusse.betternotes.testing.HandLettering
 import de.finnbusse.betternotes.testing.RealInk
 import kotlinx.coroutines.CoroutineScope
@@ -59,13 +60,13 @@ internal class PenGesturesE2ETest : PenGesturesBase() {
         beat()
     }
 
-    /** A page farther down with the word on it is shown, and [act] happens before the page is there. */
-    private fun whileItLoads(act: (y: Float) -> Unit): PageSlot {
+    /** A page farther down with the word (or [content]) on it is shown, and [act] happens before the page is there. */
+    private fun whileItLoads(content: (Long) -> Unit = { PenHand.write(it, word, 100f, 220f, SIZE) }, act: (y: Float) -> Unit): PageSlot {
         val last = runBlocking {
             repeat(7) { app.pages.addPage(docId) }
             app.pages.getPages(docId)[6]
         }
-        RealInk.fill(app, docId, last.id) { PenHand.write(it, word, 100f, 220f, SIZE) }
+        RealInk.fill(app, docId, last.id, content)
         waitUntil(message = "pages") { h.advance(16); h.controller.slots.size == 8 }
         val gate = CountDownLatch(1)
         try {
@@ -234,6 +235,21 @@ internal class PenGesturesE2ETest : PenGesturesBase() {
         assertFalse("nothing is shown of what the hand did a while ago", h.controller.effects.isRunning)
         h.controller.undo()
         assertEquals(letters + 1, h.count(index = page.index))
+    }
+
+    @Test
+    fun aFigureIsTappedBeforeItsPageIsThere() {
+        open()
+        h.configure(settings = { it.withFingersDrawing(true) })
+        val page = whileItLoads({ Figures.put(it, NativeEngine.SHAPE_LINE, black, 100f, 220f, 300f, 220f) }) { y ->
+            h.press(h.sx(200f), h.sy(y + 220f))
+            h.advance(40)
+            h.lift()
+        }
+        h.advance(100)
+        assertEquals("no dot", 1, h.count(index = page.index))
+        assertSame(page, h.controller.selectionState.slot)
+        assertFalse(h.controller.canUndo.value)
     }
 
     @Test
