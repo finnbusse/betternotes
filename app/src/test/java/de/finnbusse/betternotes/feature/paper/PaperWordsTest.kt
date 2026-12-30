@@ -90,12 +90,11 @@ class PaperWordsTest {
     }
 
     @Test
-    fun theRowsOfDotsAreFull() {
+    fun theDotsStandInFewRows() {
         assertEquals(10, dotsPerRow(10, 345.dp, 24.dp, 33.dp))
         assertEquals("a narrow phone", 5, dotsPerRow(10, 312.dp, 24.dp, 33.dp))
         assertEquals("a tablet", 10, dotsPerRow(10, 592.dp, 24.dp, 33.dp))
-        assertEquals("the panel beside the pages", 4, dotsPerRow(8, 268.dp, 30.dp, 40.dp))
-        assertEquals(8, dotsPerRow(8, 376.dp, 39.dp, 48.dp))
-        assertEquals("a finger needs the room of 48 dp", 4, dotsPerRow(8, 364.dp, 39.dp, 48.dp))
+        for (width in listOf(312, 336, 368)) assertEquals("$width dp", 7, dotsPerRow(7, width.dp, 39.dp, 44.dp))
+        assertEquals("the panel beside the pages", 4, dotsPerRow(7, 268.dp, 39.dp, 44.dp))
     }
 }

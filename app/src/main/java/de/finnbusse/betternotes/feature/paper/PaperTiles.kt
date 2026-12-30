@@ -260,16 +260,15 @@ internal val ToneSize = 30.dp
 /** How far the ring of a chosen dot reaches over it. */
 private val DotRing = 4.5.dp
 
-/** As high as a finger needs a dot to be; the rows stand a little closer than that. */
+/** As high as a finger needs a dot to be, and so a row of them. */
 internal val DotReach = 48.dp
-private val DotLine = 44.dp
 
 /**
- * How many of [count] dots stand in a row [width] wide: so many that all rows are full and the middles of two
- * neighbours are at least [least] apart.
+ * How many of [count] dots stand in a row [width] wide: in as few rows, as evenly full, as can be with the middles
+ * of two neighbours at least [least] apart.
  */
 internal fun dotsPerRow(count: Int, width: Dp, dot: Dp, least: Dp): Int =
-    (count downTo 1).first { count % it == 0 && (it <= 2 || (width - dot) / (it - 1) >= least) }
+    (1..count).map { rows -> (count + rows - 1) / rows }.first { it <= 2 || (width - dot) / (it - 1) >= least }
 
 /**
  * Dots from edge to edge, their rings inside of it, as many in a row as [full] ones would have ([dotsPerRow]): fewer of them stand at the same
@@ -284,8 +283,8 @@ internal fun DotRow(count: Int, dot: Dp, least: Dp, modifier: Modifier = Modifie
         val step = if (perRow > 1) (maxWidth - ringed) / (perRow - 1) else maxWidth
         Layout({ repeat(count) { item(it, step) } }) { items, _ ->
             val rows = (count + perRow - 1) / perRow
-            val line = DotLine.roundToPx()
             val placeables = items.map { it.measure(Constraints()) }
+            val line = placeables.maxOf { it.height }
             layout(maxWidth.roundToPx(), rows * line) {
                 placeables.forEachIndexed { index, placeable ->
                     val middle = (ringed / 2 + step * (index % perRow)).toPx()
