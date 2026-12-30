@@ -1,9 +1,9 @@
 package de.finnbusse.betternotes.feature.paper
 
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.performTextReplacement
-import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.core.model.Lengths
@@ -27,6 +27,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowDialog
 import java.util.Locale
 
 /** What a stranger does with the paper of a new notebook or whiteboard, on the way as he goes it. */
@@ -204,7 +205,8 @@ class PaperSheetsTest {
 
     /** The back of the system, as a tap on the arrow: one level, and from the first one out of the sheet. */
     private fun back() {
-        Espresso.pressBack()
+        val sheet = ShadowDialog.getLatestDialog()
+        compose.runOnUiThread { for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) sheet.dispatchKeyEvent(KeyEvent(action, KeyEvent.KEYCODE_BACK)) }
         stage.settle()
     }
 }
