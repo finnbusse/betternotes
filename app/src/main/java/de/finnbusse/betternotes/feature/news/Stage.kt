@@ -127,13 +127,13 @@ internal fun Stage(
         }
         val lifecycle = LocalLifecycleOwner.current
         LaunchedEffect(show, playing, lifecycle) {
-            lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            if (playing) lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 if (!moves()) return@repeatOnLifecycle
                 var last = 0L
                 while (true) withFrameNanos { now ->
                     val dt = if (last == 0L) 0f else ((now - last) / 1e9f).coerceIn(0f, .05f)
                     last = now
-                    if (playing) show.advance(dt)
+                    show.advance(dt)
                     frame = now
                 }
             }

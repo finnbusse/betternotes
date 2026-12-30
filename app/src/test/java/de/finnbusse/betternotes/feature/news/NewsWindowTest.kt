@@ -73,9 +73,10 @@ class NewsWindowTest {
     }
 
     /** The app as it is after an update from 1.4.1, or as [version]. */
-    private fun start(version: String = "1.4.2", updated: Boolean = true, used: Boolean = true, dark: Boolean = true, accent: AccentColor = AccentColor.OCEAN) {
+    private fun start(version: String = "1.4.2", updated: Boolean = true, used: Boolean = true, forSomething: Boolean = false, dark: Boolean = true, accent: AccentColor = AccentColor.OCEAN) {
         val news = UpdateNews({ File(folder.root, "news-seen") }, { updated }, checkNotNull(Version.of(version)))
         AppContainer::class.java.getDeclaredField("news\$delegate").apply { isAccessible = true }.set(app, lazyOf(news))
+        news.isOpenedForSomething = forSomething
         if (used) LibraryTestData.seed(app)
         compose.setContent { TestApp(app, dark, accent) { LibraryShell(nav, onOpenDocument = { id, _ -> opened += id }) } }
         compose.waitForIdle()
@@ -211,8 +212,7 @@ class NewsWindowTest {
 
     @Test
     fun notWhenTheAppWasOpenedForSomething() {
-        start()
-        app.news.isOpenedForSomething = true
+        start(forSomething = true)
         giveItTime()
         assertTrue(app.news.open.isEmpty())
     }
