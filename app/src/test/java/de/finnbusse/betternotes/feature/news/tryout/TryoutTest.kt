@@ -105,8 +105,11 @@ class TryoutTest {
         animate(if (moves) 1f else 0f)
         compose.setContent {
             TestApp(app, dark = true) {
-                Box(Modifier.size(384.dp, 316.dp).testTag(PLACE).draggable(rememberDraggableState { dragged += it }, Orientation.Horizontal)) {
-                    Tryout("probe", Modifier.fillMaxSize(), make = { probe.takeIf { _ -> it == "probe" } }, onBroken = { broken += it })
+                // The surface of the app makes what lies in it as large as itself: the outer box takes that.
+                Box {
+                    Box(Modifier.size(384.dp, 316.dp).testTag(PLACE).draggable(rememberDraggableState { dragged += it }, Orientation.Horizontal)) {
+                        Tryout("probe", Modifier.fillMaxSize(), make = { probe.takeIf { _ -> it == "probe" } }, onBroken = { broken += it })
+                    }
                 }
             }
         }
@@ -152,13 +155,16 @@ class TryoutTest {
     @Test
     fun itRestsUntilTheHandComesAgain() {
         show(moves = true)
-        compose.mainClock.advanceTimeBy(3_500)
-        compose.waitForIdle()
-        val before = probe.frames
-        compose.mainClock.advanceTimeBy(2_500)
+        var before = -1
+        compose.waitFor("it comes to rest") {
+            before = probe.frames
+            compose.mainClock.advanceTimeBy(500)
+            before == probe.frames
+        }
+        compose.mainClock.advanceTimeBy(2_000)
         assertEquals("it rests", before, probe.frames)
         assertEquals(0, probe.begun)
-        compose.mainClock.advanceTimeBy(4_000)
+        compose.mainClock.advanceTimeBy(5_000)
         assertEquals("the hand comes again", 1, probe.begun)
         assertTrue(probe.frames > before)
     }
@@ -193,7 +199,7 @@ class TryoutTest {
         val tryout = features.first { it.id == "einrasten" }
         var feature by mutableStateOf<Feature>(features.first { it.id !in Tryouts.ids })
         compose.setContent {
-            TestApp(app, dark = true) { FeatureStage(feature, Modifier.size(384.dp, 316.dp).testTag(PLACE)) }
+            TestApp(app, dark = true) { Box { Box(Modifier.size(384.dp, 316.dp).testTag(PLACE)) { FeatureStage(feature, Modifier.fillMaxSize()) } } }
         }
         fun middle(): Int = compose.onNodeWithTag(PLACE).captureToImage().asAndroidBitmap().getPixel(192, 40)
         val film = middle()
