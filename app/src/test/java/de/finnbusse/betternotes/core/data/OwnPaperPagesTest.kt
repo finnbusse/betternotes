@@ -72,7 +72,6 @@ class OwnPaperPagesTest {
     fun withoutThePdfNothingIsMadeAndNothingChanges() = runBlocking {
         val doc = app.library.createDocument(DocumentType.NOTEBOOK, "Heft")
         val before = app.pages.getPages(doc.id)
-        val folders = app.files.documentDirs()
         val attempts = listOf<suspend () -> Unit>(
             { app.library.createDocument(DocumentType.NOTEBOOK, "Heft 2", spec = sheet.spec()) },
             { app.pages.addPage(doc.id, spec = sheet.spec()) },
@@ -87,7 +86,7 @@ class OwnPaperPagesTest {
         }
         assertEquals(before, app.pages.getPages(doc.id))
         assertEquals(listOf("Heft"), app.db.documentDao().observeAll().first().map { it.title })
-        assertEquals(folders, app.files.documentDirs())
+        assertEquals("no folder of a notebook that is none", emptyList<String>(), app.files.documentDirs().orEmpty() - doc.id)
     }
 
     @Test

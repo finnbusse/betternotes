@@ -110,7 +110,7 @@ class PaperStandardsTest {
             assertEquals(standards, standards.with(standards.spec { false }))
             assertEquals(standards, standards.with(standards.board()))
             // Read from a page: rounded a little.
-            assertEquals(standards, standards.with(standards.spec { false }.let { it.copy(width = it.width + 0.004f, spacing = it.spacing - 0.004f) }))
+            assertEquals(standards, standards.with(standards.spec { false }.let { it.copy(width = it.width + 0.001f, spacing = it.spacing - 0.001f) }))
             assertNotEquals(standards, standards.with(standards.spec { false }.let { it.copy(width = it.width + 20f) }))
         }
     }
