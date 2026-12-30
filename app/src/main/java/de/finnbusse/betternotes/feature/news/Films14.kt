@@ -90,7 +90,7 @@ private fun encircle(): Scene {
     val title = hand(R.string.film_forces, -11f * s, -14f * s, 42f)
     val mass = hand("m = 4 kg", -11f * s, -3f * s, 32f)
     val faster = hand("a = 3 m/s²", -11f * s, 0f, 32f)
-    val formula = hand("F = m · a", -11f * s, -8f * s, 44f, Mood.NIGHT.ink)
+    val formula = hand("F = m · a", -11f * s, -8f * s, 44f, Pencil.COLOURED)
     val loop = Prop { formula.make(this).let { round((it.x + it.end) / 2f, it.y - 13f, (it.end - it.x) / 2f + 26f, 33f) } }
     val frame = Prop { formula.make(this).let { Pencil.frame((it.x + it.end) / 2f, it.y - 13f, it.end - it.x + 26f, 56f, 3f) } }
     val closing = FloatArray(2 * 97)
@@ -150,10 +150,10 @@ private fun toOtherPage(): Scene {
     val leftText = hand(R.string.film_cell_wall, -10f * Sheet.SQUARE, Sheet.line(12), 32f)
     val right = hand(R.string.film_exam, -10f * Sheet.SQUARE, Sheet.line(3), 42f)
     val rightText = hand(R.string.film_exam_draw, -10f * Sheet.SQUARE, Sheet.line(5), 32f)
-    val cell = Picture(190f, 134f, shadow = false, near = 1.6f) { plantCell(Mood.PINE.ink, 255) }
+    val cell = Picture(190f, 134f, shadow = false, near = 1.6f) { plantCell(colors.light.ink, 255) }
     val under = Picture(210f, 154f, shadow = false, near = .7f) {
         paint.maskFilter = BlurMaskFilter(4f, BlurMaskFilter.Blur.NORMAL)
-        plantCell(Mood.PINE.shadow(true), 90)
+        plantCell(colors.light.shadow, 90)
     }
     val frame = Pencil.frame(0f, 0f, 178f, 126f, 3f)
     val edge = Pencil.frame(0f, 0f, Sheet.WIDTH - 3f, Sheet.HEIGHT - 3f, 1f)
