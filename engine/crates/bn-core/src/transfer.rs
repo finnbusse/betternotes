@@ -303,7 +303,7 @@ mod tests {
         let matrix = Affine { a: 1.5, b: 0.0, c: 0.0, d: 0.75, tx: 40.0, ty: -3.0 };
         for figure in [bent(&nodes, false), bent(&nodes, true), smooth(&nodes, false), smooth(&nodes, true)] {
             let (id, _) = from.add_stroke(|id| Stroke::new(figure_data(id, &figure)));
-            let (copies, _) = from.copy_elements(&to, &[id], &matrix).expect("copied");
+            let (copies, _) = to.copy_elements(&from, &[id], &matrix).expect("copied");
             assert_eq!(to.view().figure(copies[0]), Some(figure.transformed(&matrix)));
         }
         assert!(to.save().expect("save"));

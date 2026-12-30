@@ -18,7 +18,7 @@
 use std::f64::consts::FRAC_1_SQRT_2;
 
 use crate::geom::{vec2, DVec2, Vec2};
-use crate::model::{kind, Sample, ShapeKind, Stroke, WIDTH_RANGE};
+use crate::model::{kind, Sample, Stroke, WIDTH_RANGE};
 use crate::page::PageView;
 use crate::session::EdgeGuide;
 use crate::snapping::{nearest, Catch, PaperGrid, Target, MM};
@@ -299,7 +299,7 @@ fn straight_ends(stroke: &Stroke) -> Option<(Vec2, Vec2)> {
 mod tests {
     use super::*;
     use crate::geom::dvec2;
-    use crate::model::{quantum, Brush, ShapeMeta, StrokeData};
+    use crate::model::{quantum, Brush, ShapeKind, ShapeMeta, StrokeData};
     use crate::page::Page;
     use crate::session::StrokeSession;
     use crate::shapes::{line_shape, shape_samples};
