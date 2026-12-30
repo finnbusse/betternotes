@@ -312,7 +312,7 @@ private fun whatWasSaid(): Scene {
         val said = if (t < 1.42f) .42f + .16f * t else 0f
         val goesOn = part(t, 1.7f, 4.9f)
         sheet(spacing = NOTES) {
-            for (line in lines) write(line, alpha = PALE)
+            for (i in lines.indices) write(lines[i], alpha = PALE)
             write(lines[0], max(said, jumped))
             write(lines[1], alpha = jumped)
             write(lines[2], goesOn)
