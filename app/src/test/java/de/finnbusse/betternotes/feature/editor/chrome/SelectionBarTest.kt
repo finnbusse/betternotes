@@ -26,6 +26,7 @@ import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -146,6 +147,7 @@ class SelectionBarTest {
         coloursAndWidths(name = "selection_colour_360")
         assertTrue(hidden() > 0f)
         val back = place(R.string.action_back)
+        compose.onNode(named(R.string.editor_selection_thicker)).performScrollTo()
         tap(R.string.editor_selection_thicker)
         assertEquals(back, place(R.string.action_back))
         assertEquals("reached by scrolling", 2f, info.strokeWidth, 0.01f)

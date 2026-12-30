@@ -1,7 +1,6 @@
 package de.finnbusse.betternotes.feature.editor.chrome
 
 import androidx.activity.ComponentActivity
-import androidx.compose.foundation.layout.width
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
