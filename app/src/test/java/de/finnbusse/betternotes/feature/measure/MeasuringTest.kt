@@ -44,6 +44,7 @@ import de.finnbusse.betternotes.feature.editor.canvas.waitUntil
 import de.finnbusse.betternotes.feature.library.LibraryNavigator
 import de.finnbusse.betternotes.feature.library.LibrarySection
 import de.finnbusse.betternotes.feature.library.LibraryShell
+import de.finnbusse.betternotes.feature.news.Version
 import de.finnbusse.betternotes.testing.Devices
 import de.finnbusse.betternotes.testing.TestApp
 import de.finnbusse.betternotes.testing.testContainer
@@ -87,7 +88,7 @@ class MeasuringTest {
     }
 
     /** The number of the version that is running, above what it brought. */
-    private fun version() = compose.onNodeWithContentDescription(context.getString(de.finnbusse.betternotes.R.string.settings_version, BuildConfig.VERSION_NAME))
+    private fun version() = compose.onNodeWithContentDescription(context.getString(de.finnbusse.betternotes.R.string.settings_version, Version.now.toString()))
 
     private fun openPage(dark: Boolean = false) {
         showNews(dark)

@@ -13,9 +13,9 @@ internal data class Version(val major: Int, val minor: Int, val patch: Int = 0) 
     override fun toString(): String = if (patch == 0) "$major.$minor" else "$major.$minor.$patch"
 
     companion object {
-        /** What [name] says, or null when that is no version. */
+        /** What [name] says, or null when that is no version. A word behind the number, as the preview has one, does not count. */
         fun of(name: String): Version? {
-            val numbers = name.split('.').map { it.toIntOrNull() ?: return null }
+            val numbers = name.substringBefore('-').split('.').map { it.toIntOrNull() ?: return null }
             return if (numbers.size in 2..3) Version(numbers[0], numbers[1], numbers.getOrElse(2) { 0 }) else null
         }
 

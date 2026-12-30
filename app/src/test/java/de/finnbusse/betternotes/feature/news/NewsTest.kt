@@ -86,10 +86,11 @@ class NewsTest {
     @Test
     fun versionsAreReadAndCompared() {
         assertEquals(Version(1, 4), Version.of("1.4.0"))
+        assertEquals("the preview", Version(1, 5), Version.of("1.5.0-vorschau"))
         assertEquals("1.4", Version(1, 4).toString())
         assertEquals("1.4.2", Version(1, 4, 2).toString())
         assertTrue(Version(1, 10) > Version(1, 9, 9))
-        for (name in listOf("", "1", "1.x", "1.2.3.4", "abc")) assertEquals(null, Version.of(name))
+        for (name in listOf("", "1", "1.x", "1.2.3.4", "abc", "-1.5")) assertEquals(null, Version.of(name))
     }
 
     @Test

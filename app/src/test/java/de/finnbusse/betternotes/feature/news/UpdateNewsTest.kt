@@ -52,6 +52,18 @@ class UpdateNewsTest {
     }
 
     @Test
+    fun aVersionIsTheSameWithAndWithoutItsLastZero() {
+        app("1.4.2").lookedAt()
+        assertEquals(listOf("1.5"), app("1.5.0").shown())
+        app("1.5.0").lookedAt()
+        assertEquals(emptyList<String>(), app("1.5.0").shown())
+        assertEquals(emptyList<String>(), app("1.5").shown())
+        // However the note says it.
+        note.writeText("1.5.0 0")
+        assertEquals(emptyList<String>(), app("1.5").shown())
+    }
+
+    @Test
     fun neverAfterTheFirstInstallation() {
         assertEquals(emptyList<String>(), app("1.4.2", updated = false).shown(isUsed = false))
         assertTrue(note.isFile)
