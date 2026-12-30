@@ -152,7 +152,7 @@ fn nothing_flickers() {
 }
 
 /// How long (ms) this thread has been computing: what else the machine does does not count, where it can tell.
-fn spent() -> f64 {
+pub fn spent() -> f64 {
     static BEGIN: OnceLock<Instant> = OnceLock::new();
     let told = std::fs::read_to_string("/proc/thread-self/schedstat").ok();
     let nanos = told.and_then(|told| told.split(' ').next()?.parse::<f64>().ok());

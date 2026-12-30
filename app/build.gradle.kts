@@ -32,6 +32,8 @@ android {
         versionCode = 9
         versionName = "1.4.1"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
+        // The folder below Documents that keeps the copy on the device: one for each app that can be installed.
+        buildConfigField("String", "SHARED_FOLDER", "\"BetterNotes\"")
     }
 
     signingConfigs {
@@ -51,6 +53,16 @@ android {
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+        }
+        // The release under another name, to try what is new beside the app one works with. It has its own
+        // library and its own folder for the copy on the device, so it never touches the real notebooks.
+        create("preview") {
+            initWith(getByName("release"))
+            matchingFallbacks += "release"
+            applicationIdSuffix = ".preview"
+            versionNameSuffix = "-vorschau"
+            buildConfigField("String", "SHARED_FOLDER", "\"BetterNotes Vorschau\"")
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
     compileOptions {

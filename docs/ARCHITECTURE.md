@@ -224,6 +224,13 @@ Rules of single features:
   come true where the way on which the angle is kept crosses the printed line, never beside it. What is constructed
   is computed in `f64` (`geom::DVec2`) from directions that are exact at quarter turns, so horizontal is horizontal
   to the last bit.
+- **Figures and relations** (`docs/SHAPES.md`, `bn-core/src/shapes`): `Around` is what lies near a figure, `Pull` a figure
+  that follows a hand, and `relate` what holds it. A figure is a few numbers, `Form` its points, lines and rounds as
+  functions of them. `collect` finds the relations it nearly has, `choose` weighs them, `solve` makes the chosen ones true
+  together with the smallest change. A `Motion` only says which numbers a hand turns, so settling, following and pulling
+  are one code. The figure is built from where the hand is, never from where it was shown. All constants with their reasons
+  are in `relate.rs`; what a hand is off is told in mm on the glass. Which relations come out is tested with scenes that are
+  drawn with the noise of a hand and placed at random (`shapes/relate/tests`).
 - **Shapes glide, they do not jump**: `strokeMorph` shows a recognised stroke between the wet ink
   (`t = 0`) and the committed shape (`t = 1`), bit for bit the same geometry at both ends. Every
   vertex of either curve has a partner on the other one, corners first. It is a picture only: the

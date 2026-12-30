@@ -18,6 +18,11 @@
 //! drawing is off its own form by more, which widens what may be meant, but not what it is worth. And one thing
 //! that is true makes others of its sort more likely: three square corners, or three on the grid, are no accident.
 //!
+//! Relations that come to the same are one target ([`crowd`]): a corner that lies on two lines is surer than either
+//! of them, but not a rival of itself. What the paper has is everywhere, so it counts as present wherever it is
+//! looked for. The axes of an ellipse are meant only as far as it is likely that no circle was meant. And who pulls
+//! something looks at what is under the hand: what goes less far than the hand itself is worth less.
+//!
 //! All numbers of this are below. How far something reaches is none of them, it follows.
 
 mod choose;
@@ -65,8 +70,11 @@ const ALSO: f64 = 0.3;
 /// What is four times as likely as accident (as a logarithm) is worth telling when it catches, and so is whatever
 /// leaves the hand nothing to decide. A single line of squared paper is neither.
 const TOLD: f64 = 1.4;
-/// In how many ways a figure is read at most.
-const READINGS: usize = 24;
+/// A figure is read in other ways, too, until so many relations have been looked at: a hand waits for the answer. What
+/// has many corners gets no more than the first reading or two.
+const MOST_WORK: usize = 4000;
+/// A drawing with more nodes than this is a curve of its own, and stays as it was drawn.
+pub(super) const MOST_DRAWN: usize = 24;
 
 /// How often something is meant, when it is there.
 mod odds {

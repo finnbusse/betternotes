@@ -25,10 +25,6 @@ impl Line {
         (self.b - self.a) * (1.0 / self.length())
     }
 
-    pub fn middle(&self) -> DVec2 {
-        self.a.lerp(self.b, 0.5)
-    }
-
     /// How far `p` is beside it, with a sign for the side.
     pub fn beside(&self, p: DVec2) -> f64 {
         self.direction().cross(p - self.a)
@@ -38,10 +34,6 @@ impl Line {
     pub fn along(&self, p: DVec2) -> f64 {
         let way = self.b - self.a;
         way.dot(p - self.a) / way.dot(way)
-    }
-
-    pub fn foot(&self, p: DVec2) -> DVec2 {
-        self.a.lerp(self.b, self.along(p))
     }
 
     /// Where it crosses `other`, both without end. `None` when they run nearly alongside.
@@ -63,10 +55,6 @@ pub(crate) struct Round {
 }
 
 impl Round {
-    pub fn circle(center: DVec2, radius: f64) -> Round {
-        Round { center, u: dvec2(radius, 0.0), v: dvec2(0.0, radius), sweep: None }
-    }
-
     /// Of an ellipse the mean one.
     pub fn radius(&self) -> f64 {
         self.u.cross(self.v).abs().sqrt()

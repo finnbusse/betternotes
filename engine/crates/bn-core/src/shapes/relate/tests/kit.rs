@@ -34,8 +34,6 @@ pub struct Played {
     pub page: Vec<Figure>,
     pub drawn: Figure,
     pub got: Pull,
-    pub glass: f32,
-    pub squares: Option<f32>,
     /// What must be true and how far it is off.
     pub offs: Vec<(&'static str, f32)>,
 }
@@ -186,7 +184,7 @@ impl Scene {
         let drawn = drawn(&self.meant.transformed(&to), cast, rng);
         let got = settled(&page, &drawn, hand(cast.zoom, self.squares, to.apply(vec2(0.0, 0.0))), 0.15 * MM / cast.zoom);
         let offs = self.must.iter().map(|(name, off)| (*name, off(got.figure(), &page))).collect();
-        Played { page, drawn, got, glass: cast.zoom / MM, squares: self.squares, offs }
+        Played { page, drawn, got, offs }
     }
 }
 

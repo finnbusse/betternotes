@@ -11,7 +11,7 @@ use super::crowd::Crowd;
 use super::form::Form;
 use super::relation::{Relation, Sort};
 use super::solve::{dot, solve, Basis, Freedom, Slopes, Stand, EXACT};
-use super::{hint, odds, Hint, Near, Steadiness, ALSO, HOLD, MORE, MOST_MORE, READINGS, TOLD};
+use super::{hint, odds, Hint, Near, Steadiness, ALSO, HOLD, MORE, MOST_MORE, MOST_WORK, TOLD};
 use crate::geom::DVec2;
 
 /// Something that holds the figure.
@@ -120,6 +120,8 @@ struct Reading {
     refused: Vec<usize>,
     stand: Stand,
     total: f64,
+    /// How many relations had to be looked at for it.
+    work: usize,
 }
 
 /// `order` with `first` at the beginning.
@@ -142,27 +144,31 @@ impl Question<'_> {
         order.sort_by(|i, k| bids[*k].at_best().total_cmp(&bids[*i].at_best()).then(bids[*i].name.cmp(&bids[*k].name)));
         let read = |order: Vec<usize>, begun: Option<(&Reading, usize)>| self.read(&bids, order, &drawn, fixed, begun);
         let mut best = read(order.clone(), None);
+        let mut work = best.work;
         let is_better = |other: &Reading, best: &Reading| other.total > best.total + 1e-6;
         if self.is_drawn() {
             // The form may be meant and not the places, although each of these is surer.
             let own = order.iter().copied().filter(|i| bids[*i].found.with == With::Itself).collect();
             let other = read(led_by(own, &order), None);
+            work += other.work;
             if is_better(&other, &best) {
                 best = other;
             }
         }
         // What did not fit may be the better beginning, and what was taken may stand in the way of more.
-        let mut left = READINGS;
-        while left > 0 {
+        while work < MOST_WORK {
             let leads = best.refused.iter().take(4).map(|lead| (led_by(vec![*lead], &order), None));
             let without = (0..best.taken.len()).rev().map(|k| (best.order.iter().copied().filter(|i| *i != best.taken[k]).collect(), Some(k)));
-            let others: Vec<(Vec<usize>, Option<usize>)> = leads.chain(without).take(left).collect();
-            left -= others.len();
+            let others: Vec<(Vec<usize>, Option<usize>)> = leads.chain(without).collect();
             let mut found: Option<Reading> = None;
             for (order, begun) in others {
+                if work >= MOST_WORK {
+                    break;
+                }
                 let is_lead = begun.is_none();
                 let first = order.first().copied();
                 let other = read(order, begun.map(|k| (&best, k)));
+                work += other.work;
                 // A beginning that is no beginning changes nothing.
                 if (!is_lead || other.taken.first() == first.as_ref()) && is_better(&other, found.as_ref().unwrap_or(&best)) {
                     found = Some(other);
@@ -241,7 +247,7 @@ impl Question<'_> {
     /// Takes one relation after the other that fits those taken before and is worth its way. `begun`: the first so
     /// many are those of another reading.
     fn read(&self, bids: &[Bid], order: Vec<usize>, drawn: &Stand, fixed: &[Relation], begun: Option<(&Reading, usize)>) -> Reading {
-        let mut reading = Reading { order, taken: Vec::new(), before: Vec::new(), refused: Vec::new(), stand: drawn.clone(), total: 0.0 };
+        let mut reading = Reading { order, taken: Vec::new(), before: Vec::new(), refused: Vec::new(), stand: drawn.clone(), total: 0.0, work: 0 };
         if let Some((other, k)) = begun {
             reading.taken.extend(&other.taken[..k]);
             reading.before.extend_from_slice(&other.before[..k]);
@@ -272,6 +278,7 @@ impl Question<'_> {
                 }
                 let gone: Vec<f64> = reading.stand.free.iter().zip(&drawn.free).map(|(a, b)| a - b).collect();
                 slopes.of(relation, &mut rows);
+                reading.work += 1;
                 let mut with = basis.clone();
                 let new = (0..relation.rank()).filter(|k| with.push(&rows[*k], dot(&rows[*k], &gone) - gap[*k])).count();
                 if new == 0 {
@@ -290,6 +297,8 @@ impl Question<'_> {
                 let free: Vec<f64> = with.way().iter().zip(&drawn.free).map(|(way, from)| from + way).collect();
                 if worth(&free) > 0.0 {
                     relations.push(*relation);
+                    // About four steps, each with all of them.
+                    reading.work += 4 * relations.len();
                     let stand = solve(self.form, &self.freedom, &relations, drawn, &reading.stand);
                     let taken = stand.filter(|stand| self.is_whole(stand, drawn, &relations)).map(|stand| (worth(&stand.free), stand));
                     if let Some((worth, stand)) = taken.filter(|(worth, _)| *worth > 0.0) {
@@ -353,8 +362,8 @@ impl Question<'_> {
         }
         if form.is_ellipse {
             let (now, is_circle) = (&stand.numbers, form.round(0, &stand.numbers).is_circle(self.steadiness.eye));
-            // Nothing holds the axes of what has none.
-            return (1..3).all(|i| is_kept(now[i], drawn.numbers[i])) && !(is_circle && relations.iter().any(Relation::is_of_axes));
+            // Nothing holds the axes of a drawn figure that has none. A hand that pulls at one has it.
+            return (1..3).all(|i| is_kept(now[i], drawn.numbers[i])) && !(is_circle && self.is_drawn() && relations.iter().any(Relation::is_of_axes));
         }
         true
     }

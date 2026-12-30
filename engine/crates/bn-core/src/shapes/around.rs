@@ -6,10 +6,10 @@
 use std::cmp::Ordering;
 
 use super::figure::Figure;
-use super::relate::{numbers, Form, Grid, Line, Near, Round, Spot, MOST_NUMBERS};
+use super::relate::{numbers, Form, Grid, Line, Near, Spot, MOST_NUMBERS};
 use crate::geom::{DVec2, Rect};
 use crate::page::PageView;
-use crate::snapping::PaperGrid;
+use crate::snapping::{PaperGrid, MM};
 
 /// `options` of [`Hand::new`]: a figure is wanted, whatever it looks like (`NativeEngine.SNAP_ALWAYS`).
 pub const SNAP_ALWAYS: u32 = 1;
@@ -27,9 +27,6 @@ const CROSSING: f64 = 0.8;
 /// Points that are meant less often than this are no targets: nobody sees them.
 const SEEN: f64 = 0.3;
 
-/// How many mm a pt is on paper.
-const PAPER: f32 = 25.4 / 72.0;
-
 /// How the hand works.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Hand {
@@ -45,7 +42,7 @@ impl Hand {
     /// `options`: [`SNAP_CATCHES`]. A glass that is no number is as large as paper.
     pub fn new(glass_mm_per_pt: f32, grid: Option<PaperGrid>, options: u32) -> Hand {
         let is_sound = glass_mm_per_pt.is_finite() && glass_mm_per_pt > 0.0;
-        let glass_mm_per_pt = if is_sound { glass_mm_per_pt.clamp(1e-3, 1e3) } else { PAPER };
+        let glass_mm_per_pt = if is_sound { glass_mm_per_pt.clamp(1e-3, 1e3) } else { (1.0 / MM) as f32 };
         Hand { glass_mm_per_pt, grid, catches: options & SNAP_CATCHES != 0 }
     }
 

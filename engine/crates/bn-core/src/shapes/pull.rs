@@ -8,7 +8,7 @@ use std::f64::consts::{FRAC_1_SQRT_2, PI, TAU};
 
 use super::around::Around;
 use super::figure::{Figure, Motion, Node};
-use super::relate::{is_finite, numbers, with_numbers, Choice, Form, Freedom, Held, Hint, Place, Question, Steadiness, MOST_NUMBERS};
+use super::relate::{is_finite, numbers, with_numbers, Choice, Form, Freedom, Held, Hint, Place, Question, Steadiness, MOST_DRAWN, MOST_NUMBERS};
 use crate::geom::{dvec2, DVec2, Vec2};
 
 /// A figure is not turned before the hand has gone this far around it (4°).
@@ -55,6 +55,9 @@ impl Pull {
     /// Right after recognition: gives the whole figure its place among what is around it, whatever the motion is.
     /// `rough`: how far (pt) the drawn line was off its clean form, 0 when unknown.
     pub fn settle(&mut self, rough: f32) {
+        if self.home.len() > MOST_DRAWN {
+            return;
+        }
         let rough = if rough.is_finite() { f64::from(rough.max(0.0)) } else { 0.0 };
         let steadiness = Steadiness::drawing(self.glass(), self.form.size(&self.home), rough);
         // An axis of an ellipse moves its line on average by this share of what the centre does.
