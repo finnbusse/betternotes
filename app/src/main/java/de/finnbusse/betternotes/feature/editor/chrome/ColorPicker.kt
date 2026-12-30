@@ -132,12 +132,13 @@ internal fun ColorSwatch(
 /** The room around a [dot] in a target of [width]: by so much a row of swatches begins before its label, and the first dot stands on its edge. */
 internal fun swatchInset(dot: Dp, width: Dp): Dp = (width - dot) / 2
 
-/** Widens the element by [amount] on both sides, so it runs under the parent's padding to its edges. */
-internal fun Modifier.bleed(amount: Dp): Modifier = if (amount <= 0.dp) this else layout { measurable, constraints ->
+/** Widens the element by [amount] on both sides, so it runs under the parent's padding to its edges; [vertical] of its height is above and below what it takes of the room. */
+internal fun Modifier.bleed(amount: Dp, vertical: Dp = 0.dp): Modifier = if (amount <= 0.dp && vertical <= 0.dp) this else layout { measurable, constraints ->
     if (!constraints.hasBoundedWidth) return@layout measurable.measure(constraints).let { layout(it.width, it.height) { it.place(0, 0) } }
-    val extra = amount.roundToPx() * 2
+    val extra = amount.coerceAtLeast(0.dp).roundToPx() * 2
+    val over = vertical.coerceAtLeast(0.dp).roundToPx()
     val placeable = measurable.measure(constraints.copy(minWidth = constraints.minWidth + extra, maxWidth = constraints.maxWidth + extra))
-    layout(placeable.width - extra, placeable.height) { placeable.place(-extra / 2, 0) }
+    layout(placeable.width - extra, (placeable.height - over * 2).coerceAtLeast(0)) { placeable.place(-extra / 2, -over) }
 }
 
 /**

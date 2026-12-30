@@ -337,9 +337,11 @@ class InkOnPaperE2ETest {
         val exported = RenderOptions(paper = false, pdfBackground = false, vectorInk = true)
         assertEquals("PDF export", ink, vector(exported).getPixel(500, 400))
         assertEquals("PNG export", ink, thumbnail(RenderOptions(paper = false, pdfBackground = true, vectorInk = false, backgroundColor = Color.WHITE)).getPixel(250, 200))
-        // another paper colour for it changes nothing that is drawn on it
+        // an imported page is no paper: another one is not laid under it
         val stored = storedBytes()
-        setPaper(PaperColors.SLATE)
+        val entity = page()
+        assertEquals(emptyList<PageEntity>(), runBlocking { app.pages.updatePaper(listOf(h.slot().id)) { it.paper().copy(paperColor = PaperColors.SLATE) } })
+        assertEquals(entity, page())
         h.renderPages()
         assertEquals(ink, tilePixel(250f, 200f).second)
         assertEquals("thumbnail", ink, thumbnail().getPixel(250, 200))

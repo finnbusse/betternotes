@@ -85,7 +85,12 @@ internal fun ToolOptions(
         when (shown) {
             OptionsPage.Pen -> PenAdjustments(state, onUpdate, onBack = { page = null })
             is OptionsPage.Colour -> PaletteEditor(tool, shown.index, state, onUpdate, onBack = { page = null })
-            null -> Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            null -> Column(
+                // One row alone is a pill as high and as round as the bars beside it.
+                if (tool == Tool.SHAPE && stripShown && onSetSquare == null && onAxes == null) Modifier.padding(horizontal = 16.dp, vertical = (ChromeDefaults.PillHeight - QuickRow) / 2)
+                else Modifier.verticalScroll(rememberScrollState()).padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
                 when (tool) {
                     Tool.PEN -> PenOptions(state, onUpdate, paperColor, stripShown, onEdit, onAdjust = { page = OptionsPage.Pen })
                     Tool.HIGHLIGHTER -> HighlighterOptions(state, onUpdate, paperColor, stripShown, onEdit)
@@ -216,7 +221,7 @@ private fun QuickInk(state: ToolState, onUpdate: ((ToolState) -> ToolState) -> U
         val count = state.penPalette.size + state.penWidths.size
         val item = ((maxWidth - QuickDot - QuickLine) / (count - 1)).coerceAtMost(48.dp)
         Row(
-            Modifier.fillMaxWidth().bleed(swatchInset(QuickDot, item)),
+            Modifier.fillMaxWidth().bleed(swatchInset(QuickDot, item), vertical = (48.dp - QuickRow) / 2),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -254,6 +259,9 @@ private fun QuickInk(state: ToolState, onUpdate: ((ToolState) -> ToolState) -> U
 }
 
 private val QuickDot = 24.dp
+
+/** The room the row takes: the dots with the ring of the chosen one. To touch they are 48 dp high. */
+private val QuickRow = 32.dp
 
 /** The line between colours and widths with the air beside it. */
 private val QuickLine = 9.dp
