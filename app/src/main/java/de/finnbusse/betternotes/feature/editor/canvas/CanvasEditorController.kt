@@ -168,6 +168,7 @@ class CanvasEditorController internal constructor(
     /** What lies on the pages and can be touched, and the one pill that says its measures. */
     internal val guests = PageGuests({ readOnly }) { pages -> if (pages) invalidate() else host?.invalidateOverlay() }
     internal val pill = MeasurePillState()
+    internal val marks = FigureMarks(this)
     internal val setSquare = SetSquares(SetSquareOnController(this), guests, pill)
     internal val print = PrintRows(this)
     internal val gestures = PenGestures(this)
@@ -947,6 +948,17 @@ class CanvasEditorController internal constructor(
         val gap = ChromeDefaults.Gap.value * density
         val w = viewport.width.toFloat()
         return listOf(Rect(0f, 0f, w, viewport.padTop - gap), Rect(0f, viewport.height - viewport.padBottom + gap, w, viewport.height.toFloat()))
+    }
+
+    /** The same for the numbers at a figure, for every frame. */
+    internal fun clearOfChrome(l: MeasureLayout) {
+        val gap = ChromeDefaults.Gap.value * density
+        val taken = graphDesk.taken
+        val w = viewport.width.toFloat()
+        val h = viewport.height.toFloat()
+        if (taken == null) return l.window(0f, viewport.padTop - gap, w, h - viewport.padBottom + gap)
+        l.window(0f, 0f, w, h)
+        for (i in taken.indices) taken[i].let { l.take(it.left, it.top, it.right, it.bottom) }
     }
 
     /** Screen px → page-local pt. */

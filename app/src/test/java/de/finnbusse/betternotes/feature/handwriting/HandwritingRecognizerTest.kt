@@ -64,6 +64,19 @@ class HandwritingRecognizerTest {
     }
 
     @Test
+    fun aFailedDownloadSaysWhatWasInTheWay() = runBlocking {
+        val backend = FakeBackend().apply { downloadFailure = ModelDownloadException(HwrModelProblem.OFFLINE) }
+        val r = recognizer(backend)
+        r.awaitStatus(HwrModelStatus.MISSING)
+        r.downloadModel()
+        r.awaitStatus(HwrModelStatus.FAILED)
+        assertEquals(HwrModelProblem.OFFLINE, r.problem.value)
+        backend.downloadFailure = IOException("something else")
+        r.downloadModel()
+        eventually(message = "the second reason") { r.status.value == HwrModelStatus.FAILED && r.problem.value == HwrModelProblem.UNKNOWN }
+    }
+
+    @Test
     fun deleteReturnsToMissing() = runBlocking {
         val backend = FakeBackend(downloaded = setOf("de-DE"))
         val r = recognizer(backend)

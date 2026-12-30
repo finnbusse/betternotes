@@ -7,9 +7,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -47,7 +44,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -64,6 +60,7 @@ import de.finnbusse.betternotes.core.model.PaperTemplate
 import de.finnbusse.betternotes.core.model.StylusButtonAction
 import de.finnbusse.betternotes.core.model.ThemeMode
 import de.finnbusse.betternotes.core.ui.SheetHost
+import de.finnbusse.betternotes.core.ui.components.BnIcon
 import de.finnbusse.betternotes.core.ui.components.BnListGroup
 import de.finnbusse.betternotes.feature.library.components.SwatchInset
 import de.finnbusse.betternotes.feature.library.goodnotes.GoodNotesImportSheet
@@ -71,6 +68,7 @@ import de.finnbusse.betternotes.core.ui.components.BnListRow
 import de.finnbusse.betternotes.core.ui.components.BnSectionHeader
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
 import de.finnbusse.betternotes.core.ui.theme.brandColorScheme
+import de.finnbusse.betternotes.feature.handwriting.HwrModelProblem
 import de.finnbusse.betternotes.feature.handwriting.HwrModelStatus
 import de.finnbusse.betternotes.feature.library.components.LocalShellChrome
 import de.finnbusse.betternotes.feature.library.components.PaneHeader
@@ -80,7 +78,6 @@ import de.finnbusse.betternotes.feature.library.components.overhanging
 import de.finnbusse.betternotes.feature.library.components.rememberHaptics
 import de.finnbusse.betternotes.feature.library.components.toPaneEnd
 import de.finnbusse.betternotes.feature.library.create.ChoiceRow
-import de.finnbusse.betternotes.feature.measure.MeasuringSheet
 import de.finnbusse.betternotes.feature.settings.backup.AutoBackupError
 import de.finnbusse.betternotes.feature.settings.backup.AutoBackupState
 import de.finnbusse.betternotes.feature.settings.backup.BackupManager
@@ -89,15 +86,16 @@ import de.finnbusse.betternotes.feature.widget.rememberWidgetPlacing
 import de.finnbusse.betternotes.feature.widget.canPinWidgets
 import kotlin.math.roundToInt
 
-private enum class SettingsSheet { PAPER, LANGUAGE, LICENSES, REPLACED, TABLET_COPY, FOLDER_BACKUP, SERVER_BACKUP, GOODNOTES, WIDGETS, MEASURING }
+private enum class SettingsSheet { PAPER, LANGUAGE, LICENSES, REPLACED, TABLET_COPY, FOLDER_BACKUP, SERVER_BACKUP, GOODNOTES, WIDGETS }
 
 /** Einstellungen: grouped, segmented rows bound to `SettingsRepository`; changes apply at once. */
 @Composable
-fun SettingsScreen(restoreFrom: Uri? = null, onRestoreHandled: () -> Unit = {}, modifier: Modifier = Modifier) {
+fun SettingsScreen(restoreFrom: Uri? = null, onRestoreHandled: () -> Unit = {}, modifier: Modifier = Modifier, onNews: () -> Unit = {}) {
     val app = LocalAppContainer.current
     val vm: SettingsViewModel = viewModel(factory = SettingsViewModel.factory(app))
     val settings by vm.settings.collectAsStateWithLifecycle()
     val modelStatus by vm.modelStatus.collectAsStateWithLifecycle()
+    val modelProblem by vm.modelProblem.collectAsStateWithLifecycle()
     val storage by vm.storage.collectAsStateWithLifecycle()
     val chrome = LocalShellChrome.current
     val context = LocalContext.current
@@ -199,29 +197,7 @@ fun SettingsScreen(restoreFrom: Uri? = null, onRestoreHandled: () -> Unit = {}, 
                     icon = R.drawable.ms_language,
                     onClick = { sheet = SettingsSheet.LANGUAGE },
                 )
-                BnListRow(
-                    headline = stringResource(R.string.settings_hwr_model),
-                    supporting = stringResource(
-                        when (modelStatus) {
-                            HwrModelStatus.MISSING -> R.string.settings_hwr_missing
-                            HwrModelStatus.DOWNLOADING -> R.string.settings_hwr_downloading
-                            HwrModelStatus.READY -> R.string.settings_hwr_ready
-                            HwrModelStatus.FAILED -> R.string.settings_hwr_failed
-                        },
-                    ),
-                    icon = R.drawable.ms_download,
-                    trailing = {
-                        when (modelStatus) {
-                            HwrModelStatus.DOWNLOADING -> LoadingIndicator(Modifier.size(36.dp), color = MaterialTheme.colorScheme.onSurface)
-                            HwrModelStatus.READY -> TextButton(onClick = vm::deleteModel, shapes = ButtonDefaults.shapes()) {
-                                Text(stringResource(R.string.settings_hwr_delete), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            else -> FilledTonalButton(onClick = vm::downloadModel, shapes = ButtonDefaults.shapes()) {
-                                Text(stringResource(if (modelStatus == HwrModelStatus.FAILED) R.string.search_model_retry else R.string.search_model_download))
-                            }
-                        }
-                    },
-                )
+                ModelRow(modelStatus, modelProblem, onDownload = vm::downloadModel, onDelete = vm::deleteModel)
                 SwitchRow(stringResource(R.string.settings_hwr_index), stringResource(R.string.settings_hwr_index_text), settings.handwritingIndexing, keepsIconPlace = true) { on -> vm.update { it.copy(handwritingIndexing = on) } }
             }
 
@@ -287,9 +263,10 @@ fun SettingsScreen(restoreFrom: Uri? = null, onRestoreHandled: () -> Unit = {}, 
             Group(R.string.settings_about) {
                 BnListRow(
                     headline = stringResource(R.string.app_name),
-                    supporting = stringResource(R.string.settings_version, BuildConfig.VERSION_NAME),
+                    supporting = "${stringResource(R.string.settings_version, BuildConfig.VERSION_NAME)} · ${stringResource(R.string.news_title)}",
                     icon = R.drawable.ms_info,
-                    modifier = Modifier.onSevenTaps { sheet = SettingsSheet.MEASURING },
+                    onClick = onNews,
+                    trailing = { BnIcon(R.drawable.ms_chevron_right, null, Modifier.size(20.dp), MaterialTheme.colorScheme.onSurfaceVariant) },
                 )
                 BnListRow(
                     headline = stringResource(R.string.settings_licenses),
@@ -323,7 +300,6 @@ fun SettingsScreen(restoreFrom: Uri? = null, onRestoreHandled: () -> Unit = {}, 
             SettingsSheet.SERVER_BACKUP -> ServerBackupSheet(onDismiss = { sheet = null })
             SettingsSheet.GOODNOTES -> GoodNotesImportSheet(onDismiss = { sheet = null })
             SettingsSheet.WIDGETS -> WidgetsSheet(placeWidget) { sheet = null }
-            SettingsSheet.MEASURING -> MeasuringSheet { sheet = null }
         }
     }
     if (editingName) {
@@ -347,28 +323,46 @@ fun SettingsScreen(restoreFrom: Uri? = null, onRestoreHandled: () -> Unit = {}, 
 // Building blocks
 // ---------------------------------------------------------------------------------------------
 
-/** Seven taps, none more than a second after the last one. Nothing shows that they do something. */
-private fun Modifier.onSevenTaps(act: () -> Unit): Modifier = pointerInput(Unit) {
-    var taps = 0
-    var last = 0L
-    awaitEachGesture {
-        val down = awaitFirstDown()
-        val up = waitForUpOrCancellation() ?: return@awaitEachGesture
-        taps = if (down.uptimeMillis - last <= 1_000) taps + 1 else 1
-        last = up.uptimeMillis
-        if (taps == 7) {
-            taps = 0
-            act()
-        }
-    }
-}
-
 @Composable
 private fun Group(title: Int, first: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
     if (!first) Spacer(Modifier.height(20.dp))
     BnSectionHeader(stringResource(title))
     Spacer(Modifier.height(4.dp))
     BnListGroup(content = content)
+}
+
+/** The handwriting model: whether it is there, what is in its way, and the button for it. */
+@Composable
+internal fun ModelRow(status: HwrModelStatus, problem: HwrModelProblem, onDownload: () -> Unit, onDelete: () -> Unit) {
+    BnListRow(
+        headline = stringResource(R.string.settings_hwr_model),
+        supporting = stringResource(
+            when (status) {
+                HwrModelStatus.MISSING -> R.string.settings_hwr_missing
+                HwrModelStatus.DOWNLOADING -> R.string.settings_hwr_downloading
+                HwrModelStatus.READY -> R.string.settings_hwr_ready
+                HwrModelStatus.FAILED -> when (problem) {
+                    HwrModelProblem.OFFLINE -> R.string.settings_hwr_offline
+                    HwrModelProblem.STORAGE -> R.string.settings_hwr_storage
+                    HwrModelProblem.UNKNOWN -> R.string.settings_hwr_failed
+                }
+            },
+        ),
+        supportingMaxLines = Int.MAX_VALUE,
+        icon = R.drawable.ms_download,
+        trailingMayDrop = true,
+        trailing = {
+            when (status) {
+                HwrModelStatus.DOWNLOADING -> LoadingIndicator(Modifier.size(36.dp), color = MaterialTheme.colorScheme.onSurface)
+                HwrModelStatus.READY -> TextButton(onClick = onDelete, shapes = ButtonDefaults.shapes()) {
+                    Text(stringResource(R.string.settings_hwr_delete), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                else -> FilledTonalButton(onClick = onDownload, shapes = ButtonDefaults.shapes()) {
+                    Text(stringResource(if (status == HwrModelStatus.FAILED) R.string.search_model_retry else R.string.search_model_download))
+                }
+            }
+        },
+    )
 }
 
 /** A row that is a switch as a whole: a tap anywhere turns it, and one name and one state are read out. */
@@ -391,6 +385,8 @@ internal fun SwitchRow(
             haptics.toggle(it)
             onChange(it)
         },
+        // A phone has less room for the words than they need in German.
+        headlineMaxLines = 2,
         supporting = supporting,
         supportingMaxLines = supportingMaxLines,
         icon = icon,

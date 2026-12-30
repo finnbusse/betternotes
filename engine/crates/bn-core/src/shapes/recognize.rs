@@ -16,6 +16,7 @@
 use std::f32::consts::{FRAC_PI_2, TAU};
 
 use super::construct::{arrow_head, line_shape};
+use super::figure::Figure;
 use crate::geom::{dist_sq_point_segment, path_length, resample, vec2, Vec2};
 use crate::model::{ShapeKind, ShapeMeta};
 
@@ -386,9 +387,41 @@ fn closed_shape(points: &[Vec2], diagonal: f32, mask: u32) -> Option<ShapeMeta> 
     allowed(mask, shape.kind).then_some(shape)
 }
 
+/// What a stroke was meant to be.
+#[derive(Clone, Debug)]
+pub struct Found {
+    /// Its clean form.
+    pub figure: Figure,
+    /// How far (pt) the drawn line was off it on average, as the root of the mean square.
+    pub rough: f32,
+}
+
+/// What is asked of the recogniser.
+#[derive(Clone, Copy, Debug)]
+pub struct Asked {
+    /// The figures that are wanted, bits `1 << SHAPE_*`.
+    pub mask: u32,
+    /// Millimetres on the glass per point of the page: writing has a size on the glass.
+    pub glass_mm_per_pt: f32,
+    /// The shape tool asks: handwriting is not looked out for.
+    pub always: bool,
+    /// Height (pt) of what was just written near by.
+    pub writing: Option<f32>,
+}
+
+/// The clean form of the stroke through `points`, `None` when it is none that was asked for.
+pub fn recognize(points: &[Vec2], asked: &Asked) -> Option<Found> {
+    let figure = Figure::from_shape(&recognized(points, asked.mask)?)?;
+    let line = figure.polyline();
+    let off = |p: &Vec2| line.windows(2).map(|w| dist_sq_point_segment(*p, w[0], w[1])).fold(f32::INFINITY, f32::min);
+    let drawn = resampled(points, RESAMPLED);
+    let rough = (drawn.iter().map(off).sum::<f32>() / drawn.len() as f32).sqrt();
+    Some(Found { figure, rough: if rough.is_finite() { rough } else { 0.0 } })
+}
+
 /// Tries to recognise the stroke through `input` as one of the shapes in `allowed_mask`
 /// (bits `1 << SHAPE_*`).
-pub fn recognize(input: &[Vec2], allowed_mask: u32) -> Option<ShapeMeta> {
+fn recognized(input: &[Vec2], allowed_mask: u32) -> Option<ShapeMeta> {
     let mut points: Vec<Vec2> = Vec::with_capacity(input.len());
     for p in input.iter().filter(|p| p.is_finite()) {
         if points.last().is_none_or(|last| last.distance(*p) > 1e-3) {
@@ -478,21 +511,21 @@ mod tests {
     fn lines() {
         let mut rng = Rng(1);
         for (a, b) in [(vec2(10.0, 10.0), vec2(200.0, 60.0)), (vec2(50.0, 300.0), vec2(120.0, 20.0)), (vec2(0.0, 0.0), vec2(30.0, 30.0))] {
-            let shape = recognize(&hand_drawn(&[a, b], 0.008, &mut rng), ALL).expect("line");
+            let shape = recognized(&hand_drawn(&[a, b], 0.008, &mut rng), ALL).expect("line");
             assert_eq!(shape.kind, ShapeKind::Line);
             assert!(shape.points[0].distance(a) < 4.0 && shape.points[1].distance(b) < 4.0, "{:?}", shape.points);
         }
         // Nearly horizontal and nearly vertical lines are made exact.
-        let flat = recognize(&hand_drawn(&[vec2(10.0, 100.0), vec2(210.0, 106.0)], 0.005, &mut rng), ALL).expect("line");
+        let flat = recognized(&hand_drawn(&[vec2(10.0, 100.0), vec2(210.0, 106.0)], 0.005, &mut rng), ALL).expect("line");
         assert_eq!(flat.points[0].y, flat.points[1].y);
         assert!((flat.points[1].x - flat.points[0].x - 200.0).abs() < 4.0);
-        let upright = recognize(&hand_drawn(&[vec2(80.0, 10.0), vec2(77.0, 150.0)], 0.005, &mut rng), ALL).expect("line");
+        let upright = recognized(&hand_drawn(&[vec2(80.0, 10.0), vec2(77.0, 150.0)], 0.005, &mut rng), ALL).expect("line");
         assert!((upright.points[0].x - upright.points[1].x).abs() < 1e-3);
         // Not allowed, too short, too curved.
-        assert!(recognize(&hand_drawn(&[vec2(10.0, 10.0), vec2(200.0, 60.0)], 0.008, &mut rng), ALL & !2).is_none());
-        assert!(recognize(&[vec2(0.0, 0.0), vec2(6.0, 0.0)], ALL).is_none());
+        assert!(recognized(&hand_drawn(&[vec2(10.0, 10.0), vec2(200.0, 60.0)], 0.008, &mut rng), ALL & !2).is_none());
+        assert!(recognized(&[vec2(0.0, 0.0), vec2(6.0, 0.0)], ALL).is_none());
         let arc = curve(|t| vec2(100.0, 0.0).rotated(t), 0.9);
-        assert!(recognize(&arc, ALL).is_none(), "an arc is not a line");
+        assert!(recognized(&arc, ALL).is_none(), "an arc is not a line");
     }
 
     #[test]
@@ -503,7 +536,7 @@ mod tests {
             .iter()
             .map(|p| (*p - vec2(100.0, 65.0)).rotated(0.05) + vec2(100.0, 65.0))
             .collect();
-        let shape = recognize(&hand_drawn(&closed(&tilted), 0.008, &mut rng), ALL).expect("rectangle");
+        let shape = recognized(&hand_drawn(&closed(&tilted), 0.008, &mut rng), ALL).expect("rectangle");
         assert_eq!(shape.kind, ShapeKind::Rectangle);
         let p = &shape.points;
         assert!((p[0].y - p[1].y).abs() < 1e-3 && (p[1].x - p[2].x).abs() < 1e-3, "axis aligned: {p:?}");
@@ -511,7 +544,7 @@ mod tests {
 
         // Clearly rotated: keeps its orientation, right angles are exact.
         let rotated: Vec<Vec2> = tilted.iter().map(|p| (*p - vec2(100.0, 65.0)).rotated(0.5) + vec2(100.0, 65.0)).collect();
-        let shape = recognize(&hand_drawn(&closed(&rotated), 0.008, &mut rng), ALL).expect("rectangle");
+        let shape = recognized(&hand_drawn(&closed(&rotated), 0.008, &mut rng), ALL).expect("rectangle");
         assert_eq!(shape.kind, ShapeKind::Rectangle);
         let p = &shape.points;
         assert!(((p[1] - p[0]).angle() - 0.55).abs() < 0.06);
@@ -519,14 +552,14 @@ mod tests {
 
         // Nearly square: equal sides. Starting in the middle of an edge must not matter.
         let square = [vec2(30.0, 10.0), vec2(54.0, 10.0), vec2(54.0, 51.0), vec2(10.0, 51.0), vec2(10.0, 10.0), vec2(30.0, 10.0)];
-        let shape = recognize(&hand_drawn(&square, 0.006, &mut rng), ALL).expect("square");
+        let shape = recognized(&hand_drawn(&square, 0.006, &mut rng), ALL).expect("square");
         assert_eq!(shape.kind, ShapeKind::Rectangle);
         let p = &shape.points;
         assert!((p[0].distance(p[1]) - p[1].distance(p[2])).abs() < 1e-3, "square: {p:?}");
 
         // A trapezoid is a polygon, not a rectangle.
         let trapezoid = [vec2(40.0, 0.0), vec2(120.0, 0.0), vec2(160.0, 80.0), vec2(0.0, 80.0)];
-        let shape = recognize(&hand_drawn(&closed(&trapezoid), 0.006, &mut rng), ALL).expect("polygon");
+        let shape = recognized(&hand_drawn(&closed(&trapezoid), 0.006, &mut rng), ALL).expect("polygon");
         assert_eq!((shape.kind, shape.points.len()), (ShapeKind::Polygon, 4));
     }
 
@@ -534,7 +567,7 @@ mod tests {
     fn ellipses_and_circles() {
         let mut rng = Rng(3);
         let ideal = shape_polyline(&spanned_shape(ShapeKind::Ellipse, vec2(20.0, 30.0), vec2(220.0, 130.0)));
-        let shape = recognize(&hand_drawn(&ideal, 0.01, &mut rng), ALL).expect("ellipse");
+        let shape = recognized(&hand_drawn(&ideal, 0.01, &mut rng), ALL).expect("ellipse");
         assert_eq!(shape.kind, ShapeKind::Ellipse);
         let (c, u, v) = (shape.points[0], shape.points[1] - shape.points[0], shape.points[2] - shape.points[0]);
         assert!(c.distance(vec2(120.0, 80.0)) < 4.0);
@@ -544,51 +577,51 @@ mod tests {
         // A slightly squashed circle with a gap, and one drawn past its start: circles.
         let circle = shape_polyline(&spanned_shape(ShapeKind::Ellipse, vec2(0.0, 0.0), vec2(80.0, 74.0)));
         let with_gap = &circle[..circle.len() * 19 / 20];
-        let shape = recognize(&hand_drawn(with_gap, 0.012, &mut rng), ALL).expect("circle");
+        let shape = recognized(&hand_drawn(with_gap, 0.012, &mut rng), ALL).expect("circle");
         assert!((shape.points[1].distance(shape.points[0]) - shape.points[2].distance(shape.points[0])).abs() < 1e-3);
         let mut overshoot = circle.clone();
         overshoot.extend_from_slice(&circle[1..circle.len() / 8]);
-        let shape = recognize(&hand_drawn(&overshoot, 0.01, &mut rng), ALL).expect("circle with overshoot");
+        let shape = recognized(&hand_drawn(&overshoot, 0.01, &mut rng), ALL).expect("circle with overshoot");
         assert_eq!(shape.kind, ShapeKind::Ellipse);
         assert!((shape.points[1].distance(shape.points[0]) - 38.5).abs() < 3.0);
 
         // A rotated ellipse keeps its rotation.
         let rotated: Vec<Vec2> = ideal.iter().map(|p| (*p - vec2(120.0, 80.0)).rotated(0.6) + vec2(120.0, 80.0)).collect();
-        let shape = recognize(&hand_drawn(&rotated, 0.008, &mut rng), ALL).expect("rotated ellipse");
+        let shape = recognized(&hand_drawn(&rotated, 0.008, &mut rng), ALL).expect("rotated ellipse");
         let major = shape.points[1] - shape.points[0];
         assert!((major.angle().rem_euclid(PI) - 0.6).abs() < 0.08, "{}", major.angle());
-        assert!(recognize(&hand_drawn(&ideal, 0.01, &mut rng), ALL & !(1 << 4)).is_none(), "ellipses not allowed");
+        assert!(recognized(&hand_drawn(&ideal, 0.01, &mut rng), ALL & !(1 << 4)).is_none(), "ellipses not allowed");
     }
 
     #[test]
     fn triangles_polygons_and_arrows() {
         let mut rng = Rng(4);
         let triangle = [vec2(60.0, 10.0), vec2(120.0, 100.0), vec2(5.0, 90.0)];
-        let shape = recognize(&hand_drawn(&closed(&triangle), 0.006, &mut rng), ALL).expect("triangle");
+        let shape = recognized(&hand_drawn(&closed(&triangle), 0.006, &mut rng), ALL).expect("triangle");
         assert_eq!(shape.kind, ShapeKind::Triangle);
         for corner in triangle {
             assert!(shape.points.iter().any(|p| p.distance(corner) < 7.0), "corner {corner:?} in {:?}", shape.points);
         }
         let hexagon: Vec<Vec2> = (0..6).map(|i| vec2(100.0, 100.0) + vec2(60.0, 0.0).rotated(i as f32 * TAU / 6.0)).collect();
-        let shape = recognize(&hand_drawn(&closed(&hexagon), 0.004, &mut rng), ALL).expect("hexagon");
+        let shape = recognized(&hand_drawn(&closed(&hexagon), 0.004, &mut rng), ALL).expect("hexagon");
         assert_eq!((shape.kind, shape.points.len()), (ShapeKind::Polygon, 6));
         let pentagon = spanned_shape(ShapeKind::Polygon, vec2(0.0, 0.0), vec2(90.0, 90.0)).points;
-        let shape = recognize(&hand_drawn(&closed(&pentagon), 0.004, &mut rng), ALL).expect("pentagon");
+        let shape = recognized(&hand_drawn(&closed(&pentagon), 0.004, &mut rng), ALL).expect("pentagon");
         assert_eq!((shape.kind, shape.points.len()), (ShapeKind::Polygon, 5));
 
         // Arrow: shaft, then the head drawn back and forth.
         let (start, tip) = (vec2(20.0, 80.0), vec2(180.0, 40.0));
         let [barb_a, barb_b] = arrow_head(start, tip, 22.0);
-        let shape = recognize(&hand_drawn(&[start, tip, barb_a, tip, barb_b], 0.004, &mut rng), ALL).expect("arrow");
+        let shape = recognized(&hand_drawn(&[start, tip, barb_a, tip, barb_b], 0.004, &mut rng), ALL).expect("arrow");
         assert_eq!(shape.kind, ShapeKind::Arrow);
         assert!(shape.points[0].distance(start) < 4.0 && shape.points[1].distance(tip) < 5.0);
         assert!((shape.points[2].distance(shape.points[1]) - 22.0).abs() < 8.0);
         // ... or with the pen cutting across from barb to barb.
-        let shape = recognize(&hand_drawn(&[start, tip, barb_a, barb_b], 0.004, &mut rng), ALL).expect("arrow");
+        let shape = recognized(&hand_drawn(&[start, tip, barb_a, barb_b], 0.004, &mut rng), ALL).expect("arrow");
         assert_eq!(shape.kind, ShapeKind::Arrow);
         // A plain corner ("L") or a check mark is not an arrow.
-        assert!(recognize(&hand_drawn(&[vec2(0.0, 0.0), vec2(0.0, 80.0), vec2(60.0, 80.0)], 0.004, &mut rng), ALL).is_none());
-        assert!(recognize(&hand_drawn(&[vec2(0.0, 40.0), vec2(20.0, 60.0), vec2(70.0, 0.0)], 0.004, &mut rng), ALL).is_none());
+        assert!(recognized(&hand_drawn(&[vec2(0.0, 0.0), vec2(0.0, 80.0), vec2(60.0, 80.0)], 0.004, &mut rng), ALL).is_none());
+        assert!(recognized(&hand_drawn(&[vec2(0.0, 40.0), vec2(20.0, 60.0), vec2(70.0, 0.0)], 0.004, &mut rng), ALL).is_none());
     }
 
     #[test]
@@ -599,25 +632,25 @@ mod tests {
             for size in [6.0, 12.0, 30.0] {
                 let (path, _) = glyph(kind, vec2(50.0, 100.0), size);
                 let stroke = hand_drawn(&path, 0.004, &mut rng);
-                let result = recognize(&stroke, ALL);
+                let result = recognized(&stroke, ALL);
                 // The tall stem (kind 3) at small sizes is a legitimate line; everything else is nothing.
                 assert!(result.is_none() || (kind == 3 && result.as_ref().map(|s| s.kind) == Some(ShapeKind::Line)), "glyph {kind} size {size}: {result:?}");
             }
         }
         let spiral = curve(|t| vec2(100.0, 100.0) + vec2(5.0 + 4.0 * t, 0.0).rotated(t), 4.0 * PI);
-        assert!(recognize(&spiral, ALL).is_none(), "two turns are not a circle");
+        assert!(recognized(&spiral, ALL).is_none(), "two turns are not a circle");
         let eight = curve(|t| vec2(100.0 + 40.0 * (2.0 * t).sin(), 100.0 + 60.0 * t.sin()), TAU);
-        assert!(recognize(&eight, ALL).is_none(), "figure eight");
+        assert!(recognized(&eight, ALL).is_none(), "figure eight");
         let horseshoe = curve(|t| vec2(100.0, 100.0) + vec2(50.0, 0.0).rotated(t), 1.3 * PI);
-        assert!(recognize(&horseshoe, ALL).is_none(), "open arc");
+        assert!(recognized(&horseshoe, ALL).is_none(), "open arc");
         let scribble = curve(|t| vec2(20.0 + 12.0 * t, 100.0 + 30.0 * (t * 3.0).sin()), 12.0);
-        assert!(recognize(&scribble, ALL).is_none(), "zigzag scribble");
+        assert!(recognized(&scribble, ALL).is_none(), "zigzag scribble");
         let heart = curve(|t| vec2(100.0 + 48.0 * t.sin().powi(3), 100.0 - 39.0 * t.cos() + 15.0 * (2.0 * t).cos() + 6.0 * (3.0 * t).cos()), TAU);
-        assert!(recognize(&heart, ALL).is_none(), "a heart is neither an ellipse nor a polygon");
+        assert!(recognized(&heart, ALL).is_none(), "a heart is neither an ellipse nor a polygon");
         // A blob between circle and rounded square is ambiguous or fits nothing.
         let squircle = curve(|t| vec2(100.0 + 50.0 * t.cos().signum() * t.cos().abs().powf(0.55), 100.0 + 50.0 * t.sin().signum() * t.sin().abs().powf(0.55)), TAU);
-        assert!(recognize(&squircle, ALL).is_none(), "{:?}", recognize(&squircle, ALL));
-        assert!(recognize(&[], ALL).is_none());
-        assert!(recognize(&[vec2(f32::NAN, 0.0), vec2(1.0, 1.0)], ALL).is_none());
+        assert!(recognized(&squircle, ALL).is_none(), "{:?}", recognized(&squircle, ALL));
+        assert!(recognized(&[], ALL).is_none());
+        assert!(recognized(&[vec2(f32::NAN, 0.0), vec2(1.0, 1.0)], ALL).is_none());
     }
 }
