@@ -1,6 +1,10 @@
 package de.finnbusse.betternotes.core.model
 
 import kotlinx.serialization.Serializable
+import kotlin.math.abs
+import kotlin.math.ln
+import kotlin.math.max
+import kotlin.math.min
 
 /** Kind of a library entry. A PDF behaves like a notebook whose pages have PDF backgrounds. */
 enum class DocumentType { NOTEBOOK, WHITEBOARD, PDF }
@@ -46,6 +50,18 @@ enum class PaperSize(val width: Float, val height: Float) {
     SQUARE(700f, 700f);
 
     fun landscape(): Pair<Float, Float> = height to width
+
+    companion object {
+        /** The format that a sheet of this size has, upright or lying; null when it has none of them. */
+        fun of(width: Float, height: Float): PaperSize? = entries.firstOrNull {
+            (abs(it.width - width) < 1f && abs(it.height - height) < 1f) || (abs(it.height - width) < 1f && abs(it.width - height) < 1f)
+        }
+
+        /** The format that comes closest to a sheet of this size, upright or lying. */
+        fun nearest(width: Float, height: Float): PaperSize = entries.minBy {
+            abs(ln(it.width / min(width, height))) + abs(ln(it.height / max(width, height)))
+        }
+    }
 }
 
 /** Paper tints offered by the pickers. Any ARGB value may be stored on a page. */
@@ -61,6 +77,10 @@ object PaperColors {
     const val INK = 0xFF16181C.toInt()
     val all = listOf(WHITE, IVORY, SAND, MINT, SKY, ROSE, MIST, SLATE, INK)
 
+    /** The two sides of [all]. */
+    val light: List<Int> = all.filterNot(::isDark)
+    val dark: List<Int> = all.filter(::isDark)
+
     /** True when ink/rulings must be drawn light and highlighter must not use multiply. */
     fun isDark(argb: Int): Boolean {
         val r = (argb shr 16) and 0xFF
@@ -70,14 +90,20 @@ object PaperColors {
     }
 }
 
-/** Geometry/template of one page; the persisted form is `PageEntity`. */
+/** The paper of one page; the persisted form is `PageEntity`. */
 data class PageSpec(
     val width: Float,
     val height: Float,
     val template: PaperTemplate,
     val paperColor: Int,
     val spacing: Float = template.defaultSpacing,
-)
+    /** The own paper behind the page. It decides the size and is all there is to see ([OwnSheet.spec]). */
+    val own: OwnSheet? = null,
+) {
+    /** The same sheet in the same colour with another pattern on it, also in place of an own paper. */
+    fun with(pattern: PaperPattern, margin: Boolean = template.withMargin, distance: Float = pattern.distance): PageSpec =
+        copy(template = pattern.template(margin), spacing = distance, own = null)
+}
 
 // ---------------------------------------------------------------------------------------------
 // Tools
