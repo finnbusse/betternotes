@@ -32,9 +32,23 @@ class LibraryNavigator(
         private set
     var folderId by mutableStateOf(folderId)
         private set
-    var filter by mutableStateOf(filter)
+    private var narrowedBy by mutableStateOf(filter)
+    var filter: DocumentFilter
+        get() = narrowedBy
+        set(value) {
+            showsFilter = value.isActive && (showsFilter || value.addsTo(narrowedBy))
+            narrowedBy = value
+        }
+
+    /**
+     * The list is to begin at its chips: its filter is new, or one comes back to it from another section. Never a silent
+     * filter. Back from an open notebook the list stands where it was.
+     */
+    var showsFilter by mutableStateOf(false)
+        internal set
 
     fun open(section: LibrarySection) {
+        if (section == LibrarySection.NOTES && this.section != section && filter.isActive) showsFilter = true
         this.section = section
         if (section.isPlace) place = section
     }
@@ -46,6 +60,7 @@ class LibraryNavigator(
     fun openFolder(folderId: String?, filter: DocumentFilter = DocumentFilter()) {
         this.folderId = folderId
         this.filter = filter
+        showsFilter = filter.isActive
         open(LibrarySection.NOTES)
     }
 
