@@ -175,7 +175,12 @@ class PageRepository(
      */
     private suspend fun bringPapers(docId: String, sheets: List<OwnSheet>) {
         if (sheets.isEmpty()) return
-        val missing = withContext(io) { sheets.map { it.paper }.distinct().filterNot { files.ensurePaper(docId, it) } }
+        // A notebook nobody has written in has no folder yet; one that is gone gets none again.
+        val exists = documents.get(docId) != null
+        val missing = withContext(io) {
+            if (exists) files.docDir(docId)
+            sheets.map { it.paper }.distinct().filterNot { files.ensurePaper(docId, it) }
+        }
         if (missing.isNotEmpty() && !pages.getForDocument(docId).mapNotNull { it.ownPaper }.containsAll(missing)) throw IOException("the paper could not be copied into the notebook")
     }
 
