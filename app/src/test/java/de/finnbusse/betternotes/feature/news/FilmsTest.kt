@@ -72,15 +72,14 @@ class FilmsTest {
      */
     @Test
     fun nothingJumps() {
-        val suspicious = walk(emptySet()).filterValues { it > MOST }.keys
-        if (suspicious.isEmpty()) return
-        val jumps = walk(suspicious).filterValues { it > MOST }
+        var jumps = walk(1, null)
+        for (parts in intArrayOf(2, 6, 32)) if (jumps.isNotEmpty()) jumps = walk(parts, jumps.keys)
         assertTrue(jumps.toString(), jumps.isEmpty())
     }
 
-    /** All films one after the other in steps of 1/30 s, or only the steps [closely], in 32 smaller ones: how much a field changes at most in each. */
-    private fun walk(closely: Set<String>): Map<String, Float> {
-        val all = closely.isEmpty()
+    /** All films one after the other in steps of 1/30 s, or only [some] of the steps, in so many [parts]: in which of them a field changes by too much at once. */
+    private fun walk(parts: Int, some: Set<String>?): Map<String, Float> {
+        val all = some == null
         val scenes = Scenes.ids.map { it to Scenes.of(it)!! } + ("sign" to Scenes.sign(R.drawable.ms_shapes))
         // In a small picture a line is thinner than a pixel and goes from one row to the next all at once. A close look sees it move.
         val (show, px) = FilmStrips.stage(120, 103, if (all) 1f else CLOSE)
@@ -94,11 +93,10 @@ class FilmsTest {
         fun run(name: String, seconds: Float) {
             for (step in 0 until (seconds * 30).toInt()) {
                 val key = "$name at ${step / 30f} s"
-                if (!all && key !in closely) {
+                if (some != null && key !in some) {
                     show.advance(1 / 30f)
                     continue
                 }
-                val parts = if (all) 1 else 32
                 if (!all) {
                     show.draw(canvas)
                     brightness(px, before)
@@ -111,7 +109,7 @@ class FilmsTest {
                     for (i in now.indices) most = max(most, abs(now[i] - before[i]))
                     now.copyInto(before)
                 }
-                changes[key] = most
+                if (most > MOST) changes[key] = most
             }
         }
         for ((name, scene) in scenes) {

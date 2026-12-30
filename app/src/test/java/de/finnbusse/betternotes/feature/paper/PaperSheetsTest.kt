@@ -79,7 +79,7 @@ class PaperSheetsTest {
         stage.tap("Kariert")
         stage.tap("Papier anpassen")
         stage.tap("Rand")
-        stage.tap("Eigener")
+        stage.tap(compose.activity.getString(R.string.paper_own_size))
         stage.field("Kästchengröße in Millimetern").performTextReplacement("0,75 cm")
         stage.settle()
         stage.tap("Sand")
@@ -121,19 +121,48 @@ class PaperSheetsTest {
         assertEquals(15f, Lengths.toMillimetres(standards.distance(PaperPattern.LINED)), 0.001f)
     }
 
-    /** What is no length on this sheet is said, and the last good one stays. */
+    /** What is no length on this sheet is said, and nothing of the way to it is left behind: the one from before is back. */
     @Test
     fun aDistanceThatDoesNotFit() {
         newNotebook()
         stage.tap("Papier anpassen")
         stage.tap("Eigener")
         stage.field("Linienabstand in Millimetern").performTextReplacement("8")
-        stage.field("Linienabstand in Millimetern").performTextReplacement("800")
         stage.settle()
+        assertTrue("it counts at once", stage.shown("mit Rand, 8\u00A0mm, A4"))
+        stage.field("Linienabstand in Millimetern").performTextReplacement("80")
+        stage.settle()
+        assertTrue("the picture has the one from before", stage.shown("mit Rand, 9\u00A0mm, A4"))
         val most = PaperLimits.distance(PaperStandards().chosen())!!.endInclusive
         assertTrue(stage.shown(compose.activity.getString(R.string.paper_at_most, Lengths.millimetres(most, Locale.GERMANY))))
         stage.tap("Zurück")
-        assertEquals(8f, Lengths.toMillimetres(create().spacing), 0.001f)
+        assertEquals(9f, Lengths.toMillimetres(create().spacing), 0.001f)
+    }
+
+    /** "2" and "29" are no sides of a sheet, and 2970 mm neither: only what is one is taken. */
+    @Test
+    fun aSideThatDoesNotFit() {
+        newNotebook()
+        stage.tap("Papier anpassen")
+        stage.tap("Eigenes")
+        for (typed in listOf("2", "29", "297", "2970")) stage.field("Breite in Millimetern").performTextReplacement(typed)
+        stage.settle()
+        assertTrue(stage.shown("mit Rand, 9\u00A0mm, A4"))
+        stage.field("Breite in Millimetern").performTextReplacement("200")
+        stage.settle()
+        assertEquals(200f, Lengths.toMillimetres(create().width), 0.001f)
+    }
+
+    /** Adjusting ends where its result is seen, with all that was set above. */
+    @Test
+    fun doneLeadsBackToTheNotebook() {
+        newNotebook()
+        stage.tap("Papier anpassen")
+        stage.tap("Kariert")
+        stage.tap("Fertig")
+        assertTrue(stage.shown("Erstellen"))
+        assertTrue(stage.chosen("Kariert"))
+        assertFalse(stage.shown("Muster"))
     }
 
     /** Back goes one level at a time, and what was typed above is still there. */

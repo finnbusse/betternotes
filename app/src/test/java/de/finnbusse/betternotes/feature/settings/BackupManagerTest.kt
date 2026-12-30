@@ -5,6 +5,7 @@ import de.finnbusse.betternotes.app.AppContainer
 import de.finnbusse.betternotes.core.data.db.SearchKind
 import de.finnbusse.betternotes.core.model.AppSettings
 import de.finnbusse.betternotes.core.model.DocumentType
+import de.finnbusse.betternotes.core.model.PaperColors
 import de.finnbusse.betternotes.core.model.PaperPattern
 import de.finnbusse.betternotes.core.model.PaperStandards
 import de.finnbusse.betternotes.feature.settings.backup.BackupManager
@@ -296,15 +297,25 @@ class BackupManagerTest {
         assertTrue("Kim" in BackupManager(started).settingsJson())
     }
 
-    /** A backup may come to a version before 1.5: the paper is also where that one looks for it. */
+    /**
+     * A backup may come to a version before 1.5: a chosen paper is also where that one looks for
+     * it. Where nobody chose any, it reads what was delivered then, and 1.5 its own standards.
+     */
     @Test
     fun aBackupSaysThePaperForEarlierVersionsToo() {
         runBlocking { app.settings.update { it.copy(displayName = "Kim") } }
-        assertTrue("\"defaultTemplate\":\"RULED_MARGIN\"" in backup.settingsJson())
-        val zip = export()
-        runBlocking { app.settings.update { it.withDefaultPaper(it.paper.spec(PaperPattern.CORNELL)) } }
-        assertTrue(runBlocking { backup.restoreFrom(ByteArrayInputStream(zip)) } is RestoreResult.Success)
-        assertEquals(PaperStandards(), runBlocking { app.settings.loaded() }.paper)
+        assertTrue("\"defaultTemplate\":\"RULED\"" in backup.settingsJson())
+        val untouched = export()
+        runBlocking { app.settings.update { it.withDefaultPaper(it.paper.spec(PaperPattern.CORNELL).copy(paperColor = PaperColors.IVORY)) } }
+        val paper = runBlocking { app.settings.loaded() }.paper
+        backup.settingsJson().let {
+            assertTrue(it, "\"defaultTemplate\":\"CORNELL\"" in it && "\"defaultPaperColor\":${PaperColors.IVORY}" in it)
+        }
+        val chosen = export()
+        for ((zip, expected) in listOf(untouched to PaperStandards(), chosen to paper)) {
+            assertTrue(runBlocking { backup.restoreFrom(ByteArrayInputStream(zip)) } is RestoreResult.Success)
+            assertEquals(expected, runBlocking { app.settings.loaded() }.paper)
+        }
     }
 
     /** What the app keeps of how it was left goes with the other settings: a new tablet opens a notebook like the old one. */

@@ -227,12 +227,19 @@ internal class PenMeanwhileE2ETest : SelectionPages() {
         assertEquals(listOf(2, 0), counts())
         assertArrayEquals(home, place(), 0.05f)
         assertFalse(c.input.isBusy)
+        val before = ids()
         undo()
         assertEquals("the line is ink", listOf(3, 0), counts())
         undo()
-        assertEquals(listOf(2, 0), counts())
+        assertEquals("as it was drawn", listOf(3, 0), counts())
+        undo()
+        assertEquals("and nothing else goes", listOf(2, 0), counts())
+        assertEquals(before, ids())
         redo()
         assertEquals(listOf(3, 0), counts())
+        redo()
+        assertEquals("never twice", listOf(3, 0), counts())
+        assertFalse(c.canRedo.value)
     }
 
     @Test
@@ -244,8 +251,13 @@ internal class PenMeanwhileE2ETest : SelectionPages() {
         drop()
         assertEquals("the line is ink, and nothing went", listOf(3, 0), counts())
         assertNull(sel.slot)
+        val line = ids().last()
+        undo()
+        assertEquals("as it was drawn", listOf(3, 0), counts())
+        assertEquals("the same line", line, ids().last())
         undo()
         assertEquals(listOf(2, 0), counts())
+        assertFalse(line in ids())
     }
 
     /** The hand that writes lies on the glass all the while. */
@@ -372,6 +384,8 @@ internal class PenMeanwhileE2ETest : SelectionPages() {
         }
         decided()
         rest()
+        // it only begins to fade once the tiles are there without it, however long they take
+        waitUntil(message = "it has faded") { h.advance(16); !c.effects.isRunning }
         val now = counts()
         // a hook at the end of a letter may stick out
         assertTrue("the word is gone: $now", now[0] == 0 && now[1] <= 2)

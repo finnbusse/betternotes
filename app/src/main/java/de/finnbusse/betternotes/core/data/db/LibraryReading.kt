@@ -63,6 +63,14 @@ internal object LibraryReading {
             columns.joinToString("") { "b.$it = a.$it AND " } + "b.rowid = a.rowid)"
     }
 
+    /**
+     * Goes through all of [index] and finds nothing: none of these columns holds a blob. In the order
+     * of the index, because SQLite before 3.32 (Android 8 to 10) takes an index that narrows nothing
+     * down only for the order, and refuses this question without it ("no query solution").
+     */
+    internal fun throughAll(table: String, index: String, columns: List<String>): String =
+        "SELECT 1 FROM `$table` INDEXED BY `$index` WHERE ${columns.joinToString(" OR ") { "typeof(`$it`) = 'blob'" }} ORDER BY ${columns.joinToString { "`$it`" }}"
+
     private inline fun <reified T : Enum<T>> namesOf(): List<String> = enumValues<T>().map { it.name }
 
     /**
@@ -89,8 +97,7 @@ internal object LibraryReading {
                 .use { c -> buildList { while (c.moveToNext()) add(c.getString(0) to c.getString(1)) } }
             for ((index, table) in indexes) {
                 val columns = connection.query("PRAGMA index_info(`$index`)").use { c -> buildList { while (c.moveToNext()) add(c.getString(2)) } }
-                val every = columns.joinToString(" OR ") { "typeof(`$it`) = 'blob'" }
-                connection.query("SELECT COUNT(*) FROM `$table` INDEXED BY `$index` WHERE $every").use { it.moveToFirst() }
+                connection.query(throughAll(table, index, columns)).use { it.moveToFirst() }
             }
         }
     }

@@ -253,11 +253,7 @@ private fun NewDocumentSheet(
         StepContent(step, Modifier.weight(1f, fill = false), depth = { it.ordinal }) { shown ->
             when (shown) {
                 NewStep.FORM -> BoxWithConstraints {
-                    val button: @Composable ColumnScope.() -> Unit = {
-                        Button(onClick = onCreate, shapes = ButtonDefaults.shapes(), modifier = Modifier.align(Alignment.End).padding(top = 16.dp)) {
-                            Text(stringResource(R.string.action_create))
-                        }
-                    }
+                    val button: @Composable ColumnScope.() -> Unit = { LastAction(R.string.action_create, onCreate) }
                     val stays = maxHeight >= RoomForForm + ButtonDefaults.MinHeight + 16.dp
                     Column {
                         Column(Modifier.weight(1f, fill = false).sheetScroll()) {
@@ -280,18 +276,27 @@ private fun NewDocumentSheet(
                         if (stays) button()
                     }
                 }
-                NewStep.PAPER -> PaperSettings(
-                    paper,
-                    { paper = it },
-                    onOwnColour = { step = NewStep.COLOUR },
-                    board = board,
-                    onSaveAsUsual = saveAsUsual.takeIf { settings.paper.with(spec) != settings.paper },
-                )
+                NewStep.PAPER -> Column {
+                    PaperSettings(
+                        paper,
+                        { paper = it },
+                        onOwnColour = { step = NewStep.COLOUR },
+                        Modifier.weight(1f, fill = false),
+                        board = board,
+                        onSaveAsUsual = saveAsUsual.takeIf { settings.paper.with(spec) != settings.paper },
+                    )
+                    LastAction(R.string.action_done) { step = NewStep.FORM }
+                }
                 NewStep.COLOUR -> OwnColour(paper, { paper = it }, board = board)
             }
         }
     }
 }
+
+/** What ends a step of the sheet, below all of it. */
+@Composable
+private fun ColumnScope.LastAction(@StringRes label: Int, onClick: () -> Unit) =
+    Button(onClick = onClick, shapes = ButtonDefaults.shapes(), modifier = Modifier.align(Alignment.End).padding(top = 16.dp)) { Text(stringResource(label)) }
 
 /** The heading of the papers; at the end of its line what the chosen one has otherwise than [usual]. */
 @Composable
@@ -464,7 +469,7 @@ fun <T> ChoiceRow(
                     style = style,
                     maxLines = 1,
                     // With large letters a word is rather a little smaller than cut.
-                    autoSize = if (options.size >= 3) TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = style.fontSize) else null,
+                    autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = style.fontSize),
                 )
             }
         }

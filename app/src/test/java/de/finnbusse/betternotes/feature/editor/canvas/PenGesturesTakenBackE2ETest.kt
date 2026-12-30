@@ -39,6 +39,15 @@ internal class PenGesturesTakenBackE2ETest : PenGesturesBase() {
         assertEquals("it is selected", letters, sel.count)
     }
 
+    /** A line that has become a shape is two steps, also when it has selected something in between: the shape goes, then what was drawn. */
+    private fun undoLine() {
+        val with = h.count()
+        h.controller.undo()
+        assertEquals("the line as it was drawn", with, h.count())
+        h.controller.undo()
+        assertEquals("and then nothing of it", with - 1, h.count())
+    }
+
     // ------------------------------------------------------------------ a line that has selected something
 
     /** Whoever has drawn a frame and rests a little too long to look at it. */
@@ -55,12 +64,12 @@ internal class PenGesturesTakenBackE2ETest : PenGesturesBase() {
         assertNull("nothing is selected", sel.slot)
         assertTrue("nothing older goes", ids().containsAll(before))
         assertEquals("the frame is back", before.size + 1, h.count())
-        assertEquals("as one step", step + 1, h.controller.history.latest)
+        assertEquals("the shape, and under it what was drawn", step + 2, h.controller.history.latest)
         assertFalse(h.controller.canRedo.value)
         val page = h.renderPages()
         assertTrue("and can be seen", h.countPixels(page, 84f, 200f, 96f, 224f) { isDark(it) } > 10)
 
-        h.controller.undo()
+        undoLine()
         assertEquals("then it goes itself", before, ids())
         h.controller.redo()
         assertEquals(before.size + 1, h.count())
@@ -69,14 +78,16 @@ internal class PenGesturesTakenBackE2ETest : PenGesturesBase() {
         assertEquals("and then what was written before it", before.size - 1, h.count())
     }
 
-    /** The coast of an island around its name, a cloud around a word: no clean shape, and selected early. */
+    /** The coast of an island around its name, a cloud around a word: a closed curve, and under it the line itself. */
     @Test
     fun theLoopThatIsNoShapeComesBackAsItWasDrawn() {
         open()
         write()
         val drawn = bean()
-        catch(drawn, rest = 470)
+        catch(drawn)
         assertEquals(letters, h.count())
+        h.controller.undo()
+        assertEquals(letters + 1, h.count())
         h.controller.undo()
         assertEquals(letters + 1, h.count())
         for (k in listOf(10, 40, 70)) {
@@ -97,10 +108,17 @@ internal class PenGesturesTakenBackE2ETest : PenGesturesBase() {
         assertEquals(letters + 1, h.count())
         h.advance(8)
         assertFalse("nothing closes any more", h.controller.effects.isRunning)
-        fun dark(bmp: Bitmap) = h.countPixels(bmp, 84f, 200f, 96f, 224f) { isDark(it) }
-        val first = dark(h.screenNow())
+        // how much of it there is, not how many pixels: it may lie a tenth of one beside the ink of the page
+        fun ink(bmp: Bitmap): Float {
+            var sum = 0f
+            for (y in h.sy(200f).toInt()..h.sy(224f).toInt()) for (x in h.sx(84f).toInt()..h.sx(96f).toInt()) sum += 255 - Color.green(bmp.getPixel(x, y))
+            return sum
+        }
+        val first = ink(h.screenNow())
         waitUntil(message = "the tiles are there") { h.renderPages(); h.controller.isRenderIdle }
-        assertEquals("the same ink as on the page", dark(h.renderPages()).toFloat(), first.toFloat(), 4f)
+        val page = ink(h.renderPages())
+        assertTrue("there is a line", page > 0f)
+        assertEquals("the same ink as on the page", page, first, 0.03f * page)
         lift(drawn.last())
         assertEquals("the pen that is still down adds nothing", letters + 1, h.count())
     }
@@ -127,8 +145,7 @@ internal class PenGesturesTakenBackE2ETest : PenGesturesBase() {
         assertTrue(h.controller.canUndo.value)
         h.controller.undo()
         assertEquals(letters + 1, h.count())
-        h.controller.undo()
-        assertEquals(letters, h.count())
+        undoLine()
         assertFalse(h.controller.canUndo.value)
     }
 
@@ -174,8 +191,7 @@ internal class PenGesturesTakenBackE2ETest : PenGesturesBase() {
         h.controller.undo()
         assertEquals(letters + 1, h.count())
         assertEquals("the larger one", 70f, bounds()[0], 2f)
-        h.controller.undo()
-        assertEquals(letters, h.count())
+        undoLine()
         assertTrue("and then the word", h.controller.canUndo.value)
         h.controller.undo()
         assertEquals(0, h.count())
@@ -283,6 +299,7 @@ internal class PenGesturesTakenBackE2ETest : PenGesturesBase() {
         open()
         for (rest in listOf(0L, 430L, 450L, 470L, 600L, 1000L, 1040L, 1050L, 1060L, 1100L, 1300L)) {
             write()
+            val step = h.controller.history.latest
             val loop = loop()
             go(loop)
             h.advance(rest)
@@ -292,7 +309,10 @@ internal class PenGesturesTakenBackE2ETest : PenGesturesBase() {
             assertFalse(h.controller.isDrawing.value)
             if (selected > 0) h.controller.undo()
             assertEquals("$rest", letters + 1, h.count())
-            h.controller.undo()
+            val steps = h.controller.history.latest - step
+            // at 450 ms it is just becoming a shape
+            assertEquals("$rest", if (rest < 450L) 1 else if (rest > 450L) 2 else steps, steps)
+            if (steps == 1) h.controller.undo() else undoLine()
             assertEquals("$rest", letters, h.count())
             h.controller.undo()
             assertEquals("$rest", 0, h.count())

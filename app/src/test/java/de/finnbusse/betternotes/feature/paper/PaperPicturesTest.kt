@@ -5,6 +5,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.core.model.Lengths
 import de.finnbusse.betternotes.core.model.PaperPattern
 import de.finnbusse.betternotes.core.model.PaperStandards
@@ -101,8 +102,13 @@ class PaperPicturesTest {
         notebook(dark = true)
         stage.keep("neues-heft-360-schrift-15")
         stage.tap("Papier anpassen")
-        stage.tap("Eigener")
+        stage.tap("Kariert")
+        stage.tap(compose.activity.getString(R.string.paper_own_size))
+        stage.field("Kästchengröße in Millimetern").performClick()
+        stage.field("Kästchengröße in Millimetern").performTextReplacement("500")
         stage.keep("anpassen-360-schrift-15")
+        stage.tap("Eigenes")
+        stage.keep("anpassen-format-360-schrift-15")
     }
 
     @Test
@@ -193,6 +199,18 @@ class PaperPicturesTest {
 
     @Test
     fun ownPapersOnAPhone() = ownPapers("handy")
+
+    /** A round corner stays round, however long the sheet is that it stands on. */
+    @Test
+    fun ownPapersLyingDown() {
+        app.withPapers(PapersInMemory(PapersInMemory.letter("a1", "A4 quer", 1, 842f, 595f), PapersInMemory.letter("a2", "Banner", 1, 1500f, 300f), PapersInMemory.letter("a3", "Streifen", 1, 300f, 1500f)))
+        notebook(dark = true, blue = true)
+        stage.tap("Papier anpassen")
+        stage.tap("Banner")
+        stage.keep("eigenes-papier-quer-handy")
+        stage.tap("Fertig")
+        stage.keep("neues-heft-banner-handy")
+    }
 
     @Test
     @Config(qualifiers = LARGE_TABLET)

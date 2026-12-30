@@ -10,6 +10,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -25,6 +26,7 @@ import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -66,22 +68,22 @@ class ToolWindowsTest {
 
     private fun text(id: Int, vararg values: Any) = compose.activity.getString(id, *values)
 
-    private fun show(tool: Tool, strip: Boolean, dark: Boolean = false, adapts: Boolean = true) {
+    private fun show(tool: Tool, strip: Boolean, dark: Boolean = false, adapts: Boolean = true, tiles: Boolean = true) {
         runBlocking { app.settings.update { AppSettings(adaptInk = adapts) } }
         compose.waitUntil(10_000) { app.settings.settings.value.adaptInk == adapts }
         state = state.copy(active = tool)
         compose.setContent {
             TestApp(app, dark) {
                 Box(Modifier.padding(16.dp)) {
-                    BnFloatingSurface(Modifier.width(344.dp), shape = RoundedCornerShape(28.dp)) {
+                    BnFloatingSurface(Modifier.width(344.dp).testTag("window"), shape = RoundedCornerShape(28.dp)) {
                         ToolOptions(
                             tool,
                             state,
                             onUpdate = { state = it(state) },
                             stripShown = strip,
                             setSquare = setSquare,
-                            onSetSquare = { setSquare = it },
-                            onAxes = { graphs++ },
+                            onSetSquare = if (tiles) { on -> setSquare = on } else null,
+                            onAxes = if (tiles) { -> graphs++ } else null,
                         )
                     }
                 }
@@ -197,6 +199,32 @@ class ToolWindowsTest {
         square.performClick().assertIsOff()
         compose.onNode(hasText(text(R.string.graph_axes_title))).performClick()
         assertEquals(1, graphs)
+    }
+
+    @Test
+    fun oneRowAloneIsAPillLikeTheBarsBesideIt() {
+        show(Tool.SHAPE, strip = true, dark = true, tiles = false)
+        shot("window_shapes_alone_dark")
+        val window = compose.onNodeWithTag("window").fetchSemanticsNode().boundsInRoot
+        val dp = compose.activity.resources.displayMetrics.density
+        assertEquals("as high as a bar", ChromeDefaults.PillHeight.value, window.height / dp, 0.6f)
+        val dots = swatches() + widths()
+        for (dot in dots) {
+            assertEquals("in the middle", window.center.y, dot.center.y, dp)
+            assertEquals("enough to touch", 48f, dot.height / dp, 0.6f)
+        }
+        assertEquals("the first dot has its middle where that of the round end is", window.height / 2, dots.minOf { it.center.x } - window.left, dp)
+        assertEquals("and the last one", window.height / 2, window.right - dots.maxOf { it.center.x }, dp)
+    }
+
+    @Test
+    fun underTheTilesTheColoursHaveTheSameRoomOnEverySide() {
+        show(Tool.SHAPE, strip = true, dark = true)
+        shot("window_shapes_dark")
+        val window = compose.onNodeWithTag("window").fetchSemanticsNode().boundsInRoot
+        val dp = compose.activity.resources.displayMetrics.density
+        val dots = swatches() + widths()
+        assertEquals("beside the first dot and below it", dots.minOf { it.center.x } - window.left, window.bottom - dots.maxOf { it.center.y }, 5 * dp)
     }
 
     @Test

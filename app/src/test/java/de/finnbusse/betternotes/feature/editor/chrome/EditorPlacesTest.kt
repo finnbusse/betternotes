@@ -94,6 +94,8 @@ class EditorPlacesTest {
         return seen
     }
 
+    private fun TextLayoutResult.isCut() = multiParagraph.didExceedMaxLines || (0 until lineCount).any(::isLineEllipsized)
+
     /** Takes the picture, and each of [ids] is there, wholly inside the window and with all of its words. */
     private fun sees(picture: String, vararg ids: Int) {
         val window = compose.onRoot().fetchSemanticsNode().boundsInRoot
@@ -107,7 +109,7 @@ class EditorPlacesTest {
                 at.left >= window.left && at.top >= window.top && at.right <= window.right && at.bottom <= window.bottom
             }
             assertTrue("$picture: all of $name is in sight", whole)
-            nodes.forEach { node -> texts(node).forEach { assertFalse("$picture: \"${it.layoutInput.text}\" is cut", it.hasVisualOverflow) } }
+            nodes.forEach { node -> texts(node).forEach { assertFalse("$picture: \"${it.layoutInput.text}\" is cut", it.isCut()) } }
         }
     }
 

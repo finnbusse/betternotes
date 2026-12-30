@@ -18,6 +18,7 @@ import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performTouchInput
 import de.finnbusse.betternotes.app.AppContainer
 import de.finnbusse.betternotes.core.data.db.DocumentEntity
+import de.finnbusse.betternotes.core.model.AppSettings
 import de.finnbusse.betternotes.core.model.LibraryLayout
 import de.finnbusse.betternotes.feature.library.components.LocalLibraryClock
 import de.finnbusse.betternotes.testing.TestApp
@@ -45,8 +46,16 @@ internal class LibraryStage(private val rule: AndroidComposeTestRule<*, *>) {
         app = testContainer()
         ids = LibraryTestData.seed(app)
         runBlocking {
-            // The settings outlive a test: another one may have switched the feedback off.
-            app.settings.update { it.copy(libraryLayout = if (list) LibraryLayout.LIST else LibraryLayout.GRID, hapticFeedback = true) }
+            // The settings outlive a test: another one may have switched the feedback off or changed an order.
+            val fresh = AppSettings()
+            app.settings.update {
+                it.copy(
+                    libraryLayout = if (list) LibraryLayout.LIST else LibraryLayout.GRID,
+                    librarySort = fresh.librarySort,
+                    startSort = fresh.startSort,
+                    hapticFeedback = true,
+                )
+            }
             app.before()
         }
         val hand = object : HapticFeedback {
