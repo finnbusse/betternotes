@@ -5,6 +5,7 @@ update   the released version, a notebook with ink in it, the new version over i
 tour     the places of the new version, a line that becomes a shape
 paper    a PDF as paper
 start    only the new version: start, a notebook, ink (for other versions of Android)
+opens    both versions installed afresh: does the library open
 
 Things are found by what is written on them, never by fixed places. The log ends with one line per check.
 """
@@ -526,6 +527,16 @@ def begin():
     alive("after a restart")
 
 
+def opens():
+    """Whether the library opens at all, in the released version and in the new one, each installed afresh."""
+    for name in ("old", "new"):
+        adb("uninstall", APP)
+        say(adb("install", "-r", f"{name}.apk", timeout=300).strip())
+        start(8)
+        shot(f"opens-{name}")
+        check(f"{name}: the library opens", find("Neues Heft|Neu erstellen", 8) is not None, "Android API " + str(SDK))
+
+
 def part(*steps):
     """One step that fails does not take the others with it."""
     for step in steps:
@@ -540,10 +551,10 @@ def part(*steps):
 
 
 sh("settings put secure immersive_mode_confirmations confirmed; settings put secure stylus_handwriting_enabled 0; cmd notification set_dnd on")
-part(*[{"update": update, "tour": tour, "paper": paper, "start": begin}[w] for w in (sys.argv[1:] or ["update", "tour"])])
+part(*[{"update": update, "tour": tour, "paper": paper, "start": begin, "opens": opens}[w] for w in (sys.argv[1:] or ["update", "tour"])])
 
 log = sh("logcat -d", timeout=120)
-found = [l for l in log.splitlines() if re.search(r"FATAL|ANR in|AndroidRuntime.*(Exception|Error)|betternotes_engine|panicked", l)]
+found = [l for l in log.splitlines() if re.search(r"FATAL|ANR in|AndroidRuntime.*(Exception|Error)|betternotes_engine|panicked", l) and not re.search(r"nativeloader.*: ok$", l)]
 open(f"{OUT}/log-found.txt", "w").write("\n".join(found))
 own = [l for l in found if re.search(r"betternotes|panicked", l)]
 check("nothing bad in the log", not own, " / ".join(own[:6]))
