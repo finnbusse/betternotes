@@ -398,8 +398,8 @@ private fun onlyReading(): Scene {
         // the hand pulls it on its way, then it goes by itself
         val pulled = 170f * soft(t, 1.75f, 2.65f)
         val dx = pulled + (away - 170f) * soft(t, 2.2f, 3.25f)
-        sheet(x = -dx, y = HIGHER, scale = LEAF, spacing = VERSE) { for (line in first) write(line) }
-        if (dx > 0f) sheet(x = away - dx, y = HIGHER, scale = LEAF, spacing = VERSE, role = Role.PAGE_2) { for (line in second) write(line) }
+        sheet(x = -dx, y = HIGHER, scale = LEAF, spacing = VERSE) { for (i in first.indices) write(first[i]) }
+        if (dx > 0f) sheet(x = away - dx, y = HIGHER, scale = LEAF, spacing = VERSE, role = Role.PAGE_2) { for (i in second.indices) write(second[i]) }
         val sunk = soft(t, .45f, .95f)
         val here = spring(t - .8f, .55f, .82f)
         if (sunk < 1f) layer(Role.TOOLS, tools, y = 107f + 60f * sunk, z = 40f - 24f * sunk, alpha = 1f - sunk)
@@ -439,7 +439,7 @@ private fun everyDay(): Scene {
         camera(t, shots)
         val fourth = spring(t - .7f, .95f, .88f)
         val fifth = spring(t - 2.6f, .95f, .88f)
-        sheet { for (line in lines) write(line) }
+        sheet { for (i in lines.indices) write(lines[i]) }
         layer(Role.TOOLS, back, y = 58f, z = 20f)
         for (i in DAYS.indices) {
             // how many newer ones lie before it
