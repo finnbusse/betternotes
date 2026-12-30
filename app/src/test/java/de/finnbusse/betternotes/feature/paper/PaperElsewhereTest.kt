@@ -11,7 +11,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.core.data.paper
@@ -29,6 +33,7 @@ import de.finnbusse.betternotes.feature.settings.DefaultPaperSheet
 import de.finnbusse.betternotes.testing.TestApp
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -150,5 +155,8 @@ class PaperElsewhereTest {
             }
         }
         stage.keep(name)
+        val title = ArrayList<TextLayoutResult>()
+        compose.onNodeWithText("Papier für 3 Seiten").performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(title) }
+        assertFalse("the title is whole", title.single().isLineEllipsized(0))
     }
 }

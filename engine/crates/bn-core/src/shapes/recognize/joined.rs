@@ -168,31 +168,70 @@ impl<'a> Joined<'a> {
         nodes
     }
 
-    /// What its corners cost: a hand draws them rounder than they are, but not much, and hardly ever means
-    /// one that hardly turns.
+    /// What its corners cost.
     pub fn corners(&self) -> f64 {
-        let count = self.pieces.count();
-        let reach = (0.1 / self.pieces.step) as usize;
-        let cost = |i: usize| {
-            let Some(before) = self.before(i) else { return 0.0 };
-            // Two arcs that go into each other are one unless the second one visibly leads elsewhere.
-            let apart = self.apart(i);
-            if self.is_smooth(i) {
-                return HAND.shallow * unmeant(apart);
-            }
-            let (tip, joint) = (self.joints[i], self.stretches[i].from);
-            let turned = turn(self.directions(before)[1], self.directions(i)[0]).abs().min(0.95 * PI);
-            let around = if self.closed { joint + count - reach..joint + count + reach } else { joint.saturating_sub(reach)..(joint + reach).min(count - 1) };
-            let away = around.map(|i| tip.distance_to_segment(self.pieces.point(i), self.pieces.point(i + 1))).fold(f64::INFINITY, f64::min);
-            // The tip is this far away from a corner that is rounded with the usual radius.
-            let shorter = self.joints[i].distance(self.joints[i + 1]).min(self.joints[before].distance(self.joints[before + 1]));
-            let usual = (HAND.fillet + HAND.fillet_side * shorter) * (1.0 / (0.5 * turned).cos() - 1.0).min(HAND.cap);
-            // Where a closed line begins and ends the hand has not found the corner.
-            let is_seam = self.closed && (joint % count < reach || joint % count + reach >= count);
-            let gap = if is_seam { self.pieces.point(0).distance(self.pieces.point(count - 1)).max(HAND.seam) } else { 0.0 };
-            HAND.shallow * unmeant(turned.hypot(apart)) + HAND.rounded * away * away / (usual * usual + gap * gap + self.pieces.floor)
-        };
-        (0..self.stretches.len()).map(cost).sum()
+        (0..self.stretches.len()).map(|i| self.corner(i)).sum()
+    }
+
+    /// What the corner at the beginning of piece `i` costs: a hand draws it rounder than it is, but not much, and
+    /// hardly ever means one that hardly turns.
+    pub fn corner(&self, i: usize) -> f64 {
+        let (count, reach) = (self.pieces.count(), self.reach());
+        let Some(before) = self.before(i) else { return 0.0 };
+        // Two arcs that go into each other are one unless the second one visibly leads elsewhere.
+        let apart = self.apart(i);
+        if self.is_smooth(i) {
+            return HAND.shallow * unmeant(apart);
+        }
+        let joint = self.stretches[i].from;
+        let turned = turn(self.directions(before)[1], self.directions(i)[0]).abs().min(0.95 * PI);
+        // The tip is this far away from a corner that is rounded with the usual radius.
+        let shorter = self.joints[i].distance(self.joints[i + 1]).min(self.joints[before].distance(self.joints[before + 1]));
+        let usual = (HAND.fillet + HAND.fillet_side * shorter) * (1.0 / (0.5 * turned).cos() - 1.0).min(HAND.cap);
+        // Where a closed line begins and ends the hand has not found the corner.
+        let is_seam = self.closed && (joint % count < reach || joint % count + reach >= count);
+        let gap = if is_seam { self.pieces.point(0).distance(self.pieces.point(count - 1)).max(HAND.seam) } else { 0.0 };
+        HAND.shallow * unmeant(turned.hypot(apart)) + HAND.rounded * self.away(i).powi(2) / (usual * usual + gap * gap + self.pieces.floor)
+    }
+
+    /// How many points before and after a corner the hand goes around it.
+    fn reach(&self) -> usize {
+        (0.1 / self.pieces.step) as usize
+    }
+
+    /// How far the drawn line stays away from the corner at the beginning of piece `i`.
+    fn away(&self, i: usize) -> f64 {
+        let (tip, joint, count, reach) = (self.joints[i], self.stretches[i].from, self.pieces.count(), self.reach());
+        let around = if self.closed { joint + count - reach..joint + count + reach } else { joint.saturating_sub(reach)..(joint + reach).min(count - 1) };
+        around.map(|i| tip.distance_to_segment(self.pieces.point(i), self.pieces.point(i + 1))).fold(f64::INFINITY, f64::min)
+    }
+
+    /// What speaks against the straight sides and the corners of an open path when a smooth line goes the same way:
+    /// sides that are bowed, and what [`Joined::blunt`] says.
+    pub fn unmade(&self) -> f64 {
+        let side = |i: usize| 0.5 * self.bow(i).powi(2) / (HAND.bow * HAND.bow + self.pieces.floor / self.long(i).powi(2));
+        (0..self.stretches.len()).map(|i| side(i) + self.blunt(i)).sum()
+    }
+
+    /// What speaks against the corner at the beginning of piece `i`: that the hand stays away from its tip, and that
+    /// the line turns the same way before it and after it, too. Less than nothing when the hand visibly made it.
+    pub fn blunt(&self, i: usize) -> f64 {
+        if i == 0 || self.is_smooth(i) {
+            return 0.0;
+        }
+        let turned = turn(self.directions(i - 1)[1], self.directions(i)[0]);
+        let usual = HAND.tip * self.long(i).min(self.long(i - 1)) * (0.5 * turned.abs().min(0.95 * PI)).tan().sqrt();
+        let same_way = (turned.signum() * self.bow(i - 1)).min(turned.signum() * self.bow(i)).max(0.0);
+        self.away(i).powi(2) / (usual * usual + self.pieces.floor) + 0.5 * (same_way / HAND.same_way).powi(2) - HAND.crisp
+    }
+
+    /// How high the drawn line is over piece `i`, when that is straight.
+    fn bow(&self, i: usize) -> f64 {
+        if self.stretches[i].is_arc() { 0.0 } else { self.pieces.bow(&self.stretches[i]) }
+    }
+
+    fn long(&self, i: usize) -> f64 {
+        self.joints[i].distance(self.joints[i + 1]).max(self.pieces.step)
     }
 
     /// How far `p` is from its line.
