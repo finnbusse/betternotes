@@ -156,7 +156,7 @@ private fun pdfAsPaper(): Scene {
         print(-HEAD_WIDE / 2f + 30f, -2f, 130f, 2, 11f)
         print(-20f, -2f, 130f, 2, 11f)
     }
-    val papers = listOf(R.string.template_dotted to PaperTemplate.DOTTED, R.string.template_grid to PaperTemplate.GRID, R.string.template_ruled to PaperTemplate.RULED, R.string.template_blank to PaperTemplate.BLANK)
+    val papers = listOf(R.string.paper_dotted to PaperTemplate.DOTTED, R.string.paper_squared to PaperTemplate.GRID, R.string.paper_lined to PaperTemplate.RULED, R.string.paper_blank to PaperTemplate.BLANK)
     // the patterns to choose from, and below them the way to a paper of one's own
     val choice = Props.card(CHOICE, 156f, 28f) {
         papers.forEachIndexed { i, (name, paper) ->
@@ -265,7 +265,7 @@ private fun tidyMenu(): Scene {
         tile(0, 1, R.drawable.ms_ios_share, R.string.action_share)
         tile(1, 1, R.drawable.ms_bookmark, R.string.editor_menu_bookmark)
         tile(2, 1, R.drawable.ms_auto_stories, R.string.editor_read_mode)
-        row(LAST, 66f, R.drawable.ms_tune, R.string.film_adjust_pages, string(R.string.template_ruled) + " · " + string(R.string.editor_scroll_vertical))
+        row(LAST, 66f, R.drawable.ms_tune, R.string.film_adjust_pages, string(R.string.paper_lined) + " · " + string(R.string.editor_scroll_vertical))
         icon(R.drawable.ms_chevron_right, MENU / 2f - 30f, LAST, 21f, colors.quiet)
     }
     val touched = Picture(MENU, 70f, shadow = false, near = 1.2f) { round(0f, 0f, MENU - 16f, 66f, 18f, colors.chosen, .7f) }
@@ -273,7 +273,7 @@ private fun tidyMenu(): Scene {
         icon(R.drawable.ms_arrow_back, -MENU / 2f + 34f, -MENU_HIGH / 2f + 32f, 23f, colors.text)
         text(string(R.string.film_adjust_pages), -MENU / 2f + 60f, -MENU_HIGH / 2f + 32f, 18f, weight = 650)
         val top = -MENU_HIGH / 2f + 86f
-        row(top, 50f, R.drawable.ms_description, R.string.editor_paper_title, string(R.string.template_ruled))
+        row(top, 50f, R.drawable.ms_description, R.string.editor_paper_title, string(R.string.paper_lined))
         row(top + 52f, 50f, R.drawable.ms_swap_vert, R.string.settings_scroll, string(R.string.editor_scroll_vertical))
         row(top + 110f, 50f, R.drawable.ms_fit_width, R.string.film_fit_width)
         row(top + 162f, 50f, R.drawable.ms_gesture, R.string.settings_finger)
