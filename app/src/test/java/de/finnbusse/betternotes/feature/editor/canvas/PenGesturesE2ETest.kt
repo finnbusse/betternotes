@@ -805,6 +805,8 @@ internal class PenGesturesE2ETest : PenGesturesBase() {
     @Test
     fun thePenThatGoesOnIsFollowedAtOnce() {
         open()
+        // what catches at rest would move it once more
+        tools { it.copy(snapFigures = false) }
         val loop = loop()
         go(loop)
         h.advance(480)

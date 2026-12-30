@@ -748,6 +748,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
                 val n = collect(e, idx, ps)
                 feedStroke(n)
                 c.assists.moved(pts, n)
+                if (isFigure && shapeFixed == 0 && c.engineCall { NativeEngine.strokeSteps(stroke) } == 1) drawOn()
                 if (holdEnabled || pressEnabled) {
                     for (h in 0 until e.historySize) hold.add(e.getHistoricalX(idx, h), e.getHistoricalY(idx, h), e.getHistoricalEventTime(h))
                     hold.add(x, y, e.eventTime)
@@ -817,21 +818,25 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         repeatLast()
     }
 
-    /** Says what the figure in the hand is now. It is none any more when the pen has drawn on from it: then the next rest counts again. */
+    /**
+     * The pen draws on instead of pulling the figure its stroke has become: a rest on the way was not the end, the stroke is
+     * its line again, and the next rest is about the whole of it.
+     */
+    private fun drawOn() {
+        isFigure = false
+        glides = false
+        rest.stop()
+        c.marks.hide()
+        hold.drawsOn()
+        c.assists.drawsOn()
+        watchHold()
+    }
+
+    /** Says what the figure in the hand is now. */
     private fun tellFigure(ps: PageSlot) {
         val state = c.engineCall { NativeEngine.strokeFigure(stroke) }
-        if (!figure.read(state)) {
-            // a shape of a fixed kind is only too small yet
-            if (shapeFixed != 0) return c.marks.hide()
-            // the pen draws on instead of pulling: the stroke is its line again, and the next rest is about the whole of it
-            isFigure = false
-            glides = false
-            rest.stop()
-            c.marks.hide()
-            hold.drawsOn()
-            c.assists.drawsOn()
-            return watchHold()
-        }
+        // a shape of a fixed kind can still be too small
+        if (!figure.read(state)) return c.marks.hide()
         // the end of an open line is where the pen is
         val held = if (figure.isClosed) FigureMarks.ALL else figure.count - 1
         c.marks.show(ps, figure, held, c.toScreenX(ps, lastPx), c.toScreenY(ps, lastPy), isPenDown, penLeans)

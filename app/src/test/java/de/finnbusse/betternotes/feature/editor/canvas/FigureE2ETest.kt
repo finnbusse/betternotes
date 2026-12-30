@@ -74,7 +74,7 @@ internal class FigureE2ETest : SelectionPages() {
         h.lift()
         assertTrue("for a moment more", c.marks.isSaid)
         rest()
-        assertFalse(c.marks.isSaid)
+        assertFalse(c.marks.isSeen)
         val id = ids().single()
         assertEquals(NativeEngine.SHAPE_LINE, Figures.code(h.handle, id))
 
@@ -290,6 +290,8 @@ internal class FigureE2ETest : SelectionPages() {
     fun theShapeToolSaysWhatItSpans() {
         openWith(Tool.SHAPE, ShapeKind.TRIANGLE)
         draw(150f to 300f, 300f to 420f)
+        // as before every frame
+        c.input.updateWetInk()
         assertTrue("while it is spanned", c.marks.isSaid)
         h.lift()
         rest()

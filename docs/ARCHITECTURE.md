@@ -243,7 +243,7 @@ Rules of single features:
 - **While the pen is down nothing is final** (`shapes/onward.rs`): a rest on the way makes a figure as the one at the
   end does. The session keeps every sample, and when the hand goes on as briskly as it has drawn this line, to where the
   figure that follows it does not explain it, the stroke glides back to its line within 100 ms and is ink again;
-  `CanvasInput.tellFigure` sees that `strokeFigure` is empty and lets the next rest count, which is about the whole line. Pulling is slow,
+  `CanvasInput.drawOn` lets the next rest count, which is about the whole line. Pulling is slow,
   near or to and fro, and a line that only becomes longer is the figure still. No place in it asks for a kind of shape.
 - **In doubt it stays ink**: `scratchPlan` (`bn-core/src/scratch.rs`) names ink that is removed
   though nobody touched it with an eraser, so it has to be sure twice. The *shape* of the stroke keeps writing out

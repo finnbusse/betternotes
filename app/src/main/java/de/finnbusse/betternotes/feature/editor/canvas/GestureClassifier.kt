@@ -539,6 +539,8 @@ class GestureClassifier(private val listener: GestureListener, private val prese
                     val second = !several && !moved && quick && !claimByStylus && !listener.keepsClaim && lastTapOnPage && isSecond(x, y, timeMs)
                     if (!several && !moved && quick && !second && listener.claimTapCounts) noteTap(x, y, timeMs)
                     listener.onClaimEnd(x, y, cancelled = several || second, tap = several || !moved && quick)
+                    // nothing is held any more, so the page may move
+                    state = State.IGNORE
                     if (second) doubleTap(x, y)
                     if (several && maxFingers <= 3) listener.onMultiFingerTap(maxFingers)
                 }
