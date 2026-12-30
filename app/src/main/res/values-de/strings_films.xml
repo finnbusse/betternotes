@@ -39,7 +39,7 @@
     <string name="film_news_corners">Formen an den Ecken ziehen</string>
     <string name="film_news_next">Weiter</string>
     <!-- 1.1 and 1.0 -->
-    <string name="film_light">Licht und Schatten</string>
+    <string name="film_shading">Licht und Schatten</string>
     <string name="film_print_water">Die Sonne erwärmt das Meer, und Wasser steigt\nals Dampf auf. In der Höhe kühlt er ab, und es\nbilden sich Wolken, aus denen Regen fällt. Ein\nTeil davon fließt in die Flüsse und zurück ins\nMeer, ein anderer versickert tief im Boden und\nspeist dort das Grundwasser. So geht nichts\nverloren, das Wasser bleibt im Kreislauf.</string>
     <string name="film_print_chapters">Die Erde\nDer Mond\nPlaneten\nSterne</string>
     <string name="film_poem_1">Über allen Gipfeln</string>
