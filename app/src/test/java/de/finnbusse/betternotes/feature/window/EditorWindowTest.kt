@@ -199,7 +199,7 @@ internal class EditorWindowTest : WindowWalk() {
             keep(501, "editor")
             tap(R.string.action_more)
             keep(502, "more")
-            tap(R.string.editor_menu_more)
+            tap(R.string.editor_pages_adjust)
             letPass(500)
             keep(503, "more_options")
         }
@@ -272,7 +272,7 @@ internal class EditorWindowTest : WindowWalk() {
         part("nothing but the page", { open() }) {
             tap(R.string.action_more)
             if (isPhone) {
-                tap(R.string.editor_menu_more)
+                tap(R.string.editor_pages_adjust)
                 letPass(500)
             }
             tap(R.string.editor_menu_focus)
@@ -544,9 +544,8 @@ internal class EditorWindowTest : WindowWalk() {
             back()
             tap(R.string.editor_selection_color)
             keep(602, "selection_color")
-            tap(R.string.action_back)
-            tap(R.string.editor_selection_width)
-            keep(603, "selection_width")
+            tap(R.string.editor_selection_thicker)
+            keep(603, "selection_thicker")
             tap(R.string.action_back)
             tap(R.string.editor_selection_copy)
             letPass(3_000)

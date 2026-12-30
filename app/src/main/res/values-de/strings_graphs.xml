@@ -2,7 +2,6 @@
 <resources>
     <!-- Zeile im Popover der Formen -->
     <string name="graph_axes_title">Koordinatensystem</string>
-    <string name="graph_axes_text">Achsen und Funktionen</string>
 
     <!-- Was die Tastatur sagt und fragt -->
     <string name="graph_units">Einheiten</string>

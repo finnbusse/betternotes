@@ -25,8 +25,8 @@
     <string name="settings_stylus_lasso">Lasso</string>
     <string name="settings_stylus_none">Keine</string>
     <string name="settings_pressure">Druckempfindlichkeit</string>
-    <string name="settings_adapt_ink">Tinte an den Untergrund anpassen</string>
-    <string name="settings_adapt_ink_text">Schwarz und Weiß bleiben auf dunklem Papier, Bildern und PDFs lesbar</string>
+    <string name="settings_adapt_ink">Schwarz und Weiß immer lesbar</string>
+    <string name="settings_adapt_ink_text">Auf dunklem Papier, Bildern und PDFs. Farbige Tinte ändert sich nie</string>
     <string name="settings_prediction">Strichvorhersage</string>
     <string name="settings_prediction_text">Die Tinte folgt der Stiftspitze mit weniger Verzögerung</string>
     <string name="settings_haptics">Haptisches Feedback</string>

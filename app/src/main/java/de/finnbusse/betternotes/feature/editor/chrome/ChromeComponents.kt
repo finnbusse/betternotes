@@ -200,7 +200,8 @@ internal fun QuietToggleButton(
 /**
  * Row of a menu inside a popover (group them with `BnListGroup`): the look of `BnListRow`, with
  * tones that stay visible on the floating surface in dark mode. [leading] stands in the place of an
- * [icon] where the mark is something else, a dot of colour for instance.
+ * [icon] where the mark is something else, a dot of colour for instance. One that is [checked] or not
+ * is a [MenuSwitch].
  */
 @Composable
 internal fun MenuRow(
@@ -215,6 +216,7 @@ internal fun MenuRow(
     destructive: Boolean = false,
     enabled: Boolean = true,
     leading: (@Composable () -> Unit)? = null,
+    checked: Boolean? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     val dim = if (enabled) 1f else DisabledAlpha
@@ -223,7 +225,13 @@ internal fun MenuRow(
             .fillMaxWidth()
             .clip(RoundedCornerShape(6.dp))
             .background(if (selected) ChromeDefaults.wellSelectedColor else ChromeDefaults.wellColor)
-            .then(if (onClick != null) Modifier.clickable(enabled = enabled, onClick = onClick) else Modifier)
+            .then(
+                when {
+                    onClick == null -> Modifier
+                    checked == null -> Modifier.clickable(enabled = enabled, onClick = onClick)
+                    else -> Modifier.toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = { onClick() })
+                },
+            )
             .heightIn(min = 52.dp)
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -253,6 +261,31 @@ internal fun MenuRow(
             trailing()
         }
     }
+}
+
+/** A [MenuRow] that switches something on and off: one thing to touch, with one name and one state. */
+@Composable
+internal fun MenuSwitch(
+    headline: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    supporting: String? = null,
+    @DrawableRes icon: Int? = null,
+) {
+    val haptics = rememberChromeHaptics()
+    MenuRow(
+        headline,
+        modifier,
+        supporting = supporting,
+        icon = icon,
+        checked = checked,
+        onClick = {
+            haptics.toggle(!checked)
+            onCheckedChange(!checked)
+        },
+        trailing = { Switch(checked = checked, onCheckedChange = null) },
+    )
 }
 
 /**
@@ -543,6 +576,9 @@ internal class ChromeHaptics(private val haptic: HapticFeedback, private val ena
     fun confirm() = perform(HapticFeedbackType.Confirm)
 
     fun longPress() = perform(HapticFeedbackType.LongPress)
+
+    /** It does not go on here. */
+    fun reject() = perform(HapticFeedbackType.Reject)
 
     private fun perform(type: HapticFeedbackType) {
         if (enabled()) haptic.performHapticFeedback(type)

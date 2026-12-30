@@ -2,7 +2,6 @@
 <resources>
     <!-- Row in the popover of the shapes tool -->
     <string name="graph_axes_title">Coordinate system</string>
-    <string name="graph_axes_text">Axes and functions</string>
 
     <!-- What the keyboard says and asks -->
     <string name="graph_units">Units</string>

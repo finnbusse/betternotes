@@ -311,8 +311,25 @@ Pressed states morph their shape (comes with the `shapes` parameters of the Mate
   docks to bottom/top (horizontal) or the sides (vertical), collapsible.
 - Top-left pill: back + title + tabs. Top-right pill: undo/redo + overflow. Bottom corner pill:
   page indicator / zoom. Separate small `BnFloatingSurface`s – never a full-width app bar.
+- **The menu of a notebook (⋮)** has up to six tiles for what one does in a lesson, in rows of two or three:
+  none stands alone, whatever the window has room for in its bars. A tile that is on (bookmark, two notebooks,
+  read mode) has the darker tone. Under them one row, "Seiten anpassen" ("Whiteboard anpassen"), says paper and
+  direction as they are and leads to them, to the view, to drawing with a finger and to what is there only now and
+  then. The word for fitting says what happens: "Ganze Breite" where pages lie below each other, "Ganze Seite"
+  where they lie beside each other, "Alles" on a whiteboard.
+- **The window of the pen** has the kinds of pen, the sample line and the width; what one sets once lies behind
+  "Stift anpassen". **The window of the shapes** has two tiles, set square and coordinate system, and the colours and
+  widths of the pen in one row, because shapes draw with the pen. That row (`QuickInk`) is the one of the strip,
+  and the pen has it in its window where the strip is missing: its first and last dot stand on the edges of what is above.
+- **"Schwarz und Weiß immer lesbar"** has this one name for the pen, a text and in the settings, in short "Immer
+  lesbar". It is a rule about black and white, so it can be set with a coloured pen in the hand. Switched off for everything,
+  the pen and a selection do not offer it.
 - Selection shows a contextual pill right above/below the selection bounds. A bar that does not fit
   fades out where it goes on, on both sides.
+- **The bar of a selection** is one level deep: behind the colour stand the five colours and, for ink, a step thinner
+  and a step thicker. Steps and not widths, because what is selected may have many; each is seen at once on the page,
+  and where ink cannot go on that is felt and nothing else happens. "More" has the graph first, then what one makes of
+  the selection, then its place among the others, and "Immer lesbar" only where black or white is selected.
 - **The open tab is always in sight**, whatever makes the strip narrower, and a tab that is in sight does
   not move when it is tapped. The tabs a strip begins with are there with the cross of the open one, and nothing
   of them grows. In a narrow window the only name has all the room there is, and
