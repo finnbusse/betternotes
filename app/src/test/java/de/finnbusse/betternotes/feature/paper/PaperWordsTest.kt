@@ -30,6 +30,7 @@ class PaperWordsTest {
         val drawing = standards.copy(pattern = PaperPattern.SQUARED, margin = false, width = PaperSize.A3.height, height = PaperSize.A3.width).withDistance(PaperPattern.SQUARED, mm(7.5f))
         assertEquals("ohne Rand, 7,5 mm, A3 quer", words.details(drawing.chosen()).plain())
         assertEquals("200 × 260 mm", words.format(mm(200f), mm(260f)).plain())
+        assertEquals("a size in whole points is rounded", "210 × 210,1 mm", words.format(PaperSize.A4.width, mm(210.1f)).plain())
         assertEquals("a whiteboard has neither margin nor format", "5 mm", words.details(standards.chosen(board = true)).plain())
     }
 

@@ -22,6 +22,7 @@ import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.log10
 import kotlin.math.pow
+import kotlin.math.roundToInt
 
 // ---------------------------------------------------------------------------------------------
 // What is being chosen. The sheets hold it as [PaperStandards]: so it remembers by itself what was
@@ -120,6 +121,12 @@ internal fun paperColorLabel(color: Int): Int = when (color) {
     else -> R.string.paper_own_colour
 }
 
+/** The side of a sheet in mm: one in whole points is a rounded one, and A4 is 210 mm wide and not 209.9. */
+internal fun sideInMillimetres(pt: Float, locale: Locale): String {
+    val whole = Lengths.ofMillimetres(Lengths.toMillimetres(pt).roundToInt().toFloat())
+    return Lengths.millimetres(if (pt == pt.roundToInt().toFloat() && abs(whole - pt) <= 0.5f) whole else pt, locale)
+}
+
 /** Paper in words, the same ones everywhere and always in the same order: margin, distance, format. */
 internal class PaperWords(private val resources: Resources) {
     private val locale: Locale = resources.configuration.locales[0] ?: Locale.getDefault()
@@ -135,7 +142,7 @@ internal class PaperWords(private val resources: Resources) {
     /** "A4", "A5 quer", "200 × 260 mm". */
     fun format(width: Float, height: Float): String {
         val size = PaperSize.of(width, height)
-            ?: return resources.getString(R.string.paper_size_mm, Lengths.millimetres(width, locale), Lengths.millimetres(height, locale))
+            ?: return resources.getString(R.string.paper_size_mm, sideInMillimetres(width, locale), sideInMillimetres(height, locale))
         val name = resources.getString(size.label)
         return if (width > height + 1f) resources.getString(R.string.paper_lying, name) else name
     }

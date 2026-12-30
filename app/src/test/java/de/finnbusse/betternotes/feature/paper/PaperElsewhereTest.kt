@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -18,6 +19,7 @@ import de.finnbusse.betternotes.core.model.PageSpec
 import de.finnbusse.betternotes.core.model.PaperColors
 import de.finnbusse.betternotes.core.model.PaperPattern
 import de.finnbusse.betternotes.core.model.PaperStandards
+import de.finnbusse.betternotes.core.model.pattern
 import de.finnbusse.betternotes.core.ui.components.BnFloatingSurface
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
 import de.finnbusse.betternotes.feature.editor.chrome.EditorFixture
@@ -67,13 +69,13 @@ class PaperElsewhereTest {
         settings(dark = true)
         stage.keep("einstellungen-handy")
         stage.tap("Kariert")
-        stage.tap("7 mm")
+        stage.tap("7\u00A0mm")
         stage.tap("Cornell")
-        stage.tap("11 mm")
+        stage.tap("11\u00A0mm")
         assertEquals("11", standards.distance(PaperPattern.CORNELL).let { "%.0f".format(it / 72 * 25.4) })
         assertEquals("7", standards.distance(PaperPattern.SQUARED).let { "%.0f".format(it / 72 * 25.4) })
         stage.tap("Kariert")
-        assertTrue(stage.chosen("7 mm"))
+        assertTrue(stage.chosen("7\u00A0mm"))
         stage.tap("Dunkel")
         stage.tap("Schwarz")
         assertEquals(PaperColors.INK, standards.chosen().paperColor)
@@ -105,7 +107,7 @@ class PaperElsewhereTest {
         stage.tap("Kariert")
         stage.tap("Anwenden")
         assertEquals(listOf(fixture.pages[2].id), applied!!.first)
-        assertEquals(PaperPattern.SQUARED, PaperPattern.entries.first { it.template(true) == applied!!.second.template })
+        assertEquals(PaperPattern.SQUARED, applied!!.second.template.pattern)
         stage.tap("Alle 24 Seiten, auch neue")
         stage.keep("im-heft-alle-handy")
         stage.tap("Anwenden")
@@ -139,7 +141,7 @@ class PaperElsewhereTest {
     private fun beside(dark: Boolean, name: String) {
         show(dark) {
             Box(Modifier.fillMaxSize().padding(16.dp)) {
-                BnFloatingSurface(Modifier.width(300.dp).fillMaxHeight()) {
+                BnFloatingSurface(Modifier.width(300.dp).fillMaxHeight(), shape = RoundedCornerShape(28.dp)) {
                     PaperPanel(
                         "Papier für 3 Seiten", fixture.pages[3].paper(), showSize = false, confirmLabel = "Anwenden", onBack = {}, onConfirm = {},
                         modifier = Modifier.padding(top = 4.dp), foot = 4.dp, ground = BnTheme.floating, margin = 16.dp,

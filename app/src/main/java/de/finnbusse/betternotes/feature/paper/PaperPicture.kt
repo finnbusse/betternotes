@@ -128,7 +128,7 @@ private class Turning(first: PaperLook) {
             }
             spec.own != null -> canvas.drawColor(spec.paperColor)
             else -> {
-                val at = if (look.piece) pieceOf(spec) else Piece()
+                val at = if (look.piece) pieceOf(spec, height) else Piece()
                 canvas.scale(scale, scale)
                 canvas.translate(-at.left, -at.top)
                 painter.draw(
@@ -145,10 +145,11 @@ private class Turning(first: PaperLook) {
     /** Where a piece of a sheet begins, and how much larger the sheet is than the piece. */
     private class Piece(val left: Float = 0f, val top: Float = 0f, val wider: Float = 1f, val higher: Float = 1f)
 
-    /** Its first line, the corner of its margin or its first stave, not the empty head of the sheet. */
-    private fun pieceOf(spec: PageSpec): Piece = when (spec.template.pattern) {
+    /** Its first line, the corner of its margin, its first stave or where its columns end, not the empty head of the sheet. */
+    private fun pieceOf(spec: PageSpec, height: Float): Piece = when (spec.template.pattern) {
         PaperPattern.LINED -> Piece(top = PaperGeometry.ruledTop(spec.spacing) - spec.spacing, higher = 2f)
         PaperPattern.SQUARED -> if (spec.template.withMargin) Piece(wider = 2f, higher = 2f) else Piece()
+        PaperPattern.CORNELL -> (spec.spacing * 3.5f).let { top -> Piece(top = top, higher = ((top + height * 0.7f) / PaperGeometry.cornellSummaryTop(1f) - top) / height) }
         PaperPattern.MUSIC -> Piece(PaperGeometry.MUSIC_SIDE / 2, PaperGeometry.MUSIC_TOP - 3.5f * spec.spacing, wider = 2f, higher = 3f)
         else -> Piece()
     }
@@ -176,8 +177,12 @@ internal fun PaperPicture(
     LaunchedEffect(look) { turning.to(look, motion) }
     val shape = RoundedCornerShape(corner)
     val shade = Color.Black.copy(alpha = 0.08f)
-    // Dark paper would melt into the dark around it.
-    val edge = if (BnTheme.isDark && PaperColors.isDark(spec.paperColor)) Modifier.border(1.dp, Color.White.copy(alpha = 0.13f), shape) else Modifier
+    // Dark paper would melt into the dark around it, and white paper into a white sheet.
+    val edge = when {
+        BnTheme.isDark != PaperColors.isDark(spec.paperColor) -> Modifier
+        BnTheme.isDark -> Modifier.border(1.dp, Color.White.copy(alpha = 0.13f), shape)
+        else -> Modifier.border(1.dp, Color.Black.copy(alpha = 0.1f), shape)
+    }
     Box(modifier.shadow(1.dp, shape, ambientColor = shade, spotColor = shade).clip(shape).drawBehind { turning.draw(this) }.then(edge), content = content)
 }
 

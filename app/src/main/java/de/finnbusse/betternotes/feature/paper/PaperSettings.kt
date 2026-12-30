@@ -389,9 +389,9 @@ private fun Distance(pattern: PaperPattern, value: Float, limits: ClosedFloating
         val say = { pt: Float -> if (fits) words.millimetres(pt) else words.number(pt) }
         Column {
             val label = stringResource(pattern.distanceLabel)
-            ProblemLabel(if (fits) label else stringResource(R.string.paper_in_mm, label), problem)
+            ProblemLabel(if (fits) label else stringResource(R.string.paper_in_mm, label), problem.takeIf { typing })
             ChoiceRow(
-                options = usual.map { Pair<Float?, String>(it, say(it)) } + Pair(null, if (met == null) say(value) else stringResource(R.string.paper_own_distance)),
+                options = usual.map { Pair<Float?, String>(it, say(it)) } + Pair(null, if (met == null && !typing) say(value) else stringResource(R.string.paper_own_distance)),
                 selected = met,
                 onSelect = {
                     typing = it == null

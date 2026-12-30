@@ -4,6 +4,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.core.model.Lengths
 import de.finnbusse.betternotes.core.model.PageSpec
 import de.finnbusse.betternotes.core.model.PaperColors
@@ -13,6 +14,7 @@ import de.finnbusse.betternotes.core.model.PaperStandards
 import de.finnbusse.betternotes.core.model.PaperTemplate
 import de.finnbusse.betternotes.core.data.paper
 import de.finnbusse.betternotes.core.model.pattern
+import de.finnbusse.betternotes.feature.editor.render.PaperLimits
 import de.finnbusse.betternotes.testing.testContainer
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -25,6 +27,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import java.util.Locale
 
 /** What a stranger does with the paper of a new notebook or whiteboard, on the way as he goes it. */
 @RunWith(AndroidJUnit4::class)
@@ -126,7 +129,8 @@ class PaperSheetsTest {
         stage.field("Linienabstand in Millimetern").performTextReplacement("8")
         stage.field("Linienabstand in Millimetern").performTextReplacement("800")
         stage.settle()
-        assertTrue(stage.shown("Höchstens 70\u00A0mm"))
+        val most = PaperLimits.distance(PaperStandards().chosen())!!.endInclusive
+        assertTrue(stage.shown(compose.activity.getString(R.string.paper_at_most, Lengths.millimetres(most, Locale.GERMANY))))
         stage.tap("Zurück")
         assertEquals(8f, Lengths.toMillimetres(create().spacing), 0.001f)
     }
@@ -153,7 +157,7 @@ class PaperSheetsTest {
         stage.tap("Papier anpassen")
         assertFalse(stage.shown("Rand"))
         assertFalse(stage.shown("Format"))
-        stage.tap("7 mm")
+        stage.tap("7\u00A0mm")
         stage.tap("Zurück")
         val ground = create()
         assertEquals(PaperPattern.SQUARED, ground.template.pattern)

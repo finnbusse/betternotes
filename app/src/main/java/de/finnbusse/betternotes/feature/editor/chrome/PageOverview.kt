@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -1117,7 +1118,7 @@ internal fun PaperPanel(
     var colouring by remember { mutableStateOf(false) }
     BackHandler(enabled = colouring) { colouring = false }
     val depth = { deeper: Boolean -> if (deeper) 1 else 0 }
-    Column(modifier) {
+    CardsOn(ground, modifier) {
         StepContent(colouring, depth = depth) { picking ->
             SheetHeader(
                 if (picking) stringResource(R.string.paper_own_colour) else title,
@@ -1139,6 +1140,14 @@ internal fun PaperPanel(
             }
         }
     }
+}
+
+/** A column on [ground]. In the dark the panel beside the pages has the tone of cards: those in it are one step lighter. */
+@Composable
+private fun CardsOn(ground: Color, modifier: Modifier, content: @Composable ColumnScope.() -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val lighter = if (ground == BnTheme.card) scheme.copy(surfaceContainerHigh = scheme.surfaceContainerHighest) else scheme
+    MaterialTheme(lighter) { Column(modifier, content = content) }
 }
 
 /** [action] at the end with the [choice] it is about before it, or above it where both have no room beside each other. */

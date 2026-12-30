@@ -162,7 +162,8 @@ internal fun SheetSize(
 
 /**
  * A length to type, in millimetres unless another unit follows. What is a length inside of [range] counts at
- * once; anything else is said through [onProblem], and the last good one stays. [named]: its [label] is seen too.
+ * once; anything else is said through [onProblem], and the last good one stays. [named]: it is the side
+ * of a sheet, and its [label] is seen too.
  */
 @Composable
 private fun LengthInput(
@@ -177,7 +178,7 @@ private fun LengthInput(
 ) {
     val scheme = MaterialTheme.colorScheme
     val locale = LocalConfiguration.current.locales[0]
-    val shown = Lengths.millimetres(value, locale)
+    val shown = if (named) sideInMillimetres(value, locale) else Lengths.millimetres(value, locale)
     var focused by remember { mutableStateOf(false) }
     var typed by remember { mutableStateOf(TextFieldValue(shown)) }
     val problem = if (focused) problemWith(Lengths.parse(typed.text), range) else null

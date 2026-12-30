@@ -27,6 +27,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -40,6 +41,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.core.model.OwnPaper
@@ -168,6 +170,7 @@ internal fun PaperRow(paper: PaperStandards, onChange: (PaperStandards) -> Unit,
     val pattern = spec.template.pattern
     val other = spec.own != null || pattern !in patterns
     val density = LocalDensity.current.density
+    val window = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val width = (maxWidth - TileGap * patterns.size) / (patterns.size + 1)
         val measures = remember(width) { TileMeasures(width) }
@@ -182,7 +185,8 @@ internal fun PaperRow(paper: PaperStandards, onChange: (PaperStandards) -> Unit,
             else -> stringResource(R.string.paper_adjust_short)
         }
         val style = rememberTileWords(if (spec.own != null) words else words + last, width)
-        val shape = Modifier.height(measures.pictureWidth * spec.ratio.coerceIn(0.62f, 1.5f))
+        // In a low window what stands below them would not be seen at all.
+        val shape = Modifier.height(min(measures.pictureWidth * spec.ratio.coerceIn(0.62f, 1.5f), window * 0.25f))
         Row(horizontalArrangement = Arrangement.spacedBy(TileGap)) {
             patterns.forEachIndexed { index, of ->
                 PaperTile(words[index], chosen = !other && of == pattern, onClick = { onChange(paper.with(of, board)) }, width = width, style = style) {
