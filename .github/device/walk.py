@@ -200,6 +200,8 @@ def write(word, x, y, size=12):
 
 
 def name_it(name):
+    if SDK == 28:
+        return say("the suggested name stays: on this Android no window is read while a cursor blinks")
     field = next((n for n in dump() if n.kind.endswith("EditText")), None)
     if field is None:
         return say("no field for a name")
@@ -539,7 +541,7 @@ def begin():
     sh(f"am force-stop {APP}")
     start(6)
     shot("library-restart")
-    tap(".*Physik.*", settle=4)
+    tap(r"Physik|Heft( \d+)?", settle=4)
     shot("ink-restart")
     alive("after a restart")
 
