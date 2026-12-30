@@ -456,6 +456,7 @@ internal class CanvasRenderer(private val c: CanvasEditorController) {
         c.input.drawOverlay(canvas, ink)
         c.travel.draw(canvas)
         c.selectionState.draw(canvas)
+        if (ink) c.marks.draw(canvas)
         c.effects.draw(canvas, belowInk = false)
         c.guests.draw(canvas)
         if (ink) c.guests.drawWithInk(canvas)
