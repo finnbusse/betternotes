@@ -181,7 +181,7 @@ mod tests {
     use crate::geom::vec2;
     use crate::model::{Brush, Sample, ShapeKind, ShapeMeta, StrokeData};
     use crate::page::Page;
-    use crate::testutil::{handwriting, line_samples, open_page, stroke_data, Rng};
+    use crate::testutil::{bent, figure_data, handwriting, line_samples, open_page, smooth, stroke_data, Rng};
 
     /// Decoded stroke: id and `(x, y, tMs)` points.
     type DecodedStroke = (u64, Vec<(f32, f32, u32)>);
@@ -242,6 +242,11 @@ mod tests {
             shape: Some(ShapeMeta { kind: ShapeKind::Line, points: vec![vec2(40.0, 135.0), vec2(300.0, 135.0)] }),
             ..stroke_data(id, Brush::Shape, 1.0, line_samples(vec2(40.0, 135.0), vec2(300.0, 135.0), 260.0))
         });
+        // Figures of the size of letters, among them.
+        let nodes = [vec2(100.0, 95.0), vec2(106.0, 90.0), vec2(112.0, 98.0)];
+        for figure in [bent(&nodes, false), smooth(&nodes, true)] {
+            add(&page, |id| figure_data(id, &figure));
+        }
 
         let lines = decode(&handwriting_lines(&page.view(), false));
         let ids: Vec<Vec<u64>> = lines.iter().map(|l| l.strokes.iter().map(|s| s.0).collect()).collect();

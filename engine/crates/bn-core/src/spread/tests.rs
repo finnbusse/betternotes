@@ -8,11 +8,11 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use self::sheet::{Content, Sheet, H};
-use super::{plan, SpreadPlan};
+use super::{parts, plan, SpreadPlan};
 use crate::geom::{vec2, Rect, Vec2};
 use crate::model::{kind, Brush, Sample, ShapeKind, Stroke};
 use crate::page::Page;
-use crate::testutil::{handwriting, line_samples, open_page, stored, stroke_data, Rng};
+use crate::testutil::{bent, figure_data, handwriting, line_samples, open_page, smooth, stored, stroke_data, Rng};
 
 const TEXT: [&str; 6] = [
     "Die Ableitung gibt an, wie",
@@ -1037,6 +1037,28 @@ fn scribbles_are_planned_in_time() {
         let start = Instant::now();
         plan(&page.view(), 200.0, 400.0);
         assert!(start.elapsed().as_secs() < 3, "{name}: {:?}", start.elapsed());
+    }
+}
+
+/// A line with bends and a curve are drawings, not the straight line their first piece is.
+#[test]
+fn figures_with_bends_and_curves_are_drawings() {
+    let (from, corner, to) = (vec2(60.0, 200.0), vec2(300.0, 200.0), vec2(300.0, 330.0));
+    for (figure, is_line) in [
+        (bent(&[from, corner], false), true),
+        (bent(&[from, corner], true), true),
+        (bent(&[from, corner, to], false), false),
+        (bent(&[from, corner, to], true), false),
+        (smooth(&[from, corner, to], false), false),
+        (smooth(&[from, corner, to], true), false),
+    ] {
+        let page = open_page("spread-figures");
+        page.add_stroke(|id| Stroke::new(figure_data(id, &figure)));
+        let view = page.view();
+        let (parts, _) = parts::parts(&view);
+        assert_eq!(parts[0].straight.is_some(), is_line, "{figure:?}");
+        assert_eq!(parts[0].role == parts::Role::Figure, !is_line, "{figure:?}");
+        assert_eq!(parts[0].outline().is_some(), figure.is_closed(), "{figure:?}");
     }
 }
 

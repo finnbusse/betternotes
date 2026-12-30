@@ -8,6 +8,8 @@ use crate::snapping::{PaperGrid, MM};
 pub const SNAP_ALWAYS: u32 = 1;
 /// Figures catch each other and the paper (`NativeEngine.SNAP_CATCHES`).
 pub const SNAP_CATCHES: u32 = 2;
+/// Scribbling takes ink away: a scribble that would do so becomes no figure (`NativeEngine.SNAP_SCRATCHES`).
+pub const SNAP_SCRATCHES: u32 = 4;
 
 /// How a hand works on the page.
 #[derive(Clone, Copy, Debug, PartialEq)]

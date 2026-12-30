@@ -447,7 +447,7 @@ mod tests {
     use super::*;
     use crate::model::{kind, Brush, ShapeKind};
     use crate::render::{render_selection, render_tile, Layer, Viewport, RENDER_ONLY_HIGHLIGHT, RENDER_ONLY_INK, RENDER_SKIP_SELECTED};
-    use crate::testutil::{line_samples, stroke_data, temp_dir};
+    use crate::testutil::{bent, figure_data, line_samples, smooth, stroke_data, temp_dir};
 
     /// Page with three horizontal pen lines (y = 20, 40, 60), a highlighter line (y = 80) and
     /// an image box at (150..190, 20..50).
@@ -654,6 +654,28 @@ mod tests {
         assert!(stroke.samples.len() > 2 * before, "a larger ellipse gets more vertices: {} vs {before}", stroke.samples.len());
         assert_eq!(stroke.shape.as_ref().expect("still a shape").points[0], vec2(1000.0, 1000.0));
         assert_eq!(stroke.width, 20.0);
+    }
+
+    #[test]
+    fn figures_stay_figures_in_a_selection() {
+        let page = Page::open(&temp_dir("select-figures").join("p.bnp")).expect("open");
+        let nodes = [vec2(20.0, 20.0), vec2(90.0, 35.0), vec2(60.0, 80.0), vec2(120.0, 95.0)];
+        let figures = [bent(&nodes, false), bent(&nodes, true), smooth(&nodes, false), smooth(&nodes, true)];
+        for figure in &figures {
+            page.add_stroke(|id| Stroke::new(figure_data(id, figure)));
+        }
+        page.select_all(kind::ALL);
+        // Turned, stretched in one direction and moved.
+        let matrix = Affine { a: 0.0, b: 1.5, c: -0.5, d: 0.0, tx: 200.0, ty: 10.0 };
+        page.selection_transform(&matrix).expect("transform");
+        page.selection_scale_width(2.0).expect("scale");
+        page.selection_duplicate(30.0, 0.0).expect("duplicate");
+        let view = page.view();
+        assert_eq!(view.elements.len(), 2 * figures.len());
+        for (i, element) in view.elements.iter().enumerate() {
+            let place = Affine::translation(if i < figures.len() { 0.0 } else { 30.0 }, 0.0);
+            assert_eq!(view.figure(element.id()), Some(figures[i % figures.len()].transformed(&matrix.then(&place))), "{i}");
+        }
     }
 
     #[test]

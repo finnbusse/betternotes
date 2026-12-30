@@ -6,8 +6,9 @@ use std::collections::BTreeMap;
 
 const KOTLIN: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../app/src/main/java/de/finnbusse/betternotes/core/engine/");
 
-const SOURCES: [&str; 8] = [
+const SOURCES: [&str; 9] = [
     include_str!("engine.rs"),
+    include_str!("ext_figures.rs"),
     include_str!("ext_gestures.rs"),
     include_str!("ext_plot.rs"),
     include_str!("ext_room.rs"),
@@ -125,16 +126,34 @@ fn both_sides_have_the_same_constants() {
     use bn_core::plot::{special, Fault};
     use bn_core::render::{RENDER_ONLY_HIGHLIGHT, RENDER_ONLY_INK, RENDER_PAPER, RENDER_PAPER_SHIFT, RENDER_SKIP_LIFTED, RENDER_SKIP_SELECTED};
     use bn_core::setsquare::{Edge, LENGTH, SNAP_ANGLE, SNAP_GRID, SNAP_LINE};
+    use bn_core::model::ShapeKind;
+    use bn_core::shapes::{SHAPE_CURVE, SHAPE_MASK_ALL, SHAPE_PATH, SNAP_ALWAYS, SNAP_CATCHES, SNAP_SCRATCHES};
     use bn_core::shapes::edit::{CORNER_ANGLE, CORNER_EQUAL_SIDES, CORNER_GRID, CORNER_RIGHT_AFTER, CORNER_RIGHT_ANGLE, CORNER_RIGHT_BEFORE};
 
     let kotlin = kotlin_source("NativeEngine");
     let declared = |name: &str| {
         let (_, rest) = kotlin.split_once(&format!("const val {name} = ")).unwrap_or_else(|| panic!("no {name}"));
-        rest.lines().next().expect("a value").trim_end_matches('f').parse::<f32>().expect("a number")
+        let value = rest.lines().next().expect("a value");
+        match value.strip_prefix("0x") {
+            Some(digits) => i32::from_str_radix(digits, 16).expect("a number") as f32,
+            None => value.trim_end_matches('f').parse::<f32>().expect("a number"),
+        }
     };
     assert_eq!(declared("SET_SQUARE_LENGTH"), LENGTH);
     for (name, value) in [
         ("ABI", bn_core::ABI_VERSION),
+        ("SHAPE_LINE", ShapeKind::Line as i32),
+        ("SHAPE_ARROW", ShapeKind::Arrow as i32),
+        ("SHAPE_RECTANGLE", ShapeKind::Rectangle as i32),
+        ("SHAPE_ELLIPSE", ShapeKind::Ellipse as i32),
+        ("SHAPE_TRIANGLE", ShapeKind::Triangle as i32),
+        ("SHAPE_POLYGON", ShapeKind::Polygon as i32),
+        ("SHAPE_PATH", SHAPE_PATH),
+        ("SHAPE_CURVE", SHAPE_CURVE),
+        ("SHAPE_MASK_ALL", SHAPE_MASK_ALL as i32),
+        ("SNAP_ALWAYS", SNAP_ALWAYS as i32),
+        ("SNAP_CATCHES", SNAP_CATCHES as i32),
+        ("SNAP_SCRATCHES", SNAP_SCRATCHES as i32),
         ("CORNER_ANGLE", CORNER_ANGLE as i32),
         ("CORNER_RIGHT_ANGLE", CORNER_RIGHT_ANGLE as i32),
         ("CORNER_EQUAL_SIDES", CORNER_EQUAL_SIDES as i32),

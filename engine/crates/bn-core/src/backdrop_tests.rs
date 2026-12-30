@@ -11,7 +11,7 @@ use crate::render::{
 use crate::render_tests::{fixture, time_ms, viewport, Fixture};
 use crate::select::{INK_ADAPTS, INK_EXACT};
 use crate::session::STROKE_EXACT;
-use crate::testutil::{handwriting, line_samples, Rng};
+use crate::testutil::{hand, handwriting, line_samples, Rng};
 
 const INK_PAPER: u32 = 0xFF16_181C;
 const WHITE: u32 = 0xFFFF_FFFF;
@@ -649,7 +649,7 @@ fn exact_ink_is_drawn_as_stored_everywhere() {
     }
     // Shapes keep the wish as well.
     let stroke = f.engine.stroke_begin(f.handle, Brush::Ballpoint as i32, BLACK, 2.0, 1.0, STROKE_EXACT, 1_000).expect("begin");
-    f.engine.stroke_set_shape(stroke, 4).expect("shape");
+    f.engine.stroke_set_shape(stroke, 4, hand()).expect("shape");
     f.engine.stroke_add(stroke, &[10.0, 60.0, 0.5, 0.0, 0.0, 60.0, 90.0, 0.5, 0.0, 9.0], 2, &[], 0).expect("add");
     f.engine.stroke_end(stroke).expect("end");
     assert_eq!(flags_of(&f).last(), Some(&STROKE_EXACT_COLOR));

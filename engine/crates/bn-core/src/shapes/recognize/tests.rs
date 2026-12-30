@@ -314,4 +314,17 @@ fn what_is_no_figure_stays_as_it_is() {
     assert!(recognize(&drawn(&hatched, 0.004, &mut rng), &asked()).is_none());
     let scribble = curve(|t| vec2(100.0 + 60.0 * (2.3 * t).sin() + 20.0 * (7.1 * t).cos(), 100.0 + 50.0 * (3.1 * t).cos() + 25.0 * (5.3 * t).sin()), 6.0 * PI);
     assert!(recognize(&scribble, &asked()).is_none());
+    // Nor does anything break, however wild or senseless it is.
+    let odd = [f32::NAN, f32::INFINITY, f32::MAX, f32::MIN, 1e30, 1e7, 1e-30, 0.0];
+    for seed in 0..300 {
+        let mut rng = Rng(seed * 7_919 + 1);
+        let mut any = || if rng.unit() < 0.1 { odd[(rng.unit() * 7.9) as usize] } else { rng.range(-50.0, 400.0) };
+        let points: Vec<Vec2> = (0..[3, 60, 3_000][seed as usize % 3]).map(|_| vec2(any(), any())).collect();
+        let glass_mm_per_pt = [1e-3, 0.35, 1e3][seed as usize / 3 % 3];
+        for always in [false, true] {
+            if let Some(found) = recognize(&points, &Asked { glass_mm_per_pt, always, ..asked() }) {
+                assert!(found.figure.polyline().iter().all(|p| p.is_finite()) && found.rough.is_finite());
+            }
+        }
+    }
 }

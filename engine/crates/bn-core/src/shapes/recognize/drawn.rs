@@ -1,12 +1,15 @@
 //! The drawn line, ready to be looked at.
 
 use crate::geom::{DVec2, Vec2};
+use crate::model::quantum;
 
 /// The pen pulls the line behind it on a string of this length (mm on the glass): so a hand that
 /// trembles, or rests, does not make it longer.
 const STRING: f64 = 0.3;
 /// A line that is shorter than this (mm on the glass) is a dot.
 const DOT: f64 = 2.0;
+/// A line that goes to and fro more often than this many times its size is a scribble.
+const LONGEST: f64 = 24.0;
 /// Points on a way as long as the line is large, and how many there are at least and at most.
 const POINTS: f64 = 64.0;
 const FEWEST: usize = 32;
@@ -23,7 +26,7 @@ pub(super) struct Drawn {
 }
 
 impl Drawn {
-    /// `None` for a dot.
+    /// `None` for a dot and for a scribble.
     pub fn new(points: &[Vec2], glass_mm_per_pt: f64) -> Option<Drawn> {
         let line = pulled(points, STRING / glass_mm_per_pt);
         let length: f64 = line.windows(2).map(|w| w[0].distance(w[1])).sum();
@@ -32,6 +35,9 @@ impl Drawn {
         }
         let coarse = resampled(&line, length, FEWEST);
         let size = coarse.iter().enumerate().flat_map(|(i, p)| coarse[..i].iter().map(|q| p.distance(*q))).fold(0.0, f64::max);
+        if length > LONGEST * size {
+            return None;
+        }
         let count = ((POINTS * length / size) as usize).clamp(FEWEST, MOST);
         let even = resampled(&line, length, count);
         let middle = even.iter().fold(DVec2 { x: 0.0, y: 0.0 }, |sum, p| sum + *p) * (1.0 / count as f64);
@@ -47,9 +53,11 @@ impl Drawn {
     }
 }
 
-/// The line that is pulled behind the pen on a string. It begins and ends where the pen does.
+/// The line that is pulled behind the pen on a string. It begins and ends where the pen does. No page
+/// holds what is farther out than a sample can be.
 fn pulled(points: &[Vec2], string: f64) -> Vec<DVec2> {
-    let mut points = points.iter().filter(|p| p.is_finite()).map(|p| DVec2::from(*p));
+    let is_storable = |p: &&Vec2| p.is_finite() && p.x.abs().max(p.y.abs()) <= quantum::POS_LIMIT / quantum::POS;
+    let mut points = points.iter().filter(is_storable).map(|p| DVec2::from(*p));
     let Some(first) = points.next() else { return Vec::new() };
     let (mut line, mut last, mut pen) = (vec![first], first, first);
     for p in points {
