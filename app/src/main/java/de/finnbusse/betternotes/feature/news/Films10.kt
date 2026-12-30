@@ -118,7 +118,7 @@ private fun fourPens(): Scene {
         x = mix(x, mix(-122f, to, marked), c)
         y = mix(y, high, c)
         lift = lift * (1f - c) + arc(c)
-        pen(x, y, lift, here = spring(t - .1f, .7f) - soft(t, 5.75f, 6.4f), sway = t * 5f)
+        pen(x, y, lift, here = spring(t - .05f, .85f) - soft(t, 5.75f, 6.4f), sway = t * 5f)
     }
 }
 
