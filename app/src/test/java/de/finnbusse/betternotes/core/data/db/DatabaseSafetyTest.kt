@@ -62,6 +62,29 @@ class DatabaseSafetyTest {
             db.rawQuery("SELECT title FROM notes", null).use { c -> generateSequence { if (c.moveToNext()) c.getString(0) else null }.toList() }
         }
 
+    /**
+     * Android 8 to 11 have a SQLite that refuses to go through an index that neither narrows down
+     * nor gives the order: the library would not open there at all.
+     */
+    @Test
+    fun everyIndexIsGoneThroughInItsOwnOrder() {
+        val db = AppDatabase.inMemory(context)
+        try {
+            val asked = db.openHelper.readableDatabase
+            val indexes = asked.query("SELECT name, tbl_name FROM sqlite_master WHERE type = 'index' AND tbl_name NOT LIKE 'search%'")
+                .use { c -> generateSequence { if (c.moveToNext()) c.getString(0) to c.getString(1) else null }.toList() }
+            assertTrue(indexes.toString(), indexes.size > 8)
+            for ((index, table) in indexes) {
+                val columns = asked.query("PRAGMA index_info(`$index`)").use { c -> generateSequence { if (c.moveToNext()) c.getString(2) else null }.toList() }
+                val plan = asked.query("EXPLAIN QUERY PLAN " + LibraryReading.throughAll(table, index, columns))
+                    .use { c -> generateSequence { if (c.moveToNext()) c.getString(3) else null }.toList() }
+                assertTrue("$plan", plan.size == 1 && "INDEX $index" in plan.single())
+            }
+        } finally {
+            db.close()
+        }
+    }
+
     @Test
     fun aDatabaseOfAnOlderSchemaIsCopiedBeforeItIsOpened() {
         databaseOfVersion(3)
