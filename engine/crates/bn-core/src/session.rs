@@ -3,8 +3,10 @@
 //! A session is either *freehand* (the stroke builder produces frozen and tail contours as
 //! samples arrive) or in *shape mode* (the whole stroke is one [`Figure`] that follows
 //! the pen; it is reported as tail geometry because all of it may still change). A stroke that was
-//! recognised keeps the line as it was drawn: what the pen does from then on belongs to the figure, and
-//! the page gets both, the line and the figure in its place, as two undo steps.
+//! recognised keeps the line as it is drawn, all of it, and the page gets both, the line and the figure
+//! in its place, as two undo steps. While the pen is down nothing is final: when the hand draws on
+//! instead of pulling the figure ([`Onward`]), the stroke glides back to its line and is freehand again,
+//! and the next rest is about the whole of it.
 //!
 //! An [`EdgeGuide`] ties the pen to a straight edge: every sample is moved onto the edge before
 //! it reaches the stroke builder, so guided ink is ordinary ink in every other respect. A guide
@@ -17,8 +19,8 @@ use crate::error::{EngineError, Result};
 use crate::geom::{vec2, DVec2, Rect, Vec2};
 use crate::model::{Brush, Sample, ShapeKind, Stroke, StrokeData, STROKE_EXACT_COLOR, WIDTH_RANGE};
 use crate::page::Page;
-use crate::shapes::{self, morph::Morph, Around, Asked, Figure, Found, Hand, Motion, Pace, Pull, SNAP_ALWAYS, SNAP_SCRATCHES};
-use crate::stroke::{self, pencil, Outline, StrokeBuilder, StrokeStyle};
+use crate::shapes::{self, morph::Morph, Around, Asked, Figure, Found, Hand, Motion, Onward, Pace, Pull, SNAP_ALWAYS, SNAP_SCRATCHES};
+use crate::stroke::{self, pencil, Contours, Outline, StrokeBuilder, StrokeStyle};
 
 /// `strokeBegin` flag: replace a nearly straight stroke by a straight one on `strokeEnd`.
 pub const STROKE_STRAIGHTEN: u32 = 1;
@@ -27,6 +29,10 @@ pub const STROKE_EXACT: u32 = 2;
 
 /// A figure spanned smaller than this (pt) is not committed (a tap with the shape tool).
 const MIN_SHAPE_SIZE: f32 = 0.5;
+
+/// Time (ms) in which a figure glides back to the line when the hand draws on. A hand that stops then is heard of
+/// again after 120 ms, so the line is always reached.
+const BACK_MS: f32 = 100.0;
 
 /// Parses `n` samples of five floats each (`x, y, pressure, tilt, dtMs`), snapping them to the
 /// storage lattice. Samples with a non-finite position are skipped.
@@ -113,23 +119,31 @@ impl Rail {
 struct Shown {
     pull: Pull,
     pace: Pace,
+    /// Whether the hand draws on, for a line that has become a figure.
+    onward: Option<Onward>,
 }
 
 impl Shown {
     fn new(figure: Figure, motion: Motion, around: Around) -> Shown {
         let pace = Pace::new(around.hand().glass_mm_per_pt);
-        Shown { pull: Pull::new(figure, motion, around), pace }
+        Shown { pull: Pull::new(figure, motion, around), pace, onward: None }
     }
 
     fn follow(&mut self, sample: &Sample) {
         let slow = self.pace.is_slow(sample.pos(), sample.dt_ms);
         self.pull.to(sample.pos(), slow);
     }
+
+    /// Follows `sample`, and says whether the hand does not mean this figure but draws on.
+    fn is_left(&mut self, sample: &Sample) -> bool {
+        self.follow(sample);
+        self.onward.as_mut().is_some_and(|onward| onward.draws(sample, self.pull.figure()))
+    }
 }
 
 enum Mode {
     Freehand,
-    /// A recognised figure that follows the pen. The builder keeps the line as it was drawn.
+    /// A recognised figure that follows the pen. The builder keeps the line as it is drawn.
     Snapped(Box<Shown>),
     /// A shape of fixed kind spanned from the first to the latest sample; nothing is shown before the first one.
     Spanned(ShapeKind, Hand, Option<Box<Shown>>),
@@ -150,6 +164,10 @@ pub struct StrokeSession {
     /// Number of frozen contours already returned by [`StrokeSession::add`].
     reported: usize,
     mode: Mode,
+    /// A figure on its way back to the line because the hand has drawn on, and since when (ms of the stroke).
+    leaving: Option<(Box<Shown>, f32)>,
+    /// The guide has changed since the line became a figure, so the line does not follow it yet.
+    is_guide_new: bool,
     /// True until the next `add` has told the caller to drop the frozen contours it holds.
     reset_pending: bool,
 }
@@ -186,6 +204,8 @@ impl StrokeSession {
             raw: None,
             reported: 0,
             mode: Mode::Freehand,
+            leaving: None,
+            is_guide_new: false,
             reset_pending: false,
         })
     }
@@ -255,18 +275,46 @@ impl StrokeSession {
             if let Some(rail) = &mut self.rail {
                 sample = rail.project(&sample);
             }
-            if let Mode::Snapped(shown) = &mut self.mode {
-                shown.follow(&sample);
-                continue;
-            }
             self.builder.add(sample);
             match &mut self.mode {
+                Mode::Snapped(shown) => {
+                    if shown.is_left(&sample) {
+                        self.draw_on(sample.dt_ms);
+                    }
+                }
                 Mode::Spanned(_, _, Some(shown)) => shown.follow(&sample),
                 Mode::Spanned(_, _, None) => self.span(),
-                _ => {}
+                Mode::Freehand => {
+                    if let Some((shown, _)) = &mut self.leaving {
+                        shown.pull.go(sample.pos()); // no line ends behind the pen
+                    }
+                }
             }
         }
         Ok(())
+    }
+
+    /// The figure was not what the hand meant: the stroke is the line it has drawn again, all of it.
+    fn draw_on(&mut self, time_ms: f32) {
+        if let Mode::Snapped(shown) = std::mem::replace(&mut self.mode, Mode::Freehand) {
+            self.leaving = Some((shown, time_ms));
+        }
+        if self.is_guide_new {
+            self.rebuild();
+        }
+        self.reported = 0;
+        self.reset_pending = true;
+    }
+
+    /// The ink of a figure that glides back to its line, `None` when it has arrived there.
+    fn on_the_way_back(&mut self) -> Option<Contours> {
+        let (shown, since) = self.leaving.as_ref()?;
+        let t = 1.0 - (self.builder.last_sample()?.dt_ms - since) / BACK_MS;
+        let way = (t > 0.0).then(|| Morph::new(&self.builder.samples(), self.builder.style(), shown.pull.figure())).flatten();
+        if way.is_none() {
+            self.leaving = None;
+        }
+        way.map(|way| way.contours(t.min(1.0)))
     }
 
     /// Feeds `n` samples and returns the wet geometry delta since the last call, with a tip that
@@ -280,10 +328,10 @@ impl StrokeSession {
         }
         let reset = if std::mem::take(&mut self.reset_pending) { 1.0 } else { 0.0 };
         let mut out = Vec::new();
-        match self.shown() {
-            Some(pull) => {
-                // Exactly the contours the committed stroke will have.
-                let contours = stroke::build_contours(&self.figure_data(0, pull.figure()));
+        // Exactly the contours the committed stroke will have.
+        let figure = self.shown().map(|pull| stroke::build_contours(&self.figure_data(0, pull.figure())));
+        match figure.or_else(|| self.on_the_way_back()) {
+            Some(contours) => {
                 out.extend_from_slice(&[reset, 0.0, contours.len() as f32]);
                 contours.write_wire(0, &mut out);
             }
@@ -303,7 +351,8 @@ impl StrokeSession {
     /// (`NativeEngine.strokeSetGuide`). It acts on the whole stroke: the samples so far are
     /// moved as well, and the next [`StrokeSession::add`] reports the new geometry as a reset.
     /// Setting the guide that is already set changes nothing. A stroke in shape mode stays the
-    /// shape it is and follows the guided pen; the line it was recognised from stays as it was drawn.
+    /// shape it is and follows the guided pen; the line it was recognised from stays as it was drawn
+    /// until the hand draws on.
     pub fn set_guide(&mut self, guide: Option<EdgeGuide>) -> Result<()> {
         if let Some(guide) = &guide {
             guide.check()?;
@@ -311,30 +360,38 @@ impl StrokeSession {
         if guide == self.rail.map(|rail| rail.guide) {
             return Ok(());
         }
-        if let Mode::Snapped(_) = self.mode {
-            self.rail = guide.map(Rail::new);
-            return Ok(());
-        }
         // The samples the builder has dropped so far left no trace in the geometry, so what it
         // kept is as good as the input itself.
-        let raw = self.raw.get_or_insert_with(|| self.builder.samples());
-        let width = guide.and_then(|g| g.width).map_or(self.style.width, |w| w.clamp(WIDTH_RANGE.0, WIDTH_RANGE.1));
-        let mut builder = StrokeBuilder::new(StrokeStyle { width, ..self.style });
-        let mut rail = guide.map(Rail::new);
-        for sample in raw.iter() {
-            builder.add(rail.as_mut().map_or(*sample, |rail| rail.project(sample)));
+        self.raw.get_or_insert_with(|| self.builder.samples());
+        self.rail = guide.map(Rail::new);
+        if let Mode::Snapped(_) = self.mode {
+            self.is_guide_new = true;
+            return Ok(());
         }
-        self.rail = rail;
-        self.builder = builder;
-        self.reported = 0;
-        self.reset_pending = true;
+        self.rebuild();
         self.span();
         Ok(())
     }
 
-    /// Tries to recognise the stroke drawn so far as one of the figures in `allowed_mask` (bits
-    /// `1 << SHAPE_*`). On success the session switches to shape mode and the code of the figure
-    /// is returned; otherwise 0. `hand`: how the page lies before the user; `options`: `SNAP_*`.
+    /// Builds the ink anew from the input, moved onto the guide of now.
+    fn rebuild(&mut self) {
+        let guide = self.rail.map(|rail| rail.guide);
+        let width = guide.and_then(|g| g.width).map_or(self.style.width, |w| w.clamp(WIDTH_RANGE.0, WIDTH_RANGE.1));
+        let mut builder = StrokeBuilder::new(StrokeStyle { width, ..self.style });
+        let mut rail = guide.map(Rail::new);
+        for sample in self.raw.iter().flatten() {
+            builder.add(rail.as_mut().map_or(*sample, |rail| rail.project(sample)));
+        }
+        self.rail = rail;
+        self.is_guide_new = false;
+        self.builder = builder;
+        self.reported = 0;
+        self.reset_pending = true;
+    }
+
+    /// Tries to recognise the whole stroke drawn so far as one of the figures in `allowed_mask` (bits
+    /// `1 << SHAPE_*`). On success the session switches to shape mode, until the hand draws on, and the
+    /// code of the figure is returned; otherwise 0. `hand`: how the page lies before the user; `options`: `SNAP_*`.
     pub fn snap_shape(&mut self, allowed_mask: u32, hand: Hand, options: u32) -> i32 {
         if let Some(pull) = self.shown() {
             return pull.figure().code(); // already a figure
@@ -360,7 +417,9 @@ impl StrokeSession {
         let around = Around::new(&self.page.view(), found.figure.area(), None, hand);
         let mut shown = Box::new(Shown::new(found.figure, Motion::Follow { anchor: pen }, around));
         shown.pull.settle(found.rough);
+        shown.onward = Onward::new(&self.builder.samples(), shown.pull.figure(), hand.glass_mm_per_pt);
         let code = shown.pull.figure().code();
+        self.leaving = None;
         self.mode = Mode::Snapped(shown);
         self.reset_pending = true;
         code
@@ -402,6 +461,7 @@ impl StrokeSession {
     /// page files) spanned from its first to its latest sample.
     pub fn set_shape(&mut self, shape: i32, hand: Hand) -> Result<()> {
         let kind = ShapeKind::from_code(i64::from(shape)).ok_or_else(|| EngineError::arg(format!("unknown shape {shape}")))?;
+        self.leaving = None;
         self.mode = Mode::Spanned(kind, hand, None);
         self.span();
         self.reset_pending = true;
