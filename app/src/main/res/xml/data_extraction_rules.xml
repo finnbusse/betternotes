@@ -3,12 +3,14 @@
     Cloud backup has a hard 25 MB quota: above it the system uploads nothing at all. The library
     (PDFs, images, recordings in files/docs and the database that describes them) quickly passes
     that, and a database without its files would restore broken documents. So the cloud copy only
-    holds the preferences and stickers; the full library travels with device-to-device transfer
-    (no quota) and with the in-app backup (Settings > Backup).
+    holds the preferences and stickers, without the own papers beside them (PDFs, too); the full
+    library travels with device-to-device transfer (no quota) and with the in-app backup
+    (Settings > Backup).
 -->
 <data-extraction-rules>
     <cloud-backup>
         <include domain="file" path="stickers/" />
+        <exclude domain="file" path="stickers/papers/" />
         <include domain="file" path="datastore/" />
     </cloud-backup>
     <device-transfer>

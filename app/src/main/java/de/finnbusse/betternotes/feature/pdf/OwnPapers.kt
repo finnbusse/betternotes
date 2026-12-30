@@ -46,6 +46,9 @@ interface OwnPapers {
 
     /** Nobody can ask for [removed] any more: its file goes. */
     suspend fun forget(removed: RemovedPaper)
+
+    /** A restore has put another collection in the place of this one. */
+    suspend fun refresh() = Unit
 }
 
 /** A collection that stays empty. */

@@ -343,8 +343,8 @@ class AutoBackup(
     }.getOrNull() ?: tree.lastPathSegment?.substringAfterLast(':')?.takeIf { it.isNotBlank() }
 
     /**
-     * Changes whenever the library content changes: documents, pages, folders, tags, recordings
-     * and stickers (counts and newest modification times). What is in the notebooks [without] does
+     * Changes whenever the library content changes: documents, pages, folders, tags, recordings,
+     * stickers and own papers (counts and newest modification times). What is in the notebooks [without] does
      * not count.
      */
     internal fun fingerprint(without: Set<String> = emptySet()): String {
@@ -366,7 +366,7 @@ class AutoBackup(
         val database = app.db.openHelper.readableDatabase.query(sql).use { cursor ->
             if (cursor.moveToFirst()) cursor.getString(0).orEmpty() else ""
         }
-        val stickers = app.files.stickersDir.listFiles().orEmpty().let { files -> "${files.size}:${files.maxOfOrNull { it.lastModified() } ?: 0}" }
+        val stickers = BackupFiles.select(app.files.stickersDir).let { files -> "${files.size}:${files.maxOfOrNull { it.lastModified() } ?: 0}" }
         return "$database:$stickers"
     }
 

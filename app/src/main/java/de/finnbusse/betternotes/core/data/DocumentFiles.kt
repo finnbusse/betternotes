@@ -26,6 +26,7 @@ import java.util.concurrent.ConcurrentHashMap
  * <filesDir>/docs/.going-<docId>/               a document that is being deleted for good
  * <filesDir>/library.json                       folders and tags, to rebuild the library from
  * <filesDir>/stickers/<name>.png                user made stickers
+ * <filesDir>/stickers/papers/<id>.pdf           own papers, each with <id>.json beside it
  * <filesDir>/trash/<docId>/…                    deleted pages and recordings, see [TrashStore]
  * <filesDir>/earlier/<docId>/<pageId>/…         earlier states of a page, see [EarlierStates]
  * <cacheDir>/thumbs/<docId>/<pageId>_<v>.webp   page thumbnails (re-creatable)
@@ -165,8 +166,18 @@ class DocumentFiles(private val filesDir: File, private val cacheDir: File) {
         }
     }
 
+    /**
+     * The own papers of the user; not created here. Below the stickers, because a version before
+     * 1.5 carries everything there along when it restores a backup and makes the next one, and
+     * lists only the pictures that lie directly in it.
+     */
+    val papersDir: File get() = File(File(filesDir, "stickers"), "papers")
+
     /** The PDF of the own paper [id] in the collection of the user; may not exist. */
-    fun paperFile(id: String): File = File(File(filesDir, "papers"), "$id.pdf")
+    fun paperFile(id: String): File = File(papersDir, "$id.pdf")
+
+    /** What the user chose for the own paper [id]; may not exist. */
+    fun paperNote(id: String): File = File(papersDir, "$id.json")
 
     /**
      * Makes sure [docId] has the PDF of the own paper [id], to be called before a row names it

@@ -300,7 +300,7 @@ class TrashStore(
         try {
             if (!NativeEngine.spreadApply(handle, LongArray(0), 0f, ids, FloatArray(4))) return true
             files.before.keep(listOf(file))
-            if (page.pdfAsset == null && NativeEngine.pageElementCount(handle, NativeEngine.KIND_ALL) == 0 && !earlier.has(item.docId, page.id)) return false
+            if (!page.isImported && NativeEngine.pageElementCount(handle, NativeEngine.KIND_ALL) == 0 && !earlier.has(item.docId, page.id)) return false
             NativeEngine.pageSave(handle)
         } finally {
             NativeEngine.pageClose(handle)
@@ -442,7 +442,7 @@ class TrashStore(
 
     /** True when nothing was ever written on [page], which was only added in the place of deleted ones. */
     private suspend fun isUntouched(page: PageEntity): Boolean {
-        if (page.modifiedAt != page.createdAt || page.pdfAsset != null) return false
+        if (page.modifiedAt != page.createdAt || page.isImported) return false
         if (withContext(io) { files.pageFiles(page.docId, page.id) }.isNotEmpty()) return false
         if (!pageStore.isOpen(page.id)) return true
         return try {
@@ -746,7 +746,7 @@ class TrashStore(
     /** True when there is nothing on [page] that anybody could miss. Blocking. */
     private fun isEmpty(page: PageEntity): Boolean {
         // A page that was cleared before it was deleted: what was on it is in its earlier states.
-        if (page.pdfAsset != null || earlier.has(page.docId, page.id)) return false
+        if (page.isImported || earlier.has(page.docId, page.id)) return false
         val all = files.pageFiles(page.docId, page.id)
         if (all.isEmpty()) return true
         val file = all.firstOrNull { it.name == page.id + DocumentFiles.PAGE_EXTENSION } ?: return false
