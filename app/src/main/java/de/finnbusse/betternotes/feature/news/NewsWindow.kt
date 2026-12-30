@@ -1,5 +1,7 @@
 package de.finnbusse.betternotes.feature.news
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.Orientation
@@ -33,9 +35,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -85,9 +87,9 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
-import androidx.compose.ui.util.lerp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import de.finnbusse.betternotes.R
@@ -115,13 +117,13 @@ internal enum class NewsForm(
     val share: Float,
 ) {
     /** A sheet almost as high as the screen, the stage above the words. */
-    SHEET(.40f),
+    SHEET(.465f),
 
     /** A window in the middle with the stage beside the words, … */
-    LYING(.54f),
+    LYING(.56f),
 
     /** … or above them, where there is no room beside them. */
-    UPRIGHT(.46f);
+    UPRIGHT(.465f);
 
     /** How large the window is in [room]. Larger letters get a larger window as long as there is room for it. */
     fun window(room: DpSize, fontScale: Float): DpSize {
@@ -196,8 +198,9 @@ internal fun NewsWindow(steps: List<NewsStep>, first: Int = 0, onAll: (() -> Uni
     if (walk != null && form != NewsForm.SHEET) {
         Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false)) {
             val lying = form == NewsForm.LYING
+            val size = form.window(room, LocalDensity.current.fontScale)
             Surface(
-                Modifier.size(form.window(room, LocalDensity.current.fontScale)),
+                Modifier.size(size),
                 shape = RoundedCornerShape(28.dp),
                 color = BnTheme.pane,
                 contentColor = MaterialTheme.colorScheme.onSurface,
@@ -205,12 +208,12 @@ internal fun NewsWindow(steps: List<NewsStep>, first: Int = 0, onAll: (() -> Uni
                 if (lying) {
                     Row(Modifier.walked(walk)) {
                         NewsStage(walk, onClose, Modifier.weight(form.share).fillMaxHeight())
-                        NewsWords(walk, onAll, onClose, stacked = false, Modifier.weight(1f - form.share).padding(top = 28.dp, bottom = 24.dp))
+                        NewsWords(walk, onAll, onClose, stacked = size.height >= StackedFrom, Modifier.weight(1f - form.share).padding(top = 24.dp, bottom = 20.dp))
                     }
                 } else {
                     Column(Modifier.walked(walk)) {
                         NewsStage(walk, onClose, Modifier.weight(form.share).fillMaxWidth())
-                        NewsWords(walk, onAll, onClose, stacked = false, Modifier.weight(1f - form.share).padding(top = 24.dp, bottom = 24.dp))
+                        NewsWords(walk, onAll, onClose, stacked = true, Modifier.weight(1f - form.share).padding(top = 20.dp, bottom = 20.dp))
                     }
                 }
             }
@@ -235,7 +238,7 @@ private fun NewsSheet(walk: NewsWalk, onAll: (() -> Unit)?, onClose: () -> Unit)
         LeavingSheetLetsTouchesThrough()
         Column(Modifier.fillMaxHeight().walked(walk)) {
             NewsStage(walk, onClose, Modifier.weight(NewsForm.SHEET.share).fillMaxWidth())
-            NewsWords(walk, onAll, onClose, stacked = true, Modifier.weight(1f - NewsForm.SHEET.share).padding(top = 24.dp).windowInsetsPadding(WindowInsets.navigationBars).padding(bottom = 16.dp))
+            NewsWords(walk, onAll, onClose, stacked = true, Modifier.weight(1f - NewsForm.SHEET.share).padding(top = 20.dp).windowInsetsPadding(WindowInsets.navigationBars).padding(bottom = 16.dp))
         }
     }
 }
@@ -298,8 +301,8 @@ private fun NewsWords(walk: NewsWalk, onAll: (() -> Unit)?, onClose: () -> Unit,
         StepContent(walk.step.version, Modifier.weight(1f)) { version ->
             Text(
                 stringResource(R.string.news_new_in, version.toString()),
-                Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)).padding(horizontal = 12.dp, vertical = 6.dp),
-                style = MaterialTheme.typography.labelLarge,
+                Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)).padding(horizontal = 11.dp, vertical = 5.dp),
+                style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.primary,
                 maxLines = 1,
             )
@@ -331,14 +334,17 @@ private fun NewsWords(walk: NewsWalk, onAll: (() -> Unit)?, onClose: () -> Unit,
         }
     }
     val second = if (onAll == null) null else @Composable { button: Modifier ->
-        FilledTonalButton({ if (isLast) onAll() else onClose() }, ButtonDefaults.shapes(), button) {
-            Text(stringResource(if (isLast) R.string.news_all else R.string.news_skip), style = MaterialTheme.typography.titleSmall)
+        OutlinedButton(
+            { if (isLast) onAll() else onClose() }, ButtonDefaults.shapes(), button,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        ) {
+            Text(stringResource(if (isLast) R.string.news_all else R.string.news_skip), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
         }
     }
     if (stacked) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            main(Modifier.fillMaxWidth().heightIn(min = 56.dp))
-            second?.invoke(Modifier.fillMaxWidth().heightIn(min = 56.dp))
+            main(Modifier.fillMaxWidth().heightIn(min = 52.dp))
+            second?.invoke(Modifier.fillMaxWidth().heightIn(min = 52.dp))
         }
     } else {
         Row(Modifier.fillMaxWidth().padding(horizontal = WordsPadding), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
@@ -348,26 +354,21 @@ private fun NewsWords(walk: NewsWalk, onAll: (() -> Unit)?, onClose: () -> Unit,
     }
 }
 
-/** One dot for every step; the one that is there is longer. */
+/** One dot for every step; the one that is there is longer, and the others make room for it. */
 @Composable
 private fun Dots(walk: NewsWalk) {
     val spoken = stringResource(R.string.news_step, walk.at + 1, walk.steps.size)
-    val here = MaterialTheme.colorScheme.primary
-    val other = MaterialTheme.colorScheme.outlineVariant
-    Row(Modifier.clearAndSetSemantics { contentDescription = spoken }, Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
-        for (index in walk.steps.indices) {
-            Spacer(
-                Modifier.size(width = 18.dp, height = 6.dp).let { if (walk.steps.size > MANY) it.weight(1f, fill = false) else it }.drawWithContent {
-                    val near = 1f - walk.pager.getOffsetDistanceInPages(index).absoluteValue.coerceIn(0f, 1f)
-                    val length = lerp(size.height, size.width, near)
-                    drawRoundRect(
-                        lerpColor(other, here, near),
-                        topLeft = Offset((size.width - length) / 2, 0f),
-                        size = Size(length, size.height),
-                        cornerRadius = CornerRadius(size.height / 2),
-                    )
-                },
-            )
+    val here = MaterialTheme.colorScheme.onSurface
+    val other = MaterialTheme.colorScheme.outline
+    val count = walk.steps.size
+    Canvas(Modifier.clearAndSetSemantics { contentDescription = spoken }.size(width = DotSize * (2 * count - 1) + DotLonger, height = DotSize)) {
+        var x = 0f
+        for (index in 0 until count) {
+            val near = 1f - walk.pager.getOffsetDistanceInPages(index).absoluteValue.coerceIn(0f, 1f)
+            val length = size.height + DotLonger.toPx() * near
+            val left = if (layoutDirection == LayoutDirection.Ltr) x else size.width - x - length
+            drawRoundRect(lerpColor(other, here, near), Offset(left, 0f), Size(length, size.height), CornerRadius(size.height / 2))
+            x += length + size.height
         }
     }
 }
@@ -417,7 +418,9 @@ private fun WithSigns(text: String, style: TextStyle, color: Color) {
 
 private const val MENU_SIGN = "⋮"
 
-/** More dots than these share the room there is. */
-private const val MANY = 8
+/** From this height of a window on its two buttons lie one above the other. */
+private val StackedFrom = 420.dp
+private val DotSize = 5.dp
+private val DotLonger = 11.dp
 private val WordsPadding = 24.dp
 private val FadeAbove = 24.dp
