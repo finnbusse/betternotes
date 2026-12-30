@@ -12,7 +12,7 @@
 
     <!-- What each version brought (feature/news/News.kt): the name, one short line, and what it does and where it is. -->
 
-    <!-- 1.5: What is being built for 1.5; not shown before the app is 1.5 -->
+    <!-- 1.5 -->
     <string name="news_shapes_snap">Formen, die einrasten</string>
     <string name="news_shapes_snap_line">An Kästchen, an Ecken und aneinander</string>
     <string name="news_shapes_snap_text">Zeichne eine Form und halte den Stift am Ende still. Sie legt sich an die Kästchen und an andere Formen in der Nähe. Abschalten kannst du „Einrasten“ beim Stift.</string>
@@ -28,6 +28,7 @@
     <string name="news_menus">Aufgeräumte Menüs</string>
     <string name="news_menus_line">Vorne, was du oft brauchst, der Rest dahinter</string>
     <string name="news_menus_text">In Notizen findest du Sortieren und Filtern jetzt hinter ⋮. Im Heft und beim Stift führt die letzte Zeile zu allem, was man nur einmal einstellt.</string>
+    <string name="news_1_5_also">Auch Parabeln, Linien mit Knick und Vielecke werden jetzt sauber. Einkreisen wählt aus, wenn du den Stift etwa eine Sekunde still hältst. Hebst du ihn früher ab, bleibt die Linie als Form.</string>
 
     <!-- 1.4.2 -->
     <string name="news_changelog">Alle Neuerungen</string>
@@ -43,7 +44,7 @@
     <string name="news_scratch_out_line">Weg damit, ohne den Radierer zu holen</string>
     <string name="news_scratch_out_text">Kritzle mit dem Stift über ein Wort, und es verschwindet. Der Bleistift löscht nicht, damit du schattieren kannst. Abschalten kannst du es beim Radierer.</string>
     <string name="news_encircle">Einkreisen wählt aus</string>
-    <string name="news_encircle_line">Linie darum, Stift am Ende still halten</string>
+    <string name="news_encircle_line">Linie darum, Stift am Ende eine Sekunde halten</string>
     <string name="news_encircle_text">Was in der Linie liegt, ist dann ausgewählt, und du kannst es gleich wegziehen, ohne den Stift abzusetzen.</string>
     <string name="news_pull_selection">Auswahl auf andere Seiten</string>
     <string name="news_pull_selection_line">Hinüberziehen statt ausschneiden und einfügen</string>
