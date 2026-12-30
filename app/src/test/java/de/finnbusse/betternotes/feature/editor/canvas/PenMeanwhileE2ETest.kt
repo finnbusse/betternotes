@@ -384,6 +384,8 @@ internal class PenMeanwhileE2ETest : SelectionPages() {
         }
         decided()
         rest()
+        // it only begins to fade once the tiles are there without it, however long they take
+        waitUntil(message = "it has faded") { h.advance(16); !c.effects.isRunning }
         val now = counts()
         // a hook at the end of a letter may stick out
         assertTrue("the word is gone: $now", now[0] == 0 && now[1] <= 2)

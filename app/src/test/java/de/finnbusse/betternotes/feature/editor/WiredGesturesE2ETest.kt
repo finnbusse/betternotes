@@ -226,9 +226,13 @@ internal class WiredGesturesE2ETest : WiredEditorBase() {
         rest()
         assertEquals("the word stays, and the line is back", letters + 1, everything(two))
         assertNull(two.selection.value)
+        // it has become a shape: what was drawn comes first, from either half as well
         compose.runOnUiThread { two.undo() }
         rest()
-        assertEquals(letters, everything(one))
+        assertEquals("the line as it was drawn", letters + 1, everything(one))
+        compose.runOnUiThread { one.undo() }
+        rest()
+        assertEquals(letters, everything(two))
         // a stroke in the other half is the later step
         pause()
         encircle(right())
@@ -329,6 +333,9 @@ internal class WiredGesturesE2ETest : WiredEditorBase() {
         rest()
         assertEquals("the line is back", before + 1, strokes(c))
         assertEquals("and the graph is as it was", steps, graph.steps)
+        compose.runOnUiThread { c.undo() }
+        rest()
+        assertEquals("as it was drawn", before + 1, strokes(c))
         compose.runOnUiThread { c.undo() }
         rest()
         assertEquals(before, strokes(c))
