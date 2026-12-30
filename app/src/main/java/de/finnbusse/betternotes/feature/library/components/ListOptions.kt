@@ -62,7 +62,7 @@ import kotlin.math.roundToInt
 
 /** What is set once in a while about a list, each on a page behind its menu. */
 enum class OptionsPage(@StringRes val title: Int, @DrawableRes val icon: Int) {
-    FILTER(R.string.library_filter, R.drawable.ms_filter_list),
+    FILTER(R.string.library_filter, R.drawable.ms_filter_alt),
     SORT(R.string.library_sort, R.drawable.ms_sort),
     FOLDER(R.string.library_field_folder, R.drawable.ms_folder),
 }
