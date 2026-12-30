@@ -139,9 +139,10 @@ internal fun PaperSettings(
         val scroll = rememberScrollState()
         if (maxWidth >= BesideFrom) {
             val side = if (maxHeight < 360.dp) 168.dp else 200.dp
+            val high = min(maxHeight * 0.6f, side * 1.5f)
             Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-                Column(Modifier.width(side)) {
-                    SheetPicture(spec, side, min(maxHeight * 0.6f, side * 1.5f), Modifier)
+                Column(Modifier.width(side).softScroll(rememberScrollState(), ground)) {
+                    SheetPicture(spec, side, high, Modifier)
                     words(Modifier.padding(top = 16.dp))
                     more?.invoke()
                 }
@@ -440,13 +441,11 @@ private fun Colour(paper: PaperStandards, onChange: (PaperStandards) -> Unit, on
 internal fun OwnColour(paper: PaperStandards, onChange: (PaperStandards) -> Unit, modifier: Modifier = Modifier, board: Boolean = false, ground: Color = BnTheme.pane) {
     // On the way from a light to a dark one the other side keeps the tone it had.
     val before = remember { paper }
-    val app = LocalAppContainer.current
-    val recent = remember { app.settings.settings.value.recentColors }
     Column(modifier.fillMaxWidth().softScroll(rememberScrollState(), ground)) {
         val spec = paper.chosen(board)
         PaperPicture(spec, Modifier.fillMaxWidth().height(72.dp), sheetScale(spec, 120.dp, LocalDensity.current.density), strength = 1.25f, corner = 16.dp, piece = true)
         Spacer(Modifier.height(16.dp))
-        ColorPicker(spec.paperColor, { onChange(before.withTone(it, board)) }, recent, Modifier.fillMaxWidth())
+        ColorPicker(spec.paperColor, { onChange(before.withTone(it, board)) }, emptyList(), Modifier.fillMaxWidth())
     }
 }
 
