@@ -241,6 +241,13 @@ internal class Pencil(private val pictures: Pictures, private val space: Space) 
         canvas.drawArc(box, -90f, 360f * of.coerceAtMost(1f), false, stroke.set(color, alpha))
     }
 
+    /** The bow that marks an angle at ([x], [y]): from the direction [from] on by [by], in radians. */
+    fun angle(x: Float, y: Float, radius: Float, from: Float, by: Float, width: Float = 2.4f, color: Int = 0, alpha: Float = 1f) {
+        box.set(x - radius, y - radius, x + radius, y + radius)
+        stroke.strokeWidth = width
+        canvas.drawArc(box, Math.toDegrees(from.toDouble()).toFloat(), Math.toDegrees(by.toDouble()).toFloat(), false, stroke.set(color, alpha))
+    }
+
     /** Draws [content] smaller, its middle at ([x], [y]): a page within a page. */
     inline fun at(x: Float, y: Float, scale: Float, content: Pencil.() -> Unit) {
         place(x, y, scale)

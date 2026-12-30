@@ -26,6 +26,16 @@
     <string name="film_english">English</string>
     <string name="film_chemistry">Chemistry</string>
     <string name="film_water">Water</string>
+    <string name="film_vein">Vein</string>
+    <string name="film_exam_folder">Exams</string>
+    <string name="film_languages">Languages</string>
+    <string name="film_server">School server</string>
+    <string name="film_school">School</string>
+    <string name="film_pdf_paper">PDF as paper</string>
+    <string name="film_dear">Dear class 10b,</string>
+    <string name="film_orchestra">School orchestra</string>
+    <string name="film_adjust_pages">Adjust pages</string>
+    <string name="film_fit_width">Show the full width</string>
     <string name="film_homework">Homework</string>
     <string name="film_ideas">Ideas</string>
     <string name="film_light">Light and water</string>
