@@ -159,7 +159,7 @@ class PaperCollectionTest {
         val asked = ArrayList<Any>()
         val pages = object : PdfPageSource by app.pdfSource {
             override suspend fun render(docId: String, asset: String, pageIndex: Int, region: RectF, dst: Bitmap): Boolean {
-                asked += listOf(asset, pageIndex, region, dst.width to dst.height)
+                asked.add(listOf(asset, pageIndex, region, dst.width to dst.height))
                 return pageIndex == 1
             }
         }
