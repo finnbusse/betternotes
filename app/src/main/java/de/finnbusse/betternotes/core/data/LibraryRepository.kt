@@ -268,6 +268,8 @@ class LibraryRepository(
      * skipped: delete it again after the window was closed.
      */
     suspend fun deleteTrashedDocuments(ids: List<String>, trashedBefore: Long = Long.MAX_VALUE): List<String> = deleting(ids) {
+        // A page that was let go of a moment ago is not one that is open.
+        pageStore.awaitClosed()
         val doomed = db.withTransaction {
             val trashed = ids.distinct().chunked(SQL_CHUNK)
                 .flatMap { db.safetyDao().getTrashedIds(it, trashedBefore) }
