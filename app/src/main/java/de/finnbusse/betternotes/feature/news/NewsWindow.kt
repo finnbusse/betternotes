@@ -102,6 +102,7 @@ import de.finnbusse.betternotes.core.ui.heldSheet
 import de.finnbusse.betternotes.core.ui.rememberLeavingSheetState
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
 import de.finnbusse.betternotes.feature.library.components.rememberHaptics
+import de.finnbusse.betternotes.feature.news.tryout.FeatureStage
 import kotlin.math.absoluteValue
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
@@ -270,19 +271,15 @@ private fun Modifier.walked(walk: NewsWalk): Modifier {
         .focusable()
 }
 
-/** The film of the step, up to the edges, and the way out on top of it. A swipe on it goes on like one on the words. */
+/** The film of the step or what one tries in its place, up to the edges, and the way out on top of it. A swipe on it goes on like one on the words. */
 @Composable
 private fun NewsStage(walk: NewsWalk, onClose: () -> Unit, modifier: Modifier) = Box(
     modifier
         .background(BnTheme.card)
         .scrollable(walk.pager, Orientation.Horizontal, reverseDirection = true, flingBehavior = PagerDefaults.flingBehavior(walk.pager)),
 ) {
-    val feature = walk.step.feature
-    // One stage for all steps: it goes from film to film by itself.
-    Stage(
-        Scenes.of(feature), Modifier.fillMaxSize().clearAndSetSemantics { },
-        calm = Scenes.sign(feature.icon), ahead = walk.steps.getOrNull(walk.at + 1)?.let { Scenes.of(it.feature) }, backstage = walk.backstage,
-    )
+    // One place for all steps: it goes from picture to picture by itself.
+    FeatureStage(walk.step.feature, Modifier.fillMaxSize(), ahead = walk.steps.getOrNull(walk.at + 1)?.feature, backstage = walk.backstage)
     Surface(
         onClick = onClose,
         modifier = Modifier.padding(16.dp).size(48.dp),
