@@ -201,6 +201,7 @@ import de.finnbusse.betternotes.feature.editor.chrome.matchingRegions
 import de.finnbusse.betternotes.feature.editor.chrome.offerTransferUndo
 import de.finnbusse.betternotes.feature.editor.chrome.openLink
 import de.finnbusse.betternotes.feature.editor.chrome.pagePanelShown
+import de.finnbusse.betternotes.feature.editor.chrome.paperInWords
 import de.finnbusse.betternotes.feature.editor.chrome.pasteSource
 import de.finnbusse.betternotes.feature.editor.chrome.rememberChromeHaptics
 import de.finnbusse.betternotes.feature.editor.chrome.rememberDockRoom
@@ -1411,7 +1412,6 @@ internal fun EditorScaffold(
                                     palette = toolState.penPalette,
                                     actions = SelectionActions(
                                         onRecolor = controller::recolorSelection,
-                                        onAdapt = controller::setSelectionAdapts,
                                         onScaleWidth = controller::scaleSelectionStrokeWidth,
                                         onDuplicate = controller::duplicateSelection,
                                         onCopy = { copySelection(cut = false) },
@@ -1640,7 +1640,6 @@ internal fun EditorScaffold(
                                     currentPage?.let { page -> scope.launch { app.pages.setBookmarked(page.id, !page.bookmarked, docId) } }
                                 },
                                 onToggleFingerDrawing = {
-                                    haptics.toggle(!settings.fingersDraw)
                                     scope.launch { app.settings.update { it.withFingersDrawing(!it.fingersDraw) } }
                                 },
                                 onToggleReadMode = {
@@ -1674,7 +1673,7 @@ internal fun EditorScaffold(
                             compact = compact,
                             narrow = narrow,
                             paged = !infinite,
-                            paperEditable = pages.any { !it.isImported },
+                            paper = paperInWords(pages),
                             scrollMode = document?.scrollMode ?: ScrollMode.VERTICAL,
                             bookmarked = currentPage?.bookmarked == true,
                             fingerDrawing = settings.fingersDraw,
@@ -1700,6 +1699,7 @@ internal fun EditorScaffold(
                                     actions = SelectionMoreActions(
                                         onGraph = graph?.onClick,
                                         changesGraph = graph?.isKnown == true,
+                                        onAdapt = controller::setSelectionAdapts,
                                         onToFront = { controller.reorderSelection(toFront = true) },
                                         onToBack = { controller.reorderSelection(toFront = false) },
                                         onConvertToText = {

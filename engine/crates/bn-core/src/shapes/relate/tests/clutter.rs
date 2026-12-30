@@ -1,6 +1,6 @@
 //! Pages full of figures: what must not happen there, and how long it takes.
 
-use super::kit::*;
+use super::kit::{self, *};
 use crate::geom::{vec2, Vec2};
 use crate::model::{Brush, Stroke};
 use crate::shapes::{Around, Figure, Motion, Node, Pull};
@@ -34,6 +34,8 @@ pub fn some_page(figures: usize, rng: &mut Rng) -> Vec<Figure> {
 fn a_new_figure_among_many_stays_what_and_where_it_is() {
     let mut rng = Rng(5);
     let (mut most, mut sum, mut n) = (0.0f32, 0.0, 0);
+    // How far those went that are what they are by themselves.
+    let mut led: Vec<f32> = Vec::new();
     for round in 0..6 {
         let page = some_page(200, &mut rng);
         let mut back: Vec<Figure> = page.iter().rev().cloned().collect();
@@ -55,11 +57,20 @@ fn a_new_figure_among_many_stays_what_and_where_it_is() {
             assert!(off <= reach, "{off} pt of {reach}: {figure:?} became {:?}", here.figure());
             assert!(apart(here.figure(), there.figure()) < 1e-3, "another order, another figure: {:?} {:?}", here.figure(), there.figure());
             assert_eq!(here.hints(), there.hints());
+            let mut alone = Pull::new(figure.clone(), Motion::Settle, Around::nothing(kit::hand(zoom, None, vec2(0.0, 0.0))));
+            alone.settle(0.15 * MM / zoom);
+            if apart(alone.figure(), &figure) * zoom / MM < 0.3 {
+                led.push(off * zoom / MM);
+            }
             most = most.max(off * zoom / MM);
             sum += off * zoom / MM;
             n += 1;
         }
     }
+    led.sort_by(f32::total_cmp);
+    let far = led[led.len() - 1];
+    println!("{} went only for what is around: {:.2} mm, 95 % {:.2}, at most {far:.2}", led.len(), led[led.len() / 2], led[led.len() * 95 / 100]);
+    assert!(far < 3.0, "moved by {far:.2} mm for what is around");
     println!("moved by {:.2} mm, at most {most:.2}", sum / n as f32);
 }
 

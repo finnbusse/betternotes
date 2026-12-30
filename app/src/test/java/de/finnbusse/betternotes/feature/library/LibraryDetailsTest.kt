@@ -13,6 +13,7 @@ import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -174,8 +175,17 @@ class LibraryDetailsTest {
             val tops = names.map { name -> places(name).filter { it.right.dp < 260f }.sortedBy { it.top }[column].top }
             assertEquals("the $what of the column", tops.sorted(), tops)
         }
-        val chips = names.map { name -> places(name).filter { it.left.dp > 260f }.minBy { it.top }.left }
-        assertEquals("the tags over the list", chips.sorted(), chips)
+        // The tags stand behind "Filtern", not over the list any more.
+        button("Sortieren und mehr").performClick()
+        settle(6)
+        last("Filtern").performClick()
+        settle(6)
+        val filter = names.map { name -> compose.onNode(hasText(name) and hasAnyAncestor(isPopup())).fetchSemanticsNode().boundsInRoot.top }
+        assertEquals("the tags to filter by", filter.sorted(), filter)
+        last("Zettel").performClick()
+        settle(6)
+        nav.filter = DocumentFilter()
+        settle()
         openMenuOf("Biologie LK")
         last("Verschieben").performClick()
         settle(20)

@@ -4,13 +4,15 @@
 use std::sync::Arc;
 
 use crate::geom::{closest_on_segment, vec2, Rect, Vec2};
-use crate::model::{quantum, Brush, Element, Sample, ShapeKind, WIDTH_RANGE};
+use crate::model::{quantum, Brush, Element, Sample, ShapeKind, Stroke, WIDTH_RANGE};
 use crate::page::Page;
 use crate::render_tests::{fixture, parse_wire};
 use crate::session::{EdgeGuide, StrokeSession, STROKE_EXACT, STROKE_STRAIGHTEN};
+use crate::shapes::{Figure, SHAPE_MASK_ALL, SNAP_CATCHES};
+use crate::snapping::MM;
 use crate::storage;
 use crate::stroke::{build_contours, Contours};
-use crate::testutil::{draw, handwriting, line_samples, open_page, stored, Rng};
+use crate::testutil::{draw, hand, handwriting, line_samples, open_page, stored, stroke_data, Rng};
 
 const FREEHAND: [Brush; 5] = [Brush::Fountain, Brush::Ballpoint, Brush::Felt, Brush::Highlighter, Brush::Pencil];
 /// How far the storage lattice may move a point off its edge.
@@ -333,7 +335,7 @@ fn straightening_and_shapes_respect_the_guide() {
 
     // Shape mode keeps its shape; the guided pen spans it.
     let mut pen = Pen::down("guide-shape", Brush::Shape, 2.0, 0);
-    pen.session.set_shape(ShapeKind::Line as i32).expect("shape");
+    pen.session.set_shape(ShapeKind::Line as i32, hand()).expect("shape");
     pen.guide(Some(EdgeGuide { width: Some(5.0), ..edge }));
     pen.add(&input, &[]);
     assert!(pen.reset);
@@ -347,7 +349,7 @@ fn straightening_and_shapes_respect_the_guide() {
     let mut pen = Pen::down("guide-snap", Brush::Ballpoint, 2.0, 0);
     pen.guide(Some(edge));
     pen.add(&input, &[]);
-    assert_eq!(pen.session.snap_shape(0x7E), ShapeKind::Line as i32);
+    assert_eq!(pen.session.snap_shape(SHAPE_MASK_ALL, hand(), 0), ShapeKind::Line as i32);
     pen.guide(None);
     pen.add(&input[input.len() - 1..], &[]);
     pen.up("snapped");
@@ -449,4 +451,262 @@ fn bench_guided_stroke() {
     }
     println!("strokeSetGuide on {} samples: {:.1} us", input.len(), start.elapsed().as_secs_f64() * 1e6 / 200.0);
     assert!(calls > 0);
+}
+
+/// Draws a rectangle by hand, holds the pen until it is one, and pulls that. With the ink of the same pen that did not hold.
+fn held(name: &'static str, brush: Brush, flags: u32) -> (Pen, Contours) {
+    let corners = [vec2(20.0, 20.0), vec2(120.0, 22.0), vec2(121.0, 80.0), vec2(19.0, 79.0), vec2(20.0, 21.0)];
+    let path: Vec<Vec2> = corners.windows(2).flat_map(|w| (0..40).map(|i| w[0].lerp(w[1], i as f32 / 40.0)).collect::<Vec<_>>()).collect();
+    let mut pen = Pen::down(name, brush, 1.7, flags);
+    let mut free = Pen::down("held-free", brush, 1.7, flags);
+    let drawn = draw(&path, 300.0, &mut Rng(4));
+    free.add(&drawn, &[]);
+    pen.add(&drawn, &[]);
+    assert_eq!(pen.session.steps(), 1);
+    assert_eq!(pen.session.snap_shape(SHAPE_MASK_ALL, hand(), 0), ShapeKind::Rectangle as i32);
+    // The pen pulls the figure a little.
+    let from = drawn.last().expect("samples").dt_ms + 450.0;
+    let pull: Vec<Sample> = line_samples(vec2(22.0, 21.0), vec2(5.0, 5.0), 1.0).into_iter().map(|s| Sample { dt_ms: from + s.dt_ms, ..s }).collect();
+    for pen in [&mut free, &mut pen] {
+        pen.add(&pull, &[]);
+    }
+    (pen, free.wet())
+}
+
+#[test]
+fn undo_gives_back_the_line_as_it_was_drawn_and_then_nothing() {
+    for brush in FREEHAND.into_iter().chain([Brush::Highlighter]) {
+        let (mut pen, ink) = held("held-steps", brush, STROKE_STRAIGHTEN | STROKE_EXACT);
+        let color = pen.session.color();
+        assert_eq!(pen.session.steps(), 2, "{brush:?}");
+        let page = pen.page.clone();
+        let (id, dirty) = pen.session.end();
+        let element = || page.view().elements.iter().find(|e| e.id() == id).cloned();
+
+        let done = element().expect("figure");
+        let figure = done.as_stroke().expect("stroke");
+        assert_eq!(figure.shape.as_ref().map(|shape| shape.kind), Some(ShapeKind::Rectangle), "{brush:?}");
+        assert!(figure.bounds().l < 10.0 && dirty.contains(figure.bounds().center()));
+        assert_eq!(page.undo_depth_for_tests(), 2);
+
+        page.undo().expect("undo");
+        let first = element().expect("line");
+        let line = first.as_stroke().expect("stroke");
+        assert_eq!((line.brush, line.argb, line.has_exact_color(), line.shape.is_none()), (brush, color, true, true), "{brush:?}");
+        assert_eq!((line.width, line.created_ms), (figure.width, figure.created_ms));
+        assert_eq!(line.outline().contours, ink, "{brush:?}: the ink that was wet");
+        assert_eq!(crate::stroke::build_contours(line.data()), ink, "{brush:?}: and that a page file gives back");
+        assert_eq!(Figure::of(line), None);
+        page.undo().expect("undo");
+        assert!(element().is_none() && !page.can_undo());
+
+        page.redo().expect("redo");
+        assert!(Arc::ptr_eq(&element().expect("line"), &first));
+        page.redo().expect("redo");
+        assert!(Arc::ptr_eq(&element().expect("figure"), &done));
+    }
+}
+
+/// The time a hand takes to put something `way` pt away in its place, and where it is on the way: it aims at 2 mm
+/// (Fitts), and goes without a jerk.
+fn aimed(from: Vec2, to: Vec2, since: f32) -> Vec<Sample> {
+    let duration = 150.0 + 150.0 * (1.0 + from.distance(to) / (2.0 * MM as f32)).log2();
+    let steps = (duration / 8.0) as usize;
+    let at = |i: usize| {
+        let t = i as f32 / steps as f32;
+        let p = from.lerp(to, t * t * t * (10.0 - 15.0 * t + 6.0 * t * t));
+        Sample::quantized(p.x, p.y, 0.5, 0.0, since + t * duration)
+    };
+    (1..=steps).filter_map(at).collect()
+}
+
+/// `path` drawn by a hand that rests for half a second after `share` of it: what comes until then, and after it.
+fn rested(path: &[Vec2], speed: f32, share: f32, seed: u64) -> (Vec<Sample>, Vec<Sample>) {
+    let drawn = draw(path, speed, &mut Rng(seed));
+    let ways: Vec<f32> = std::iter::once(0.0).chain(drawn.windows(2).map(|w| w[0].pos().distance(w[1].pos()))).scan(0.0, |way, step| { *way += step; Some(*way) }).collect();
+    let rest = share * ways[ways.len() - 1];
+    let mut time = 0.0;
+    let mut out: [Vec<Sample>; 2] = Default::default();
+    for (i, sample) in drawn.iter().enumerate() {
+        // It gets slower towards the rest, and faster from there.
+        let near = (1.0 - (ways[i] - rest).abs() / 12.0).max(0.0);
+        time += if i > 0 { (sample.dt_ms - drawn[i - 1].dt_ms) * (1.0 + 3.0 * near) } else { 0.0 };
+        let after = usize::from(ways[i] > rest);
+        if after == 1 && out[1].is_empty() {
+            time += 450.0;
+        }
+        out[after].push(Sample { dt_ms: time, ..*sample });
+    }
+    let [before, after] = out;
+    (before, after)
+}
+
+/// Corners with straight lines between them, as a path.
+fn along(corners: &[Vec2]) -> Vec<Vec2> {
+    corners.windows(2).flat_map(|w| (0..=40).map(|i| w[0].lerp(w[1], i as f32 / 40.0))).collect()
+}
+
+/// The figure a rest makes of the line that has been drawn so far.
+fn become_line(pen: &mut Pen) -> bool {
+    pen.session.snap_shape(SHAPE_MASK_ALL, hand(), SNAP_CATCHES) != 0
+}
+
+#[test]
+fn what_is_drawn_after_a_rest_is_there() {
+    let (a, b, c, d) = (vec2(100.0, 100.0), vec2(230.0, 103.0), vec2(228.0, 190.0), vec2(98.0, 188.0));
+    let drawings = [along(&[a, b, c, d, a]), along(&[a, b, d, a]), along(&[a, c, b, d]), along(&[a, b, c])];
+    let (mut figures, mut again) = (0, 0);
+    for (k, path) in drawings.iter().enumerate() {
+        for (share, speed) in [(0.25, 150.0), (0.25, 400.0), (0.5, 250.0), (0.6, 400.0)] {
+            let what = format!("drawing {k}, rest after {share}, {speed} pt/s");
+            let (before, after) = rested(path, speed, share, 7 + k as u64);
+            let (mut pen, mut free) = (Pen::down("rest", Brush::Fountain, 1.7, 0), Pen::down("rest-free", Brush::Fountain, 1.7, 0));
+            free.add(&before, &[]);
+            pen.add(&before, &[]);
+            if !become_line(&mut pen) {
+                continue;
+            }
+            figures += 1;
+            for sample in &after {
+                pen.add(std::slice::from_ref(sample), &[]);
+                free.add(std::slice::from_ref(sample), &[]);
+            }
+            // Nobody has to do anything for it, and it is the ink of a pen that has not rested.
+            assert_eq!((pen.session.steps(), pen.session.figure_state().len()), (1, 0), "{what}");
+            assert_eq!(pen.wet(), free.wet(), "{what}");
+            // The next rest is about the whole.
+            let whole = free.session.snap_shape(SHAPE_MASK_ALL, hand(), SNAP_CATCHES);
+            assert_eq!(pen.session.snap_shape(SHAPE_MASK_ALL, hand(), SNAP_CATCHES), whole, "{what}");
+            assert_eq!(pen.session.figure_state(), free.session.figure_state(), "{what}");
+            again += usize::from(whole != 0);
+        }
+    }
+    assert!(figures >= 8 && again >= 4, "{figures} rests on the way made a figure, {again} the one at the end");
+}
+
+#[test]
+fn a_figure_that_is_put_in_its_place_stays_one() {
+    let (a, b) = (vec2(100.0, 100.0), vec2(230.0, 103.0));
+    let square = [vec2(100.0, 100.0), vec2(190.0, 102.0), vec2(189.0, 191.0), vec2(99.0, 189.0), vec2(101.0, 101.0)];
+    let around = |i: i32| vec2(200.0, 200.0) + vec2(50.0, 0.0).rotated(i as f32 * 0.1);
+    let mut count = 0;
+    for path in [along(&[a, b]), along(&square), (0..=63).map(around).collect()] {
+        for speed in [250.0, 400.0] {
+            let drawn = draw(&path, speed, &mut Rng(3));
+            let end = drawn[drawn.len() - 1];
+            for i in 0..8 {
+                for far in [4.0, 12.0, 28.0] {
+                    let mut pen = Pen::down("place", Brush::Ballpoint, 1.7, 0);
+                    pen.add(&drawn, &[]);
+                    assert!(become_line(&mut pen));
+                    // There, a little back, and there again.
+                    let to = end.pos() + vec2(far, 0.0).rotated(i as f32 * std::f32::consts::FRAC_PI_4);
+                    let mut way = aimed(end.pos(), to, end.dt_ms + 450.0);
+                    for (from, to) in [(to, to.lerp(end.pos(), 0.4)), (to.lerp(end.pos(), 0.4), to)] {
+                        way.extend(aimed(from, to, way[way.len() - 1].dt_ms));
+                    }
+                    pen.add(&way, &[]);
+                    assert_eq!(pen.session.steps(), 2, "{speed} pt/s, {far} pt in direction {i}");
+                    count += 1;
+                }
+            }
+        }
+    }
+    assert_eq!(count, 144);
+}
+
+#[test]
+fn what_the_figure_explains_is_no_new_line() {
+    // Twice as long, at the pace of the line.
+    let (before, after) = rested(&along(&[vec2(50.0, 100.0), vec2(300.0, 104.0)]), 400.0, 0.5, 5);
+    let mut pen = Pen::down("longer", Brush::Ballpoint, 1.7, 0);
+    pen.add(&before, &[]);
+    assert!(become_line(&mut pen));
+    pen.add(&after, &[]);
+    let state = pen.session.figure_state();
+    assert_eq!((pen.session.steps(), state[0]), (2, ShapeKind::Line as i32 as f32));
+    assert!(vec2(state[7], state[8]).distance(vec2(300.0, 104.0)) < 6.0, "{state:?}");
+}
+
+#[test]
+fn the_way_back_to_the_line_has_no_jump() {
+    let (a, b, c) = (vec2(100.0, 100.0), vec2(230.0, 103.0), vec2(228.0, 230.0));
+    let (before, after) = rested(&along(&[a, b, c]), 300.0, 0.505, 9);
+    let mut pen = Pen::down("back", Brush::Ballpoint, 1.7, 0);
+    pen.add(&before, &[]);
+    assert!(become_line(&mut pen));
+    // The edges of the ink, and how far the one is off the other.
+    let edges = |ink: &Contours| -> Vec<(Vec2, Vec2)> {
+        let points = |c: &[f32]| -> Vec<Vec2> { c.chunks_exact(2).map(|p| vec2(p[0], p[1])).collect() };
+        ink.iter().map(points).flat_map(|c| (0..c.len()).map(|i| (c[i], c[(i + 1) % c.len()])).collect::<Vec<_>>()).collect()
+    };
+    let to = |p: Vec2, ink: &[(Vec2, Vec2)]| ink.iter().map(|(a, b)| closest_on_segment(p, *a, *b).0.sqrt()).fold(f32::INFINITY, f32::min);
+    let off = |a: &[(Vec2, Vec2)], b: &[(Vec2, Vec2)]| a.iter().map(|(p, _)| to(*p, b)).fold(0.0, f32::max);
+    let (mut last, mut worst, mut on_the_way) = (Vec::new(), 0.0f32, 0);
+    for sample in &after {
+        let was_figure = pen.session.steps() == 2;
+        pen.add(std::slice::from_ref(sample), &[]);
+        let ink = edges(&pen.wet());
+        if !last.is_empty() && pen.session.steps() == 1 {
+            worst = worst.max(off(&ink, &last).max(off(&last, &ink)));
+            on_the_way += usize::from(pen.frozen.is_empty());
+            assert!(!was_figure || pen.reset, "what was seen of the figure goes");
+        }
+        // The ink ends at the pen.
+        assert!(pen.session.steps() == 2 || to(sample.pos(), &ink) < 4.0, "{:?}", sample.pos());
+        last = ink;
+    }
+    assert!(on_the_way >= 5, "{on_the_way} pictures");
+    assert!(worst < 12.0, "a jump of {worst} pt");
+}
+
+#[test]
+fn a_guide_that_comes_while_it_is_a_figure_holds_what_is_drawn_on() {
+    let (a, b, c) = (vec2(100.0, 100.0), vec2(230.0, 103.0), vec2(228.0, 230.0));
+    let (before, after) = rested(&along(&[a, b, c]), 300.0, 0.505, 9);
+    let edge = guide(vec2(90.0, 90.0), vec2(240.0, 240.0));
+    let (mut pen, mut free) = (Pen::down("on-guide", Brush::Felt, 1.7, 0), Pen::down("on-guide-free", Brush::Felt, 1.7, 0));
+    pen.add(&before, &[]);
+    free.add(&before, &[]);
+    assert!(become_line(&mut pen));
+    for pen in [&mut pen, &mut free] {
+        pen.guide(Some(edge));
+        pen.add(&after, &[]);
+    }
+    pen.refresh();
+    assert_eq!((pen.session.steps(), pen.wet()), (1, free.wet()));
+    pen.up("guided on");
+}
+
+#[test]
+fn a_line_that_became_a_figure_has_not_gone() {
+    // More than the page keeps earlier states for ([`Page::save_erased`]).
+    let (mut pen, _) = held("held-erased", Brush::Fountain, 0);
+    let page = pen.page.clone();
+    page.add_stroke(|id| Stroke::new(stroke_data(id, Brush::Ballpoint, 1.0, line_samples(vec2(0.0, 0.0), vec2(9.0, 0.0), 1.0))));
+    page.save().expect("save");
+    pen.session.end();
+    page.log_changes(true).expect("log");
+    assert!(!page.save_erased_beyond(0, u64::MAX).expect("nothing to keep"));
+}
+
+#[test]
+fn steps_are_those_that_come() {
+    let mut pen = Pen::down("steps", Brush::Shape, 2.0, 0);
+    assert_eq!(pen.session.steps(), 0, "no sample");
+    pen.session.set_shape(ShapeKind::Rectangle as i32, hand()).expect("shape");
+    assert_eq!((pen.session.steps(), pen.session.figure_state().len()), (0, 0));
+    pen.add(&line_samples(vec2(10.0, 10.0), vec2(10.1, 10.0), 1.0), &[]);
+    assert_eq!(pen.session.steps(), 0, "a tap with the shape tool");
+    pen.add(&line_samples(vec2(10.0, 10.0), vec2(60.0, 40.0), 1.0), &[]);
+    assert_eq!(pen.session.steps(), 1);
+    // The edge of the set square takes its beginning along.
+    pen.guide(Some(guide(vec2(0.0, 20.0), vec2(100.0, 70.0))));
+    let state = pen.session.figure_state();
+    assert_eq!(state[..4], [ShapeKind::Rectangle as i32 as f32, 1.0, 0.0, 4.0]);
+    let first = vec2(state[4], state[5]);
+    assert!(first.distance(vec2(4.0, 22.0)) < 0.01, "{first:?}");
+    let page = pen.page.clone();
+    pen.session.end();
+    assert_eq!(page.undo_depth_for_tests(), 1);
 }

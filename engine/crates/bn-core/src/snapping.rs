@@ -48,18 +48,47 @@ impl Catch {
     }
 }
 
+/// The last line of a grid may lie this far (pt) beyond its edge: both were rounded.
+const EDGE: f64 = 0.05;
+
+fn is_within(v: f64, from: f32, to: f32) -> bool {
+    v >= f64::from(from) - EDGE && v <= f64::from(to) + EDGE
+}
+
 /// The printed grid of a page.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PaperGrid {
     origin: Vec2,
     step: Vec2,
+    /// Its lines are printed from here to there. Infinite where they go on.
+    from: Vec2,
+    to: Vec2,
 }
 
 impl PaperGrid {
     /// Decodes `[x0, y0, dx, dy]`: a point of the grid and the distances between its lines, 0 in
     /// a direction without lines.
     pub fn from_array([x0, y0, dx, dy]: [f32; 4]) -> PaperGrid {
-        PaperGrid { origin: vec2(x0, y0), step: vec2(dx, dy) }
+        PaperGrid::from_slice(&[x0, y0, dx, dy])
+    }
+
+    /// The same, and where the lines are printed: `[x0, y0, dx, dy, left, top, right, bottom]`. Four numbers are a
+    /// grid without an end.
+    pub fn from_slice(numbers: &[f32]) -> PaperGrid {
+        let at = |i: usize| numbers.get(i).copied().unwrap_or(0.0);
+        // An edge that is no number is none.
+        let edge = |i: usize, none: f32| numbers.get(i).copied().filter(|v| !v.is_nan()).unwrap_or(none);
+        PaperGrid {
+            origin: vec2(at(0), at(1)),
+            step: vec2(at(2), at(3)),
+            from: vec2(edge(4, f32::NEG_INFINITY), edge(5, f32::NEG_INFINITY)),
+            to: vec2(edge(6, f32::INFINITY), edge(7, f32::INFINITY)),
+        }
+    }
+
+    /// Whether the grid is printed at `x`, `y`: its edge is part of it.
+    pub(crate) fn has(&self, x: f64, y: f64) -> bool {
+        is_within(x, self.from.x, self.to.x) && is_within(y, self.from.y, self.to.y)
     }
 
     /// A point of the grid and the distances between its lines, as they came.
@@ -69,12 +98,12 @@ impl PaperGrid {
 
     /// The vertical line nearest to `x`.
     pub(crate) fn near_x(&self, x: f64) -> Option<f64> {
-        PaperGrid::line(x, self.origin.x, self.step.x)
+        PaperGrid::line(x, self.origin.x, self.step.x).filter(|x| is_within(*x, self.from.x, self.to.x))
     }
 
     /// The horizontal line nearest to `y`.
     pub(crate) fn near_y(&self, y: f64) -> Option<f64> {
-        PaperGrid::line(y, self.origin.y, self.step.y)
+        PaperGrid::line(y, self.origin.y, self.step.y).filter(|y| is_within(*y, self.from.y, self.to.y))
     }
 
     fn line(value: f64, origin: f32, step: f32) -> Option<f64> {

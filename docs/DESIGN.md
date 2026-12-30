@@ -159,6 +159,13 @@ Rules:
 - Menus are `LibraryPopover` / `PopoverMenu` with `BnListGroup`s. What is needed in a lesson stands
   on the first level; rare things sit behind one row. Deleting comes last and in `error`; what
   cannot be taken back asks first. What can never work on this device is left out, not greyed out.
+- **"... anpassen".** In front stands what one does, behind it what one sets. The last row of a menu or of
+  the window of a tool leads there (`AdjustRow`): its icon, its name, in small what applies now, a
+  chevron. It opens a page in the same window (`AdjustSteps`, `AdjustPage`) with the way back and the
+  same name on top. What is set applies at once, without a "Fertig". Back goes one step, a tap beside
+  the window closes it, and opened again it begins in front. There is no third level and no window over
+  a window. What is not as usual is seen in front. The second of two quick taps means nothing: what has
+  come lies where something else was tapped.
 - Sheets start with `SheetHeader` or `LibrarySheet`; their content begins under the title, at 24dp. Title
   and content stand at the same height in both.
   A level inside a sheet has its back arrow in the header (`onBack`) and a `BackHandler`, and no
@@ -277,7 +284,8 @@ Three exceptions:
 | It is let go | over a half the card grows into the place of the page, with the speed of the finger; a page that lies there already takes it in. Anywhere else it goes home and is a tab again |
 | A selection is pulled | it hangs on the finger where it was gripped. The page it would come to has a fine line around it, which fades from one page to the next; near an edge the pages begin to move, faster the nearer it is. Over the other half it takes the size it will have there, and over paper of another tone the colour of its ink: one look fades into the other |
 | The selection is let go | on another page it glides inside if it reaches over the edge, on its own it lies where the finger left it as long as its middle is on the page. It stays selected. Where it cannot stay it flies home |
-| A corner of a shape is pulled | its dot grows as the handles beside the set square do, the shape follows in every frame, and the pill goes along outside of the shape. Taken back, the corner springs home |
+| A handle of a figure is pulled | its dot grows as the handles beside the set square do, the figure follows in every frame with its measures on it. A number that has to give way glides to its new place (never swings), one that loses its room fades. Taken back, the handle springs home |
+| A figure catches | nothing jumps and nothing flashes: a soft tick, and a ring or a hairline in the accent colour that is there with the catch and fades in 140 ms when the hand leaves |
 | A half asks for a notebook | the question comes in like a notebook; what is chosen fades in over it |
 | The name beside a page number | opens for two seconds and closes; the number does not move |
 | The knob of a slider on the page | grows and rises under the finger before it is known what the finger wants, hangs on it, and is small again 0.9 s after it. The curve is the real one in every frame and is never bent on the way |
@@ -309,15 +317,24 @@ Pressed states morph their shape (comes with the `shapes` parameters of the Mate
   compact); gaps between cards 12dp, between sections 20–24dp. Everything on a 4dp grid.
 - Grids are adaptive (`GridCells.Adaptive`), never fixed counts. Text-only content ≤ 720dp wide.
 - Under a header 8dp stay free: what is scrolled away ends there, not at the buttons.
-- What scrolls sideways (a path, filters, tabs) fades out where it goes on (`fadingEdges`).
+- What scrolls sideways (a path, tabs) fades out where it goes on (`fadingEdges`).
 - Whitespace is a feature: when in doubt, remove an element rather than shrink the gaps.
 
 ## Library
 
 - The header has the title at the start and round `HeaderButton`s: navigation (medium and compact),
-  search, options (⋮). Sorting, filters and the view live in the options menu, not in the header.
+  search, options (⋮). Sorting, filters and the view live in the options menu, not in the header and
+  not over the list: folders and notebooks begin right under the title.
   Search and options stay in their place while the list is scrolled, in Start as in the notes. The
   greeting is the first line of the list of Start: it goes with it, and nothing takes its place.
+- The options of a list are one `OptionsMenu`, the same in the notes and on Start: what one does in
+  front, and the pages "Filtern", "Sortieren" and "Ordner" behind it. A choice closes the menu; a filter
+  that is chosen has the tick, and chosen again it goes.
+- Never a silent filter. What a list is narrowed to stands above it, a chip for each part
+  (`FilterChips`), wherever it was set, and one tap takes one away. The chips scroll with the list; when
+  a filter is new, or one comes back to it from another section, the list begins at its chips. A filter
+  ends with the folder it was set in, with its tag and with "Notizen" in the left column, which is
+  everything; it outlives a look at Start, an open notebook and the app being put away.
 - Folders lie among the notebooks: the same cell, the same place for name and line below, a folder
   made of paper instead of a cover, with the first notebooks looking out. Folders come first.
 - A long press lifts a notebook or a folder; it can be dropped on a folder, on a step of the path or
@@ -344,8 +361,25 @@ Pressed states morph their shape (comes with the `shapes` parameters of the Mate
   docks to bottom/top (horizontal) or the sides (vertical), collapsible.
 - Top-left pill: back + title + tabs. Top-right pill: undo/redo + overflow. Bottom corner pill:
   page indicator / zoom. Separate small `BnFloatingSurface`s – never a full-width app bar.
+- **The menu of a notebook (⋮)** has up to six tiles for what one does in a lesson, in rows of two or three:
+  none stands alone, whatever the window has room for in its bars. A tile that is on (bookmark, two notebooks,
+  read mode) has the darker tone. Under them one row, "Seiten anpassen" ("Whiteboard anpassen"), says paper and
+  direction as they are and leads to them, to the view, to drawing with a finger and to what is there only now and
+  then. The word for fitting says what happens: "Ganze Breite" where pages lie below each other, "Ganze Seite"
+  where they lie beside each other, "Alles" on a whiteboard.
+- **The window of the pen** has the kinds of pen, the sample line and the width; what one sets once lies behind
+  "Stift anpassen". **The window of the shapes** has two tiles, set square and coordinate system, and the colours and
+  widths of the pen in one row, because shapes draw with the pen. That row (`QuickInk`) is the one of the strip,
+  and the pen has it in its window where the strip is missing: its first and last dot stand on the edges of what is above.
+- **"Schwarz und Weiß immer lesbar"** has this one name for the pen, a text and in the settings, in short "Immer
+  lesbar". It is a rule about black and white, so it can be set with a coloured pen in the hand. Switched off for everything,
+  the pen and a selection do not offer it.
 - Selection shows a contextual pill right above/below the selection bounds. A bar that does not fit
   fades out where it goes on, on both sides.
+- **The bar of a selection** is one level deep: behind the colour stand the five colours and, for ink, a step thinner
+  and a step thicker. Steps and not widths, because what is selected may have many; each is seen at once on the page,
+  and where ink cannot go on that is felt and nothing else happens. "More" has the graph first, then what one makes of
+  the selection, then its place among the others, and "Immer lesbar" only where black or white is selected.
 - **The open tab is always in sight**, whatever makes the strip narrower, and a tab that is in sight does
   not move when it is tapped. The tabs a strip begins with are there with the cross of the open one, and nothing
   of them grows. In a narrow window the only name has all the room there is, and
@@ -408,19 +442,32 @@ Pressed states morph their shape (comes with the `shapes` parameters of the Mate
   over a dark board, as it does when it lies there. Beside the pages, over the gap between two notebooks and where it reaches
   over a page of another tone it has a piece of that paper under it. So it is seen everywhere, and nothing changes when it is
   let go.
-- **A shape is held at its corners.** One line or arrow has a dot at each end, one triangle or polygon a dot at each
-  corner and the turning handle; no frame. Rectangles, ellipses, and everything selected together keep the frame. The line
-  itself, and the inside of a closed shape, moves it; the empty room beside a slanted line belongs to the page.
-  The middle of whatever is selected moves it, also when it is smaller than a fingertip.
-  The pill says what a pupil would measure there: at the end of a line its length and its angle to the rows of the page
-  ("6,3 cm · 37°"), at a corner both sides and the angle between them. It lies outside of the shape, on the side the
-  corner points to, and never below the hand. Let go, it can still be read for a moment, and the bar of the selection
-  comes after it, not over it; at once when the hand is back.
+- **A figure is held at its handles.** One figure alone has a dot at each node of its line, a rectangle at its four
+  corners (it stays one), an ellipse at the ends of its two axes (the middle stays), and the turning handle when it is closed;
+  no frame. Freehand ink, and everything selected together, keep the frame. The line itself, and the inside of a closed
+  figure, moves it; the empty room beside a slanted line belongs to the page. The middle of whatever is selected moves
+  it, also when it is smaller than a fingertip. A tap with the finger on its line selects a figure, also with one
+  that draws: the dot it began is no ink then.
+- **A line may begin on a figure.** An altitude, a median and a radius all do, and a pupil aims before drawing. A pen that
+  rests on a figure therefore only shows its handles, and draws on from there as if nothing had been; it takes hold of
+  the figure after a second, with a tick, and pulls it then. Lifted, it leaves nothing selected and draws again. A short tap of
+  the pen stays a dot: also that is geometry.
+- **A figure in the hand is a drawing in a maths book.** What there is to measure stands on it: the length beside each side,
+  the angle in its corner under a small arc, a right angle as the mark that is taught for it and without a number, `r` on the
+  radius of a circle, both half axes of an ellipse. The numbers are written on the paper in the ink of its lines (13 dp, in the type of the app), quiet,
+  and stronger where the hand changes them. They fit together: the angles of a triangle add up to 180°, sides that are the same say the
+  same. A length is said to the millimetre, one that stands still on half of one as it is ("1,25 cm"): what catches between the squares can
+  be read. What has no room is left out, never made smaller, the angle in the hand last of all; nothing overlaps, nothing is below the hand, and a number keeps its
+  place while that is any good. A line and a single arc have one measure, that is in the pill beside the hand ("6,3 cm · 37°").
+  Let go, all of it can still be read for a moment, also what the hand had covered, and the bar of the selection comes after it, not over it.
+- **It catches without a word.** What holds a figure is shown by a thin ring at a point or a hairline along a line, in the
+  accent colour, three at the most. There is no text for it and no colour of its own.
 - A sheet or a dialog that shows a list or groups keeps its height while one types or changes the group
   (the choice of a notebook, the stickers): nothing jumps under the finger.
 - A notebook opens where it was left, to the pixel, also when the page panel was opened or closed in
   another one meanwhile: what is kept is the middle of what is seen.
-- One measure is said at a time, in the measure pill, and never below the hand.
+- One thing is measured at a time. What has one measure says it in the pill, a figure with several has them on itself, never
+  both, and never below the hand.
 - What comes onto the paper with a tap lies where nothing is: beside ink, images and whatever else lies
   there. A graph becomes smaller, or takes the page to a free place further down, before it covers
   writing. On a phone, where it is as wide as the window, it stands right below the task and begins
@@ -448,9 +495,13 @@ Pressed states morph their shape (comes with the `shapes` parameters of the Mate
   above it goes with its edge, and what only gives way fades where it is and as it is.
 - A button that cannot do its work yet is grey and says why when it is tapped, at the place where
   something is missing ("Fertig" on the formula keyboard).
-- **The pen is enough.** It scribbles out, makes clean shapes and selects what it encircles, and stays the pen
-  all the while: no tool changes and no button lights up. A rest makes the shape, resting on takes what is in it, and the
-  same hand can pull it away. A loop that is no shape selects with the first rest; an empty one stays a line.
+- **The pen is enough.** It scribbles out, makes clean figures and selects what it encircles, and stays the pen
+  all the while: no tool changes and no button lights up. A rest makes the figure, resting on takes what is in it, and the
+  same hand can pull it away. One rule for every closed line: with the first rest it is a figure, and held on it
+  takes what it goes around. A mark in the middle of a circle is nothing one goes around, and what touches a figure or has its
+  middle belongs to it: such a figure stays. Undo gives the line back as the hand drew it, and only once more takes it away.
+  Undone once, a shape is the line again as the hand drew it; undone twice, it is gone.
+  A rest on the way costs nothing: the pen that draws on has its line back at once, and the shape comes with the next rest.
   Whoever wanted the line and not the selection presses undo: the line is there, and nothing older is gone.
 - **In doubt ink stays.** A scribble that goes too little is drawn once more; a word that goes against the will is
   a fright. Hatching, underlining and shading stay, also in a printed field, and so does all of a graph or a slider.
@@ -561,8 +612,11 @@ badge, no dot, no banner, no notification says that there is something new.
   the app itself. Repairs and small things go into the one quiet line, `also`.
 - The film of a feature is found by its id (`Scenes.of`). Without one the stage shows the icon of the
   feature on a sheet of paper, so a release never waits for a film.
+- A film is decoration and must never end the app: whatever fails while it is painted or drawn, the
+  icon takes its place, then a bare sheet, then the ground (`Show`). The stage is never empty either:
+  from the first frame on there is a sheet, from which the film sets off once it is painted.
 - The window follows from the room (`NewsForm`): narrow, it is a sheet almost as high as the screen
-  with the stage in the upper two fifths; wide, a window in the middle with the stage beside the
+  with the stage in the upper half or a little less; wide, a window in the middle with the stage beside the
   words, or above them where the room is higher than wide. It does not change its size from step to
   step. One step says one thing: the version as a chip, the name in the serif, the text.
 - After an update the steps come once, by themselves (`UpdateNews`, `NewsAfterUpdate`): what has not

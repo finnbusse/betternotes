@@ -303,7 +303,8 @@ open class EditorController {
      * A change of the notes: one undo step, saved with the page.
      */
     open fun setSelectionAdapts(adapts: Boolean) = Unit
-    open fun scaleSelectionStrokeWidth(factor: Float) = Unit
+    /** Makes the selected ink [factor] times as thick; false when nothing changed because it is as thin or as thick as ink can be. */
+    open fun scaleSelectionStrokeWidth(factor: Float): Boolean = false
     open fun reorderSelection(toFront: Boolean) = Unit
     open fun selectAllOnCurrentPage() = Unit
 

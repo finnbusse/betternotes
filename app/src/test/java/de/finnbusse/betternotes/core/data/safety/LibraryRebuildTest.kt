@@ -6,6 +6,7 @@ import de.finnbusse.betternotes.app.LibraryState
 import de.finnbusse.betternotes.core.data.IntegrityEvent
 import de.finnbusse.betternotes.core.data.db.DatabaseSafety
 import de.finnbusse.betternotes.core.model.DocumentType
+import de.finnbusse.betternotes.core.model.OwnPaper
 import de.finnbusse.betternotes.testing.RealInk
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -274,6 +275,27 @@ class LibraryRebuildTest {
         }
         library.assertRows(rows, "search_index")
         assertEquals(listOf(0, 1, 2), library.app.pages.getPages(doc.id).map { it.pdfPageIndex })
+    }
+
+    /** What was written on is no document: a paper of 300 pages must not come back as 300 empty pages. */
+    @Test
+    fun anOwnPaperIsNoDocumentWhenNobodyKnowsThePages() = runBlocking {
+        library.start()
+        val app = library.app
+        val doc = app.library.createDocument(DocumentType.NOTEBOOK, "Briefe")
+        app.files.assetFile(doc.id, OwnPaper.asset("ab12")).writeText("%PDF-1.4 not read here")
+        val page = app.pages.addPage(doc.id).id
+        library.ink(doc.id, page)
+        val empty = app.library.createDocument(DocumentType.NOTEBOOK, "Leer")
+        app.files.assetFile(empty.id, OwnPaper.asset("ab12")).writeText("%PDF-1.4 not read here")
+        app.pageStore.flushAll()
+        library.restart {
+            library.deleteDatabase()
+            library.deleteCopies()
+            library.deleteDescriptions()
+        }
+        val found = library.app.db.safetyDao().getDocuments().single()
+        assertEquals(listOf(page), library.pageIds(found.id))
     }
 
     /** Only the database that was lost could tell it from a copy that was cut short: it stays. */

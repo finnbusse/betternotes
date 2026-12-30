@@ -546,6 +546,21 @@ class InteractionLogicTest {
     }
 
     @Test
+    fun aRestOnTheWayIsNotTheLastOne() {
+        val h = HoldDetector(radius = 5f, holdMs = 450, minTravel = 20f, longMs = 1050)
+        h.reset(0f, 0f, 0)
+        for (i in 1..10) h.add(i * 5f, 0f, i * 10L)
+        assertTrue(h.check(560))
+        // The pen has gone on when it turns out that it draws.
+        for (i in 11..14) h.add(i * 5f, 0f, 600 + i * 10L)
+        h.drawsOn()
+        assertFalse("not from the place of the first rest", h.check(1180))
+        assertTrue(h.check(1190))
+        assertFalse(h.checkLonger(1700))
+        assertTrue(h.checkLonger(1790))
+    }
+
+    @Test
     fun handleHitTesting() {
         val hit = { x: Float, y: Float -> SelectionGeometry.hit(x, y, 100f, 100f, 300f, 200f, 12f, 30f, true, true, 4f) }
         assertEquals(SelectionGeometry.TOP_LEFT, hit(102f, 98f))

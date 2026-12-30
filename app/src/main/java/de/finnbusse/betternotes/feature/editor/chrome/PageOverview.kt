@@ -418,7 +418,7 @@ private fun NotebookOverview(
             value = contents
             return@produceState
         }
-        val assets = pages.mapNotNull { it.pdfAsset }.distinct()
+        val assets = pages.filter { it.isImported }.mapNotNull { it.pdfAsset }.distinct()
         value = if (assets.isEmpty()) emptyList() else tableOfContents(assets.associateWith { app.pdfSource.outline(docId, it) }, pages)
     }
     val documentType by produceState<DocumentType?>(null, docId) { value = app.library.getDocument(docId)?.type }
@@ -849,7 +849,7 @@ private fun rememberToolsInHead(panel: OverviewLayout.Panel?, pages: List<PageEn
     val words = remember(title, number, titleStyle, numberStyle, density) {
         with(density) { maxOf(measurer.measure(title, titleStyle).size.width, measurer.measure(number, numberStyle).size.width).toDp() }
     }
-    val tools = remember(pages) { if (pages.any { it.pdfAsset != null }) 4 else 3 }
+    val tools = remember(pages) { if (pages.any { it.isImported }) 4 else 3 }
     return HeadStart + words + ChromeDefaults.ButtonSize * (tools + 1) + HeadEnd <= place.widthAs(true)
 }
 

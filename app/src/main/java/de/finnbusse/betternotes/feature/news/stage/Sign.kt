@@ -8,7 +8,7 @@ import kotlin.math.sin
 
 /** A page that floats, with [icon] drawn on it in ink: for a feature without a film of its own. */
 internal fun signScene(@DrawableRes icon: Int): Scene {
-    val mark = Picture(190f, 190f) { icon(icon, 0f, 0f, 180f, Mood.NIGHT.ink) }
+    val mark = Picture(190f, 190f) { icon(icon, 0f, 0f, 180f, colors.light.ink) }
     val shots = arrayOf(Shot(0f, 0f, y = -20f, zoom = .98f, tilt = 44f, turn = -14f), Shot(.4f, 7f, y = -20f, zoom = 1.06f, tilt = 40f, turn = -8f))
     return Scene(Mood.NIGHT, 7.5f, 2f) { t ->
         camera(t, shots)

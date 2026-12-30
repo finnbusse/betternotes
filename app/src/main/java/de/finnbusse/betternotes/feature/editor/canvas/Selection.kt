@@ -137,7 +137,7 @@ internal class SelectionState(private val c: CanvasEditorController) {
     private val fullRect = FloatArray(4)
     private val inverse = FloatArray(6)
 
-    /** The corners of a line, a triangle or another shape with straight sides that is selected alone. */
+    /** The handles of the figure that is selected alone. */
     val corners = ShapeHandles(c)
     private val wetInk by lazy { WetInkPainter(c) }
 
@@ -151,6 +151,12 @@ internal class SelectionState(private val c: CanvasEditorController) {
     private var outX = 0f
     private var outY = 0f
     private var cornersPx = FloatArray(0)
+    private val toLine = FloatArray(6)
+
+    /** Where the hand that pulls was last, px. */
+    private var handX = 0f
+    private var handY = 0f
+    private val rest = HandRest(c) { if (transforming) dragTo(handX, handY) }
     private val matrix = Matrix()
     private val m9 = FloatArray(9)
     private val rectF = RectF()
@@ -533,7 +539,7 @@ internal class SelectionState(private val c: CanvasEditorController) {
         val ps = slot ?: return
         if (!lifted) return
         lifted = false
-        if (corners.isAway) corners.beHome(ps)
+        if (corners.isAway) corners.beHome()
         sprite?.let { s ->
             ps.engine?.let { ep -> s.until = c.engineCall { NativeEngine.pageBoxesRevision(ep.handle) } ?: 0L }
             leaving += s
@@ -723,21 +729,19 @@ internal class SelectionState(private val c: CanvasEditorController) {
 
     /** Nothing shows how large the box around a shape is: it is held at its corners, at its line and inside. */
     private fun hitShape(ps: PageSlot, sx: Float, sy: Float, pen: Boolean): Int {
-        val at = FloatArray(2 * corners.count)
-        for (i in 0 until corners.count) {
-            at[2 * i] = c.toScreenX(ps, corners.x(i))
-            at[2 * i + 1] = c.toScreenY(ps, corners.y(i))
-        }
+        val x = FloatArray(corners.count) { c.toScreenX(ps, corners.x(it)) }
+        val y = FloatArray(corners.count) { c.toScreenY(ps, corners.y(it)) }
+        val line = FloatArray(corners.line.size) { if (it % 2 == 0) c.toScreenX(ps, corners.line[it]) else c.toScreenY(ps, corners.line[it]) }
         val reach = (if (pen) PEN_REACH_DP else FINGER_REACH_DP) * c.density
-        val held = ShapeCorners.hit(at, sx, sy, reach, max(reach, strokeWidth / 2 * c.viewport.scale))
+        val held = FigureHit.of(x, y, corners.count, line, corners.isClosed, sx, sy, reach, max(reach, strokeWidth / 2 * c.viewport.scale))
         if (corners.isClosed) {
             placeFrame(ps, frameM)
             val turn = kotlin.math.hypot(sx - turnX, sy - turnY)
-            if (turn <= handleRadius && (held < 0 || turn < kotlin.math.hypot(sx - at[2 * held], sy - at[2 * held + 1]))) return SelectionGeometry.ROTATE
+            if (turn <= handleRadius && (held < 0 || turn < kotlin.math.hypot(sx - x[held], sy - y[held]))) return SelectionGeometry.ROTATE
         }
         return when (held) {
-            ShapeCorners.NONE -> SelectionGeometry.NONE
-            ShapeCorners.BODY -> SelectionGeometry.BODY
+            FigureHit.NONE -> SelectionGeometry.NONE
+            FigureHit.BODY -> SelectionGeometry.BODY
             else -> SelectionGeometry.SHAPE_CORNER + held
         }
     }
@@ -777,6 +781,13 @@ internal class SelectionState(private val c: CanvasEditorController) {
     }
 
     fun drag(sx: Float, sy: Float) {
+        handX = sx
+        handY = sy
+        if (transforming && corners.isOn && handle != SelectionGeometry.ROTATE) rest.moved()
+        dragTo(sx, sy)
+    }
+
+    private fun dragTo(sx: Float, sy: Float) {
         val ps = slot ?: return
         if (!transforming) return
         val px = c.toPageX(ps, sx)
@@ -822,14 +833,19 @@ internal class SelectionState(private val c: CanvasEditorController) {
         val ps = slot
         val wasTransforming = transforming
         transforming = false
+        rest.stop()
         c.setDrawing(false)
         if (ps == null || !wasTransforming) return
         if (cropping) return
         val ep = ps.engine
         if (handle >= SelectionGeometry.SHAPE_CORNER) return dropCorner(ps, cancelled)
         if (handle == SelectionGeometry.BODY) {
-            if (!cancelled && ep != null && !Affine.isIdentity(live)) return c.travel.drop(placed(FloatArray(6)))
+            if (!cancelled && ep != null && !Affine.isIdentity(live)) {
+                c.travel.drop(placed(FloatArray(6)))
+                return corners.lay()
+            }
             c.travel.end()
+            corners.lay()
         }
         if (cancelled || ep == null) {
             textWidth = 0f
@@ -866,7 +882,7 @@ internal class SelectionState(private val c: CanvasEditorController) {
     private fun dropCorner(ps: PageSlot, cancelled: Boolean) {
         val shape = corners.ink
         val ep = ps.engine
-        if (!cancelled && ep != null && shape != null && corners.give(ps, d)) {
+        if (!cancelled && ep != null && shape != null && corners.give(d)) {
             // it is seen as it was drawn until there is a picture of it
             shape.bounds(area)
             changed = c.engineCall { NativeEngine.pageRevision(ep.handle) } ?: 0L
@@ -884,7 +900,7 @@ internal class SelectionState(private val c: CanvasEditorController) {
     /** The shape lies as it does on the page: a picture of it takes over from what was drawn. */
     private fun cornerIsHome(ps: PageSlot) {
         if (!corners.isAway) return
-        corners.beHome(ps)
+        corners.beHome()
         requestSprite()
     }
 
@@ -1083,7 +1099,7 @@ internal class SelectionState(private val c: CanvasEditorController) {
             if (seen < 1f) c.travel.paper.draw(canvas, tmp, (looks.before?.ground ?: ps.ground).overall, 1f - seen)
             c.travel.paper.draw(canvas, tmp, (looks.now?.ground ?: ps.ground).overall, seen)
         }
-        if (corners.isAway) corners.draw(ps)
+        if (corners.isAway) corners.draw()
         // both looks have the same outlines, so the new one covers the old one more and more; a highlighter covers nothing
         if (seen < 1f) drawLook(canvas, ps, looks.before, moves, 1f, 1f - seen)
         drawLook(canvas, ps, looks.now, moves, seen, seen)
@@ -1134,6 +1150,20 @@ internal class SelectionState(private val c: CanvasEditorController) {
         drawTurn(canvas, paper, rotateOffset)
     }
 
+    /** How far it is from the turning handle to the line of the figure that [shown] places on the page, px; NaN when it is not on the way. */
+    private fun wayToLine(ps: PageSlot, shown: FloatArray): Float {
+        if (!Affine.invert(shown, toLine)) return Float.NaN
+        val x = c.toPageX(ps, turnX)
+        val y = c.toPageY(ps, turnY)
+        val scale = c.viewport.scale
+        val fromX = Affine.mapX(toLine, x, y)
+        val fromY = Affine.mapY(toLine, x, y)
+        val dx = Affine.mapX(toLine, x - outX / scale, y - outY / scale) - fromX
+        val dy = Affine.mapY(toLine, x - outX / scale, y - outY / scale) - fromY
+        val px = kotlin.math.hypot(dx, dy)
+        return if (px < 1e-9f) Float.NaN else FigureHit.wayTo(corners.line, fromX, fromY, dx / px, dy / px) / px
+    }
+
     /** Puts the corners of the frame, which [m] places on the page, into [tmp] (px), and where the turning handle is. */
     private fun placeFrame(ps: PageSlot, m: FloatArray) {
         Affine.mapCorners(m, displayLeft(), frame[1], displayRight(), frame[3], tmp)
@@ -1169,7 +1199,7 @@ internal class SelectionState(private val c: CanvasEditorController) {
         }
         val isHeld = transforming && handle != SelectionGeometry.ROTATE
         if (corners.isClosed && !isHeld && !corners.isAway) {
-            val way = ShapeCorners.wayTo(cornersPx, turnX, turnY, -outX, -outY)
+            val way = wayToLine(ps, shown)
             drawTurn(canvas, paper, if (way.isNaN()) rotateOffset else way)
         }
         for (i in 0 until n) handleDot(canvas, cornersPx[2 * i], cornersPx[2 * i + 1], paper, corners.held(i))

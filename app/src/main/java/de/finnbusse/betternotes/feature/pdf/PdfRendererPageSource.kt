@@ -76,6 +76,8 @@ class PdfRendererPageSource internal constructor(
     private val toolkit: PdfToolkit,
     private val openFile: (File) -> PdfDrawing = ::PlatformPdf,
     private val idleMs: Long = IDLE_MS,
+    /** Where the file of an asset is; by default in its notebook. */
+    private val fileOf: (docId: String, asset: String) -> File = app.files::assetFile,
 ) : PdfPageSource {
     constructor(app: AppContainer) : this(app, NativePdfToolkit)
 
@@ -155,7 +157,7 @@ class PdfRendererPageSource internal constructor(
         val cacheKey = "${key(docId, asset)}#$pageIndex"
         linkCache[cacheKey]?.let { return it }
         val links = withContext(Dispatchers.IO) {
-            val file = app.files.assetFile(docId, asset)
+            val file = fileOf(docId, asset)
             if (!file.isFile) return@withContext emptyList()
             try {
                 toolkit.pageLinks(file.absolutePath, pageIndex).map { it.toPdfLink() }
@@ -173,7 +175,7 @@ class PdfRendererPageSource internal constructor(
         val cacheKey = key(docId, asset)
         outlineCache[cacheKey]?.let { return it }
         val outline = withContext(Dispatchers.IO) {
-            val file = app.files.assetFile(docId, asset)
+            val file = fileOf(docId, asset)
             if (!file.isFile) return@withContext null
             try {
                 toolkit.inspect(file.absolutePath).outline
@@ -217,7 +219,7 @@ class PdfRendererPageSource internal constructor(
     private fun obtain(docId: String, asset: String): OpenPdf? {
         val key = key(docId, asset)
         open[key]?.let { return it }
-        val file: File = app.files.assetFile(docId, asset)
+        val file: File = fileOf(docId, asset)
         if (!file.isFile) return null
         val drawing = try {
             openFile(file)

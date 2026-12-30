@@ -40,7 +40,7 @@ import java.nio.ByteBuffer
  */
 object NativeEngine {
     /** Must equal the value returned by [abiVersion]. */
-    const val ABI = 17
+    const val ABI = 18
 
     // What the log did when the page was opened (pageRecovery), as bits
 
@@ -242,8 +242,24 @@ object NativeEngine {
     const val SHAPE_TRIANGLE = 5
     const val SHAPE_POLYGON = 6
 
-    /** Bit for [strokeSnapShape]'s `allowedMask`: `1 shl SHAPE_*`. */
-    const val SHAPE_MASK_ALL = 0x7E
+    /** An open path of straight lines with bends. Only an answer, no shape to ask [strokeSetShape] for. */
+    const val SHAPE_PATH = 7
+
+    /** A path with arcs or smooth curves, open or closed. Only an answer like [SHAPE_PATH]. */
+    const val SHAPE_CURVE = 8
+
+    /** All bits for [strokeSnapShape]'s `allowedMask`: `1 shl SHAPE_*`. */
+    const val SHAPE_MASK_ALL = 0x1FE
+
+    // Options of strokeSnapShape, strokeSetShape and figureBegin, bits
+    /** The shape is asked for (the shape tool): there is no guard for handwriting. */
+    const val SNAP_ALWAYS = 1
+
+    /** Figures catch each other and the paper. Without it they stay where the hand puts them. */
+    const val SNAP_CATCHES = 2
+
+    /** [strokeSnapShape]: scribbling takes ink away here, so a scribble over ink ([scratchPlan]) becomes no shape. */
+    const val SNAP_SCRATCHES = 4
 
     // What a corner has caught (shapeSnap, bit mask)
     /** The line runs at a multiple of 15 degrees to the page. */
@@ -597,21 +613,41 @@ object NativeEngine {
     @JvmStatic external fun strokeAdd(stroke: Long, points: FloatArray, n: Int, predicted: FloatArray?, m: Int): FloatArray
 
     /**
-     * Tries to recognise the stroke drawn so far as a geometric shape (called when the pen is
-     * held still, or on pen-up by the shape tool). On success the session switches to shape
-     * mode: the next [strokeAdd] returns `reset = 1` with the clean shape, and further samples
-     * adjust the shape (a line's end point follows the pen with 15° snapping; other shapes scale
-     * and rotate around their centre).
+     * Tries to recognise the stroke drawn so far as a figure (called when the pen is held still, or
+     * on pen-up by the shape tool). On success the session switches to shape mode: the next
+     * [strokeAdd] returns `reset = 1` with the clean figure, and further samples adjust it: the end
+     * of an open path follows the pen, a closed figure scales and turns about its centre. What it
+     * is then says [strokeFigure].
+     *
+     * [strokeEnd] stores such a stroke as two undo steps, see [strokeSteps].
+     *
      * @param allowedMask bit set of `1 shl SHAPE_*`
+     * @param glassMmPerPt how large the page is on the screen: millimetres of glass for one pt
+     * @param grid the printed grid `[x0, y0, dx, dy, left, top, right, bottom]`: one of its points, the
+     *   distances (pt) between its lines, 0 in a direction without lines, and the area it is printed in,
+     *   infinite on a board; null without a grid
+     * @param options `SNAP_*`
      * @return the recognised `SHAPE_*` or [SHAPE_NONE]
      */
-    @JvmStatic external fun strokeSnapShape(stroke: Long, allowedMask: Int): Int
+    @JvmStatic external fun strokeSnapShape(stroke: Long, allowedMask: Int, glassMmPerPt: Float, grid: FloatArray?, options: Int): Int
 
     /**
      * Forces shape mode with a fixed shape spanned from the first sample to the latest sample
-     * (drag-to-create of the shape tool).
+     * (drag-to-create of the shape tool). The other parameters are those of [strokeSnapShape].
+     * @param shape [SHAPE_LINE] to [SHAPE_POLYGON]; throws for everything else
      */
-    @JvmStatic external fun strokeSetShape(stroke: Long, shape: Int)
+    @JvmStatic external fun strokeSetShape(stroke: Long, shape: Int, glassMmPerPt: Float, grid: FloatArray?, options: Int)
+
+    /** The figure the stroke has become, as [figureState] describes it; empty for a freehand stroke. */
+    @JvmStatic external fun strokeFigure(stroke: Long): FloatArray
+
+    /**
+     * How many undo steps [strokeEnd] would make right now. 2 for a stroke that became a figure
+     * ([strokeSnapShape]): the first [undo] gives back the line as it was drawn, with the same id,
+     * the second one removes it. Otherwise 1, or 0 when there is nothing to add. Ask before
+     * [strokeEnd]: with it the handle is gone.
+     */
+    @JvmStatic external fun strokeSteps(stroke: Long): Int
 
     /**
      * Ties the stroke to a straight edge: from now on every sample, real or predicted, and all
@@ -684,7 +720,10 @@ object NativeEngine {
      */
     @JvmStatic external fun strokeColor(stroke: Long): Int
 
-    /** Finishes the stroke and adds it to the page. Returns the new element id, or 0 when nothing was added. */
+    /**
+     * Finishes the stroke and adds it to the page as one undo step, or as two when it has become a figure
+     * ([strokeSteps]). Returns the new element id, or 0 when nothing was added.
+     */
     @JvmStatic external fun strokeEnd(stroke: Long, outDirty: FloatArray): Long
 
     /** Discards the stroke (palm rejection, gesture takeover). */
@@ -1234,6 +1273,75 @@ object NativeEngine {
     @JvmStatic external fun spreadApply(page: Long, moveIds: LongArray, dy: Float, removeIds: LongArray, outDirty: FloatArray): Boolean
 
     // ---------------------------------------------------------------------------------------
+    // Figures
+    // ---------------------------------------------------------------------------------------
+
+    /**
+     * What the element [id] is as geometry, null when it is no figure: ink drawn by hand, a piece
+     * the eraser has left, a graph, a box or an unknown id. Shapes of older versions are figures.
+     *
+     * `[code, closed, caught, handleCount, (x, y, role)…, centreX, centreY, hintCount, (x1, y1, x2, y2)…]`:
+     * - `code`: `SHAPE_*`. `closed`: 1 for a figure without ends.
+     * - `caught`: a number that changes whenever something new has caught, here 0.
+     * - handles: every node of a path in order, for an ellipse the ends of both axes, one of each
+     *   and then those opposite. `role`: 0 an end or corner, 1 a node the line goes through
+     *   smoothly, 2 the end of an axis.
+     * - hints: what holds the figure, strongest first: a point (`x1, y1` = `x2, y2`) or a line. None here.
+     */
+    @JvmStatic external fun figureState(page: Long, id: Long): FloatArray?
+
+    /** The line of the figure [id] as it is drawn, `x, y` for each point; closed ones end where they begin. Null as for [figureState]. */
+    @JvmStatic external fun figureLine(page: Long, id: Long): FloatArray?
+
+    /** The topmost figure with its line within [reach] (pt) of ([x], [y]), 0 when there is none. */
+    @JvmStatic external fun figureAt(page: Long, x: Float, y: Float, reach: Float): Long
+
+    /**
+     * Takes hold of the figure [id] with the hand at ([x], [y]). It need not be exactly at the
+     * handle, nothing jumps. The page does not change before [figureEnd].
+     *
+     * @param handle number of the handle in [figureState], or -1 for the body: the whole figure moves
+     * @param glassMmPerPt as for [strokeSnapShape], and so are [grid] and [options]
+     * @return the handle of the pull, to be given to [figureEnd] or [figureCancel]; 0 when there is
+     *   nothing to hold: no figure, no such handle, a read-only page
+     */
+    @JvmStatic external fun figureBegin(
+        page: Long,
+        id: Long,
+        handle: Int,
+        x: Float,
+        y: Float,
+        glassMmPerPt: Float,
+        grid: FloatArray?,
+        options: Int,
+    ): Long
+
+    /**
+     * The hand has moved to ([x], [y]). Always its raw position: what catches is found here.
+     * @param timeMs time of the event, from any beginning. NaN puts the figure exactly there and
+     *   nothing catches it: with the position of [figureBegin] it is as it was (the way home)
+     * @return the figure now, as [figureState] describes it
+     */
+    @JvmStatic external fun figureMove(pull: Long, x: Float, y: Float, timeMs: Float): FloatArray
+
+    /**
+     * The ink of the figure as it is now, exactly as [figureEnd] would commit it: the layout of
+     * [strokeAdd] with `reset = 1` and everything in the tail. Brush and colour are those of
+     * [shapeBrush] and [shapeColor].
+     */
+    @JvmStatic external fun figureOutline(pull: Long): FloatArray
+
+    /**
+     * Lets go and stores the figure as one undo step. Id, place in the z-order, selection, brush,
+     * colour, width and creation time stay. Returns false, changing nothing, when nothing is
+     * different or the figure on the page is not the one that was taken hold of any more.
+     */
+    @JvmStatic external fun figureEnd(pull: Long, outDirty: FloatArray): Boolean
+
+    /** Lets go and leaves the page as it is. */
+    @JvmStatic external fun figureCancel(pull: Long)
+
+    // ---------------------------------------------------------------------------------------
     // Corners of shapes
     // ---------------------------------------------------------------------------------------
 
@@ -1326,7 +1434,7 @@ object NativeEngine {
      *   one that is shown
      * @param pivotX the point (page pt) that stays where it is when the angle is corrected: the
      *   middle between the fingers
-     * @param grid the printed grid `[x0, y0, dx, dy]` as in [shapeSnap]; null without one
+     * @param grid the printed grid `[x0, y0, dx, dy, left, top, right, bottom]` as in [strokeSnapShape]; null without one
      * @param settle true when the fingers have left: an angle that caught nothing settles on
      *   the nearest whole degree
      * @param out receives the pose to show, degrees in `[0, 360)`. On entry it holds what the
