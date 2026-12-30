@@ -399,7 +399,8 @@ Pressed states morph their shape (comes with the `shapes` parameters of the Mate
   corners (it stays one), an ellipse at the ends of its two axes (the middle stays), and the turning handle when it is closed;
   no frame. Freehand ink, and everything selected together, keep the frame. The line itself, and the inside of a closed
   figure, moves it; the empty room beside a slanted line belongs to the page. The middle of whatever is selected moves
-  it, also when it is smaller than a fingertip. A tap with the finger on its line selects a figure.
+  it, also when it is smaller than a fingertip. A tap with the finger on its line selects a figure, also with one
+  that draws: the dot it began is no ink then.
 - **A line may begin on a figure.** An altitude, a median and a radius all do, and a pupil aims before drawing. A pen that
   rests on a figure therefore only shows its handles, and draws on from there as if nothing had been; it takes hold of
   the figure after a second, with a tick, and pulls it then. Lifted, it leaves nothing selected and draws again. A short tap of
