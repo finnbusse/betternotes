@@ -4,9 +4,9 @@ import kotlin.math.hypot
 
 /**
  * Detects "pen held still at the end of a stroke" for hold-to-shape. Feed every sample (screen
- * px, ms); [check] returns true exactly once per stroke when the pen stayed within [radius]
- * for [holdMs] after drawing at least [minTravel], and [checkLonger] once when it has not left
- * that place until it has rested for [longMs].
+ * px, ms); [check] returns true once when the pen stayed within [radius] for [holdMs] after drawing at
+ * least [minTravel], and [checkLonger] once when it has not left that place until it has rested for
+ * [longMs]. A rest that meant nothing does not end the matter: after [again] the next one counts.
  */
 class HoldDetector(
     var radius: Float = 8f,
@@ -26,6 +26,9 @@ class HoldDetector(
     /** It has fired for the longer rest as well, or the pen has gone on after the first one. */
     private var over = false
 
+    /** The rest it is in has been looked at and meant nothing. */
+    private var waits = false
+
     fun reset(x: Float, y: Float, timeMs: Long) {
         anchorX = x; anchorY = y; anchorTime = timeMs
         lastX = x; lastY = y
@@ -33,6 +36,7 @@ class HoldDetector(
         started = true
         fired = false
         over = false
+        waits = false
     }
 
     fun add(x: Float, y: Float, timeMs: Long) {
@@ -41,13 +45,14 @@ class HoldDetector(
         lastX = x; lastY = y
         if (hypot(x - anchorX, y - anchorY) > radius) {
             if (fired) over = true
+            waits = false
             anchorX = x; anchorY = y; anchorTime = timeMs
         }
     }
 
     /** True once when the hold condition is met at [nowMs]. */
     fun check(nowMs: Long): Boolean {
-        if (!started || fired) return false
+        if (!started || fired || waits) return false
         if (travel < minTravel) return false
         if (nowMs - anchorTime < holdMs) return false
         fired = true
@@ -61,6 +66,16 @@ class HoldDetector(
         over = true
         return true
     }
+
+    /** The rest that [check] has just found was none that means anything: another one may be, once the pen has gone on from here. */
+    fun again() {
+        fired = false
+        over = false
+        waits = true
+    }
+
+    /** Nothing is recognised before the pen goes on. */
+    val isWaiting: Boolean get() = waits
 
     /** The first rest was recognised. */
     val hasFired: Boolean get() = fired

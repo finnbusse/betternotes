@@ -10,7 +10,7 @@ use super::nearest::{Finger, View};
 use super::special::*;
 use super::tests::random_term;
 use super::words::{at_place, running, Written};
-use crate::testutil::Rng;
+use crate::testutil::{spent_ms, Rng};
 
 /// Functions with their zeros, extrema and points of inflection between -8 and 8.
 const PLACES: &str = include_str!("../../testdata/plot-places.tsv");
@@ -445,10 +445,11 @@ fn no_term_takes_longer_than_the_limit() {
     let nested = (0..60).fold("x".to_string(), |inner, i| if i % 2 == 0 { format!("sin({inner}*7)") } else { format!("({inner}+x)") });
     for term in [long.as_str(), nested.as_str(), "sin(1/x)*sin(1/(x-1))*sin(1/(x+1))", "tan(tan(x))", "sin(e^(e^(x)))", "sin(1/sin(1/x))"] {
         let others = [term; MOST_OTHERS];
-        let begin = Instant::now();
+        let begin = spent_ms();
         let found = places(term, &others, -5.0, 5.0, 4096);
-        // With optimisations it is a tenth of this; the machine may be busy.
-        assert!(begin.elapsed().as_secs_f64() < 5.0, "{term}: {:?}", begin.elapsed());
+        // With optimisations it is a tenth of this.
+        let time = spent_ms() - begin;
+        assert!(time < 5e3, "{term}: {time} ms");
         assert!(found.is_none_or(|found| found.places.iter().all(|p| p.x.is_finite() && p.y.is_finite())), "{term}");
     }
 }
@@ -714,13 +715,14 @@ fn a_look_ends_whatever_the_term_is() {
         let mut finger = finger_on(term);
         for _ in 0..4 {
             let p = (f64::from(rng.range(-5.0, 5.0)), f64::from(rng.range(-4.0, 4.0)));
-            let begin = Instant::now();
+            let begin = spent_ms();
             let mut found = finger.at(&SCREEN, p, None);
             for _ in 0..10 {
                 found = found.and_then(|found| finger.at(&SCREEN, p, Some((found.x, 10.0))));
                 assert!(found.is_none_or(|found| found.x.is_finite() && found.y.is_finite()), "{term}: {found:?}");
             }
-            assert!(begin.elapsed().as_secs_f64() < 4.0, "{term}: {:?}", begin.elapsed());
+            let time = spent_ms() - begin;
+            assert!(time < 4e3, "{term}: {time} ms");
         }
     }
 }

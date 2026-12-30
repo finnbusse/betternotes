@@ -50,10 +50,12 @@
     <string name="settings_hwr_language">Language</string>
     <string name="settings_hwr_language_text">Choose the language you write in. Each language has its own model.</string>
     <string name="settings_hwr_model">Recognition model</string>
-    <string name="settings_hwr_missing">Not loaded (about 20 MB)</string>
+    <string name="settings_hwr_missing">Not loaded (about 20\u00A0MB)</string>
     <string name="settings_hwr_downloading">Loading …</string>
     <string name="settings_hwr_ready">Ready, works offline</string>
     <string name="settings_hwr_failed">Could not be loaded</string>
+    <string name="settings_hwr_offline">No internet. You only need it to load the model.</string>
+    <string name="settings_hwr_storage">Not enough storage. About 50\u00A0MB must be free.</string>
     <string name="settings_hwr_delete">Remove</string>
     <string name="settings_hwr_index">Make handwriting searchable</string>
     <string name="settings_hwr_index_text">Search then also finds what you write by hand</string>

@@ -35,7 +35,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.TextUnit
@@ -209,9 +212,12 @@ fun BnListRow(
     supportingMaxLines: Int = 2,
     /** Without an icon in a group where others have one: the words begin where theirs do. */
     keepsIconPlace: Boolean = false,
+    /** Where the words have too little room beside [trailing], as on a narrow phone, that stands below them. */
+    trailingMayDrop: Boolean = false,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val headlineStyle = if (selected) MaterialTheme.typography.titleSmallEmphasized else MaterialTheme.typography.titleSmall
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -229,27 +235,59 @@ fun BnListRow(
         } else if (keepsIconPlace) {
             Spacer(Modifier.width(22.dp + 16.dp))
         }
-        Column(Modifier.weight(1f)) {
-            Text(
-                headline,
-                style = if (selected) MaterialTheme.typography.titleSmallEmphasized else MaterialTheme.typography.titleSmall,
-                color = scheme.onSurface,
-                maxLines = headlineMaxLines,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (supporting != null) {
-                Text(
-                    supporting,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = scheme.onSurfaceVariant,
-                    maxLines = supportingMaxLines,
-                    overflow = TextOverflow.Ellipsis,
-                )
+        val words: @Composable (Modifier) -> Unit = { place ->
+            Column(place) {
+                Text(headline, style = headlineStyle, color = scheme.onSurface, maxLines = headlineMaxLines, overflow = TextOverflow.Ellipsis)
+                if (supporting != null) {
+                    Text(
+                        supporting,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                        maxLines = supportingMaxLines,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
-        if (trailing != null) {
-            Spacer(Modifier.width(BnListRowGap))
-            trailing()
+        if (trailing != null && trailingMayDrop) {
+            val measurer = rememberTextMeasurer()
+            val supportingStyle = MaterialTheme.typography.bodySmall
+            BesideOrBelow({ words(Modifier) }, trailing, Modifier.weight(1f)) { width ->
+                val room = Constraints(maxWidth = width)
+                measurer.measure(headline, headlineStyle, constraints = room).lineCount == 1 &&
+                    (supporting == null || measurer.measure(supporting, supportingStyle, constraints = room).lineCount <= 2)
+            }
+        } else {
+            words(Modifier.weight(1f))
+            if (trailing != null) {
+                Spacer(Modifier.width(BnListRowGap))
+                trailing()
+            }
+        }
+    }
+}
+
+/** [words] with [trailing] at their end, or below them when the width that leaves them is not enough ([fits]). */
+@Composable
+private fun BesideOrBelow(words: @Composable () -> Unit, trailing: @Composable () -> Unit, modifier: Modifier, fits: (Int) -> Boolean) {
+    Layout(listOf(words, trailing), modifier) { (wordsPart, trailingPart), constraints ->
+        val width = constraints.maxWidth
+        val end = trailingPart.single().measure(Constraints(maxWidth = width))
+        val beside = width - BnListRowGap.roundToPx() - end.width
+        if (beside > 0 && fits(beside)) {
+            val text = wordsPart.single().measure(Constraints(maxWidth = beside))
+            val height = maxOf(text.height, end.height)
+            layout(width, height) {
+                text.placeRelative(0, (height - text.height) / 2)
+                end.placeRelative(width - end.width, (height - end.height) / 2)
+            }
+        } else {
+            val text = wordsPart.single().measure(Constraints(maxWidth = width))
+            val top = text.height + 8.dp.roundToPx()
+            layout(width, top + end.height) {
+                text.placeRelative(0, 0)
+                end.placeRelative(0, top)
+            }
         }
     }
 }

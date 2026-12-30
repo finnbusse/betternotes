@@ -54,6 +54,8 @@
     <string name="editor_shape_triangle">Dreieck</string>
     <string name="editor_shape_hold">Halten für Form</string>
     <string name="editor_shape_hold_hint">Stift am Ende ruhig halten, um den Strich zu begradigen</string>
+    <string name="editor_shape_snap">Einrasten</string>
+    <string name="editor_shape_snap_hint">Formen rasten sanft an Kästchen und aneinander ein</string>
     <string name="editor_laser_trail">Spur</string>
     <string name="editor_laser_dot">Punkt</string>
     <string name="editor_laser_hint">Der Laser zeigt nur; auf der Seite wird nichts gespeichert.</string>

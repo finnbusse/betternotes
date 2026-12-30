@@ -50,10 +50,12 @@
     <string name="settings_hwr_language">Sprache</string>
     <string name="settings_hwr_language_text">Wähle die Sprache, in der du schreibst. Jede Sprache hat ihr eigenes Modell.</string>
     <string name="settings_hwr_model">Erkennungsmodell</string>
-    <string name="settings_hwr_missing">Nicht geladen (ca. 20 MB)</string>
+    <string name="settings_hwr_missing">Nicht geladen (ca. 20\u00A0MB)</string>
     <string name="settings_hwr_downloading">Wird geladen …</string>
     <string name="settings_hwr_ready">Bereit, funktioniert offline</string>
     <string name="settings_hwr_failed">Konnte nicht geladen werden</string>
+    <string name="settings_hwr_offline">Kein Internet. Du brauchst es nur zum Laden.</string>
+    <string name="settings_hwr_storage">Nicht genug Speicherplatz. Etwa 50\u00A0MB müssen frei sein.</string>
     <string name="settings_hwr_delete">Entfernen</string>
     <string name="settings_hwr_index">Handschrift durchsuchbar machen</string>
     <string name="settings_hwr_index_text">Die Suche findet dann auch, was du mit der Hand schreibst</string>

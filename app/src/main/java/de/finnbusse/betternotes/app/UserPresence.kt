@@ -59,6 +59,9 @@ class UserPresence(private val clock: () -> Long = { System.nanoTime() / 1_000_0
         return if (left > 0 && synchronized(lock) { notebooks.isNotEmpty() }) left else 0
     }
 
+    /** How long it takes until nothing has been touched for [restMs]. */
+    fun restsIn(restMs: Long): Long = (lastInputAt + restMs - clock()).coerceIn(0, restMs)
+
     fun shown() {
         touched()
         hiddenAt = null
