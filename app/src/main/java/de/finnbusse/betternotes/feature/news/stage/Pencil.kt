@@ -67,6 +67,20 @@ internal class Pencil(private val pictures: Pictures, private val space: Space) 
 
     internal fun shift(dx: Float, dy: Float) = canvas.translate(dx, dy)
 
+    /** What [block] draws is seen only in the field [width] x [height] round ([x], [y]). */
+    inline fun within(x: Float, y: Float, width: Float, height: Float, block: Pencil.() -> Unit) {
+        clip(x, y, width, height)
+        block()
+        unclip()
+    }
+
+    internal fun clip(x: Float, y: Float, width: Float, height: Float) {
+        canvas.save()
+        canvas.clipRect(x - width / 2f, y - height / 2f, x + width / 2f, y + height / 2f)
+    }
+
+    internal fun unclip() = canvas.restore()
+
     internal fun lift(z: Float) {
         canvas.restore()
         canvas.save()

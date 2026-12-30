@@ -130,6 +130,20 @@ internal object Props {
         }
     }
 
+    /** The icon of the app as it lies on the start screen. */
+    val app = Picture(68f, 68f, 19f, near = 2f) {
+        canvas.save()
+        canvas.clipPath(Path().apply { addRoundRect(-32f, -32f, 32f, 32f, 19f, 19f, Path.Direction.CW) })
+        // an adaptive icon is larger than its shape: 108 for 72
+        for (part in intArrayOf(R.drawable.ic_launcher_background, R.drawable.ic_launcher_foreground)) {
+            canvas.save()
+            canvas.scale(.05f, .05f)
+            context.getDrawable(part)?.apply { setBounds(-960, -960, 960, 960) }?.draw(canvas)
+            canvas.restore()
+        }
+        canvas.restore()
+    }
+
     /** A pill with a few words, as the app shows a number or a hint. */
     fun chip(width: Float, height: Float = 40f, @DrawableRes icon: Int = 0, words: Painter.() -> String) = Picture(width + 4f, height + 4f, height / 2f) {
         surface(width, height, height / 2f)

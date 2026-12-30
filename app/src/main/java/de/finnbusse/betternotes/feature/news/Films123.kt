@@ -373,16 +373,19 @@ private fun Painter.leaf(x: Float, y: Float, scale: Float, color: Int) {
 private const val PRINT = 21f
 private const val PRINT_X = -158f
 
+private fun rowY(i: Int) = -148f + 34f * i
+
+/** A page of a textbook about leaves. */
+internal val printed = Picture(Sheet.WIDTH, Sheet.HEIGHT, shadow = false, near = 1.3f) {
+    val ink = 0xFF22252F.toInt()
+    text(string(R.string.film_photosynthesis), PRINT_X, -206f, 31f, ink, 700, font = TextFont.SERIF)
+    string(R.string.film_print_plants).split('\n').forEachIndexed { i, line -> text(line, PRINT_X, rowY(i), PRINT, ink, 400, font = TextFont.SERIF) }
+    leaf(6f, 104f, 1.2f, ink)
+}
+
 /** The highlighter goes along a printed line by hand, and its mark lies straight on it, as high as the print. */
 private fun alongTheLine(): Scene {
     val row = 3
-    val ink = 0xFF22252F.toInt()
-    fun rowY(i: Int) = -148f + 34f * i
-    val page = Picture(Sheet.WIDTH, Sheet.HEIGHT, shadow = false, near = 1.3f) {
-        text(string(R.string.film_photosynthesis), PRINT_X, -206f, 31f, ink, 700, font = TextFont.SERIF)
-        string(R.string.film_print_plants).split('\n').forEachIndexed { i, line -> text(line, PRINT_X, rowY(i), PRINT, ink, 400, font = TextFont.SERIF) }
-        leaf(6f, 104f, 1.2f, ink)
-    }
     val n = 80
     val end = Prop { PRINT_X + width(string(R.string.film_print_plants).split('\n')[row], PRINT, 400, TextFont.SERIF) }
     val byHand = Prop { end.make(this).let { to -> FloatArray(2 * n) { val u = (it / 2) / (n - 1f); if (it % 2 == 0) mix(PRINT_X - 1f, to + 1f, u) else rowY(row) + 6f * sin(9f * u) - 5f * u + 2f } } }
@@ -399,7 +402,7 @@ private fun alongTheLine(): Scene {
         val caught = spring(t - 1.75f, .35f, .8f)
         sheet(PaperTemplate.BLANK) {
             trace(mix(byHand(), straight(), caught, now), drawn, mix(16f, PRINT * 1.12f, caught), MARK)
-            picture(page)
+            picture(printed)
         }
         val line = byHand()
         val at = drawn * (n - 1)

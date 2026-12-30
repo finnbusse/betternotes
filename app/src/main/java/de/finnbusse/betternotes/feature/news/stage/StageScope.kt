@@ -20,7 +20,7 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /** What a layer is. When one film follows another, layers that are the same thing in both go from place to place. */
-internal enum class Role { PAGE, PAGE_2, PAGE_3, BAR, TOOLS, CARD, CARD_2, CARD_3, CHIP, CHIP_2, FINGER, FINGER_2, PEN }
+internal enum class Role { PAGE, PAGE_2, PAGE_3, BAR, TOOLS, CARD, CARD_2, CARD_3, CARD_4, CARD_5, CARD_6, CHIP, CHIP_2, FINGER, FINGER_2, PEN }
 
 /** A sheet of paper on the stage, in pt: 14 x 20 cm, so that a line of squared paper goes through its middle both ways. */
 internal object Sheet {
