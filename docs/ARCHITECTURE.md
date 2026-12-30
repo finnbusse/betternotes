@@ -1207,5 +1207,7 @@ constructor argument.
   compact where layout differs); engine features get Rust unit tests.
 - Git: work on your own branch/worktree, commit early and often with clear messages, never push.
 
-The reusable `PaperPicker` composable (`feature/editor/chrome/PaperPicker.kt`, chrome agent) is
-also used by the library's "new notebook" flow.
+Paper is chosen in one place, `feature/paper`: `PaperSettings` (the sheet itself and all its qualities) in
+the new notebook, the new whiteboard, the settings and the page sheets, and `PaperRow` with the papers one
+mostly wants in front of it. Both work on `PaperStandards`, not on a single `PageSpec`: so they know what
+this user has on another pattern or on the other side. `chosen()` makes the paper out of it.

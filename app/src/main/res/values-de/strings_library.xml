@@ -35,7 +35,6 @@
     <string name="library_field_name">Name</string>
     <string name="library_field_color">Farbe</string>
     <string name="library_field_folder">Ordner</string>
-    <string name="library_field_paper_color">Papierfarbe</string>
     <string name="library_color_n">Farbe %1$d</string>
     <string name="library_folder_root">Notizen</string>
     <string name="library_folder_choose">Ordner wählen</string>

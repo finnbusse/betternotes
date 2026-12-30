@@ -262,6 +262,6 @@ class OverflowMenuTest {
         tap(R.string.editor_paper_title)
         assertEquals(ChromeSheet.Paper(allPages = false), chrome.sheet)
         assertNull(chrome.popover)
-        assertTrue(compose.onAllNodes(hasText(text(R.string.editor_paper_all_pages))).fetchSemanticsNodes().isNotEmpty())
+        assertTrue(compose.onAllNodes(hasText(text(R.string.paper_this_page))).fetchSemanticsNodes().isNotEmpty())
     }
 }

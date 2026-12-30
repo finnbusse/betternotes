@@ -119,8 +119,6 @@
     <string name="editor_paper_title">Paper</string>
     <string name="editor_paper_mixed">Mixed</string>
     <string name="editor_paper_own">Your own</string>
-    <string name="editor_paper_template">Template</string>
-    <string name="editor_paper_color">Paper colour</string>
     <string name="editor_paper_white">White</string>
     <string name="editor_paper_ivory">Cream</string>
     <string name="editor_paper_sand">Sand</string>
@@ -130,9 +128,6 @@
     <string name="editor_paper_mist">Grey</string>
     <string name="editor_paper_slate">Slate</string>
     <string name="editor_paper_ink">Black</string>
-    <string name="editor_paper_spacing">Line spacing</string>
-    <string name="editor_paper_mm">%1$s mm</string>
-    <string name="editor_paper_format">Format</string>
     <string name="editor_paper_portrait">Portrait</string>
     <string name="editor_paper_landscape">Landscape</string>
     <string name="editor_paper_size_a4">A4</string>
@@ -142,7 +137,6 @@
     <string name="editor_paper_size_tablet">Tablet</string>
     <string name="editor_paper_size_square">Square</string>
     <string name="editor_paper_apply">Apply</string>
-    <string name="editor_paper_all_pages">Apply to all pages</string>
     <string name="editor_pdf_importing">Importing PDF pages…</string>
     <string name="editor_pdf_failed_password">This PDF is password protected and can\'t be imported.</string>
     <string name="editor_pdf_failed_unreadable">This file isn\'t a readable PDF.</string>

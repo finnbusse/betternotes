@@ -226,6 +226,7 @@ import de.finnbusse.betternotes.feature.editor.graph.GraphShelf
 import de.finnbusse.betternotes.feature.editor.graph.rememberFormulaKeyboardState
 import de.finnbusse.betternotes.feature.handwriting.HwrModelStatus
 import de.finnbusse.betternotes.feature.share.ShareArrivalNotices
+import java.io.IOException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -928,6 +929,7 @@ internal fun EditorScaffold(
         }
     }
     val paperChanged = stringResource(R.string.undo_paper_changed)
+    val paperNotChanged = stringResource(R.string.paper_not_changed)
     fun announceTransfer(transfer: PageTransfer, text: String) {
         scope.launch { offerTransferUndo(snackbar, app.pages, transfer, text, undoLabel, actionFailed) }
     }
@@ -1774,7 +1776,13 @@ internal fun EditorScaffold(
                 onApply = { ids, spec, resize, all ->
                     chrome.sheet = null
                     scope.launch {
-                        val before = pageActions.changePaper(ids, spec, resize)
+                        val before = try {
+                            pageActions.changePaper(ids, spec, resize)
+                        } catch (_: IOException) {
+                            // No room for the copy of an own paper; nothing has changed.
+                            snackbar.showSnackbar(paperNotChanged)
+                            return@launch
+                        }
                         val current = document
                         if (all && current != null) {
                             // New pages follow the paper the user just chose for the whole document.
