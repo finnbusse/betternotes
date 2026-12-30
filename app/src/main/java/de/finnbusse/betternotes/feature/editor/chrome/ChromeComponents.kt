@@ -253,7 +253,9 @@ internal fun MenuRow(
                 overflow = TextOverflow.Ellipsis,
             )
             if (supporting != null) {
-                Text(supporting, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                // What a switch does is read to its end, however large the letters are; a name or a value may be cut.
+                val lines = if (checked == null) 2 else Int.MAX_VALUE
+                Text(supporting, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = lines, overflow = TextOverflow.Ellipsis)
             }
         }
         if (trailing != null) {
