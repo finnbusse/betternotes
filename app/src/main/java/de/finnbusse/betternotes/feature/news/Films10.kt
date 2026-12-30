@@ -384,7 +384,7 @@ private fun noEdge(): Scene {
     val shots = arrayOf(
         Shot(0f, 0f, x = 14f, y = 4f, zoom = 1.34f, tilt = 41f, turn = -7f),
         Shot(.8f, 1.7f, x = 176f, y = -36f, zoom = 1.40f, tilt = 39f, turn = -1f),
-        Shot(2.3f, 1.7f, x = 336f, y = 28f, zoom = 1.40f, tilt = 39f, turn = 5f),
+        Shot(2.2f, 1.3f, x = 340f, y = 28f, zoom = 1.40f, tilt = 39f, turn = 5f),
         Shot(4.1f, 1.8f, x = 102f, y = 14f, zoom = .54f, tilt = 38f, turn = -4f),
     )
     return Scene(Mood.NIGHT, 6.4f, 4.0f) { t ->
@@ -406,11 +406,18 @@ private fun noEdge(): Scene {
             write(ice, two)
         }
         var i = 0
-        while (i < 3 && t > times[2 * i + 2] - .05f) i++
+        while (i < 3 && t >= times[2 * i + 2]) i++
         handAt(steps[i], part(t, times[2 * i], times[2 * i + 1]), spot)
         var x = spot[0]
         var y = spot[1]
         var lift = 0f
+        if (i < 3) {
+            val go = soft(t, times[2 * i + 1], times[2 * i + 2])
+            handAt(steps[i + 1], 0f, spot)
+            x = mix(x, spot[0], go)
+            y = mix(y, spot[1], go)
+            lift = arc(go) / BOARD
+        }
         // the word comes when the loop is closed, and the next way begins at the loop
         val inSea = soft(t, 1.65f, 1.75f) - soft(t, 2.4f, 2.55f)
         val tip = tip(sea, one)
