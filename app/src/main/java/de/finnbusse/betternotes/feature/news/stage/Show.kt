@@ -40,8 +40,6 @@ internal class Show(private val pictures: Pictures, private val width: Float, pr
 
     private val before = Frame()
     private val after = Frame()
-    private val startPoses = Array(Frame.MOST) { Pose() }
-    private val startView = View()
     private val order = IntArray(2 * Frame.MOST)
     private val heights = FloatArray(2 * Frame.MOST)
     private val pose = Pose()
@@ -71,44 +69,21 @@ internal class Show(private val pictures: Pictures, private val width: Float, pr
         from = null
     }
 
-    /** … and the layers of the one before go over into every other. */
+    /** … and the layers of the one before go over into every other. One that comes while they are on their way waits, and they hurry. */
     fun turnTo(scene: Scene) {
         val now = this.scene ?: return begin(scene)
-        if (now === scene && next == null) return
-        // A change that has just begun is seen to the point where nothing of the old film is left.
-        if (isTurning && turning < FADED) {
-            next = scene
-            return
-        }
-        leave(now, scene)
+        next = if (now === scene) null else scene
+        if (!isTurning && now !== scene) leave(now, scene)
     }
 
     private fun leave(now: Scene, scene: Scene) {
-        // The layers set off from where they are, also in the middle of a way.
-        if (isTurning) {
-            val u = ease(turning)
-            gather(now, t, after)
-            for (i in 0 until after.count) startPoses[i].setMixed(startOf(i), after.poses[i], u)
-            startView.setMixed(before.view, after.view, u)
-            gather(now, t, before)
-            for (i in 0 until before.count) before.poses[i].set(startPoses[i])
-            before.view.set(startView)
-        } else {
-            gather(now, t, before)
-        }
         from = now
-        fromT = t
+        fromT = min(t, now.seconds)
+        gather(now, fromT, before)
         this.scene = scene
         t = 0f
         turning = 0f
         next = null
-    }
-
-    /** Where layer [i] of the film that is shown came from on the present way. */
-    private fun startOf(i: Int): Pose {
-        val role = after.roles[i] ?: return after.poses[i]
-        val partner = before.of(role)
-        return if (partner >= 0) before.poses[partner] else after.poses[i]
     }
 
     private fun gather(scene: Scene, t: Float, into: Frame) = scope.play(scene.mood, scene.draw, t, into = into)
@@ -118,13 +93,14 @@ internal class Show(private val pictures: Pictures, private val width: Float, pr
         life += dt
         val scene = scene ?: return
         if (isTurning) {
-            turning = min(1f, turning + dt / TURN)
-            if (turning >= FADED) next?.let { next -> return leave(scene, next) }
-            if (turning < SETS_OFF) return
-            if (turning >= 1f) {
-                from = null
-                pictures.tidy()
+            turning = min(1f, turning + dt / TURN * if (next == null) 1f else HURRY)
+            if (turning < 1f) {
+                if (turning >= SETS_OFF) t += dt
+                return
             }
+            from = null
+            pictures.tidy()
+            next?.let { return leave(scene, it) }
         }
         t += dt
         if (t >= scene.seconds + REST) leave(scene, scene)
@@ -135,9 +111,14 @@ internal class Show(private val pictures: Pictures, private val width: Float, pr
         val scene = scene ?: return
         val from = from
         if (from == null || !isTurning) {
-            ground(canvas, scene.mood, 1f)
+            val now = min(t, scene.seconds)
             scope.open(canvas, width, height, unit, life)
-            return scope.play(scene.mood, scene.draw, min(t, scene.seconds))
+            gather(scene, now, after)
+            canvas.save()
+            scope.hiddenBySheet(after)?.let(canvas::clipOutPath)
+            ground(canvas, scene.mood, 1f)
+            canvas.restore()
+            return scope.play(scene.mood, scene.draw, now)
         }
         val u = ease(turning)
         val fade = part(turning, .04f, FADED)
@@ -152,7 +133,7 @@ internal class Show(private val pictures: Pictures, private val width: Float, pr
         for (i in 0 until after.count) count = sortIn(Frame.MOST + i, heightOf(after, i, before, u, false), count)
         for (k in 0 until count) {
             val i = order[k]
-            if (i < Frame.MOST) old(from, i, u, fade) else new(scene, i - Frame.MOST, u, fade)
+            if (i < Frame.MOST) old(from, i, u, fade) else new(from, scene, i - Frame.MOST, u, fade)
         }
     }
 
@@ -180,9 +161,8 @@ internal class Show(private val pictures: Pictures, private val width: Float, pr
         val partner = after.of(before.roles[i]!!)
         if (partner >= 0) {
             pose.setMixed(before.poses[i], after.poses[partner], u)
-            // The new picture comes over it. What was drawn on it goes.
-            val same = same(before, i, after, partner)
-            scope.play(from.mood, from.draw, fromT, i, pose, look, pictureFade = if (same || fade >= 1f) 0f else 1f, blockFade = 1f - fade)
+            if (same(before, i, after, partner)) return
+            scope.play(from.mood, from.draw, fromT, i, pose, look, underNew(), 1f - fade)
         } else {
             pose.set(before.poses[i])
             pose.z += RISE * u
@@ -192,11 +172,22 @@ internal class Show(private val pictures: Pictures, private val width: Float, pr
         }
     }
 
-    private fun new(scene: Scene, i: Int, u: Float, fade: Float) {
+    /** How much is left of an old picture the new one comes over: when that is all there, its shadow goes too. */
+    private fun underNew(): Float = 1f - part(turning, FADED, FADED + .3f)
+
+    private fun new(from: Scene, scene: Scene, i: Int, u: Float, fade: Float) {
         val partner = before.of(after.roles[i]!!)
         if (partner >= 0) {
             pose.setMixed(before.poses[partner], after.poses[i], u)
-            scope.play(scene.mood, scene.draw, t, i, pose, look, if (same(before, partner, after, i)) 1f else fade, fade)
+            if (same(before, partner, after, i)) {
+                // it stays: only what is drawn on it goes over, and the light of the lamp over that
+                val other = from.mood != scene.mood
+                scope.play(scene.mood, scene.draw, t, i, pose, look, 1f, 0f, lampFade = 0f)
+                scope.play(from.mood, from.draw, fromT, partner, pose, look, 0f, 1f - fade, lampFade = if (other) 1f - fade else 0f)
+                scope.play(scene.mood, scene.draw, t, i, pose, look, 0f, fade, lampFade = if (other) fade else 1f)
+            } else {
+                scope.play(scene.mood, scene.draw, t, i, pose, look, fade, fade)
+            }
         } else {
             pose.set(after.poses[i])
             pose.z += RISE * (1f - u)
@@ -258,6 +249,9 @@ internal class Show(private val pictures: Pictures, private val width: Float, pr
 
         /** … and at this one the new one begins to play. */
         private const val SETS_OFF = .72f
+
+        /** So much faster they go when the next film waits. */
+        private const val HURRY = 2.2f
         private const val RISE = 90f
 
         /** Where in the height of the stage the air is brightest. */

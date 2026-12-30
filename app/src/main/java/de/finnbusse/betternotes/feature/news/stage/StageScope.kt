@@ -71,6 +71,7 @@ internal class StageScope(private val pictures: Pictures) {
     private var overPose: Pose? = null
     private var pictureFade = 1f
     private var blockFade = 1f
+    private var lampFade = 1f
     private var wander = 0f
     private var width = 0f
     private var height = 0f
@@ -96,13 +97,14 @@ internal class StageScope(private val pictures: Pictures) {
     }
 
     /** The film as it is at one moment, on the stage or, with [into], only where its layers are. */
-    internal fun play(mood: Mood, film: StageScope.(Float) -> Unit, t: Float, only: Int = ALL, over: Pose? = null, look: View? = null, pictureFade: Float = 1f, blockFade: Float = 1f, into: Frame? = null) {
+    internal fun play(mood: Mood, film: StageScope.(Float) -> Unit, t: Float, only: Int = ALL, over: Pose? = null, look: View? = null, pictureFade: Float = 1f, blockFade: Float = 1f, lampFade: Float = pictureFade, into: Frame? = null) {
         this.mood = mood
         this.only = only
         this.frame = into
         this.overPose = over
         this.pictureFade = pictureFade
         this.blockFade = blockFade
+        this.lampFade = lampFade
         fixed = look
         number = 0
         into?.count = 0
@@ -190,6 +192,20 @@ internal class StageScope(private val pictures: Pictures) {
     }
 
     private var alphaNow = 1f
+    private val hidden = Path()
+
+    /** What the first sheet of [frame] hides of the air behind it, or null when that shines through. Nobody needs to paint there. */
+    internal fun hiddenBySheet(frame: Frame): Path? {
+        for (i in 0 until frame.count) {
+            if (frame.pictures[i] !is PaperTemplate || frame.alphas[i] < .99f) continue
+            view.set(frame.view)
+            look()
+            pose.set(frame.poses[i])
+            outline(hidden, Sheet.WIDTH - INSIDE, Sheet.HEIGHT - INSIDE, 0f)
+            return hidden
+        }
+        return null
+    }
 
     internal fun beginSheet(
         role: Role, paper: PaperTemplate, tone: Int, spacing: Float, under: Int, x: Float, y: Float, z: Float, scale: Float, turn: Float, alpha: Float,
@@ -202,8 +218,14 @@ internal class StageScope(private val pictures: Pictures) {
         val h = Sheet.HEIGHT / 2f
         if (a > 0f) {
             shadows(sheetShape, a * 1.25f)
-            // the deep ground far below
+            // the deep ground far below, only where it is seen
+            canvas.save()
+            if (a > .99f) {
+                outline(hidden, Sheet.WIDTH - INSIDE, Sheet.HEIGHT - INSIDE, 0f)
+                canvas.clipOutPath(hidden)
+            }
             shadowAt(sheetShape, pictures[sheetShape], pose.x + 40f, pose.y + 62f, pose.z - DEEP, 3, .55f * a)
+            canvas.restore()
             if (a < 1f) canvas.saveLayerAlpha(0f, 0f, width, height, (255 * a).toInt()) else canvas.save()
             for (i in under downTo 1) {
                 canvas.save()
@@ -230,7 +252,7 @@ internal class StageScope(private val pictures: Pictures) {
 
     internal fun endSheet() {
         pencil.end()
-        val a = alphaNow * pictureFade
+        val a = alphaNow * lampFade
         if (a <= 0f) return
         // The lamp goes with the camera: near it the paper is bright, away from it the shade of the film falls over it.
         val canvas = canvas!!
@@ -262,10 +284,14 @@ internal class StageScope(private val pictures: Pictures) {
         val g = grounds[groundCount++]
         g.pose.set(pose)
         g.alpha = alpha
+        outline(g.outline, width, height, corner)
+    }
+
+    /** The edge of the present layer as it is seen on the stage. */
+    private fun outline(path: Path, width: Float, height: Float, corner: Float) {
         val w = width / 2f
         val h = height / 2f
         val r = min(corner, min(w, h))
-        val path = g.outline
         path.rewind()
         onStage(-w + r, -h)
         path.moveTo(space.px, space.py)
@@ -473,6 +499,9 @@ internal class StageScope(private val pictures: Pictures) {
         private const val MIDDLE = .55f
         private const val LAMP = 330f
         private const val DEEP = 120f
+
+        /** So far inside its edge a sheet hides everything, also where the edge is smooth. */
+        private const val INSIDE = 6f
         private const val LIGHT_X = .34f
         private const val LIGHT_Y = .46f
         private const val RIPPLE = .55f
