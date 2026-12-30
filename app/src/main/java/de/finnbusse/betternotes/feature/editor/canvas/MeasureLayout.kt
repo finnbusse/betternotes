@@ -417,7 +417,7 @@ internal class MeasureLayout(private val density: Float) {
         const val NONE = -1
 
         /** Between a number and the line it belongs to. */
-        const val GAP_DP = 5f
+        const val GAP_DP = 6f
 
         /** Between two numbers. */
         const val BETWEEN_DP = 4f
