@@ -429,7 +429,7 @@ internal class StageScope(private val pictures: Pictures) {
 
     /**
      * Only where ground number [i] is seen: beside all that lies over it or, with [through], where it shines through that one, which is
-     * just coming or going. Says how much of it is seen there.
+     * just coming or going. Says how much of it is seen there, below that one and all between them.
      */
     private fun clipTo(i: Int, through: Int): Float {
         val canvas = canvas!!
@@ -437,7 +437,9 @@ internal class StageScope(private val pictures: Pictures) {
         canvas.clipPath(grounds[i].outline)
         if (through >= 0) canvas.clipPath(grounds[through].outline)
         for (j in i + 1 until groundCount) if (isOver(j, i) && (through < 0 || j > through)) canvas.clipOutPath(grounds[j].outline)
-        return if (through < 0) 1f else 1f - grounds[through].alpha
+        var seen = 1f
+        for (j in i + 1..through) if (isOver(j, i)) seen *= 1f - grounds[j].alpha
+        return seen
     }
 
     /** The next one after [last] that lies over ground [i] and lets it shine through. */
