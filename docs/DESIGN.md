@@ -438,6 +438,7 @@ Pressed states morph their shape (comes with the `shapes` parameters of the Mate
   all the while: no tool changes and no button lights up. A rest makes the shape, resting on takes what is in it, and the
   same hand can pull it away. A loop that is no shape selects with the first rest; an empty one stays a line.
   Undone once, a shape is the line again as the hand drew it; undone twice, it is gone.
+  A rest on the way costs nothing: the pen that draws on has its line back at once, and the shape comes with the next rest.
   Whoever wanted the line and not the selection presses undo: the line is there, and nothing older is gone.
 - **In doubt ink stays.** A scribble that goes too little is drawn once more; a word that goes against the will is
   a fright. Hatching, underlining and shading stay, also in a printed field, and so does all of a graph or a slider.

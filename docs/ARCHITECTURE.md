@@ -243,6 +243,11 @@ Rules of single features:
 - **A line that becomes a figure is two steps**: `strokeEnd` puts the line on the page as the hand drew it and
   then the figure in its place, with the same id. `strokeSteps` says so before, and the canvas records as
   many steps (`CanvasInput.commit`). Both are in the page log, so it is no matter where a process ends.
+- **While the pen is down nothing is final** (`shapes/onward.rs`): a rest on the way makes a figure as the one at the
+  end does. The session keeps every sample, and when the hand goes on as briskly as it has drawn this line, to where the
+  figure that follows it does not explain it, the stroke glides back to its line within 100 ms and is ink again;
+  `PenGestures` sees that by `strokeSteps` and lets the next rest count, which is about the whole line. Pulling is slow,
+  near or to and fro, and a line that only becomes longer is the figure still. No place in it asks for a kind of shape.
 - **In doubt it stays ink**: `scratchPlan` (`bn-core/src/scratch.rs`) names ink that is removed
   though nobody touched it with an eraser, so it has to be sure twice. The *shape* of the stroke keeps writing out
   (the runs of a scratch lie far closer together than the strokes of any "m"), the *ink below*
