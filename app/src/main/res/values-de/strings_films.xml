@@ -83,4 +83,8 @@
     <string name="film_print_tide_book">Erdkunde</string>
     <string name="film_print_tide_hit">Bei |Ebbe| zieht sich das Wasser …</string>
     <string name="film_print_tide_text">Zweimal am Tag steigt und fällt das Meer.\nBei |Ebbe| zieht sich das Wasser zurück,\nbei Flut kommt es wieder. Den Takt gibt\nder Mond vor: Er zieht das Wasser an.</string>
+
+    <!-- Try-outs -->
+    <string name="film_sugar_word">Zucker</string>
+    <string name="film_print_your_turn">Jetzt du</string>
 </resources>

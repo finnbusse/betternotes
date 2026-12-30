@@ -84,4 +84,8 @@
     <string name="film_print_tide_book">Geography</string>
     <string name="film_print_tide_hit">At low |tide| the water draws …</string>
     <string name="film_print_tide_text">Twice a day the sea rises and falls.\nAt low |tide| the water draws back, then it\nreturns. The moon sets the pace: it\npulls the water towards it.</string>
+
+    <!-- Try-outs -->
+    <string name="film_sugar_word">sugar</string>
+    <string name="film_print_your_turn">Your turn</string>
 </resources>
