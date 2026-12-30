@@ -59,6 +59,19 @@ def shot(name):
     return f"{OUT}/{name}.png"
 
 
+def keep_log():
+    """Writes the log of the system and the memory that is used while the walk goes on: an emulator that ends takes both along."""
+    subprocess.Popen(["adb", "logcat", "-v", "threadtime"], stdout=open(f"{OUT}/log-live.txt", "wb"), stderr=subprocess.DEVNULL)
+    subprocess.Popen(["bash", "-c", "while sleep 3; do echo \"$(date +%T) $(free -m | awk '/Mem/{print $3,$7}') "
+                      "$(ps -eo rss,comm | awk '/qemu/{print int($1/1024)}' | tr '\\n' ' ')\"; done"], stdout=open(f"{OUT}/memory.txt", "wb"))
+
+
+def memory(where):
+    """What the app uses and how it draws, for places that are heavy."""
+    said = sh(f"dumpsys meminfo {APP} | grep -E 'TOTAL|Graphics|Native Heap|GL mtrack|EGL'; dumpsys gfxinfo {APP} | grep -E 'Total frames|Janky|percentile|Total GPU|MB'")
+    open(f"{OUT}/memory-{where}.txt", "w").write(said)
+
+
 class Node:
     def __init__(self, e):
         self.text, self.desc, self.kind = e.get("text") or "", e.get("content-desc") or "", e.get("class") or ""
@@ -199,6 +212,7 @@ def name_it(name):
 
 
 def new_notebook(name, before_create=None):
+    find("Neues Heft|Neu erstellen", 40)
     nodes = dump()
     if any(matches(n, "Neues Heft") for n in nodes):
         tap("Neues Heft")
@@ -392,7 +406,7 @@ def tour_settings():
     shot("news-list")
     dump("news-list")
     # Three that one tries and two films: a picture while the hand shows it, and one after trying.
-    for name in ("Formen, die einrasten", "Formen antippen und ändern", "Papier anpassen", "PDF als Papier", "Aufgeräumte Menüs"):
+    for name in ("Formen, die einrasten", "Formen antippen und ändern", "Papier anpassen", "Aufgeräumte Menüs", "PDF als Papier"):
         tap(re.escape(name) + "(?s:.*)", settle=1.5)
         key = re.sub(r"\W+", "-", name.lower())
         shot(f"film-{key}-1")
@@ -400,6 +414,7 @@ def tour_settings():
         shot(f"film-{key}-2")
         time.sleep(3)
         shot(f"film-{key}-3")
+        memory(f"film-{key}")
         if name == "Formen, die einrasten":
             stage(key)
         dump(f"film-{key}")
@@ -550,7 +565,15 @@ def part(*steps):
             start(6)
 
 
+keep_log()
 sh("settings put secure immersive_mode_confirmations confirmed; settings put secure stylus_handwriting_enabled 0; cmd notification set_dnd on")
+for _ in range(24):
+    load = float((sh("cat /proc/loadavg").split() or ["9"])[0])
+    if load < 4:
+        break
+    time.sleep(5)
+say("load", load)
+watch()
 part(*[{"update": update, "tour": tour, "paper": paper, "start": begin, "opens": opens}[w] for w in (sys.argv[1:] or ["update", "tour"])])
 
 log = sh("logcat -d", timeout=120)
