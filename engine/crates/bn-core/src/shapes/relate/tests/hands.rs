@@ -3,7 +3,7 @@
 use super::kit::*;
 use crate::geom::{vec2, Vec2};
 use crate::shapes::{Around, Figure, Hand, Motion, Node, Pull};
-use crate::testutil::Rng;
+use crate::testutil::{spent_ms, Rng};
 
 const ZOOMS: [f32; 3] = [1.0, 2.0, 4.0];
 
@@ -133,13 +133,13 @@ fn long_paths_do_not_take_long() {
         for smooth in [false, true] {
             let figure = path(smooth, &mut rng);
             let mut one = pull(figure.clone(), Motion::Settle, &[], hand(1.0, Some(5.0), Vec2::ZERO));
-            let begin = super::clutter::spent();
+            let begin = spent_ms();
             one.settle(0.4);
-            let settle = super::clutter::spent() - begin;
+            let settle = spent_ms() - begin;
             let mut other = pull(figure, Motion::Handle(nodes / 2), &[], hand(1.0, Some(5.0), Vec2::ZERO));
-            let begin = super::clutter::spent();
+            let begin = spent_ms();
             (0..20).for_each(|k| other.to(at(nodes / 2) + vec2(0.3, 0.2) * k as f32, true));
-            let to = (super::clutter::spent() - begin) / 20.0;
+            let to = (spent_ms() - begin) / 20.0;
             println!("{nodes} nodes, smooth {smooth}: settle {settle:.2} ms, to {to:.3} ms");
             assert!(settle < 80.0 && to < 10.0, "{nodes} nodes: settle {settle:.2} ms, to {to:.3} ms");
         }
@@ -175,4 +175,101 @@ fn the_axes_of_a_graph_are_lines() {
     }
     println!("read off a graph: {right} of {TIMES}");
     assert!(right * 10 >= TIMES * 9, "{right} of {TIMES}");
+}
+
+/// A box drawn askew is meant to stand straight, also when some of its corners happen to be near points of the grid.
+#[test]
+fn what_is_drawn_askew_stands_straight_on_squares() {
+    let mut rng = Rng(23);
+    let mut right = [0, 0];
+    const TIMES: usize = 200;
+    for round in 0..TIMES {
+        let zoom = [1.0, 2.0][round % 2];
+        let mm = MM / zoom;
+        let at = vec2(rng.range(100.0, 130.0), rng.range(100.0, 130.0));
+        let meant = rectangle(at, at + vec2(rng.range(30.0, 50.0), rng.range(18.0, 28.0)) * mm);
+        let askew = [-1.0, 1.0][round / 2 % 2] * rng.range(0.07, 0.13);
+        let cast = Cast { zoom, scale: 1.0, turn: 0.0, shift: Vec2::ZERO, tremble: 0.5, slant: 0.02 };
+        let turned = meant.transformed(&crate::geom::Affine::scale_rotate_about(meant.center(), 1.0, askew));
+        let drawn = drawn(&turned, &cast, &mut rng);
+        for (k, squares) in [None, Some(5.0)].into_iter().enumerate() {
+            let settled = settled(&[], &drawn, hand(zoom, squares, Vec2::ZERO), 0.3 * mm);
+            let side = node(settled.figure(), 1) - node(settled.figure(), 0);
+            right[k] += usize::from(settled.figure().has_right_angles() && side.y.abs() < 1e-3 * side.x.abs());
+        }
+    }
+    println!("askew by 4 to 7.5 degrees: straight {} of {TIMES}, on squares {}", right[0], right[1]);
+    assert!(right[0] * 100 >= TIMES * 90 && right[1] * 100 >= TIMES * 85, "straight {right:?} of {TIMES}");
+}
+
+/// An oblique ellipse is not pulled to printed lines that it only comes by.
+#[test]
+fn an_oblique_ellipse_is_not_pulled_to_lines() {
+    let mut rng = Rng(29);
+    let mut pulled = 0;
+    for round in 0..100 {
+        let zoom = ZOOMS[round % 3];
+        let mm = MM / zoom;
+        let (long, turn) = (rng.range(14.0, 24.0) * mm, rng.range(0.4, 1.1));
+        let (u, v) = (vec2(turn.cos(), turn.sin()) * long, vec2(-turn.sin(), turn.cos()) * (0.55 * long));
+        let center = vec2(rng.range(100.0, 130.0), rng.range(100.0, 130.0));
+        let drawn = Figure::Ellipse { center, u, v };
+        let settled = settled(&[], &drawn, hand(zoom, Some(5.0), Vec2::ZERO), 0.3 * mm);
+        let Figure::Ellipse { center: at, u: a, v: b } = settled.figure() else { panic!("no ellipse") };
+        // Its centre and the ends of its axes may be on the grid. What reaches farthest is nothing one sees.
+        let is_on = |x: f32| (x / (5.0 * MM) - (x / (5.0 * MM)).round()).abs() < 1e-3;
+        let (wide, high) = (a.x.hypot(b.x), a.y.hypot(b.y));
+        pulled += [at.x - wide, at.x + wide, at.y - high, at.y + high].into_iter().filter(|x| is_on(*x)).count();
+        assert!((a.length() / b.length() - 1.0).abs() > 0.3, "still an ellipse");
+    }
+    // One in 500 is there by chance.
+    println!("{pulled} of 400 sides of an oblique ellipse are on a line");
+    assert!(pulled <= 4, "{pulled} of 400");
+}
+
+/// Whatever comes in, what comes out is a figure of the same kind with sound numbers.
+#[test]
+fn nothing_breaks_it() {
+    let mut rng = Rng(77);
+    const ODD: [f32; 9] = [0.0, 1e-7, -1e-3, 1e-3, 1.0, 1e5, 1e9, f32::NAN, f32::INFINITY];
+    let any = |rng: &mut Rng| {
+        let odd = ODD[(rng.range(0.0, ODD.len() as f32) as usize).min(ODD.len() - 1)];
+        if rng.range(0.0, 1.0) < 0.12 { odd } else { (rng.range(-3.0, 30.0) * 4.0).round() * 5.0 }
+    };
+    let figure = |rng: &mut Rng| {
+        let kind = rng.range(0.0, 4.0) as usize;
+        if kind == 0 {
+            return Figure::Ellipse { center: vec2(any(rng), any(rng)), u: vec2(any(rng), any(rng)), v: vec2(any(rng), any(rng)) };
+        }
+        let nodes = (0..2 + rng.range(0.0, 5.0) as usize).map(|_| Node { at: vec2(any(rng), any(rng)), smooth: rng.range(0.0, 1.0) < 0.3 }).collect();
+        Figure::Path { nodes, closed: kind == 1, arrow: kind == 2 }
+    };
+    let is_sound = |figure: &Figure| match figure {
+        Figure::Path { nodes, .. } => nodes.iter().all(|node| node.at.is_finite()),
+        Figure::Ellipse { center, u, v } => [center, u, v].iter().all(|p| p.is_finite()),
+    };
+    for round in 0..3000 {
+        let page: Vec<Figure> = (0..3).map(|_| figure(&mut rng)).filter(is_sound).collect();
+        let one = figure(&mut rng);
+        let motion = match round % 5 {
+            0 => Motion::Settle,
+            1 => Motion::Handle(round % 7),
+            2 => Motion::Follow { anchor: vec2(rng.range(-50.0, 200.0), rng.range(-50.0, 200.0)) },
+            3 => Motion::Span { from: vec2(rng.range(-50.0, 200.0), rng.range(-50.0, 200.0)) },
+            _ => Motion::Body,
+        };
+        let zoom = [1e-4, 0.3, 1.0, 7.0, 1e4, f32::NAN][round % 6];
+        let mut pull = pull(one.clone(), motion, &page, hand(zoom, [None, Some(5.0), Some(0.0), Some(1e-6)][round % 4], Vec2::ZERO));
+        let is_fit = is_sound(&one);
+        for step in 0..6 {
+            match step {
+                0 => pull.settle([0.0, 0.3, 1e6, f32::NAN][round / 3 % 4]),
+                4 => pull.to(vec2(f32::NAN, f32::INFINITY), true),
+                _ => pull.to(vec2(rng.range(-50.0, 200.0), rng.range(-50.0, 200.0)), step % 2 == 0),
+            }
+            assert!(!is_fit || is_sound(pull.figure()), "{one:?} by {motion:?} at {zoom} became {:?}", pull.figure());
+            assert_eq!(std::mem::discriminant(&one), std::mem::discriminant(pull.figure()));
+            assert!(pull.hints().len() <= 3 && pull.hints().iter().all(|hint| hint.from.is_finite() && hint.to.is_finite()));
+        }
+    }
 }

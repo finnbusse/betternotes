@@ -93,6 +93,11 @@ impl Round {
         self.u.dot(n).hypot(self.v.dot(n))
     }
 
+    /// Whether that is where an axis ends, which is everywhere for a circle. `eye`: what nobody sees.
+    pub fn has_tip(&self, n: DVec2, eye: f64) -> bool {
+        (self.outermost(n) - self.center).cross(n).abs() <= eye
+    }
+
     /// Its point farthest in the direction of the unit vector `n`.
     pub fn outermost(&self, n: DVec2) -> DVec2 {
         self.center + (self.u * self.u.dot(n) + self.v * self.v.dot(n)) * (1.0 / self.support(n))

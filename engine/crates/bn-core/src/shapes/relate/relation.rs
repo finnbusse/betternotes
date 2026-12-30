@@ -82,6 +82,11 @@ impl Relation {
         }
     }
 
+    /// Whether it is about two lines, or a line and the paper, that are level or square to each other.
+    pub fn is_square(&self) -> bool {
+        matches!(self, Relation::Turned { turn, .. } if turn % 90.0 == 0.0)
+    }
+
     /// Whether it says something about where the axes of an ellipse are. A circle has none.
     pub fn is_of_axes(&self) -> bool {
         let is_tip = |point: &Point| matches!(point, Of::Own(Place::Tip(_)));

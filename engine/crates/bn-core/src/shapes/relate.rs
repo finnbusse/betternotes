@@ -16,12 +16,15 @@
 //! glass, the grid gains. A coarse scale outweighs a fine one, so 45° has to be nearer than level, and whole
 //! squares outweigh halves. Where many targets are close together each says less, and reaches less far. A rough
 //! drawing is off its own form by more, which widens what may be meant, but not what it is worth. And one thing
-//! that is true makes others of its sort more likely: three square corners, or three on the grid, are no accident.
+//! that is true makes others of its sort more likely: three square corners, or three on the grid, are no accident,
+//! and what is square in itself mostly stands square on the paper. The squares are there for somebody who does not
+//! care about them, too: one of them that is in doubt says less for the next.
 //!
 //! Relations that come to the same are one target ([`crowd`]): a corner that lies on two lines is surer than either
 //! of them, but not a rival of itself. What the paper has is everywhere, so it counts as present wherever it is
 //! looked for. The axes of an ellipse are meant only as far as it is likely that no circle was meant. And who pulls
-//! something looks at what is under the hand: what goes less far than the hand itself is worth less.
+//! something looks at what is under the hand: what goes less far than the hand itself is worth less. An oblique
+//! ellipse does not show where it reaches farthest, so it touches no printed line there.
 //!
 //! All numbers of this are below. How far something reaches is none of them, it follows.
 

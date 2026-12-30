@@ -9,7 +9,7 @@ use std::f64::consts::TAU;
 use super::collect::{Collector, Found, With};
 use super::crowd::Crowd;
 use super::form::Form;
-use super::relation::{Relation, Sort};
+use super::relation::{Of, Relation, Sort};
 use super::solve::{dot, solve, Basis, Freedom, Slopes, Stand, EXACT};
 use super::{hint, odds, Hint, Near, Steadiness, ALSO, HOLD, MORE, MOST_MORE, MOST_WORK, TOLD};
 use crate::geom::DVec2;
@@ -74,6 +74,7 @@ impl Bid {
         let more = match self.found.with {
             With::Itself | With::Squares => MOST_MORE,
             With::Around if self.found.relation.alike().is_some() => MORE,
+            With::Paper if self.found.relation.is_square() => MOST_MORE,
             _ => 0.0,
         };
         self.worth(self.off) + more
@@ -92,17 +93,21 @@ impl Bid {
                 With::Squares => same && self.of & other.of != 0,
                 // Two lines that are alike in one way are likely to be so in the other.
                 With::Around => same && alike.is_some() && other.found.relation.alike() == alike,
-                With::Paper => same,
+                // And what is square in itself is mostly so on the paper.
+                With::Paper => other.found.with == With::Itself && self.found.relation.is_square() && other.found.relation.is_square(),
             }
         };
-        let like = taken.filter(is_like).count() as f64;
-        match with {
-            // One direction lays the figure on the paper. What the others have to the paper then, they have to
-            // that one.
-            With::Paper if like > 0.0 => odds::SQUARE.ln(),
-            With::Paper => 0.0,
-            _ => (like * MORE).min(MOST_MORE),
+        let (mut like, mut is_laid) = (0.0, false);
+        for other in taken {
+            if is_like(&other) {
+                // The squares are also there for somebody who does not care: what is in doubt itself says less
+                // for others.
+                like += if with == With::Squares { 1.0 / (1.0 + (-other.worth(other.off)).exp()) } else { 1.0 };
+            }
+            is_laid |= other.found.with == With::Paper;
         }
+        // One direction lays the figure on the paper. What the others have to the paper then, they have to that one.
+        if with == With::Paper && is_laid { odds::SQUARE.ln() } else { (like * MORE).min(MOST_MORE) }
     }
 }
 
@@ -268,6 +273,9 @@ impl Question<'_> {
                 }
                 let bid = &bids[*i];
                 let relation = &bid.found.relation;
+                if !self.is_in_sight(&bid.found, &reading.stand) {
+                    continue;
+                }
                 let gap = self.form.gap(relation, &reading.stand.numbers);
                 let more = bid.more(reading.taken.iter().map(|i| &bids[*i]));
                 if bid.worth(bid.off) + more <= 0.0 {
@@ -320,12 +328,22 @@ impl Question<'_> {
         }
         // What comes true by itself speaks for the reading. Less, the more it is off: what lies at the limit of
         // what is seen must not come and go.
-        let also = reading.order.iter().filter(|i| !reading.taken.contains(i)).map(|i| {
+        let also = reading.order.iter().filter(|i| !reading.taken.contains(i) && self.is_in_sight(&bids[**i].found, &reading.stand)).map(|i| {
             let [x, y] = self.form.gap(&bids[*i].found.relation, &reading.stand.numbers);
             (1.0 - x.hypot(y) / self.steadiness.eye).max(0.0)
         });
         reading.total += ALSO * also.sum::<f64>();
         reading
+    }
+
+    /// A round shows that it touches one of the printed lines only where an axis of it ends.
+    fn is_in_sight(&self, found: &Found, stand: &Stand) -> bool {
+        match (found.with, found.relation) {
+            (With::Squares, Relation::Touches { line: Of::There(line), round: Of::Own(i), .. }) => {
+                self.form.round(i, &stand.numbers).has_tip(line.direction().perp(), self.steadiness.eye)
+            }
+            _ => true,
+        }
     }
 
     /// How gaps change at `stand`, and what `relations` say there.
@@ -369,7 +387,7 @@ impl Question<'_> {
     }
 
     fn choice(&self, reading: Reading, bids: &[Bid], order: &[usize], shown: &[DVec2]) -> Choice {
-        let numbers = reading.stand.numbers;
+        let numbers = reading.stand.numbers.clone();
         let is_true = |relation: &Relation, numbers: &[DVec2]| {
             let [x, y] = self.form.gap(relation, numbers);
             x.abs().max(y.abs()) <= 10.0 * EXACT
@@ -381,7 +399,7 @@ impl Question<'_> {
         taken.sort_by(|i, k| bids[*k].evidence.total_cmp(&bids[*i].evidence).then(bids[*i].name.cmp(&bids[*k].name)));
         let count = taken.len();
         // What only looks true does not hold: it would catch again as soon as it is let go.
-        taken.extend(order.iter().filter(|i| !reading.taken.contains(i) && is_true(&bids[**i].found.relation, &numbers)));
+        taken.extend(order.iter().filter(|i| !reading.taken.contains(i) && is_true(&bids[**i].found.relation, &numbers) && self.is_in_sight(&bids[**i].found, &reading.stand)));
         let held = taken.iter().enumerate().map(|(at, i)| {
             let Bid { found, name, evidence, .. } = &bids[*i];
             let was_held = self.held.iter().any(|held| held.name == *name);

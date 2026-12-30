@@ -1,13 +1,10 @@
 //! Pages full of figures: what must not happen there, and how long it takes.
 
-use std::sync::OnceLock;
-use std::time::Instant;
-
 use super::kit::*;
 use crate::geom::{vec2, Vec2};
 use crate::model::{Brush, Stroke};
 use crate::shapes::{Around, Figure, Motion, Node, Pull};
-use crate::testutil::{wavy_stroke, Rng};
+use crate::testutil::{spent_ms, wavy_stroke, Rng};
 
 /// A figure somewhere on a page, 15 to 60 mm large.
 pub fn some_figure(rng: &mut Rng) -> Figure {
@@ -151,14 +148,6 @@ fn nothing_flickers() {
     assert!(once * 10 <= rests, "something caught or let go in {once} of {rests} rests");
 }
 
-/// How long (ms) this thread has been computing: what else the machine does does not count, where it can tell.
-pub fn spent() -> f64 {
-    static BEGIN: OnceLock<Instant> = OnceLock::new();
-    let told = std::fs::read_to_string("/proc/thread-self/schedstat").ok();
-    let nanos = told.and_then(|told| told.split(' ').next()?.parse::<f64>().ok());
-    nanos.map_or_else(|| BEGIN.get_or_init(Instant::now).elapsed().as_secs_f64() * 1e3, |nanos| nanos / 1e6)
-}
-
 /// How long it takes on a page that is as full as pages get: 3,000 strokes, one in ten a figure. The limits are for
 /// one in twenty times, and far above what an idle machine takes: they catch what has become slow by its principle.
 #[test]
@@ -170,11 +159,10 @@ fn it_is_fast() {
         page.add_stroke(|id| Stroke::new(wavy_stroke(id, Brush::Ballpoint, rng.range(20.0, 500.0), rng.range(20.0, 780.0), 1.2)));
     }
     let view = page.view();
-    // Computing time is told in steps of a few ms.
     let each = |times: usize, work: &mut dyn FnMut()| {
-        let begin = spent();
+        let begin = spent_ms();
         (0..times).for_each(|_| work());
-        (spent() - begin) / times as f64
+        (spent_ms() - begin) / times as f64
     };
     for zoom in [1.0, 2.0] {
         let hand = hand(zoom, Some(5.0), vec2(0.0, 0.0));
