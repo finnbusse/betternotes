@@ -391,7 +391,7 @@ private fun NotesGrid(
         horizontalArrangement = Arrangement.spacedBy(CardGap),
     ) {
         item(key = "goodnotes", span = { GridItemSpan(maxLineSpan) }, contentType = "goodnotes") {
-            GoodNotesImportRow(onOpen = actions.showImport, modifier = Modifier.then(rest.underImport).toPaneEnd(chrome).padding(bottom = 12.dp))
+            Box(rest.underImport) { GoodNotesImportRow(onOpen = actions.showImport, modifier = Modifier.toPaneEnd(chrome).padding(bottom = 12.dp)) }
         }
         if (filter.isActive) {
             item(key = "filters", span = { GridItemSpan(maxLineSpan) }, contentType = "filters") {
@@ -761,7 +761,7 @@ private fun EmptyNotes(filter: DocumentFilter, data: LibraryData, folderId: Stri
     when {
         filter.isActive -> PaneEmptyState(
             modifier = modifier,
-            icon = R.drawable.ms_filter_list,
+            icon = R.drawable.ms_filter_alt,
             title = stringResource(R.string.library_empty_filter_title),
             message = stringResource(if (unused) R.string.library_empty_tag_text else R.string.library_empty_filter_text),
             action = {

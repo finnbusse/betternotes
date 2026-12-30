@@ -247,7 +247,8 @@ class ListOptionsTest {
         assertTrue("the filter scrolls with the list", chips().isEmpty())
         first("Start").performClick()
         settle()
-        first("Notizen").performClick()
+        // The first one is the heading over the folders.
+        last("Notizen").performClick()
         settle()
         chip("Hefte").assertIsDisplayed()
         // The drawer.
@@ -269,8 +270,8 @@ class ListOptionsTest {
         last("Alle anzeigen").performClick()
         settle()
         assertEquals(LibrarySection.NOTES, nav.section)
-        assertEquals(listOf("PDFs"), chips())
         chip("PDFs").assertIsDisplayed()
+        assertEquals(listOf("PDFs"), chips())
     }
 
     @Test
@@ -308,6 +309,7 @@ class ListOptionsTest {
         assertEquals(front.right, page.right, 1f)
         assertTrue("in the window: $page", page.bottom < 915 * density - 40 * density)
         assertTrue(page.height > 600 * density)
+        compose.mainClock.autoAdvance = true
         compose.onNode(inMenu(hasText("Tags verwalten"))).assertIsNotDisplayed().performScrollTo().assertIsDisplayed()
         compose.onNode(inMenu(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))).assertIsDisplayed()
         option("Tags verwalten").performClick()
