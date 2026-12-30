@@ -49,6 +49,7 @@ Rust ink engine.
 | `engine/crates/bn-jni` | JNI surface (`libbetternotes_engine.so`) |
 | `docs/ARCHITECTURE.md` | structure, contracts, conventions |
 | `docs/DESIGN.md` | design language and the rendered reference specimen |
+| `docs/SHAPES.md` | shapes: how they are recognised, catch each other and are edited (from 1.5) |
 
 ## Building
 
