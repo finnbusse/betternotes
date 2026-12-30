@@ -14,6 +14,10 @@ on:
       commit:
         description: "A commit to build in place of the newest one of the branch."
         default: ""
+      runner:
+        description: "The kind of machine, for when one kind does not start."
+        type: string
+        default: ubuntu-latest
 
 concurrency:
   group: build-${{ github.ref }}-${{ inputs.what || 'all' }}-${{ inputs.commit }}
@@ -21,7 +25,7 @@ concurrency:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner || 'ubuntu-latest' }}
     timeout-minutes: 120
     env:
       WHAT: ${{ inputs.what || 'all' }}
