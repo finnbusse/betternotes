@@ -44,9 +44,9 @@ private fun scribble(): Scene {
     val right = after(place, R.string.film_mitochondria)
     val over = Prop { wrong.make(this).let { zigzag(it.x, it.end, Sheet.line(5) - 8f) } }
     val shots = arrayOf(
-        Shot(0f, 0f, x = -36f, y = -150f, zoom = 1.08f, tilt = 48f, turn = -10f),
-        Shot(.1f, 1.7f, x = -34f, y = -138f, zoom = 1.36f, tilt = 45f, turn = -6f),
-        Shot(2.1f, 2.8f, x = -14f, y = -146f, zoom = 1.24f, tilt = 47f, turn = 4f),
+        Shot(0f, 0f, x = -40f, y = -138f, zoom = 1.22f, tilt = 44f, turn = -10f),
+        Shot(.1f, 1.7f, x = -38f, y = -128f, zoom = 1.50f, tilt = 43f, turn = -6f),
+        Shot(2.1f, 2.8f, x = -20f, y = -128f, zoom = 1.36f, tilt = 43f, turn = 4f),
     )
     return Scene(Mood.DAWN, 5.8f, 1.72f) { t ->
         camera(t, shots)
@@ -95,9 +95,9 @@ private fun encircle(): Scene {
     val frame = Prop { formula.make(this).let { Pencil.frame((it.x + it.end) / 2f, it.y - 13f, it.end - it.x + 26f, 56f, 3f) } }
     val closing = FloatArray(2 * 97)
     val shots = arrayOf(
-        Shot(0f, 0f, x = -50f, y = -122f, zoom = 1.1f, tilt = 46f, turn = 9f),
-        Shot(.1f, 1.9f, x = -58f, y = -112f, zoom = 1.32f, tilt = 43f, turn = 4f),
-        Shot(2.6f, 2.2f, x = 2f, y = -84f, zoom = 1.06f, tilt = 45f, turn = -6f),
+        Shot(0f, 0f, x = -54f, y = -112f, zoom = 1.24f, tilt = 43f, turn = 9f),
+        Shot(.1f, 1.9f, x = -58f, y = -104f, zoom = 1.48f, tilt = 41f, turn = 4f),
+        Shot(2.6f, 2.2f, x = 12f, y = -88f, zoom = 1.14f, tilt = 42f, turn = -6f),
     )
     return Scene(Mood.NIGHT, 5.2f, 3.3f) { t ->
         camera(t, shots)
@@ -146,10 +146,10 @@ private fun round(x: Float, y: Float, rx: Float, ry: Float): FloatArray = FloatA
 
 /** A drawing is pulled from one page onto the page beside it. */
 private fun toOtherPage(): Scene {
-    val left = hand(R.string.film_cell, -10f * Sheet.SQUARE, Sheet.line(3), 42f)
-    val leftText = hand(R.string.film_cell_wall, -10f * Sheet.SQUARE, Sheet.line(12), 32f)
-    val right = hand(R.string.film_exam, -10f * Sheet.SQUARE, Sheet.line(3), 42f)
-    val rightText = hand(R.string.film_exam_draw, -10f * Sheet.SQUARE, Sheet.line(5), 32f)
+    val left = hand(R.string.film_cell, -10f * Sheet.SQUARE + Sheet.ASIDE, Sheet.line(3), 42f)
+    val leftText = hand(R.string.film_cell_wall, -10f * Sheet.SQUARE + Sheet.ASIDE, Sheet.line(12), 32f)
+    val right = hand(R.string.film_exam, -10f * Sheet.SQUARE - Sheet.ASIDE, Sheet.line(3), 42f)
+    val rightText = hand(R.string.film_exam_draw, -10f * Sheet.SQUARE - Sheet.ASIDE, Sheet.line(5), 32f)
     val cell = Picture(190f, 134f, shadow = false, near = 1.6f) { plantCell(colors.light.ink, 255) }
     val under = Picture(210f, 154f, shadow = false, near = .7f) {
         paint.maskFilter = BlurMaskFilter(4f, BlurMaskFilter.Blur.NORMAL)
@@ -159,14 +159,14 @@ private fun toOtherPage(): Scene {
     val edge = Pencil.frame(0f, 0f, Sheet.WIDTH - 3f, Sheet.HEIGHT - 3f, 1f)
     val side = Sheet.WIDTH / 2f + 5f
     val shots = arrayOf(
-        Shot(0f, 0f, x = -150f, y = -60f, zoom = .92f, tilt = 45f, turn = -9f),
-        Shot(.9f, 2.6f, x = 140f, y = -66f, zoom = .92f, tilt = 43f, turn = 7f),
+        Shot(0f, 0f, x = -160f, y = -64f, zoom = 1.10f, tilt = 43f, turn = -9f),
+        Shot(.9f, 2.6f, x = 164f, y = -72f, zoom = 1.10f, tilt = 41f, turn = 7f),
     )
     return Scene(Mood.PINE, 5f, 2.15f) { t ->
         camera(t, shots)
         val lifted = soft(t, .95f, 1.2f) - soft(t, 2.95f, 3.2f)
         val pulled = soft(t, 1.25f, 2.85f)
-        val x = mix(-side - 24f, side - 16f, pulled)
+        val x = mix(-side - 24f + Sheet.ASIDE, side - 16f - Sheet.ASIDE, pulled)
         val y = mix(-62f, -20f, pulled) - 26f * sin(PI.toFloat() * pulled)
         val framed = part(t, .35f, .6f) - part(t, 3.7f, 4f)
         val over = part(x, -30f, 50f) - part(t, 2.95f, 3.3f)
@@ -249,8 +249,8 @@ private fun corners(): Scene {
     val said = Prop { Words(32) }
     val shape = FloatArray(6)
     val shots = arrayOf(
-        Shot(0f, 0f, x = -14f, y = -10f, zoom = 1.02f, tilt = 44f, turn = 11f),
-        Shot(.5f, 3.2f, x = 6f, y = -26f, zoom = 1.12f, tilt = 41f, turn = -7f),
+        Shot(0f, 0f, x = -14f, y = -12f, zoom = 1.18f, tilt = 42f, turn = 11f),
+        Shot(.5f, 3.2f, x = 6f, y = -36f, zoom = 1.22f, tilt = 39f, turn = -7f),
     )
     return Scene(Mood.CLAY, 5.2f, 2.75f) { t ->
         camera(t, shots)
