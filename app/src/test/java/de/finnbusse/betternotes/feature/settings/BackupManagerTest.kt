@@ -5,6 +5,8 @@ import de.finnbusse.betternotes.app.AppContainer
 import de.finnbusse.betternotes.core.data.db.SearchKind
 import de.finnbusse.betternotes.core.model.AppSettings
 import de.finnbusse.betternotes.core.model.DocumentType
+import de.finnbusse.betternotes.core.model.PaperPattern
+import de.finnbusse.betternotes.core.model.PaperStandards
 import de.finnbusse.betternotes.feature.settings.backup.BackupManager
 import de.finnbusse.betternotes.feature.settings.backup.RestoreFailure
 import de.finnbusse.betternotes.feature.settings.backup.RestoreResult
@@ -292,6 +294,17 @@ class BackupManagerTest {
         started.scope.cancel() // nobody reads them in the background
         assertEquals("", started.settings.settings.value.displayName)
         assertTrue("Kim" in BackupManager(started).settingsJson())
+    }
+
+    /** A backup may come to a version before 1.5: the paper is also where that one looks for it. */
+    @Test
+    fun aBackupSaysThePaperForEarlierVersionsToo() {
+        runBlocking { app.settings.update { it.copy(displayName = "Kim") } }
+        assertTrue("\"defaultTemplate\":\"RULED_MARGIN\"" in backup.settingsJson())
+        val zip = export()
+        runBlocking { app.settings.update { it.withDefaultPaper(it.paper.spec(PaperPattern.CORNELL)) } }
+        assertTrue(runBlocking { backup.restoreFrom(ByteArrayInputStream(zip)) } is RestoreResult.Success)
+        assertEquals(PaperStandards(), runBlocking { app.settings.loaded() }.paper)
     }
 
     /** What the app keeps of how it was left goes with the other settings: a new tablet opens a notebook like the old one. */

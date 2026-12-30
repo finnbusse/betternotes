@@ -10,6 +10,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import de.finnbusse.betternotes.core.data.paper
 import de.finnbusse.betternotes.core.model.PaperTemplate
 import de.finnbusse.betternotes.core.model.Tool
 import de.finnbusse.betternotes.feature.editor.canvas.CanvasEditorController
@@ -334,7 +335,7 @@ internal class WiredPlacesE2ETest : WiredEditorBase() {
     }
 
     private fun squared(c: CanvasEditorController) {
-        runBlocking { app.pages.updatePaper(listOf(c.slots[0].id), template = PaperTemplate.GRID, spacing = 14.1732f) }
+        runBlocking { app.pages.updatePaper(listOf(c.slots[0].id)) { it.paper().copy(template = PaperTemplate.GRID, spacing = 14.1732f) } }
         waitUntil(message = "the paper") { compose.waitForIdle(); c.slots[0].entity.template == PaperTemplate.GRID }
         rest()
     }

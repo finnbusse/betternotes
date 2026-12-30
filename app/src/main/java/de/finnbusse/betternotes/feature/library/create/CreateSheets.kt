@@ -1,6 +1,9 @@
 package de.finnbusse.betternotes.feature.library.create
 
 import androidx.compose.runtime.rememberUpdatedState
+import de.finnbusse.betternotes.core.model.DocumentType
+import de.finnbusse.betternotes.core.model.PaperPattern
+import de.finnbusse.betternotes.core.model.pattern
 import de.finnbusse.betternotes.core.ui.SheetHost
 import de.finnbusse.betternotes.feature.editor.chrome.ChromeDefaults
 import de.finnbusse.betternotes.feature.editor.chrome.PaperColorRow
@@ -46,8 +49,6 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import de.finnbusse.betternotes.R
-import de.finnbusse.betternotes.core.model.PaperColors
-import de.finnbusse.betternotes.core.model.PaperTemplate
 import de.finnbusse.betternotes.core.ui.components.BnIcon
 import de.finnbusse.betternotes.core.ui.components.BnListGroup
 import de.finnbusse.betternotes.core.ui.components.BnListRow
@@ -243,11 +244,10 @@ fun NewWhiteboardSheet(
     val base = stringResource(R.string.type_whiteboard)
     val suggestion = remember(base) { LibraryLogic.nextTitle(base, data.documents.map { it.title } + data.trash.map { it.title }) }
     var title by rememberSuggestedName(suggestion)
-    var template by remember { mutableStateOf(PaperTemplate.DOTTED) }
-    var paper by remember { mutableIntStateOf(PaperColors.WHITE) }
+    var spec by remember { mutableStateOf(actions.vm.defaultSpec(DocumentType.WHITEBOARD)) }
     var folderId by remember { mutableStateOf(initialFolderId) }
     val create = rememberOnce {
-        actions.vm.createWhiteboard(title.text.ifBlank { suggestion }, folderId, template, paper, DEFAULT_COVER_COLOR) {
+        actions.vm.createWhiteboard(title.text.ifBlank { suggestion }, folderId, spec, DEFAULT_COVER_COLOR) {
             onDismiss()
             onCreated(it)
         }
@@ -260,15 +260,15 @@ fun NewWhiteboardSheet(
             FieldLabel(stringResource(R.string.editor_paper_template))
             ChoiceRow(
                 options = listOf(
-                    PaperTemplate.BLANK to stringResource(R.string.template_blank),
-                    PaperTemplate.DOTTED to stringResource(R.string.template_dotted),
-                    PaperTemplate.GRID to stringResource(R.string.template_grid),
+                    PaperPattern.BLANK to stringResource(R.string.template_blank),
+                    PaperPattern.DOTTED to stringResource(R.string.template_dotted),
+                    PaperPattern.SQUARED to stringResource(R.string.template_grid),
                 ),
-                selected = template,
-                onSelect = { template = it },
+                selected = spec.template.pattern,
+                onSelect = { spec = actions.vm.settings.value.paper.board(it).copy(paperColor = spec.paperColor) },
             )
             FieldLabel(stringResource(R.string.library_field_paper_color))
-            PaperColorRow(paper, { paper = it })
+            PaperColorRow(spec.paperColor, { spec = spec.copy(paperColor = it) })
         }
         Spacer(Modifier.height(12.dp))
         Button(onClick = { create() }, shapes = ButtonDefaults.shapes(), modifier = Modifier.align(Alignment.End)) {

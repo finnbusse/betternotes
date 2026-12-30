@@ -109,6 +109,7 @@
     <string name="library_delete_folder_title">Delete “%1$s”?</string>
     <string name="library_delete_folder_folders">Its subfolders are deleted too.</string>
     <string name="library_delete_folder_notebooks">The notebooks inside move to the trash.</string>
+    <string name="library_msg_not_created">The notebook could not be created. There may be no storage left.</string>
     <string name="library_msg_folder_deleted">“%1$s” deleted</string>
     <string name="library_trash_restore">Restore</string>
     <string name="library_trash_empty_action">Empty trash</string>

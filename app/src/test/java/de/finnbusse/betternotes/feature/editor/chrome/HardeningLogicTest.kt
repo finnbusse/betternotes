@@ -4,8 +4,11 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.core.data.db.PageEntity
 import de.finnbusse.betternotes.core.data.db.RecordingEntity
 import de.finnbusse.betternotes.core.model.AppSettings
+import de.finnbusse.betternotes.core.model.DocumentType
+import de.finnbusse.betternotes.core.model.PaperPattern
 import de.finnbusse.betternotes.core.model.PaperTemplate
 import de.finnbusse.betternotes.feature.editor.EditorController
+import de.finnbusse.betternotes.feature.library.QuickCreate
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
@@ -60,13 +63,15 @@ class HardeningLogicTest {
 
     @Test
     fun defaultPaperKeepsTheChosenLineSpacing() {
-        val settings = AppSettings(defaultTemplate = PaperTemplate.RULED)
-        val wider = settings.defaultPageSpec().spacing + 8f
-        val changed = settings.withDefaultPaper(settings.defaultPageSpec().copy(spacing = wider))
-        assertEquals(wider, changed.defaultPageSpec().spacing, 0.001f)
+        fun AppSettings.start() = QuickCreate.specFor(DocumentType.NOTEBOOK, this)
+        val settings = AppSettings()
+        val wider = settings.start().spacing + 8f
+        val changed = settings.withDefaultPaper(settings.start().copy(spacing = wider))
+        assertEquals(wider, changed.start().spacing, 0.001f)
 
-        // Another template starts with its own default spacing.
-        val grid = changed.withDefaultPaper(changed.defaultPageSpec().copy(template = PaperTemplate.GRID, spacing = wider))
-        assertEquals(PaperTemplate.GRID.defaultSpacing, grid.defaultPageSpec().spacing, 0.001f)
+        // Another pattern has its own distance, and the lines keep theirs.
+        val squares = changed.withDefaultPaper(changed.paper.spec(PaperPattern.SQUARED))
+        assertEquals(PaperPattern.SQUARED.distance, squares.start().spacing, 0.001f)
+        assertEquals(wider, squares.paper.distance(PaperPattern.LINED), 0.001f)
     }
 }

@@ -6,7 +6,9 @@ import de.finnbusse.betternotes.core.data.IntegrityEvents
 import de.finnbusse.betternotes.core.data.PageRepository
 import de.finnbusse.betternotes.core.data.TrashStore
 import de.finnbusse.betternotes.core.data.db.PageEntity
+import de.finnbusse.betternotes.core.data.isImported
 import de.finnbusse.betternotes.core.data.newId
+import de.finnbusse.betternotes.core.data.paper
 import de.finnbusse.betternotes.core.data.safety.ArrivalNotes
 import de.finnbusse.betternotes.core.engine.EnginePage
 import de.finnbusse.betternotes.core.engine.NativeEngine
@@ -558,14 +560,10 @@ internal class RoomRows(
     private val trash: TrashStore,
     private val integrity: IntegrityEvents,
 ) {
-    /** See [RoomPages.addBehind]. A page behind one of a PDF is blank. */
+    /** See [RoomPages.addBehind]. A page behind an imported one is blank. */
     suspend fun addBehind(pageId: String, id: String): PageEntity {
         val page = pages.addPageBehind(pageId, id) { e ->
-            if (e.pdfAsset == null) {
-                PageSpec(e.width, e.height, e.template, e.paperColor, e.spacing)
-            } else {
-                PageSpec(e.width, e.height, PaperTemplate.BLANK, PaperColors.WHITE)
-            }
+            if (e.isImported) PageSpec(e.width, e.height, PaperTemplate.BLANK, PaperColors.WHITE) else e.paper()
         }
         return checkNotNull(page) { "the page is gone" }
     }

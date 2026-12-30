@@ -82,7 +82,8 @@ class SettingsRepository(
     suspend fun update(transform: (AppSettings) -> AppSettings) {
         store.edit { prefs ->
             val current = decode(prefs[KEY_SETTINGS]) { AppSettings() }
-            prefs[KEY_SETTINGS] = json.encodeToString(transform(current))
+            // With the paper also in the fields that an earlier version of the app reads.
+            prefs[KEY_SETTINGS] = json.encodeToString(transform(current).let { it.withPaper(it.paper) })
         }
     }
 
