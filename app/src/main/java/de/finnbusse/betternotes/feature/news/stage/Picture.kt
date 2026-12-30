@@ -51,7 +51,7 @@ internal class Prop<T>(val make: Painter.() -> T)
 
 /** What a [Picture] is painted with. */
 internal class Painter(val canvas: Canvas, val colors: StageColors, val context: Context) {
-    val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG or Paint.SUBPIXEL_TEXT_FLAG)
     private val box = RectF()
 
     fun string(@StringRes id: Int): String = context.getString(id)

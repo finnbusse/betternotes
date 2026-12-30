@@ -2,6 +2,7 @@ package de.finnbusse.betternotes.feature.news.stage
 
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Shader
 import de.finnbusse.betternotes.core.model.PaperTemplate
 import de.finnbusse.betternotes.feature.editor.render.PaperGeometry
 
@@ -14,21 +15,22 @@ internal class Rulings {
     private val spacings = FloatArray(PaperTemplate.entries.size)
     private val brush = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND }
 
-    /** Draws them in [color], or says that this [paper] is one the painter of the app draws better. */
-    fun draw(canvas: Canvas, paper: PaperTemplate, spacing: Float, color: Int): Boolean {
+    /** Draws them in [color], or as [light] falls on them, or says that this [paper] is one the painter of the app draws better. */
+    fun draw(canvas: Canvas, paper: PaperTemplate, spacing: Float, color: Int, light: Shader? = null): Boolean {
         val i = paper.ordinal
         if (points[i] == null || spacings[i] != spacing) {
             points[i] = layOut(paper, spacing) ?: return false
             spacings[i] = spacing
         }
         brush.color = color
+        brush.shader = light
         if (paper == PaperTemplate.DOTTED) {
             brush.strokeWidth = 2.2f
             brush.alpha = 120
             canvas.drawPoints(points[i]!!, brush)
         } else {
-            brush.strokeWidth = .95f
-            brush.alpha = 104
+            brush.strokeWidth = .9f
+            brush.alpha = 108
             canvas.drawLines(points[i]!!, brush)
         }
         return true
