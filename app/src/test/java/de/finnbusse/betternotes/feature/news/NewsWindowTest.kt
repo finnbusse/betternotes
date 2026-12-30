@@ -16,6 +16,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
+import androidx.lifecycle.Lifecycle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import de.finnbusse.betternotes.R
@@ -213,6 +214,25 @@ class NewsWindowTest {
     @Test
     fun notWhenTheAppWasOpenedForSomething() {
         start(forSomething = true)
+        giveItTime()
+        assertTrue(app.news.open.isEmpty())
+        // The activity takes it back when it is put aside: the next time they come.
+        compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+        app.news.isOpenedForSomething = false
+        compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        awaitNews()
+    }
+
+    @Test
+    fun whoHadTheVersionBeforeSeesOnlyTheNewOneAndOnce() {
+        File(folder.root, "news-seen").writeText("1.4.2 0")
+        start("1.5")
+        awaitNews()
+        assertEquals(listOf("1.5"), app.news.open.map { it.version.toString() })
+        compose.onNodeWithText(text(R.string.news_new_in, "1.5")).assertIsDisplayed()
+        node(R.string.news_shapes_snap).assertIsDisplayed()
+        picture("update_15_phone")
+        node(R.string.news_skip).performClick()
         giveItTime()
         assertTrue(app.news.open.isEmpty())
     }
