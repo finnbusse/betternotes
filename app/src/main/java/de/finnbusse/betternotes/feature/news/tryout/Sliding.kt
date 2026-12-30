@@ -124,7 +124,7 @@ internal class Sliding : Trial() {
                 spark(curve.points[2 * i], curve.points[2 * i + 1], 46f, 1f - u * u)
             }
         }
-        formula.draw(this, 46f, 72f - halfHigh)
+        formula.draw(this, 46f, 82f - halfHigh)
         slider(this, now)
     }
 
