@@ -315,6 +315,7 @@ class SchoolDayTest {
         controller.selectTool(Tool.PEN)
 
         tablet.press("More")
+        tablet.press("Adjust pages")
         tablet.press("Paper")
         rest("a sheet")
         tablet.dismiss()

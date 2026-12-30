@@ -87,7 +87,7 @@ class PageTextChromeE2ETest {
 
         chrome.popover = ChromePopover.Overflow(Rect(1214f, 22f, 1258f, 66f))
         compose.waitForIdle()
-        compose.onNodeWithText("More options").performClick()
+        compose.onNodeWithText("Adjust pages").performClick()
         compose.waitForIdle()
         compose.onNodeWithText("Remove page text").performClick()
         compose.waitForIdle()
