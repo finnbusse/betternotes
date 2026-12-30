@@ -1,7 +1,7 @@
 //! What a hand does to a figure that is there: pulling, spanning, moving, fast and slow, with the switch on and off.
 
 use super::kit::*;
-use crate::geom::{vec2, Vec2};
+use crate::geom::{vec2, Affine, Vec2};
 use crate::shapes::{Around, Figure, Hand, Motion, Node, Pull};
 use crate::testutil::{spent_ms, Rng};
 
@@ -272,4 +272,34 @@ fn nothing_breaks_it() {
             assert!(pull.hints().len() <= 3 && pull.hints().iter().all(|hint| hint.from.is_finite() && hint.to.is_finite()));
         }
     }
+}
+
+/// A round drawn in haste between four lines that are not quite a square: nothing touches all of them. It becomes a
+/// circle that touches three, and not something that is nearly a circle.
+#[test]
+fn a_hasty_round_between_lines_is_a_circle() {
+    let mut rng = Rng(19);
+    let (mut round, mut touches, times) = (0, 0, 60);
+    for _ in 0..times {
+        let turn = rng.range(0.0, 6.28);
+        let to = Affine::scale_rotate_about(vec2(150.0, 150.0), 1.0, turn);
+        let off = |rng: &mut Rng| 60.0 + rng.range(0.25, 0.6) * MM * if rng.unit() < 0.5 { -1.0 } else { 1.0 };
+        let sides = [off(&mut rng), off(&mut rng), off(&mut rng), off(&mut rng)];
+        let page: Vec<Figure> = [
+            line((150.0 - sides[0], 60.0), (150.0 - sides[0], 240.0)),
+            line((150.0 + sides[1], 60.0), (150.0 + sides[1], 240.0)),
+            line((60.0, 150.0 - sides[2]), (240.0, 150.0 - sides[2])),
+            line((60.0, 150.0 + sides[3]), (240.0, 150.0 + sides[3])),
+        ].iter().map(|line| line.transformed(&to)).collect();
+        let long = rng.range(0.18, 0.22);
+        let way = rng.range(0.0, 6.28);
+        let short = 60.0 * (1.0 - 0.5 * long);
+        let drawn = Figure::Ellipse { center: vec2(150.0, 150.0), u: vec2(short * (1.0 + long), 0.0).rotated(way), v: vec2(0.0, short).rotated(way) };
+        let got = settled(&page, &drawn, hand(1.0, None, vec2(0.0, 0.0)), 0.3 * MM);
+        let is_round = radius(got.figure()).1 < 0.02;
+        round += usize::from(is_round);
+        touches += usize::from(page.iter().filter(|line| off_touching(got.figure(), line, 0) < 0.02).count() >= 3);
+    }
+    println!("{round} of {times} are round, {touches} touch three lines");
+    assert!(round * 10 >= times * 8 && touches * 10 >= times * 8, "{round} of {times} are round, {touches} touch three lines");
 }

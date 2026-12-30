@@ -136,7 +136,7 @@ class PageTransferTest {
         val (source, pages) = notebook("Physik", 5)
         val (target, _) = notebook("Mathe", 2)
         val ids = listOf(pages[1].id, pages[3].id)
-        app.pages.updatePaper(ids, template = PaperTemplate.GRID)
+        app.pages.updatePaper(ids) { it.paper().copy(template = PaperTemplate.GRID) }
         val transfer = app.pages.transferPages(source, ids, target, move = true)
         assertEquals(3, app.pages.getPages(source).size)
         app.pages.undoTransfer(transfer)

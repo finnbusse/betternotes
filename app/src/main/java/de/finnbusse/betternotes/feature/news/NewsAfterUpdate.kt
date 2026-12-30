@@ -48,9 +48,8 @@ internal fun NewsAfterUpdate(isUsed: Boolean?, quiet: Boolean, onAll: () -> Unit
         if (isUsed == null) return@LaunchedEffect
         // Over a notebook, behind the picker or the lock screen the library is not in front.
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            if (news.isOpenedForSomething || news.open.isNotEmpty()) return@repeatOnLifecycle
             fun isPeace() = inPeace && window.isWindowFocused && !app.restoreLock.isLocked
-            while (true) {
+            while (!news.isOpenedForSomething && news.open.isEmpty()) {
                 snapshotFlow { inPeace && window.isWindowFocused }.first { it }
                 val rest = if (isPeace()) app.presence.restsIn(REST_MS) else REST_MS
                 if (rest > 0) {
@@ -62,7 +61,7 @@ internal fun NewsAfterUpdate(isUsed: Boolean?, quiet: Boolean, onAll: () -> Unit
                 // The film of the first step is painted while nobody waits for it.
                 withContext(Dispatchers.Default) { rehearse(due.first().features.first()) }
                 // All that took a moment, too: whoever went on meanwhile is not interrupted.
-                if (isPeace() && app.presence.restsIn(REST_MS) <= 0) {
+                if (isPeace() && !news.isOpenedForSomething && app.presence.restsIn(REST_MS) <= 0) {
                     news.show(due)
                     break
                 }

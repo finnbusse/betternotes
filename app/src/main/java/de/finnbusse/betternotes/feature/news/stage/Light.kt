@@ -37,7 +37,7 @@ internal class Light(accent: Int) {
     val ruling: Int = evening(46.0, 34.0)
 
     /** The ground from its folds in the dark to where light falls on them. */
-    val ground: IntArray = IntArray(GROUND) { val u = it / (GROUND - 1.0); evening(18.0 + 50.0 * u, 2.5 + 23.0 * u) }
+    val ground: IntArray = IntArray(GROUND) { val u = it / (GROUND - 1.0); evening(22.0 + 56.0 * u, 3.0 + 27.0 * u) }
 
     /** The barrel of the pen, from its bright edge to its dark one. */
     val barrel: IntArray = intArrayOf(tone(28.0, 80.0), tone(34.0, 62.0), tone(38.0, 32.0), tone(40.0, 16.0), tone(32.0, 11.0), tone(36.0, 28.0))

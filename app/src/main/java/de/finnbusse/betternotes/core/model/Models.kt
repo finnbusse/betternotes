@@ -1,6 +1,11 @@
 package de.finnbusse.betternotes.core.model
 
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlin.math.abs
+import kotlin.math.ln
+import kotlin.math.max
+import kotlin.math.min
 
 /** Kind of a library entry. A PDF behaves like a notebook whose pages have PDF backgrounds. */
 enum class DocumentType { NOTEBOOK, WHITEBOARD, PDF }
@@ -46,6 +51,18 @@ enum class PaperSize(val width: Float, val height: Float) {
     SQUARE(700f, 700f);
 
     fun landscape(): Pair<Float, Float> = height to width
+
+    companion object {
+        /** The format that a sheet of this size has, upright or lying; null when it has none of them. */
+        fun of(width: Float, height: Float): PaperSize? = entries.firstOrNull {
+            (abs(it.width - width) < 1f && abs(it.height - height) < 1f) || (abs(it.height - width) < 1f && abs(it.width - height) < 1f)
+        }
+
+        /** The format that comes closest to a sheet of this size, upright or lying. */
+        fun nearest(width: Float, height: Float): PaperSize = entries.minBy {
+            abs(ln(it.width / min(width, height))) + abs(ln(it.height / max(width, height)))
+        }
+    }
 }
 
 /** Paper tints offered by the pickers. Any ARGB value may be stored on a page. */
@@ -61,6 +78,10 @@ object PaperColors {
     const val INK = 0xFF16181C.toInt()
     val all = listOf(WHITE, IVORY, SAND, MINT, SKY, ROSE, MIST, SLATE, INK)
 
+    /** The two sides of [all]. */
+    val light: List<Int> = all.filterNot(::isDark)
+    val dark: List<Int> = all.filter(::isDark)
+
     /** True when ink/rulings must be drawn light and highlighter must not use multiply. */
     fun isDark(argb: Int): Boolean {
         val r = (argb shr 16) and 0xFF
@@ -70,14 +91,20 @@ object PaperColors {
     }
 }
 
-/** Geometry/template of one page; the persisted form is `PageEntity`. */
+/** The paper of one page; the persisted form is `PageEntity`. */
 data class PageSpec(
     val width: Float,
     val height: Float,
     val template: PaperTemplate,
     val paperColor: Int,
     val spacing: Float = template.defaultSpacing,
-)
+    /** The own paper behind the page. It decides the size and is all there is to see ([OwnSheet.spec]). */
+    val own: OwnSheet? = null,
+) {
+    /** The same sheet in the same colour with another pattern on it, also in place of an own paper. */
+    fun with(pattern: PaperPattern, margin: Boolean = template.withMargin, distance: Float = pattern.distance): PageSpec =
+        copy(template = pattern.template(margin), spacing = distance, own = null)
+}
 
 // ---------------------------------------------------------------------------------------------
 // Tools
@@ -236,9 +263,15 @@ data class AppSettings(
     val pagePanelExpanded: Boolean = false,
     /** The page overview side panel is open: a notebook opens with it as it was left, on windows that have room for it. */
     val pagePanelOpen: Boolean = false,
+    /** What [paper] is once something was stored; null in settings that come from a version before 1.5. */
+    @SerialName("paper") val storedPaper: PaperStandards? = null,
+    /**
+     * The five fields a version before 1.5 has for the paper of new notebooks. [withPaper] keeps
+     * them in step for such a version (a backup may come to one); read [paper] instead.
+     */
     val defaultTemplate: PaperTemplate = PaperTemplate.RULED,
     val defaultPaperColor: Int = PaperColors.WHITE,
-    /** Line spacing of new notebooks in pt; null = the default spacing of [defaultTemplate]. */
+    /** In pt; null = the default spacing of [defaultTemplate]. */
     val defaultSpacing: Float? = null,
     val defaultPaperSize: PaperSize = PaperSize.A4,
     val defaultLandscape: Boolean = false,
@@ -257,26 +290,31 @@ data class AppSettings(
 
     fun withFingersDrawing(on: Boolean): AppSettings = copy(fingerDrawing = on, fingerChosen = true)
 
-    /** The paper new notebooks start with. */
-    fun defaultPageSpec(): PageSpec {
-        val (w, h) = if (defaultLandscape) defaultPaperSize.landscape() else defaultPaperSize.width to defaultPaperSize.height
-        return PageSpec(w, h, defaultTemplate, defaultPaperColor, defaultSpacing ?: defaultTemplate.defaultSpacing)
+    /** What new notebooks, pages and whiteboards begin with. */
+    val paper: PaperStandards get() = storedPaper ?: paperOfEarlierVersion()
+
+    /** Stores [paper], and what comes closest to it for versions before 1.5. */
+    fun withPaper(paper: PaperStandards): AppSettings {
+        val spec = paper.spec(paper.pattern)
+        return copy(
+            storedPaper = paper,
+            defaultTemplate = spec.template,
+            defaultPaperColor = spec.paperColor,
+            defaultSpacing = spec.spacing,
+            defaultPaperSize = PaperSize.nearest(spec.width, spec.height),
+            defaultLandscape = spec.width > spec.height,
+        )
     }
 
-    /**
-     * Stores [changed] as the default paper. Sizes that match no [PaperSize] keep the current size;
-     * a new template resets the spacing to that template's default.
-     */
-    fun withDefaultPaper(changed: PageSpec): AppSettings {
-        val landscape = changed.width > changed.height
-        val (w, h) = if (landscape) changed.height to changed.width else changed.width to changed.height
-        val match = PaperSize.entries.firstOrNull { kotlin.math.abs(it.width - w) < 0.5f && kotlin.math.abs(it.height - h) < 0.5f }
-        return copy(
-            defaultTemplate = changed.template,
-            defaultPaperColor = changed.paperColor,
-            defaultSpacing = if (changed.template != defaultTemplate) null else changed.spacing,
-            defaultPaperSize = match ?: defaultPaperSize,
-            defaultLandscape = if (match != null) landscape else defaultLandscape,
-        )
+    /** Makes [spec] the paper to begin with, see [PaperStandards.with]. */
+    fun withDefaultPaper(spec: PageSpec): AppSettings = withPaper(paper.with(spec))
+
+    /** Who never touched the paper before 1.5 gets the standards of today; who did keeps exactly that. */
+    private fun paperOfEarlierVersion(): PaperStandards {
+        val untouched = defaultTemplate == PaperTemplate.RULED && defaultPaperColor == PaperColors.WHITE &&
+            defaultSpacing == null && defaultPaperSize == PaperSize.A4 && !defaultLandscape
+        if (untouched) return PaperStandards()
+        val (width, height) = if (defaultLandscape) defaultPaperSize.landscape() else defaultPaperSize.width to defaultPaperSize.height
+        return PaperStandards().with(PageSpec(width, height, defaultTemplate, defaultPaperColor, defaultSpacing ?: defaultTemplate.defaultSpacing))
     }
 }

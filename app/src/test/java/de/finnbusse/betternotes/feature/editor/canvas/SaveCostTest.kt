@@ -4,6 +4,7 @@ import android.view.View
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.app.AppContainer
 import de.finnbusse.betternotes.core.data.db.DocumentEntity
+import de.finnbusse.betternotes.core.model.PageSpec
 import de.finnbusse.betternotes.core.model.PaperTemplate
 import de.finnbusse.betternotes.testing.Devices
 import de.finnbusse.betternotes.testing.WatchedDatabase
@@ -115,7 +116,7 @@ class SaveCostTest {
             settle()
         }
         assertLaidOut("a larger page") {
-            app.pages.updatePaper(listOf(pages[1].id), PaperTemplate.GRID, 0xFFFFF8E7.toInt(), 14f, 842f, 1191f)
+            app.pages.updatePaper(listOf(pages[1].id)) { PageSpec(842f, 1191f, PaperTemplate.GRID, 0xFFFFF8E7.toInt(), 14f) }
         }
         assertEquals(842f, h.controller.viewport.layout.width(1), 0f)
         assertEquals(PaperTemplate.GRID, h.slot(1).entity.template)
