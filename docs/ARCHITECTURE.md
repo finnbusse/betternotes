@@ -83,6 +83,7 @@ Kotlin root: `app/src/main/java/de/finnbusse/betternotes/`.
 | `feature/handwriting` | ML Kit recognition, content indexer | handwriting agent |
 | `feature/widget` | widgets on the home screen, choosing and placing them | library agent |
 | `feature/share` | PDFs and pictures other apps share: taking them in, asking where to, bringing them there | library agent |
+| `feature/news` | what every version brought (`News.kt`), its window and its films, the steps after an update | library agent |
 | `feature/measure` | the hidden measuring page (section 6, `Meter`) | library agent |
 | `engine/crates/bn-core`, `engine/crates/bn-jni` | ink engine | engine agent |
 
@@ -731,7 +732,8 @@ Additions in 1.2 for data safety (`docs/DATA-SAFETY.md`; additive):
 - `Meter` (`core/Meter.kt`): where the app says what it does (`Count`) and how long that kept a thread
   busy. There is one `sink`, and nobody looks unless it is set; then it costs one read of a field.
   `SchoolDayTest` sets it, and `AppContainer.measuring` (`feature/measure`) while the hidden measuring
-  page is switched on: seven taps on the version in Settings, "About". It counts frames, the way from
+  page is switched on: seven taps on the number of the version that is running, in Settings, "About",
+  behind the version. It counts frames, the way from
   the pen to the ink, processor time, battery and `Upkeep`'s jobs in memory only, ends by itself after
   two hours or with the process, and leaves no trace in the app. What it shares holds numbers only, no
   names, titles or ids. Whoever adds something that costs power adds a `Count` for it and a line to a
@@ -1036,6 +1038,10 @@ Other additions in 1.2 (all additive, with defaults):
     which models are on the device so that it need not be asked. A loaded model is let go after 30 s
     without use and at once after the burst. Google's metrics transport stays in the manifest, the
     reason is written there.
+    Its parts are classes that only the manifest names, made by reflection: `proguard-rules.pro`
+    keeps their constructors, and `checkReleaseReflection` fails the release build when R8 removed
+    one, which no test on the debug build can see. Without a network ML Kit waits instead of
+    failing, so `MlKitInkBackend` looks for one, and for room, before a download (`HwrModelProblem`).
   - `LessonSimulationTest` counts what a lesson costs, `IndexerMomentsTest` covers the moments.
 - `AudioController.watch()`: level, clock and position of `AudioController.state` are kept up to
   date only while somebody shows them (the audio bar, the replayed ink). Who needs neither uses

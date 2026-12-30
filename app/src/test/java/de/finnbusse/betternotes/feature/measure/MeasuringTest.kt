@@ -20,6 +20,7 @@ import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -80,16 +81,16 @@ class MeasuringTest {
 
     private fun isWatched() = Thread.getAllStackTraces().keys.any { it.name == "bn-measure" && it.isAlive }
 
-    private fun showSettings(dark: Boolean = false) {
-        compose.setContent { TestApp(app, dark) { LibraryShell(nav = LibraryNavigator(LibrarySection.SETTINGS), onOpenDocument = { _, _ -> }) } }
+    private fun showNews(dark: Boolean = false) {
+        compose.setContent { TestApp(app, dark) { LibraryShell(nav = LibraryNavigator(LibrarySection.SETTINGS).apply { openNews() }, onOpenDocument = { _, _ -> }) } }
         compose.waitForIdle()
     }
 
-    private fun version() = compose.onNodeWithText(context.getString(de.finnbusse.betternotes.R.string.settings_version, BuildConfig.VERSION_NAME))
+    /** The number of the version that is running, above what it brought. */
+    private fun version() = compose.onNodeWithContentDescription(context.getString(de.finnbusse.betternotes.R.string.settings_version, BuildConfig.VERSION_NAME))
 
     private fun openPage(dark: Boolean = false) {
-        showSettings(dark)
-        version().performScrollTo()
+        showNews(dark)
         repeat(7) { version().performTouchInput { click() } }
         compose.waitForIdle()
     }
@@ -98,8 +99,8 @@ class MeasuringTest {
 
     @Test
     fun sevenTapsOnTheVersionOpenIt() {
-        showSettings()
-        version().performScrollTo().assertHasNoClickAction()
+        showNews()
+        version().assertHasNoClickAction()
         repeat(6) { version().performTouchInput { click() } }
         compose.waitForIdle()
         compose.onNodeWithText("Measuring").assertDoesNotExist()
@@ -113,8 +114,7 @@ class MeasuringTest {
 
     @Test
     fun tapsWithPausesBetweenThemDoNot() {
-        showSettings()
-        version().performScrollTo()
+        showNews()
         repeat(9) {
             version().performTouchInput { click() }
             compose.mainClock.advanceTimeBy(1_500)

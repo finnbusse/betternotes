@@ -3,6 +3,8 @@ package de.finnbusse.betternotes.feature.handwriting
 import android.app.Activity
 import android.app.Application
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Bundle
 import com.google.android.gms.tasks.Task
 import com.google.mlkit.common.MlKit
@@ -16,6 +18,7 @@ import com.google.mlkit.vision.digitalink.recognition.DigitalInkRecognizerOption
 import com.google.mlkit.vision.digitalink.recognition.Ink
 import com.google.mlkit.vision.digitalink.recognition.RecognitionContext
 import com.google.mlkit.vision.digitalink.recognition.WritingArea
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -31,7 +34,7 @@ internal interface InkRecognizerBackend {
 
     suspend fun isModelDownloaded(tag: String): Boolean
 
-    /** Downloads the model (any network); returns when it is usable or throws. */
+    /** Downloads the model (any network); returns when it is usable or throws, a [ModelDownloadException] when the reason is known. */
     suspend fun downloadModel(tag: String)
 
     suspend fun deleteModel(tag: String)
@@ -45,6 +48,9 @@ internal interface InkRecognizerBackend {
     /** Releases cached native recognisers. */
     fun close()
 }
+
+/** The model is not here because of [problem]. */
+internal class ModelDownloadException(val problem: HwrModelProblem, cause: Throwable? = null) : Exception("model download failed: $problem", cause)
 
 /**
  * Starts ML Kit when something needs it. Its own provider, which did so at every app start, is
@@ -88,7 +94,10 @@ internal object MlKitStarter {
 }
 
 /** [InkRecognizerBackend] on top of ML Kit. Nothing touches ML Kit before the first call. */
-internal class MlKitInkBackend(private val context: Context) : InkRecognizerBackend {
+internal class MlKitInkBackend(
+    private val context: Context,
+    private val freeBytes: () -> Long = { context.filesDir.usableSpace },
+) : InkRecognizerBackend {
     private val lock = Any()
     private val recognizers = HashMap<String, DigitalInkRecognizer>()
 
@@ -112,8 +121,30 @@ internal class MlKitInkBackend(private val context: Context) : InkRecognizerBack
     override suspend fun isModelDownloaded(tag: String): Boolean = models().isModelDownloaded(model(tag)).await()
 
     override suspend fun downloadModel(tag: String) {
-        // Wi-Fi is deliberately not required; the user asked for the download explicitly.
-        models().download(model(tag), DownloadConditions.Builder().build()).await()
+        // Without a network ML Kit does not fail: it waits for one, without a word and without an end.
+        obstacle(afterFailure = false)?.let { throw ModelDownloadException(it) }
+        try {
+            // Wi-Fi is deliberately not required; the user asked for the download explicitly.
+            models().download(model(tag), DownloadConditions.Builder().build()).await()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            throw ModelDownloadException(obstacle(afterFailure = true) ?: HwrModelProblem.UNKNOWN, e)
+        }
+    }
+
+    private fun obstacle(afterFailure: Boolean): HwrModelProblem? = when {
+        !isOnline(proven = afterFailure) -> HwrModelProblem.OFFLINE
+        freeBytes() < MODEL_ROOM_BYTES -> HwrModelProblem.STORAGE
+        else -> null
+    }
+
+    /** Whether there is a network; [proven]: one that the system reached the internet through. */
+    private fun isOnline(proven: Boolean): Boolean {
+        val connectivity = context.getSystemService(ConnectivityManager::class.java) ?: return true
+        val network = connectivity.getNetworkCapabilities(connectivity.activeNetwork) ?: return false
+        return network.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            (!proven || network.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED))
     }
 
     override suspend fun deleteModel(tag: String) {
@@ -146,6 +177,11 @@ internal class MlKitInkBackend(private val context: Context) : InkRecognizerBack
     override fun close() {
         val all = synchronized(lock) { recognizers.values.toList().also { recognizers.clear() } }
         all.forEach { runCatching { it.close() } }
+    }
+
+    private companion object {
+        /** What a language takes while it is unpacked, about 14 MB as they come and 26 MB unpacked, and some air. */
+        const val MODEL_ROOM_BYTES = 50_000_000L
     }
 }
 

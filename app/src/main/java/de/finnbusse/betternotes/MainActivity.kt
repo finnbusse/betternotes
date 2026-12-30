@@ -147,6 +147,7 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         val container = appContainer
+        container.news.isOpenedForSomething = false
         container.scope.launch {
             container.pageStore.flushAll()
             container.librarySafety.describe()
@@ -158,6 +159,7 @@ class MainActivity : ComponentActivity() {
         // From the recent apps comes the tap the app was started with. What that made is there by now.
         if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) intent.action = Intent.ACTION_MAIN
         val docId = intent.getStringExtra(EXTRA_DOC_ID)
+        appContainer.news.isOpenedForSomething = docId != null || intent.action != Intent.ACTION_MAIN
         if (docId != null && intent.action == ACTION_NEW_PAGE) {
             intent.action = Intent.ACTION_MAIN
             make(ACTION_NEW_PAGE + docId) { EditorRoute(docId, runCatching { QuickCreate.freshPage(appContainer, docId) }.getOrNull()) }

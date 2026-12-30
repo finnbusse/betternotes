@@ -23,6 +23,7 @@ class LibraryNavigator(
     folderId: String? = null,
     filter: DocumentFilter = DocumentFilter(),
     place: LibrarySection = if (section.isPlace) section else LibrarySection.HOME,
+    showsNews: Boolean = false,
 ) {
     var section by mutableStateOf(section)
         private set
@@ -34,7 +35,13 @@ class LibraryNavigator(
         private set
     var filter by mutableStateOf(filter)
 
+    /** Whether the settings show what every version brought, a level below their list. */
+    var showsNews by mutableStateOf(showsNews)
+        private set
+
     fun open(section: LibrarySection) {
+        // What is left goes as it was.
+        if (section == LibrarySection.SETTINGS) showsNews = false
         this.section = section
         if (section.isPlace) place = section
     }
@@ -52,6 +59,11 @@ class LibraryNavigator(
     /** Shows everything carrying [tagId], across all folders. */
     fun openTag(tagId: String) = openFolder(null, DocumentFilter(tagIds = setOf(tagId)))
 
+    fun openNews() {
+        open(LibrarySection.SETTINGS)
+        showsNews = true
+    }
+
     /** Whether the search was opened from outside of the app: it starts anew, ready to type. */
     var searchesAnew by mutableStateOf(false)
 
@@ -65,6 +77,10 @@ class LibraryNavigator(
             folderId = foldersById[folderId]?.parentId
             true
         }
+        section == LibrarySection.SETTINGS && showsNews -> {
+            showsNews = false
+            true
+        }
         section != LibrarySection.HOME -> {
             open(if (section.isPlace) LibrarySection.HOME else place)
             true
@@ -76,7 +92,7 @@ class LibraryNavigator(
 
     companion object {
         val Saver: Saver<LibraryNavigator, Any> = listSaver(
-            save = { listOf(it.section.name, it.folderId, it.filter.type?.name, ArrayList(it.filter.tagIds), it.place.name) },
+            save = { listOf(it.section.name, it.folderId, it.filter.type?.name, ArrayList(it.filter.tagIds), it.place.name, it.showsNews) },
             restore = { saved ->
                 @Suppress("UNCHECKED_CAST")
                 LibraryNavigator(
@@ -87,6 +103,7 @@ class LibraryNavigator(
                         tagIds = (saved[3] as List<String>).toSet(),
                     ),
                     place = section(saved[4]).takeIf { it.isPlace } ?: LibrarySection.HOME,
+                    showsNews = saved.getOrNull(5) == true,
                 )
             },
         )
