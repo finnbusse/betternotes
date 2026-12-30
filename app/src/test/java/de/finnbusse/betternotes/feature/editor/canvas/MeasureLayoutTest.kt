@@ -160,7 +160,7 @@ class MeasureLayoutTest {
         lay(FigureStates.closed(300f, 300f, 600f, 300f, 600f, 600f, 300f, 600f))
         for (i in 4..7) {
             assertFalse(layout[i].isShown)
-            assertEquals(MeasureLayout.ARC_DP, layout[i].arc, 0f)
+            assertEquals(MeasureLayout.RIGHT_DP, layout[i].arc, 0f)
         }
         assertEquals(4, shown().size)
     }

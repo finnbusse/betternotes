@@ -184,7 +184,7 @@ private fun pdfAsPaper(): Scene {
     return Scene(Mood.CLAY, 6f, 4.8f) { t ->
         camera(t, shots)
         val lands = soft(t, 1.35f, 2.35f)
-        val next = spring(t - 3f, .9f, .92f)
+        val next = soft(t, 2.95f, 4.05f)
         val tuned = tune.size * part(t, 4.1f, 5.3f)
         sheet(if (lands < 1f) PaperTemplate.RULED else PaperTemplate.BLANK, y = -(Sheet.HEIGHT + 14f) * next, under = 0) { if (lands >= 1f) own() }
         if (next > .001f) {

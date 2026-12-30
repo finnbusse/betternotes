@@ -1,5 +1,6 @@
 //! The drawn line, ready to be looked at.
 
+use super::hand::HAND;
 use crate::geom::{DVec2, Vec2};
 use crate::model::quantum;
 
@@ -14,6 +15,8 @@ const LONGEST: f64 = 24.0;
 const POINTS: f64 = 64.0;
 const FEWEST: usize = 32;
 const MOST: usize = 256;
+/// In a large drawing the points are nearer together, for what is small in it, until there are so many.
+const AMPLE: usize = 150;
 
 /// A drawn line as evenly spaced points, moved to the origin and scaled to size 1.
 pub(super) struct Drawn {
@@ -23,6 +26,8 @@ pub(super) struct Drawn {
     middle: DVec2,
     /// The largest distance of two of its points (pt).
     pub size: f64,
+    /// How many times larger it is than what a hand draws lying still, 1 when it is not.
+    pub large: f64,
 }
 
 impl Drawn {
@@ -38,13 +43,15 @@ impl Drawn {
         if length > LONGEST * size {
             return None;
         }
+        let large = (size * glass_mm_per_pt / HAND.reach).max(1.0);
         let count = ((POINTS * length / size) as usize).clamp(FEWEST, MOST);
+        let count = ((large * count as f64) as usize).min(count.max(AMPLE));
         let even = resampled(&line, length, count);
         let middle = even.iter().fold(DVec2 { x: 0.0, y: 0.0 }, |sum, p| sum + *p) * (1.0 / count as f64);
         let at = |i: usize| even[i] - middle;
         let smoothed = |i: usize| if i == 0 || i + 1 == count { at(i) } else { (at(i - 1) + at(i) * 2.0 + at(i + 1)) * 0.25 };
         let points = (0..count).map(|i| smoothed(i) * (1.0 / size)).collect();
-        Some(Drawn { points, step: length / size / (count - 1) as f64, middle, size })
+        Some(Drawn { points, step: length / size / (count - 1) as f64, middle, size, large })
     }
 
     /// Where the point `p` of the scaled line is on the page.

@@ -429,7 +429,7 @@ internal class StageScope(private val pictures: Pictures) {
 
     /**
      * Only where ground number [i] is seen: beside all that lies over it or, with [through], where it shines through that one, which is
-     * just coming or going. Says how much of it is seen there.
+     * just coming or going. Says how much of it is seen there, below that one and all between them.
      */
     private fun clipTo(i: Int, through: Int): Float {
         val canvas = canvas!!
@@ -437,7 +437,9 @@ internal class StageScope(private val pictures: Pictures) {
         canvas.clipPath(grounds[i].outline)
         if (through >= 0) canvas.clipPath(grounds[through].outline)
         for (j in i + 1 until groundCount) if (isOver(j, i) && (through < 0 || j > through)) canvas.clipOutPath(grounds[j].outline)
-        return if (through < 0) 1f else 1f - grounds[through].alpha
+        var seen = 1f
+        for (j in i + 1..through) if (isOver(j, i)) seen *= 1f - grounds[j].alpha
+        return seen
     }
 
     /** The next one after [last] that lies over ground [i] and lets it shine through. */
@@ -475,7 +477,7 @@ internal class StageScope(private val pictures: Pictures) {
     fun pen(x: Float, y: Float, z: Float = 0f, here: Float = 1f, sway: Float = 0f, on: Float = 0f, flat: Float = 0f) {
         val away = 1f - here
         val seen = part(here, 0f, .3f)
-        if (!enter(Role.PEN, x + 120f * away, y + 30f * away, on + z + 190f * away, 1f, 0f, seen, null)) return
+        if (!enter(Role.PEN, x + 120f * away, y + 30f * away, on + z + 150f * away, 1f, 0f, seen, null)) return
         val canvas = canvas!!
         val a = seen * pictureFade
         var ax = .60f + .05f * sin(sway)
@@ -493,16 +495,20 @@ internal class StageScope(private val pictures: Pictures) {
         for (i in 0 until groundCount) {
             val h = pose.z - grounds[i].pose.z
             if (h < -.5f) continue
-            clipTo(i, -1)
             space.plane(pose.x + h * LIGHT_X, pose.y + h * LIGHT_Y, grounds[i].pose.z, dx, dy, 0f, -dy / long, dx / long, 0f, matrix)
-            canvas.concat(matrix)
-            canvas.translate(Props.PEN / 2f, 0f)
             val s = 1f / streak.scale
-            canvas.scale(s, s)
-            image.alpha = (255 * a * .62f / (1f + max(0f, h) * .02f)).toInt()
+            val strength = 255 * a * grounds[i].alpha * .62f / (1f + max(0f, h) * .02f)
             val bitmap = streak.bitmap!!
-            canvas.drawBitmap(bitmap, -bitmap.width / 2f, -bitmap.height / 2f, image)
-            canvas.restore()
+            var through = -1
+            do {
+                image.alpha = (strength * clipTo(i, through)).toInt()
+                canvas.concat(matrix)
+                canvas.translate(Props.PEN / 2f, 0f)
+                canvas.scale(s, s)
+                canvas.drawBitmap(bitmap, -bitmap.width / 2f, -bitmap.height / 2f, image)
+                canvas.restore()
+                through = nextOver(i, through)
+            } while (through >= 0)
         }
         space.leaning(pose.x, pose.y, pose.z, ax, ay, az, matrix)
         matrix.preTranslate(Props.PEN / 2f, 0f)
