@@ -67,7 +67,7 @@ class HoldDetector(
         return true
     }
 
-    /** The rest that [check] has just found was none that means anything: another one may be, once the pen has gone on from here. */
+    /** The rest that [check] has found was none that means anything, as it turns out: another one may be, once the pen has gone on from here. */
     fun again() {
         fired = false
         over = false

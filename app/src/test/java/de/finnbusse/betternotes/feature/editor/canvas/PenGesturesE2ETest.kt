@@ -26,6 +26,7 @@ import kotlinx.coroutines.runBlocking
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -106,6 +107,35 @@ internal class PenGesturesE2ETest : PenGesturesBase() {
         h.controller.redo()
         assertEquals(0, h.count())
         assertFalse(h.controller.canRedo.value)
+    }
+
+    /** A rectangle with a rest at every corner: each side of it stays, and the last rest is about all of them. */
+    @Test
+    fun aRestOnTheWaySwallowsNothing() {
+        open()
+        val corners = listOf(Pt(300f, 300f), Pt(480f, 300f), Pt(480f, 420f), Pt(300f, 420f), Pt(300f, 300f))
+        fun assertAllOfIt() {
+            val b = FloatArray(4).also { NativeEngine.pageContentBounds(h.handle, it) }
+            assertArrayEquals("all of its sides", floatArrayOf(300f, 300f, 480f, 420f), b, 4f)
+        }
+        for (isHeldAtTheEnd in listOf(false, true)) {
+            for ((a, b) in corners.zipWithNext()) {
+                val side = trace(a.x, a.y, b.x, b.y, step = 1f / glass)
+                if (a === corners[0]) go(side) else side.drop(1).forEach(::move)
+                if (b !== corners.last() || isHeldAtTheEnd) h.advance(600)
+            }
+            lift(corners.last())
+            assertEquals(1, h.count())
+            assertAllOfIt()
+            h.controller.undo()
+            if (isHeldAtTheEnd) {
+                assertEquals("the line as it was drawn", 1, h.count())
+                assertAllOfIt()
+                h.controller.undo()
+            }
+            assertEquals(0, h.count())
+            h.advance(1000)
+        }
     }
 
     @Test

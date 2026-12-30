@@ -854,6 +854,17 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         c.requestFrame()
     }
 
+    /**
+     * Whether the pen draws on instead of pulling the shape its stroke has become: a rest on the way was not the end, the
+     * stroke is its line again, and the next rest is about the whole of it.
+     */
+    fun drawsOn(): Boolean {
+        if (c.engineCall { NativeEngine.strokeSteps(stroke) } != 1) return false
+        glides = false
+        hold.again()
+        return true
+    }
+
     /** Brings [w] to where it is at [glideNow] on its way to its shape. */
     private fun glide(w: WetStroke) {
         if (glideShown == glideNow) return

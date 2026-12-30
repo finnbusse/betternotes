@@ -51,6 +51,7 @@ internal class PenGestures(private val c: CanvasEditorController) : StrokeAssist
     override fun move(s: LiveStroke) {
         if (s.tool != Tool.PEN || !c.tools.holdToShape) return
         for (i in 0 until s.count) follow(s.pts[5 * i], s.pts[5 * i + 1])
+        if (isShape && c.input.drawsOn()) isShape = false
     }
 
     private fun follow(x: Float, y: Float) {

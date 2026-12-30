@@ -635,20 +635,25 @@ fn the_way_back_to_the_line_has_no_jump() {
     let mut pen = Pen::down("back", Brush::Ballpoint, 1.7, 0);
     pen.add(&before, &[]);
     assert!(become_line(&mut pen));
-    let points = |ink: &Contours| -> Vec<Vec2> { ink.iter().flat_map(|c| c.chunks_exact(2).map(|p| vec2(p[0], p[1])).collect::<Vec<_>>()).collect() };
-    let off = |a: &[Vec2], b: &[Vec2]| a.iter().map(|p| b.iter().map(|q| p.distance(*q)).fold(f32::INFINITY, f32::min)).fold(0.0, f32::max);
+    // The edges of the ink, and how far the one is off the other.
+    let edges = |ink: &Contours| -> Vec<(Vec2, Vec2)> {
+        let points = |c: &[f32]| -> Vec<Vec2> { c.chunks_exact(2).map(|p| vec2(p[0], p[1])).collect() };
+        ink.iter().map(points).flat_map(|c| (0..c.len()).map(|i| (c[i], c[(i + 1) % c.len()])).collect::<Vec<_>>()).collect()
+    };
+    let to = |p: Vec2, ink: &[(Vec2, Vec2)]| ink.iter().map(|(a, b)| closest_on_segment(p, *a, *b).0.sqrt()).fold(f32::INFINITY, f32::min);
+    let off = |a: &[(Vec2, Vec2)], b: &[(Vec2, Vec2)]| a.iter().map(|(p, _)| to(*p, b)).fold(0.0, f32::max);
     let (mut last, mut worst, mut on_the_way) = (Vec::new(), 0.0f32, 0);
     for sample in &after {
         let was_figure = pen.session.steps() == 2;
         pen.add(std::slice::from_ref(sample), &[]);
-        let ink = points(&pen.wet());
+        let ink = edges(&pen.wet());
         if !last.is_empty() && pen.session.steps() == 1 {
             worst = worst.max(off(&ink, &last).max(off(&last, &ink)));
             on_the_way += usize::from(pen.frozen.is_empty());
             assert!(!was_figure || pen.reset, "what was seen of the figure goes");
         }
         // The ink ends at the pen.
-        assert!(pen.session.steps() == 2 || ink.iter().any(|p| p.distance(sample.pos()) < 4.0), "{:?}", sample.pos());
+        assert!(pen.session.steps() == 2 || to(sample.pos(), &ink) < 4.0, "{:?}", sample.pos());
         last = ink;
     }
     assert!(on_the_way >= 5, "{on_the_way} pictures");
