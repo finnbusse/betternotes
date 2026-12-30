@@ -24,16 +24,6 @@
     <string name="type_whiteboard">Whiteboard</string>
     <string name="type_pdf">PDF</string>
 
-    <string name="template_blank">Blank</string>
-    <string name="template_ruled">Ruled</string>
-    <string name="template_ruled_margin">Ruled with margin</string>
-    <string name="template_grid">Squared</string>
-    <string name="template_grid_margin">Squared with margin</string>
-    <string name="template_dotted">Dotted</string>
-    <string name="template_cornell">Cornell notes</string>
-    <string name="template_graph_mm">Graph paper</string>
-    <string name="template_isometric">Isometric</string>
-    <string name="template_music">Music staves</string>
 
     <plurals name="page_count">
         <item quantity="one">%d page</item>

@@ -132,12 +132,15 @@ pub fn read_shown<const N: usize>(env: &mut JNIEnv<'_>, out: &JFloatArray<'_>) -
     Ok(Some(read_array(env, out, "out")?).filter(|shown| *shown != [0.0; N]))
 }
 
-/// Reads the printed grid of a page (`[x0, y0, dx, dy]`), `None` when the caller passes null.
+/// Reads the printed grid of a page (`[x0, y0, dx, dy]`, and `left, top, right, bottom` of where it is printed when
+/// there are eight numbers), `None` when the caller passes null.
 pub fn read_grid(env: &mut JNIEnv<'_>, grid: &JFloatArray<'_>) -> JniResult<Option<PaperGrid>> {
     if grid.is_null() {
         return Ok(None);
     }
-    Ok(Some(PaperGrid::from_array(read_array(env, grid, "grid")?)))
+    let has_edges = env.get_array_length(grid).map_err(jni_fail)? >= 8;
+    let grid = if has_edges { read_array::<8>(env, grid, "grid")?.to_vec() } else { read_array::<4>(env, grid, "grid")?.to_vec() };
+    Ok(Some(PaperGrid::from_slice(&grid)))
 }
 
 /// Reads an affine map (`[a, b, c, d, tx, ty]`).

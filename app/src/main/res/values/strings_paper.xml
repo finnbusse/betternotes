@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Paper: choosing and adjusting it, wherever that is done. -->
+<resources>
+    <string name="paper_adjust">Adjust paper</string>
+    <string name="paper_adjust_short">Adjust</string>
+    <string name="paper_light">Light</string>
+    <string name="paper_dark">Dark</string>
+    <string name="paper_pattern">Pattern</string>
+    <string name="paper_dotted">Dotted</string>
+    <string name="paper_squared">Squared</string>
+    <string name="paper_lined">Ruled</string>
+    <string name="paper_blank">Blank</string>
+    <string name="paper_cornell">Cornell</string>
+    <string name="paper_millimetre">Graph</string>
+    <string name="paper_isometric">Triangles</string>
+    <string name="paper_isometric_spoken">Triangles, isometric</string>
+    <string name="paper_music">Music</string>
+    <string name="paper_margin">Margin</string>
+    <string name="paper_with_margin">with margin</string>
+    <string name="paper_without_margin">no margin</string>
+    <string name="paper_line_spacing">Line spacing</string>
+    <string name="paper_square_size">Square size</string>
+    <string name="paper_dot_spacing">Dot spacing</string>
+    <string name="paper_side_length">Side length</string>
+    <string name="paper_own_distance">Custom</string>
+    <string name="paper_colour">Paper colour</string>
+    <string name="paper_own_colour">Custom colour</string>
+    <string name="paper_format">Format</string>
+    <string name="paper_own_format">Custom</string>
+    <string name="paper_width">Width</string>
+    <string name="paper_height">Height</string>
+    <string name="paper_unit">mm</string>
+    <string name="paper_from_pdf">PDF as paper</string>
+    <string name="paper_reading">Reading the PDF</string>
+    <string name="paper_remove">Remove</string>
+    <string name="paper_page">Page</string>
+    <string name="paper_save_as_default">Save as default</string>
+    <string name="paper_number_in_mm">Number in mm</string>
+    <string name="paper_smaller">Smaller</string>
+    <string name="paper_larger">Larger</string>
+    <string name="paper_this_page">This page</string>
+    <string name="paper_not_changed">The paper could not be changed. There may be no storage left.</string>
+
+    <!-- A length -->
+    <string name="paper_mm">%1$s\u00A0mm</string>
+    <!-- Width and height of a sheet -->
+    <string name="paper_size_mm">%1$s\u00A0×\u00A0%2$s\u00A0mm</string>
+    <!-- A format lying on its side, "A5" -->
+    <string name="paper_lying">%1$s\u00A0landscape</string>
+    <!-- Label of a row of numbers, "Line spacing" -->
+    <string name="paper_in_mm">%1$s in mm</string>
+    <!-- Name of a number field -->
+    <string name="paper_spoken_mm">%1$s in millimetres</string>
+    <string name="paper_at_most">At most %1$s\u00A0mm</string>
+    <string name="paper_at_least">At least %1$s\u00A0mm</string>
+    <!-- Format, page and number of pages of an own paper -->
+    <string name="paper_page_of">%1$s, page %2$d of %3$d</string>
+    <string name="paper_page_n">Page %1$d</string>
+    <!-- Name of an own paper -->
+    <string name="paper_removed">“%1$s” removed</string>
+
+    <plurals name="paper_all_pages">
+        <item quantity="one">All %1$d pages</item>
+        <item quantity="other">All %1$d pages</item>
+    </plurals>
+    <plurals name="paper_all_pages_spoken">
+        <item quantity="one">All %1$d pages, new ones too</item>
+        <item quantity="other">All %1$d pages, new ones too</item>
+    </plurals>
+</resources>

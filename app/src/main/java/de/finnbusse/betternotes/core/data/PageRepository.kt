@@ -13,8 +13,10 @@ import de.finnbusse.betternotes.core.model.BoxElement
 import de.finnbusse.betternotes.core.model.DocumentType
 import de.finnbusse.betternotes.core.model.ElementJson
 import de.finnbusse.betternotes.core.model.ImagePayload
+import de.finnbusse.betternotes.core.model.OwnSheet
 import de.finnbusse.betternotes.core.model.PageSpec
-import de.finnbusse.betternotes.core.model.PaperTemplate
+import de.finnbusse.betternotes.core.model.PaperStandards
+import java.io.IOException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -127,23 +129,17 @@ class PageRepository(
     suspend fun getFirstPage(docId: String): PageEntity? = pages.getFirst(docId)
     suspend fun getPageAt(docId: String, index: Int): PageEntity? = pages.getAt(docId, index)
 
-    /** The spec new pages of [docId] get by default: that of the page before [position], else the document defaults. */
+    /** The paper a new page of [docId] at [position] gets by default, see [paperAt]. */
     suspend fun defaultSpec(docId: String, position: Int): PageSpec {
-        val neighbour = pages.getForDocument(docId).getOrNull(position - 1)
-        if (neighbour != null && neighbour.pdfAsset == null) {
-            return PageSpec(neighbour.width, neighbour.height, neighbour.template, neighbour.paperColor, neighbour.spacing)
-        }
-        val doc = documents.get(docId)
-        return if (doc != null) {
-            val w = neighbour?.width ?: doc.defaultWidth
-            val h = neighbour?.height ?: doc.defaultHeight
-            PageSpec(w, h, doc.defaultTemplate, doc.defaultPaperColor, doc.defaultSpacing)
-        } else {
-            PageSpec(595f, 842f, PaperTemplate.RULED, 0xFFFFFFFF.toInt())
-        }
+        val standard = documents.get(docId)?.paper() ?: PaperStandards().run { spec(pattern) }
+        return pages.getForDocument(docId).paperAt(position, standard)
     }
 
-    /** Inserts one page at [position] (clamped; default = append). [id] is its name if something had to be noted about it before. */
+    /**
+     * Inserts one page at [position] (clamped; default = append). [id] is its name if something had
+     * to be noted about it before. As every function that lays an own paper into a document, it
+     * throws an [IOException] and changes nothing when the PDF cannot be brought there.
+     */
     suspend fun addPage(docId: String, position: Int = Int.MAX_VALUE, spec: PageSpec? = null, pdf: PdfBackground? = null, id: String = newId()): PageEntity {
         val count = pages.count(docId)
         val at = position.coerceIn(0, count)
@@ -159,30 +155,33 @@ class PageRepository(
     fun movedTo(id: String): String? = movedTo[id]
 
     /** Inserts [newPages] starting at [position] (clamped). */
-    suspend fun addPages(docId: String, position: Int, newPages: List<NewPage>): List<PageEntity> = db.withTransaction {
-        val now = System.currentTimeMillis()
-        val at = position.coerceIn(0, pages.count(docId))
-        pages.shift(docId, at, newPages.size)
-        val created = newPages.mapIndexed { index, page ->
-            PageEntity(
-                id = page.id,
-                docId = docId,
-                position = at + index,
-                width = page.spec.width,
-                height = page.spec.height,
-                template = page.spec.template,
-                paperColor = page.spec.paperColor,
-                spacing = page.spec.spacing,
-                pdfAsset = page.pdf?.asset,
-                pdfPageIndex = page.pdf?.pageIndex ?: 0,
-                createdAt = now,
-                modifiedAt = now,
-            )
+    suspend fun addPages(docId: String, position: Int, newPages: List<NewPage>): List<PageEntity> {
+        bringPapers(docId, newPages.mapNotNull { it.spec.own })
+        return db.withTransaction {
+            val now = System.currentTimeMillis()
+            val at = position.coerceIn(0, pages.count(docId))
+            pages.shift(docId, at, newPages.size)
+            val created = newPages.mapIndexed { index, page -> page.spec.newPage(docId, at + index, now, page.id, page.pdf) }
+            pages.insert(created)
+            documents.refreshPageCount(docId)
+            documents.touch(docId, now)
+            created
         }
-        pages.insert(created)
-        documents.refreshPageCount(docId)
-        documents.touch(docId, now)
-        created
+    }
+
+    /**
+     * Puts the PDFs of own papers into [docId]: they are on disk before a page names them. One that
+     * was lost is no reason to refuse a page more on it where there are pages on it already.
+     */
+    private suspend fun bringPapers(docId: String, sheets: List<OwnSheet>) {
+        if (sheets.isEmpty()) return
+        // A notebook nobody has written in has no folder yet; one that is gone gets none again.
+        val exists = documents.get(docId) != null
+        val missing = withContext(io) {
+            if (exists) files.docDir(docId)
+            sheets.map { it.paper }.distinct().filterNot { files.ensurePaper(docId, it) }
+        }
+        if (missing.isNotEmpty() && !pages.getForDocument(docId).mapNotNull { it.ownPaper }.containsAll(missing)) throw IOException("the paper could not be copied into the notebook")
     }
 
     /**
@@ -245,56 +244,44 @@ class PageRepository(
     }
 
     /**
-     * Changes paper template/colour/size of pages; null arguments keep the current value. With
-     * [docId], pages of any other document are left alone.
+     * Gives each page the paper that [paper] makes of it, and returns them as they were
+     * ([PageTransfer.ofPaper] takes it back). An imported page is no paper and stays; a whiteboard
+     * keeps being endless and gets no own paper. With [docId], pages of any other document are left
+     * alone.
      */
-    suspend fun updatePaper(
-        ids: List<String>,
-        template: PaperTemplate? = null,
-        paperColor: Int? = null,
-        spacing: Float? = null,
-        width: Float? = null,
-        height: Float? = null,
-        docId: String? = null,
-    ): List<PageEntity> {
+    suspend fun updatePaper(ids: List<String>, docId: String? = null, paper: (PageEntity) -> PageSpec): List<PageEntity> {
+        fun of(page: PageEntity): PageSpec? {
+            if ((docId != null && page.docId != docId) || page.isImported) return null
+            val spec = paper(page)
+            return if (page.isInfinite) spec.copy(width = page.width, height = page.height).takeIf { it.own == null } else spec
+        }
+        pages.getMany(ids).groupBy({ it.docId }, { of(it)?.own }).forEach { (document, sheets) -> bringPapers(document, sheets.filterNotNull()) }
         val now = System.currentTimeMillis()
         val before = ArrayList<PageEntity>()
         // Read and write in one transaction, and only the paper columns: a concurrent save
         // (thumbVersion) or move (position) is neither lost nor overwritten.
         db.withTransaction {
-            for (it in pages.getMany(ids)) {
-                if (docId != null && it.docId != docId) continue
-                before += it
-                pages.setPaper(
-                    id = it.id,
-                    template = template ?: it.template,
-                    paperColor = paperColor ?: it.paperColor,
-                    spacing = spacing ?: (if (template != null && template != it.template) template.defaultSpacing else it.spacing),
-                    width = width ?: it.width,
-                    height = height ?: it.height,
-                    now = now,
-                )
+            for (page in pages.getMany(ids)) {
+                val spec = of(page) ?: continue
+                before += page
+                layPaper(spec.newPage(page.docId, page.position, now, page.id), now)
             }
         }
         return before
     }
 
+    /** Only the paper of the page that is called like [page]. */
+    private suspend fun layPaper(page: PageEntity, now: Long) =
+        pages.setPaper(page.id, page.template, page.paperColor, page.spacing, page.width, page.height, page.pdfAsset, page.pdfPageIndex, now)
+
     private suspend fun giveBackPaper(docId: String, before: PaperBefore) {
         val now = System.currentTimeMillis()
         db.withTransaction {
             for (old in before.pages) {
-                if (pages.get(old.id)?.docId == docId) pages.setPaper(old.id, old.template, old.paperColor, old.spacing, old.width, old.height, now)
+                if (pages.get(old.id)?.docId == docId) layPaper(old, now)
             }
             val document = before.document?.let { documents.get(docId) } ?: return@withTransaction
-            documents.update(
-                document.copy(
-                    defaultTemplate = before.document.defaultTemplate,
-                    defaultPaperColor = before.document.defaultPaperColor,
-                    defaultSpacing = before.document.defaultSpacing,
-                    defaultWidth = before.document.defaultWidth,
-                    defaultHeight = before.document.defaultHeight,
-                ),
-            )
+            documents.update(document.withPaper(before.document.paper()))
         }
     }
 
@@ -403,9 +390,9 @@ class PageRepository(
                     search.deleteIndexStateForPages(old)
                     renumber(sourceDocId)
                     if (pages.count(sourceDocId) == 0) {
-                        val spec = PageSpec(source.defaultWidth, source.defaultHeight, source.defaultTemplate, source.defaultPaperColor, source.defaultSpacing)
+                        // The PDF of an own paper is still there: assets are copied, not moved.
                         placeholder = newId()
-                        pages.insert(listOf(PageEntity(placeholder, sourceDocId, 0, spec.width, spec.height, spec.template, spec.paperColor, spec.spacing, createdAt = now, modifiedAt = now)))
+                        pages.insert(listOf(moving.paperAt(moving.size, source.paper()).newPage(sourceDocId, 0, now, placeholder)))
                     }
                     documents.refreshPageCount(sourceDocId)
                     documents.touch(sourceDocId, now)

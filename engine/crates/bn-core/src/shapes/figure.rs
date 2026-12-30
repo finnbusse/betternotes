@@ -688,8 +688,7 @@ struct Marks {
 impl Marks {
     /// Reads them. `None` when the stroke is no curve, was cut, or the marks make no sense: then it is ink.
     fn of(stroke: &StrokeData) -> Option<Marks> {
-        let whole = STROKE_CURVE | STROKE_POLYLINE;
-        if stroke.shape.is_some() || stroke.flags & (whole | STROKE_CUT_START | STROKE_CUT_END) != whole {
+        if !stroke.is_curve() {
             return None;
         }
         let samples = &stroke.samples;

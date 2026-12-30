@@ -1,8 +1,6 @@
 package de.finnbusse.betternotes.feature.pdf
 
-import android.content.ContentResolver
 import android.net.Uri
-import android.provider.OpenableColumns
 import androidx.room.withTransaction
 import de.finnbusse.betternotes.app.AppContainer
 import de.finnbusse.betternotes.core.data.DurableFiles
@@ -11,6 +9,7 @@ import de.finnbusse.betternotes.core.data.PdfBackground
 import de.finnbusse.betternotes.core.data.db.CommitDurability
 import de.finnbusse.betternotes.core.data.db.PageEntity
 import de.finnbusse.betternotes.core.data.db.SearchKind
+import de.finnbusse.betternotes.core.data.isImported
 import de.finnbusse.betternotes.core.data.newId
 import de.finnbusse.betternotes.core.model.DocumentType
 import de.finnbusse.betternotes.core.model.PageSpec
@@ -21,8 +20,6 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.io.IOException
-import java.io.InputStream
 
 /**
  * Imports PDF files: the file is copied into the document's assets, every PDF page becomes a
@@ -35,16 +32,13 @@ class DefaultPdfImporter internal constructor(
 ) : PdfImporter {
     constructor(app: AppContainer) : this(app, NativePdfToolkit)
 
-    /** A PDF copied to a temporary file and inspected. */
-    private class Prepared(val file: File, val info: PdfInfo, val displayName: String?)
-
-    private class ImportException(val reason: ImportFailure) : Exception()
+    private val intake = PdfIntake(app.context, toolkit, io)
 
     override suspend fun importAsDocument(uri: Uri, folderId: String?, onProgress: (Float) -> Unit): ImportResult {
         var docId: String? = null
-        var prepared: Prepared? = null
+        var prepared: PdfIntake.Prepared? = null
         return try {
-            prepared = prepare(uri, onProgress)
+            prepared = intake.prepare(uri, onProgress)
             val info = prepared.info
             val title = documentTitle(prepared.displayName, info.title)
             val first = info.pages.first()
@@ -57,15 +51,12 @@ class DefaultPdfImporter internal constructor(
             docId = doc.id
             val created = addPdfPages(doc.id, 0, prepared, onProgress)
             ImportResult.Success(doc.id, created.size)
-        } catch (e: ImportException) {
-            docId?.let { cleanupDocument(it) }
-            ImportResult.Failed(e.reason)
         } catch (e: CancellationException) {
             docId?.let { cleanupDocument(it) }
             throw e
         } catch (e: Exception) {
             docId?.let { cleanupDocument(it) }
-            ImportResult.Failed(if (e is IOException || e is SecurityException) ImportFailure.IO else ImportFailure.UNREADABLE)
+            ImportResult.Failed(PdfIntake.reasonOf(e))
         } finally {
             prepared?.file?.let { deleteQuietly(it) }
         }
@@ -87,18 +78,8 @@ class DefaultPdfImporter internal constructor(
     ): ImportResult {
         var docId: String? = null
         return try {
-            val info = withContext(io) {
-                try {
-                    toolkit.inspect(staged.absolutePath)
-                } catch (e: IllegalStateException) {
-                    throw ImportException(ImportFailure.UNREADABLE)
-                }
-            }
-            when {
-                info.encrypted -> throw ImportException(ImportFailure.PASSWORD_PROTECTED)
-                info.pageCount <= 0 || info.pages.size != info.pageCount -> throw ImportException(ImportFailure.UNREADABLE)
-            }
-            onProgress(0.3f)
+            val info = withContext(io) { intake.inspect(staged) }
+            onProgress(PdfIntake.PREPARED)
             val first = info.pages.first()
             val doc = app.library.createDocument(
                 type = DocumentType.PDF,
@@ -108,17 +89,14 @@ class DefaultPdfImporter internal constructor(
             )
             docId = doc.id
             onCreated(doc.id)
-            val created = addPdfPages(doc.id, 0, Prepared(staged, info, null), onProgress)
+            val created = addPdfPages(doc.id, 0, PdfIntake.Prepared(staged, info, null), onProgress)
             ImportResult.Success(doc.id, created.size)
-        } catch (e: ImportException) {
-            docId?.let { cleanupDocument(it) }
-            ImportResult.Failed(e.reason)
         } catch (e: CancellationException) {
             docId?.let { cleanupDocument(it) }
             throw e
         } catch (e: Exception) {
             docId?.let { cleanupDocument(it) }
-            ImportResult.Failed(if (e is IOException || e is SecurityException) ImportFailure.IO else ImportFailure.UNREADABLE)
+            ImportResult.Failed(PdfIntake.reasonOf(e))
         } finally {
             deleteQuietly(staged)
         }
@@ -126,56 +104,17 @@ class DefaultPdfImporter internal constructor(
 
     override suspend fun insertIntoDocument(docId: String, position: Int, uri: Uri, onProgress: (Float) -> Unit): ImportResult {
         if (app.library.getDocument(docId) == null) return ImportResult.Failed(ImportFailure.IO)
-        var prepared: Prepared? = null
+        var prepared: PdfIntake.Prepared? = null
         return try {
-            prepared = prepare(uri, onProgress)
+            prepared = intake.prepare(uri, onProgress)
             val created = addPdfPages(docId, position, prepared, onProgress)
             ImportResult.Success(docId, created.size)
-        } catch (e: ImportException) {
-            ImportResult.Failed(e.reason)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            ImportResult.Failed(if (e is IOException || e is SecurityException) ImportFailure.IO else ImportFailure.UNREADABLE)
+            ImportResult.Failed(PdfIntake.reasonOf(e))
         } finally {
             prepared?.file?.let { deleteQuietly(it) }
-        }
-    }
-
-    /** Copies [uri] to a temporary file and inspects it (progress 0 … 0.3). */
-    private suspend fun prepare(uri: Uri, onProgress: (Float) -> Unit): Prepared = withContext(io) {
-        val resolver = app.context.contentResolver
-        val staging = File(app.context.cacheDir, "pdf-import").apply { mkdirs() }
-        val temp = File(staging, "${newId()}.pdf")
-        try {
-            val (input, size) = openInput(resolver, uri)
-            input.use { source ->
-                temp.outputStream().use { sink ->
-                    val buffer = ByteArray(64 * 1024)
-                    var copied = 0L
-                    while (true) {
-                        val read = source.read(buffer)
-                        if (read < 0) break
-                        sink.write(buffer, 0, read)
-                        copied += read
-                        if (size > 0) onProgress(0.25f * (copied.toFloat() / size).coerceAtMost(1f))
-                    }
-                }
-            }
-            val info = try {
-                toolkit.inspect(temp.absolutePath)
-            } catch (e: IllegalStateException) {
-                throw ImportException(ImportFailure.UNREADABLE)
-            }
-            when {
-                info.encrypted -> throw ImportException(ImportFailure.PASSWORD_PROTECTED)
-                info.pageCount <= 0 || info.pages.size != info.pageCount -> throw ImportException(ImportFailure.UNREADABLE)
-            }
-            onProgress(0.3f)
-            Prepared(temp, info, displayName(resolver, uri))
-        } catch (e: Exception) {
-            temp.delete()
-            throw e
         }
     }
 
@@ -185,7 +124,7 @@ class DefaultPdfImporter internal constructor(
      * shows it, now or after the next start: a caller that is cancelled during the commit does not
      * hear that it worked, and a commit that reported an error may have reached the disk.
      */
-    private suspend fun addPdfPages(docId: String, position: Int, prepared: Prepared, onProgress: (Float) -> Unit): List<PageEntity> {
+    private suspend fun addPdfPages(docId: String, position: Int, prepared: PdfIntake.Prepared, onProgress: (Float) -> Unit): List<PageEntity> {
         val asset = "pdf-${newId()}.pdf"
         val target = app.files.assetFile(docId, asset)
         val created = withContext(NonCancellable) {
@@ -217,7 +156,7 @@ class DefaultPdfImporter internal constructor(
      */
     suspend fun completeImport(docId: String, changes: Boolean = true): Boolean {
         val pages = app.pages.getPages(docId)
-        val file = app.files.assetFile(docId, pages.firstOrNull()?.pdfAsset ?: return false)
+        val file = app.files.assetFile(docId, pages.firstOrNull()?.takeIf { it.isImported }?.pdfAsset ?: return false)
         if (withContext(io) { file.length() } == 0L) return false
         if (pages.all { it.pdfAsset == file.name }) indexText(docId, file, pages.sortedBy { it.pdfPageIndex }, changes) {}
         return true
@@ -275,31 +214,6 @@ class DefaultPdfImporter internal constructor(
     /** Deletes [file] even when the import was cancelled. */
     private suspend fun deleteQuietly(file: File) {
         withContext(NonCancellable + io) { file.delete() }
-    }
-
-    private fun openInput(resolver: ContentResolver, uri: Uri): Pair<InputStream, Long> {
-        if (uri.scheme == ContentResolver.SCHEME_FILE || uri.scheme == null) {
-            val file = File(requireNotNull(uri.path) { "uri without path" }).canonicalFile
-            // Never read the app's own private files on behalf of a caller.
-            val private = listOfNotNull(app.context.dataDir, app.context.filesDir, app.context.cacheDir, app.context.noBackupFilesDir)
-                .map { it.canonicalFile }
-            if (private.any { file.startsWith(it) }) throw SecurityException("private file")
-            return file.inputStream() to file.length()
-        }
-        val size = runCatching {
-            resolver.openAssetFileDescriptor(uri, "r")?.use { it.length } ?: -1L
-        }.getOrDefault(-1L)
-        val input = resolver.openInputStream(uri) ?: throw IOException("cannot open $uri")
-        return input to size
-    }
-
-    private fun displayName(resolver: ContentResolver, uri: Uri): String? {
-        if (uri.scheme == ContentResolver.SCHEME_FILE || uri.scheme == null) return uri.lastPathSegment
-        return runCatching {
-            resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
-                if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getString(0) else null
-            }
-        }.getOrNull() ?: uri.lastPathSegment
     }
 
     internal companion object {

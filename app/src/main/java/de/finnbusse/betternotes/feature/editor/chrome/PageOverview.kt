@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -40,16 +41,13 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.WavyProgressIndicatorDefaults
 import androidx.compose.runtime.Composable
@@ -120,6 +118,8 @@ import de.finnbusse.betternotes.core.data.PageTransfer
 import de.finnbusse.betternotes.core.data.PaperBefore
 import de.finnbusse.betternotes.core.data.db.DocumentEntity
 import de.finnbusse.betternotes.core.data.db.PageEntity
+import de.finnbusse.betternotes.core.data.isImported
+import de.finnbusse.betternotes.core.data.paper
 import de.finnbusse.betternotes.core.model.DocumentType
 import de.finnbusse.betternotes.core.model.PageSpec
 import de.finnbusse.betternotes.core.model.PaperSize
@@ -129,24 +129,30 @@ import de.finnbusse.betternotes.core.ui.StepContent
 import de.finnbusse.betternotes.core.ui.components.BnFloatingSurface
 import de.finnbusse.betternotes.core.ui.components.BnIcon
 import de.finnbusse.betternotes.core.ui.components.BnIconButton
-import de.finnbusse.betternotes.core.ui.components.BnListGroup
 import de.finnbusse.betternotes.core.ui.components.BnListRow
 import de.finnbusse.betternotes.core.ui.components.BnSnackbarHost
-import de.finnbusse.betternotes.core.ui.components.makeWay
 import de.finnbusse.betternotes.core.ui.components.EmptyState
+import de.finnbusse.betternotes.core.ui.components.makeWay
 import de.finnbusse.betternotes.core.ui.components.serifCentred
 import de.finnbusse.betternotes.core.ui.moving
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
 import de.finnbusse.betternotes.feature.editor.canvas.SharedPages
+import de.finnbusse.betternotes.feature.library.QuickCreate
 import de.finnbusse.betternotes.feature.library.components.LibraryMenu
 import de.finnbusse.betternotes.feature.library.components.LibraryMenuItem
 import de.finnbusse.betternotes.feature.library.components.chosen
 import de.finnbusse.betternotes.feature.library.components.rememberChosen
+import de.finnbusse.betternotes.feature.library.create.ChoiceRow
+import de.finnbusse.betternotes.feature.paper.OwnColour
+import de.finnbusse.betternotes.feature.paper.PaperSettings
+import de.finnbusse.betternotes.feature.paper.chosen
+import de.finnbusse.betternotes.feature.paper.isSheet
 import de.finnbusse.betternotes.feature.pdf.ImportFailure
 import de.finnbusse.betternotes.feature.pdf.ImportResult
 import de.finnbusse.betternotes.feature.pdf.TocEntry
 import de.finnbusse.betternotes.feature.pdf.currentTocEntry
 import de.finnbusse.betternotes.feature.pdf.tableOfContents
+import java.io.IOException
 import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -199,16 +205,12 @@ internal class PageActions(private val app: AppContainer, private val docId: Str
 
     suspend fun setBookmarked(ids: List<String>, bookmarked: Boolean) = ids.forEach { app.pages.setBookmarked(it, bookmarked, docId) }
 
-    /** Returns the pages as they were. */
-    suspend fun changePaper(ids: List<String>, spec: PageSpec, resize: Boolean): List<PageEntity> = app.pages.updatePaper(
-        ids = ids,
-        template = spec.template,
-        paperColor = spec.paperColor,
-        spacing = spec.spacing,
-        width = spec.width.takeIf { resize },
-        height = spec.height.takeIf { resize },
-        docId = docId,
-    )
+    /**
+     * Gives pages the paper [spec], with its size only when [resize] or when it is an own paper.
+     * Returns the pages as they were.
+     */
+    suspend fun changePaper(ids: List<String>, spec: PageSpec, resize: Boolean): List<PageEntity> =
+        app.pages.updatePaper(ids, docId) { page -> if (resize || spec.own != null) spec else spec.copy(width = page.width, height = page.height) }
 
     suspend fun importPdf(position: Int, uri: Uri, onProgress: (Float) -> Unit): ImportResult =
         app.pdfImporter.insertIntoDocument(docId, position, uri, onProgress)
@@ -407,15 +409,16 @@ private fun NotebookOverview(
     val panel = layout as? OverviewLayout.Panel
     /** What takes the whole panel instead of the pages; its title is on the line of theirs. */
     val inPanel = if (panel != null) Modifier.atTargetWidth(panel.place).padding(top = 4.dp) else Modifier
-    // In the panel the room above the label of the first choice is enough.
-    val paperFoot = if (panel != null) 0.dp else SheetHeaderFoot
+    val paperFoot = if (panel != null) 4.dp else SheetHeaderFoot
+    val paperGround = if (panel != null) BnTheme.floating else BnTheme.pane
+    val paperMargin = if (panel != null) 16.dp else 24.dp
     var mode by remember { mutableStateOf<OverviewMode>(if (initialContents) OverviewMode.Contents else OverviewMode.Grid) }
     val toc by produceState(contents.orEmpty(), docId, pages, contents) {
         if (contents != null) {
             value = contents
             return@produceState
         }
-        val assets = pages.mapNotNull { it.pdfAsset }.distinct()
+        val assets = pages.filter { it.isImported }.mapNotNull { it.pdfAsset }.distinct()
         value = if (assets.isEmpty()) emptyList() else tableOfContents(assets.associateWith { app.pdfSource.outline(docId, it) }, pages)
     }
     val documentType by produceState<DocumentType?>(null, docId) { value = app.library.getDocument(docId)?.type }
@@ -434,6 +437,17 @@ private fun NotebookOverview(
     val notDeleted = stringResource(R.string.undo_not_deleted)
     val stateFailed = stringResource(R.string.undo_state_failed)
     val paperChanged = stringResource(R.string.undo_paper_changed)
+
+    val paperNotChanged = stringResource(R.string.paper_not_changed)
+
+    /** An own paper is copied into the notebook first; without room for it nothing has happened, and that is said over the pages. */
+    suspend fun withRoom(block: suspend () -> Unit) = try {
+        block()
+    } catch (_: IOException) {
+        mode = OverviewMode.Grid
+        undoScope.launch { sheetSnackbar.showSnackbar(paperNotChanged) }
+        Unit
+    }
 
     fun delete(ids: List<String>) = change {
         val deletion = actions.delete(ids)
@@ -681,19 +695,23 @@ private fun NotebookOverview(
                 val base = pages.getOrNull(currentIndex) ?: pages.lastOrNull()
                 PaperPanel(
                     title = stringResource(R.string.editor_pages_new_with_paper),
-                    initial = base?.toSpec() ?: PageSpec(595f, 842f, app.settings.settings.value.defaultTemplate, app.settings.settings.value.defaultPaperColor),
+                    initial = base?.paper() ?: QuickCreate.specFor(DocumentType.NOTEBOOK, app.settings.settings.value, app.ownPapers::has),
                     showSize = base?.isInfinite != true,
                     confirmLabel = stringResource(R.string.editor_pages_add),
                     onBack = { mode = OverviewMode.Grid },
                     onConfirm = { spec ->
                         change {
-                            val page = actions.add(behindCurrent, spec)
-                            mode = OverviewMode.Grid
-                            onJump(page.position)
+                            withRoom {
+                                val page = actions.add(behindCurrent, spec)
+                                mode = OverviewMode.Grid
+                                onJump(page.position)
+                            }
                         }
                     },
                     modifier = inPanel,
                     foot = paperFoot,
+                    ground = paperGround,
+                    margin = paperMargin,
                 )
             }
             is OverviewMode.EarlierStates -> {
@@ -713,24 +731,28 @@ private fun NotebookOverview(
                 }
             }
             is OverviewMode.ChangePaper -> CardsOn(panel) {
-                val first = pages.firstOrNull { it.id in current.ids } ?: pages.firstOrNull()
+                val first = pages.firstOrNull { it.id in current.ids && !it.isImported } ?: pages.firstOrNull()
                 PaperPanel(
                     title = pluralStringResource(R.plurals.editor_pages_change_paper, current.ids.size, current.ids.size),
-                    initial = first?.toSpec() ?: PageSpec(595f, 842f, app.settings.settings.value.defaultTemplate, app.settings.settings.value.defaultPaperColor),
+                    initial = first?.paper() ?: QuickCreate.specFor(DocumentType.NOTEBOOK, app.settings.settings.value, app.ownPapers::has),
                     showSize = false,
                     confirmLabel = stringResource(R.string.editor_paper_apply),
                     onBack = { mode = OverviewMode.Grid },
                     onConfirm = { spec ->
                         change {
-                            val before = actions.changePaper(current.ids.filter { id -> pages.firstOrNull { it.id == id }?.pdfAsset == null }, spec, resize = false)
-                            val undo = PageTransfer.ofPaper(docId, PaperBefore(before))
-                            if (panel != null) onTransferred(undo, paperChanged) else undoScope.launch { offerTransferUndo(sheetSnackbar, app.pages, undo, paperChanged, undoLabel, stateFailed) }
-                            selection = null
-                            mode = OverviewMode.Grid
+                            withRoom {
+                                val before = actions.changePaper(current.ids.toList(), spec, resize = false)
+                                val undo = PageTransfer.ofPaper(docId, PaperBefore(before))
+                                if (panel != null) onTransferred(undo, paperChanged) else undoScope.launch { offerTransferUndo(sheetSnackbar, app.pages, undo, paperChanged, undoLabel, stateFailed) }
+                                selection = null
+                                mode = OverviewMode.Grid
+                            }
                         }
                     },
                     modifier = inPanel,
                     foot = paperFoot,
+                    ground = paperGround,
+                    margin = paperMargin,
                 )
             }
         }
@@ -827,7 +849,7 @@ private fun rememberToolsInHead(panel: OverviewLayout.Panel?, pages: List<PageEn
     val words = remember(title, number, titleStyle, numberStyle, density) {
         with(density) { maxOf(measurer.measure(title, titleStyle).size.width, measurer.measure(number, numberStyle).size.width).toDp() }
     }
-    val tools = remember(pages) { if (pages.any { it.pdfAsset != null }) 4 else 3 }
+    val tools = remember(pages) { if (pages.any { it.isImported }) 4 else 3 }
     return HeadStart + words + ChromeDefaults.ButtonSize * (tools + 1) + HeadEnd <= place.widthAs(true)
 }
 
@@ -1056,8 +1078,6 @@ private fun ContentsPanel(entries: List<TocEntry>, currentIndex: Int, onBack: ()
     }
 }
 
-internal fun PageEntity.toSpec(): PageSpec = PageSpec(width, height, template, paperColor, spacing)
-
 /** A labelled wavy progress line for long tasks. The wave stands still in previews and screenshots. */
 @Composable
 internal fun ProgressLine(label: String, progress: Float, modifier: Modifier = Modifier) {
@@ -1072,7 +1092,10 @@ internal fun ProgressLine(label: String, progress: Float, modifier: Modifier = M
     }
 }
 
-/** Paper chooser shown inside a sheet with a back arrow and one confirming action. */
+/**
+ * The settings of a paper, in a sheet or in the panel beside the pages, with the one action that ends them.
+ * [initial] is the paper to begin with; what is set for other patterns are the standards of the user.
+ */
 @Composable
 internal fun PaperPanel(
     title: String,
@@ -1083,21 +1106,70 @@ internal fun PaperPanel(
     onConfirm: (PageSpec) -> Unit,
     modifier: Modifier = Modifier,
     foot: Dp = SheetHeaderFoot,
-    header: @Composable () -> Unit = {},
+    ground: Color = BnTheme.pane,
+    /** Around the settings. */
+    margin: Dp = 24.dp,
+    /** Which pages it is about, beside the action where there is room. */
+    whichPages: (@Composable () -> Unit)? = null,
 ) {
-    var spec by remember { mutableStateOf(initial) }
-    Column(modifier) {
-        SheetHeader(title, onBack = onBack, foot = foot)
-        // The choices scroll; the button that ends them is always in sight.
-        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
-            header()
-            PaperPicker(spec, { spec = it }, showSize = showSize)
+    val app = LocalAppContainer.current
+    val board = !initial.isSheet
+    var paper by remember { mutableStateOf(app.settings.settings.value.paper.with(initial)) }
+    var colouring by remember { mutableStateOf(false) }
+    BackHandler(enabled = colouring) { colouring = false }
+    val depth = { deeper: Boolean -> if (deeper) 1 else 0 }
+    CardsOn(ground, modifier) {
+        StepContent(colouring, depth = depth) { picking ->
+            SheetHeader(
+                if (picking) stringResource(R.string.paper_own_colour) else title,
+                onBack = if (picking) ({ colouring = false }) else onBack,
+                foot = foot,
+            )
         }
-        Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 12.dp, bottom = 24.dp), horizontalArrangement = Arrangement.End) {
-            PrimaryButton(confirmLabel, { onConfirm(spec) })
+        StepContent(colouring, Modifier.weight(1f, fill = false), depth) { picking ->
+            if (picking) {
+                OwnColour(paper, { paper = it }, Modifier.padding(start = margin, end = margin, bottom = margin), board, ground)
+            } else {
+                Column {
+                    // The choices scroll; the button that ends them is always in sight.
+                    PaperSettings(paper, { paper = it }, { colouring = true }, Modifier.weight(1f, fill = false).padding(horizontal = margin), board, showSize, ground)
+                    ChoiceWithAction(Modifier.padding(start = margin, end = margin, top = 16.dp, bottom = margin), whichPages) {
+                        PrimaryButton(confirmLabel, { onConfirm(paper.chosen(board)) })
+                    }
+                }
+            }
         }
     }
 }
+
+/** A column on [ground]. In the dark the panel beside the pages has the tone of cards: those in it are one step lighter. */
+@Composable
+private fun CardsOn(ground: Color, modifier: Modifier, content: @Composable ColumnScope.() -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val lighter = if (ground == BnTheme.card) scheme.copy(surfaceContainerHigh = scheme.surfaceContainerHighest) else scheme
+    MaterialTheme(lighter) { Column(modifier, content = content) }
+}
+
+/** [action] at the end with the [choice] it is about before it, or above it where both have no room beside each other. */
+@Composable
+private fun ChoiceWithAction(modifier: Modifier, choice: (@Composable () -> Unit)?, action: @Composable () -> Unit) =
+    Layout({
+        action()
+        choice?.invoke()
+    }, modifier.fillMaxWidth()) { parts, constraints ->
+        val gap = 12.dp.roundToPx()
+        val button = parts[0].measure(constraints.copy(minWidth = 0, minHeight = 0))
+        val pages = parts.getOrNull(1)
+        val beside = constraints.maxWidth - button.width - gap
+        val fits = pages == null || pages.maxIntrinsicWidth(Constraints.Infinity) <= beside
+        val width = (if (fits) beside else constraints.maxWidth).coerceAtMost(340.dp.roundToPx()).coerceAtLeast(0)
+        val row = pages?.measure(Constraints.fixedWidth(width))
+        val height = if (fits) maxOf(button.height, row?.height ?: 0) else row!!.height + gap + button.height
+        layout(constraints.maxWidth, height) {
+            row?.placeRelative(0, if (fits) (height - row.height) / 2 else 0)
+            button.placeRelative(constraints.maxWidth - button.width, if (fits) (height - button.height) / 2 else height - button.height)
+        }
+    }
 
 // ------------------------------------------------------------------------------------------ grid
 
@@ -1419,17 +1491,17 @@ internal fun PaperSheet(
 ) {
     val current = pages.getOrNull(currentIndex) ?: pages.firstOrNull()
     // An imported PDF page has no paper to change: start from the first page that has one.
-    val page = current?.takeIf { it.pdfAsset == null } ?: pages.firstOrNull { it.pdfAsset == null } ?: current
+    val page = current?.takeIf { !it.isImported } ?: pages.firstOrNull { !it.isImported } ?: current
     if (page == null) {
         LaunchedEffect(Unit) { onDismiss() }
         return
     }
     EditorSheet(onDismiss) {
         var all by remember { mutableStateOf(allPages) }
-        val editable = pages.filter { it.pdfAsset == null }
+        val editable = pages.filter { !it.isImported }
         PaperPanel(
             title = stringResource(R.string.editor_paper_title),
-            initial = page.toSpec(),
+            initial = page.paper(),
             showSize = !page.isInfinite,
             confirmLabel = stringResource(R.string.editor_paper_apply),
             onBack = null,
@@ -1437,18 +1509,19 @@ internal fun PaperSheet(
                 val ids = if (all) editable.map { it.id } else listOf(page.id)
                 onApply(ids, spec, !page.isInfinite, all)
             },
-            header = {
-                // "Only this page" makes no sense on an imported PDF page.
-                if (pages.size > 1 && current?.pdfAsset == null) {
-                    BnListGroup(Modifier.padding(horizontal = 24.dp).padding(bottom = 8.dp)) {
-                        BnListRow(
-                            headline = stringResource(R.string.editor_paper_all_pages),
-                            supporting = pluralStringResource(R.plurals.page_count, editable.size, editable.size),
-                            onClick = { all = !all },
-                            trailing = { Switch(checked = all, onCheckedChange = null) },
-                        )
-                    }
+            // "Only this page" makes no sense on an imported PDF page.
+            whichPages = if (editable.size > 1 && current?.isImported != true) {
+                {
+                    val pagesSpoken = pluralStringResource(R.plurals.paper_all_pages_spoken, editable.size, editable.size)
+                    ChoiceRow(
+                        options = listOf(false to stringResource(R.string.paper_this_page), true to pluralStringResource(R.plurals.paper_all_pages, editable.size, editable.size)),
+                        selected = all,
+                        onSelect = { all = it },
+                        spoken = { if (it) pagesSpoken else null },
+                    )
                 }
+            } else {
+                null
             },
         )
     }

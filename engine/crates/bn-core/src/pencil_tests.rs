@@ -9,7 +9,7 @@ use crate::page::{Page, Replay};
 use crate::render::{export_outlines, fill_pencil_contours, render_selection, render_tile, Layer, Viewport, RENDER_SKIP_SELECTED};
 use crate::render_tests::{fixture, parse_wire, time_ms, viewport, write_png, Fixture};
 use crate::stroke::{pencil, Contours};
-use crate::testutil::{curve, draw, handwriting, line_samples, temp_dir, Rng};
+use crate::testutil::{curve, draw, hand, handwriting, line_samples, temp_dir, Rng};
 
 /// Graphite on white paper.
 const GRAPHITE: u32 = 0xFF26_2628;
@@ -498,7 +498,7 @@ fn pencil_shapes_stay_pencil() {
     let stroke = f.engine.stroke_begin(f.handle, Brush::Pencil as i32, GRAPHITE, 6.0, 1.0, 0, 1_000).expect("begin");
     let (first, second) = samples.split_at(samples.len() / 2);
     f.engine.stroke_add(stroke, &flatten(first), first.len(), &[], 0).expect("add");
-    f.engine.stroke_set_shape(stroke, 1).expect("line");
+    f.engine.stroke_set_shape(stroke, 1, hand()).expect("line");
     let (reset, frozen, shape) = parse_wire(&f.engine.stroke_add(stroke, &flatten(second), second.len(), &[], 0).expect("add"));
     assert!(reset && frozen.is_empty() && !shape.is_empty());
     let colour = f.engine.stroke_color(stroke).expect("colour");

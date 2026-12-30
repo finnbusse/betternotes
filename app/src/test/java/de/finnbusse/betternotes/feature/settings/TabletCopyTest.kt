@@ -41,6 +41,7 @@ class TabletCopyTest : TabletCopyTestBase() {
         runBlocking {
             assertEquals(setOf("Mathe", "Analysis"), copyFolders())
             assertTrue(app.files.stickersDir.resolve("star.png").isFile)
+            assertTrue(app.ownPapers.has("ab12"))
         }
     }
 

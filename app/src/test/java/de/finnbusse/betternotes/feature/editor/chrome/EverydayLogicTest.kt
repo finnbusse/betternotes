@@ -8,6 +8,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.MainActivity
 import de.finnbusse.betternotes.core.model.AppSettings
 import de.finnbusse.betternotes.core.model.DocumentType
+import de.finnbusse.betternotes.core.model.OwnSheet
+import de.finnbusse.betternotes.core.model.PageSpec
 import de.finnbusse.betternotes.core.model.PaperTemplate
 import de.finnbusse.betternotes.core.model.Tool
 import de.finnbusse.betternotes.feature.library.QuickCreate
@@ -82,7 +84,11 @@ class EverydayLogicTest {
         assertNull(MainActivity.shortcutType("android.intent.action.MAIN"))
 
         val settings = AppSettings(defaultTemplate = PaperTemplate.GRID, defaultPaperColor = 0xFFFFF8E7.toInt())
-        assertEquals(settings.defaultPageSpec(), QuickCreate.specFor(DocumentType.NOTEBOOK, settings))
+        assertEquals(PageSpec(595f, 842f, PaperTemplate.GRID, 0xFFFFF8E7.toInt()), QuickCreate.specFor(DocumentType.NOTEBOOK, settings))
+        // An own paper is what they begin with, as long as it is there.
+        val own = OwnSheet("ab12", 0, 420f, 595f).spec()
+        assertEquals(own, QuickCreate.specFor(DocumentType.NOTEBOOK, settings.withDefaultPaper(own)) { true })
+        assertEquals(PaperTemplate.GRID, QuickCreate.specFor(DocumentType.NOTEBOOK, settings.withDefaultPaper(own)).template)
         val board = QuickCreate.specFor(DocumentType.WHITEBOARD, settings)
         assertEquals(PaperTemplate.GRID, board.template)
         assertEquals(0f, board.width)

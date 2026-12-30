@@ -2,7 +2,6 @@
 <resources>
     <!-- Zeile im Popover der Formen -->
     <string name="set_square">Geodreieck</string>
-    <string name="set_square_text">Maßstabsgetreu, führt den Stift</string>
 
     <!-- TalkBack: das Geodreieck auf der Seite. Ein Winkel, und wie es zur zuletzt gezeichneten Linie liegt -->
     <plurals name="set_square_spoken">

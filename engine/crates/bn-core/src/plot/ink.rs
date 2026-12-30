@@ -13,6 +13,7 @@ use super::digits;
 use super::expr::Term;
 use super::draw::{parts, Part, NAME_WIDTH};
 use super::knobs::Knob;
+use super::link::is_linked;
 use super::memory::{self, carries, spec_of, Index};
 use super::places::name_places;
 use super::read::Span;
@@ -20,7 +21,7 @@ use super::slider::Slider;
 use super::special;
 use super::spec::{Frame, Ink, Key, Kind, Name, Side, Spec};
 use crate::geom::{dvec2, DVec2, Rect, Vec2};
-use crate::model::{ElementList, ShapeKind, StrokeData, STROKE_CUT_END, STROKE_CUT_START, STROKE_EXACT_COLOR};
+use crate::model::{ElementList, ShapeKind, Stroke, StrokeData, STROKE_CUT_END, STROKE_CUT_START, STROKE_EXACT_COLOR};
 use crate::page::PageView;
 
 /// A line belongs to a part of the plot when it is nowhere farther away from it than this, in pt, ...
@@ -269,6 +270,14 @@ impl Crossing {
         Rect { l: (self.left - around) as f32, t: (self.top - around) as f32, r: (self.right + around) as f32, b: (self.bottom + around) as f32 }
     }
 
+    /// Whether the line from `a` to `b` stands across one of the axes, with its middle on it.
+    fn has_tick(&self, a: DVec2, b: DVec2) -> bool {
+        let (middle, way) = (a.lerp(b, 0.5), b - a);
+        let is_across = |off: f64, along: f64| off.abs() <= FRAME_SLACK && along.abs() <= FRAME_SLACK;
+        let off = middle - self.origin;
+        self.area(0.0).contains(middle.rounded()) && (is_across(off.y, way.x) || is_across(off.x, way.y))
+    }
+
     /// `frame`, which has its origin at 0, in these axes. `None` when they are not its own.
     pub fn frame(&self, frame: &Frame) -> Option<Frame> {
         let stretch = |now: f64, before: f64| if (now - before).abs() <= ROUNDED { 1.0 } else { now / before };
@@ -298,8 +307,8 @@ impl Crossing {
 /// All arrows on the page that cross like axes. `None` when there are too many.
 pub(super) fn crossings(strokes: &[(usize, &StrokeData)]) -> Option<Vec<Crossing>> {
     let arrows = strokes.iter().filter_map(|(i, stroke)| {
-        let shape = stroke.shape.as_ref().filter(|shape| shape.kind == ShapeKind::Arrow)?;
-        Some((*i, *shape.points.first()?, *shape.points.get(1)?))
+        let (from, to) = stroke.shape.as_ref().filter(|shape| shape.kind == ShapeKind::Arrow)?.ends()?;
+        Some((*i, from, to))
     });
     let (mut across, mut up) = (Vec::new(), Vec::new());
     for (i, from, to) in arrows {
@@ -315,6 +324,26 @@ pub(super) fn crossings(strokes: &[(usize, &StrokeData)]) -> Option<Vec<Crossing
         is_one.then(|| Crossing { x: *x, y: *y, origin: dvec2(up.at, across.at), left: across.from, right: across.to, top: up.to, bottom: up.from })
     };
     Some(pairs.filter_map(crossing).collect())
+}
+
+/// Whether the stroke belongs to a plot that remembers what it shows: a line of it, a part of its sliders, one of the
+/// arrows such lines lie between, or a tick on these.
+pub(super) fn is_part(view: &PageView, stroke: &Stroke) -> bool {
+    if carries(stroke) || is_linked(stroke) {
+        return true;
+    }
+    let Some((from, to)) = stroke.shape.as_ref().and_then(|shape| shape.ends()) else {
+        return false;
+    };
+    let strokes: Vec<(usize, &StrokeData)> = view.elements.iter().enumerate().filter_map(|(i, e)| Some((i, e.as_stroke()?.data()))).collect();
+    let is_own = |axes: &Crossing| {
+        axes.has_tick(wide(from), wide(to)) || [axes.x, axes.y].iter().any(|i| view.elements[*i].id() == stroke.id)
+    };
+    let crossings = crossings(&strokes).unwrap_or_default();
+    crossings.iter().filter(|axes| is_own(axes)).any(|axes| {
+        let area = axes.area(0.0);
+        view.elements.iter().filter_map(|e| e.as_stroke()).any(|line| line.bounds().intersects(&area) && carries(line))
+    })
 }
 
 /// Axes with the plot that is drawn in them, and the ink that lies on it.
@@ -728,8 +757,8 @@ impl System {
     /// The ticks that are left.
     fn ticks(&self, strokes: &[(usize, &StrokeData)]) -> Vec<(usize, Key)> {
         let ends = |stroke: &StrokeData| {
-            let shape = stroke.shape.as_ref().filter(|shape| shape.kind == ShapeKind::Line)?;
-            Some([wide(*shape.points.first()?), wide(*shape.points.get(1)?)])
+            let (from, to) = stroke.shape.as_ref().filter(|shape| shape.kind == ShapeKind::Line)?.ends()?;
+            Some([wide(from), wide(to)])
         };
         let area = self.axes.area(AROUND);
         let lines: Vec<(usize, [DVec2; 2])> =

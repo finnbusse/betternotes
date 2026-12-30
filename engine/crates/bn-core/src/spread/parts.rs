@@ -66,7 +66,7 @@ impl Part<'_> {
 
     /// True for an arrow of the shape tool, as the axes of a plot are: it is never a separator.
     pub fn is_arrow(&self) -> bool {
-        self.element.as_stroke().and_then(|s| s.shape.as_ref()).is_some_and(|shape| shape.kind == ShapeKind::Arrow)
+        self.straight.is_some() && self.element.as_stroke().and_then(|s| s.shape.as_ref()).is_some_and(|shape| shape.kind == ShapeKind::Arrow)
     }
 
     /// True for something so tall that the page is written on it or beside it: it never keeps
@@ -121,10 +121,7 @@ fn fills_its_box(stroke: &Stroke, area: &Rect) -> bool {
 /// The ends of the stroke when it is a straight line, as far as a hand draws one.
 fn straight(stroke: &Stroke, unit: f32) -> Option<(Vec2, Vec2)> {
     if let Some(shape) = &stroke.shape {
-        return match (shape.kind, shape.points.as_slice()) {
-            (ShapeKind::Line | ShapeKind::Arrow, [a, b, ..]) => Some((*a, *b)),
-            _ => None,
-        };
+        return shape.ends();
     }
     let (a, b) = (stroke.samples.first()?.pos(), stroke.samples.last()?.pos());
     let bend = (0.05 * a.distance(b)).clamp(0.2 * unit, unit);

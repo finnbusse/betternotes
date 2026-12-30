@@ -91,7 +91,7 @@ class NativeEngine13Test {
 
     @Test
     fun theLibraryIsTheOneOfThisVersion() {
-        assertEquals(17, NativeEngine.ABI)
+        assertEquals(18, NativeEngine.ABI)
         assertEquals(NativeEngine.ABI, NativeEngine.abiVersion())
     }
 
@@ -164,7 +164,7 @@ class NativeEngine13Test {
         val stroke = begin(open())
         add(stroke, samples(20f, 20f, 120f, 22f, 121f, 80f, 19f, 79f, 20f, 21f))
         assertEquals("no shape, nothing to show", 0, NativeEngine.strokeMorph(stroke, 0f).size)
-        assertEquals(NativeEngine.SHAPE_RECTANGLE, NativeEngine.strokeSnapShape(stroke, NativeEngine.SHAPE_MASK_ALL))
+        assertEquals(NativeEngine.SHAPE_RECTANGLE, NativeEngine.strokeSnapShape(stroke, NativeEngine.SHAPE_MASK_ALL, 0.35f, null, NativeEngine.SNAP_CATCHES))
         val steps = listOf(0f, 0.5f, 1f).map { NativeEngine.strokeMorph(stroke, it) }
         steps.forEach(::assertPicture)
         assertFalse(steps[0].contentEquals(steps[1]) || steps[1].contentEquals(steps[2]))
@@ -223,39 +223,17 @@ class NativeEngine13Test {
     }
 
     @Test
-    fun aShapeIsChangedAtItsCorners() {
+    fun aShapeKnowsItsBrushAndItsColour() {
         val page = open()
         val stroke = begin(page, brush = NativeEngine.BRUSH_SHAPE)
         add(stroke, samples(100f, 100f))
-        NativeEngine.strokeSetShape(stroke, NativeEngine.SHAPE_LINE)
+        NativeEngine.strokeSetShape(stroke, NativeEngine.SHAPE_LINE, 0.35f, null, NativeEngine.SNAP_CATCHES)
         add(stroke, floatArrayOf(180f, 160f, 0.5f, 0f, 4f))
         val line = NativeEngine.strokeEnd(stroke, dirty)
-        val freehand = draw(page, samples(10f, 10f, 40f, 14f), timeMs = 2_000)
-        assertNull("no corners", NativeEngine.shapePoints(page, freehand))
-        val points = checkNotNull(NativeEngine.shapePoints(page, line))
-        assertArrayEquals("the two ends", floatArrayOf(100f, 100f), points.copyOf(2), 0f)
-        assertEquals(4, points.size)
         assertEquals(NativeEngine.BRUSH_SHAPE, NativeEngine.shapeBrush(page, line))
         assertEquals(0xFF102030.toInt(), NativeEngine.shapeColor(page, line))
         assertEquals("nothing with this id", -1, NativeEngine.shapeBrush(page, 4711))
         assertEquals(0, NativeEngine.shapeColor(page, 4711))
-
-        // Its second end is dragged to a place where it is nearly horizontal.
-        points[2] = 220f
-        points[3] = 101f
-        val shown = FloatArray(2)
-        assertEquals(NativeEngine.CORNER_ANGLE, NativeEngine.shapeSnap(page, line, points, 1, null, shown))
-        assertArrayEquals(floatArrayOf(220f, 100f), shown, 0.01f)
-        shown.copyInto(points, 2)
-        val outline = NativeEngine.shapeOutline(page, line, points)
-        assertPicture(outline)
-        assertTrue(NativeEngine.shapeSetPoints(page, line, points, dirty))
-        assertTrue("old and new place are dirty", dirty[2] > 220f && dirty[3] > 101f)
-        assertArrayEquals(points, NativeEngine.shapePoints(page, line), 0f)
-        assertArrayEquals("exactly as it was shown", outline, NativeEngine.shapeOutline(page, line, points), 0f)
-        assertFalse("there already", NativeEngine.shapeSetPoints(page, line, points, dirty))
-        assertNothingDirty()
-        assertThrows(IllegalStateException::class.java) { NativeEngine.shapeSnap(page, line, points, 2, null, shown) }
     }
 
     @Test

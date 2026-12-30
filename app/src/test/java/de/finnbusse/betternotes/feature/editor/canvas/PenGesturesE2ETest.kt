@@ -17,6 +17,7 @@ import de.finnbusse.betternotes.core.model.ShapeKind
 import de.finnbusse.betternotes.core.model.Tool
 import de.finnbusse.betternotes.feature.editor.EditorEvent
 import de.finnbusse.betternotes.testing.Devices
+import de.finnbusse.betternotes.testing.Figures
 import de.finnbusse.betternotes.testing.HandLettering
 import de.finnbusse.betternotes.testing.RealInk
 import kotlinx.coroutines.CoroutineScope
@@ -26,6 +27,7 @@ import kotlinx.coroutines.runBlocking
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -58,13 +60,13 @@ internal class PenGesturesE2ETest : PenGesturesBase() {
         beat()
     }
 
-    /** A page farther down with the word on it is shown, and [act] happens before the page is there. */
-    private fun whileItLoads(act: (y: Float) -> Unit): PageSlot {
+    /** A page farther down with the word (or [content]) on it is shown, and [act] happens before the page is there. */
+    private fun whileItLoads(content: (Long) -> Unit = { PenHand.write(it, word, 100f, 220f, SIZE) }, act: (y: Float) -> Unit): PageSlot {
         val last = runBlocking {
             repeat(7) { app.pages.addPage(docId) }
             app.pages.getPages(docId)[6]
         }
-        RealInk.fill(app, docId, last.id) { PenHand.write(it, word, 100f, 220f, SIZE) }
+        RealInk.fill(app, docId, last.id, content)
         waitUntil(message = "pages") { h.advance(16); h.controller.slots.size == 8 }
         val gate = CountDownLatch(1)
         try {
@@ -106,6 +108,48 @@ internal class PenGesturesE2ETest : PenGesturesBase() {
         h.controller.redo()
         assertEquals(0, h.count())
         assertFalse(h.controller.canRedo.value)
+    }
+
+    /** A rectangle with a rest at every corner: each side of it stays, and the last rest is about all of them. */
+    @Test
+    fun aRestOnTheWaySwallowsNothing() {
+        open()
+        val corners = listOf(Pt(300f, 300f), Pt(480f, 300f), Pt(480f, 420f), Pt(300f, 420f), Pt(300f, 300f))
+        fun assertAllOfIt() {
+            val b = FloatArray(4).also { NativeEngine.pageContentBounds(h.handle, it) }
+            assertArrayEquals("all of its sides", floatArrayOf(300f, 300f, 480f, 420f), b, 4f)
+        }
+        for (isHeldAtTheEnd in listOf(false, true)) {
+            for ((a, b) in corners.zipWithNext()) {
+                val side = trace(a.x, a.y, b.x, b.y, step = 1f / glass)
+                if (a === corners[0]) go(side) else side.drop(1).forEach(::move)
+                if (b !== corners.last() || isHeldAtTheEnd) h.advance(600)
+            }
+            lift(corners.last())
+            assertEquals(1, h.count())
+            assertAllOfIt()
+            h.controller.undo()
+            if (isHeldAtTheEnd) {
+                assertEquals("the line as it was drawn", 1, h.count())
+                assertAllOfIt()
+                h.controller.undo()
+            }
+            assertEquals(0, h.count())
+            h.advance(1000)
+        }
+    }
+
+    @Test
+    fun aScribbleTakesTheWordAlsoWhenThePenRestsAtItsEnd() {
+        open()
+        write()
+        go(scratch)
+        h.advance(700)
+        lift(scratch.last())
+        assertEquals(0, h.count())
+        h.controller.undo()
+        assertEquals("it was ink and never a shape", letters + 1, h.count())
+        assertEquals(0L, scratch.last().let { NativeEngine.figureAt(h.handle, it.x, it.y, 5f) })
     }
 
     @Test
@@ -191,6 +235,21 @@ internal class PenGesturesE2ETest : PenGesturesBase() {
         assertFalse("nothing is shown of what the hand did a while ago", h.controller.effects.isRunning)
         h.controller.undo()
         assertEquals(letters + 1, h.count(index = page.index))
+    }
+
+    @Test
+    fun aFigureIsTappedBeforeItsPageIsThere() {
+        open()
+        h.configure(settings = { it.withFingersDrawing(true) })
+        val page = whileItLoads({ Figures.put(it, NativeEngine.SHAPE_LINE, black, 100f, 220f, 300f, 220f) }) { y ->
+            h.press(h.sx(200f), h.sy(y + 220f))
+            h.advance(40)
+            h.lift()
+        }
+        h.advance(100)
+        assertEquals("no dot", 1, h.count(index = page.index))
+        assertSame(page, h.controller.selectionState.slot)
+        assertFalse(h.controller.canUndo.value)
     }
 
     @Test
@@ -535,7 +594,9 @@ internal class PenGesturesE2ETest : PenGesturesBase() {
         assertEquals(letters + 1, h.count())
         assertNull(h.controller.selectionState.slot)
         h.controller.undo()
-        assertEquals("one step", letters, h.count())
+        assertEquals("the line as it was drawn", letters + 1, h.count())
+        h.controller.undo()
+        assertEquals(letters, h.count())
     }
 
     @Test
@@ -604,7 +665,7 @@ internal class PenGesturesE2ETest : PenGesturesBase() {
     }
 
     @Test
-    fun aLoopThatIsNoShapeSelectsAtTheFirstRest() {
+    fun aFreeLoopSelectsLikeAnyOther() {
         open()
         tools { it.copy(lassoMode = LassoMode.RECTANGLE) }
         write()
@@ -612,6 +673,8 @@ internal class PenGesturesE2ETest : PenGesturesBase() {
         val bean = PenHand.bean(88f, 186f, end + 14f, 240f)
         go(bean)
         h.advance(470)
+        assertNull("the first rest does the same for every line", h.controller.selectionState.slot)
+        h.advance(600)
         assertEquals("shape: ${h.count()}", letters, h.controller.selectionState.count)
         lift(bean.last())
         assertEquals(letters, h.count())
@@ -644,7 +707,8 @@ internal class PenGesturesE2ETest : PenGesturesBase() {
         go(loop)
         h.advance(470)
         val at = loop.last()
-        for (p in trace(at.x, at.y, at.x + 40f, at.y + 30f)) move(p)
+        // as a hand pulls: one that goes on as briskly as it has drawn draws on
+        for (p in trace(at.x, at.y, at.x + 40f, at.y + 30f, step = 0.8f)) move(p)
         h.advance(1500)
         assertNull("the hand is busy with the shape", h.controller.selectionState.slot)
         lift(Pt(at.x + 40f, at.y + 30f))
@@ -730,7 +794,7 @@ internal class PenGesturesE2ETest : PenGesturesBase() {
             h.advance(rest)
             lift(loop.last())
             val b = FloatArray(4).also { NativeEngine.pageContentBounds(h.handle, it) }
-            h.controller.undo()
+            repeat(2) { h.controller.undo() }
             h.advance(1000)
             return b.toList()
         }
@@ -758,16 +822,25 @@ internal class PenGesturesE2ETest : PenGesturesBase() {
     @Test
     fun thePenThatGoesOnIsFollowedAtOnce() {
         open()
+        // what catches at rest would move it once more
+        tools { it.copy(snapFigures = false) }
         val loop = loop()
         go(loop)
         h.advance(480)
         val at = loop.last()
         move(Pt(at.x + 30f, at.y + 20f))
-        val followed = h.renderOverlay()
+        val followed = inkAlone()
         h.advance(400)
-        assertTrue("nothing of it still glides", followed.sameAs(h.renderOverlay()))
+        assertTrue("nothing of it still glides", followed.sameAs(inkAlone()))
         lift(Pt(at.x + 30f, at.y + 20f))
         assertEquals(1, h.count())
+    }
+
+    /** The stroke under the pen without its measures, which take their time to come. */
+    private fun inkAlone(): Bitmap {
+        h.controller.input.updateWetInk()
+        h.controller.marks.hide()
+        return h.renderOverlay()
     }
 
     // ------------------------------------------------------------------ what it costs

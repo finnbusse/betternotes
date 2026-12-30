@@ -143,6 +143,11 @@ internal class Pictures(val context: Context, val colors: StageColors, private v
     private val props = IdentityHashMap<Prop<*>, Any>()
     private var round = 0
 
+    private val ground by lazy { Cloth(colors.light) }
+
+    /** What lies below the pages, the same for every film. */
+    fun cloth(): Cloth = ground
+
     init {
         TextFonts.install(context)
     }

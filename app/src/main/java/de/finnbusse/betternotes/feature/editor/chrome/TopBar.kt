@@ -1,6 +1,5 @@
 package de.finnbusse.betternotes.feature.editor.chrome
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.combinedClickable
@@ -19,10 +18,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -47,7 +44,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -61,14 +57,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.core.data.db.OpenTab
+import de.finnbusse.betternotes.core.data.db.PageEntity
+import de.finnbusse.betternotes.core.data.isImported
+import de.finnbusse.betternotes.core.data.ownPaper
 import de.finnbusse.betternotes.core.model.ScrollMode
-import de.finnbusse.betternotes.core.ui.StepContent
+import de.finnbusse.betternotes.core.model.pattern
 import de.finnbusse.betternotes.core.ui.components.BnFloatingSurface
-import de.finnbusse.betternotes.core.ui.components.BnIcon
 import de.finnbusse.betternotes.core.ui.components.BnIconButton
 import de.finnbusse.betternotes.core.ui.components.BnListGroup
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
 import de.finnbusse.betternotes.feature.editor.SplitSide
+import de.finnbusse.betternotes.feature.paper.label
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
@@ -217,17 +216,17 @@ internal class OverflowActions(
 )
 
 /**
- * The document's menu, short enough to take in at a glance: what one reaches for during a lesson as
- * tiles, read mode, and one row that leads to the rest ([RareOptions]) in the same popover.
+ * The document's menu, short enough to take in at a glance: what one does in a lesson as tiles, and one row that leads
+ * to what one sets about the pages ([PageAdjustments]) in the same popover.
  *
- * @param paperEditable the document has pages whose paper can be changed (imported PDF pages have none)
+ * @param paper what the paper is called, see [paperInWords]; null when none of the pages has paper of its own
  */
 @Composable
 internal fun OverflowMenu(
     actions: OverflowActions,
     compact: Boolean,
     paged: Boolean,
-    paperEditable: Boolean,
+    paper: String?,
     scrollMode: ScrollMode,
     bookmarked: Boolean,
     fingerDrawing: Boolean,
@@ -236,35 +235,24 @@ internal fun OverflowMenu(
     splitOpen: Boolean = false,
     narrow: Boolean = compact,
 ) {
-    var more by remember { mutableStateOf(false) }
-    BackHandler(enabled = more) { more = false }
-    StepContent(more, depth = { if (it) 1 else 0 }, sized = true) { rare ->
-        PopoverMenu {
-            if (rare) {
-                RareOptions(actions, narrow, paged, scrollMode, fingerDrawing, pageText, onBack = { more = false })
-            } else {
-                OverflowTiles(actions, compact, narrow, paged, paperEditable, bookmarked, splitOpen)
-                BnListGroup {
-                    MenuRow(
-                        stringResource(R.string.editor_read_mode),
-                        supporting = stringResource(R.string.editor_read_mode_hint),
-                        icon = R.drawable.ms_auto_stories,
-                        onClick = actions.onToggleReadMode,
-                        trailing = { Switch(checked = readMode, onCheckedChange = null) },
-                    )
-                    actions.onEarlierStates?.let { MenuRow(stringResource(R.string.undo_states), icon = R.drawable.ms_history, onClick = it) }
-                    MenuRow(
-                        stringResource(R.string.editor_menu_more),
-                        supporting = stringResource(R.string.editor_menu_more_hint),
-                        icon = R.drawable.ms_tune,
-                        onClick = { more = true },
-                        trailing = { BnIcon(R.drawable.ms_chevron_right, null, Modifier.size(20.dp), MaterialTheme.colorScheme.onSurfaceVariant) },
-                    )
-                }
+    val title = stringResource(if (paged) R.string.editor_pages_adjust else R.string.editor_whiteboard_adjust)
+    val direction = if (paged) stringResource(if (scrollMode == ScrollMode.VERTICAL) R.string.editor_scroll_vertical else R.string.editor_scroll_horizontal) else null
+    var adjusts by remember { mutableStateOf<String?>(null) }
+    AdjustSteps(adjusts, onBack = { adjusts = null }) { page ->
+        if (page == null) {
+            PopoverMenu(width = MenuWidth) {
+                OverflowTiles(actions, compact, narrow, paged, bookmarked, splitOpen, readMode)
+                BnListGroup { AdjustRow(title, listOfNotNull(paper, direction).joinToString(" · "), { adjusts = title }) }
+            }
+        } else {
+            AdjustPage(page, { adjusts = null }, Modifier.width(MenuWidth.withLetters()).padding(8.dp)) {
+                PageAdjustments(actions, narrow, paper, direction, scrollMode, fingerDrawing, pageText && paged)
             }
         }
     }
 }
+
+private val MenuWidth = 288.dp
 
 /** Never more than six: [narrow] windows have no room for recordings in the top bar, [compact] ones none for the pages either, wide ones do. */
 @Composable
@@ -273,9 +261,9 @@ private fun OverflowTiles(
     compact: Boolean,
     narrow: Boolean,
     paged: Boolean,
-    paperEditable: Boolean,
     bookmarked: Boolean,
     splitOpen: Boolean,
+    readMode: Boolean,
 ) {
     val tiles = buildList<@Composable RowScope.() -> Unit> {
         if (compact && paged) add { MenuTile(R.drawable.ms_grid_view, stringResource(R.string.editor_pages), actions.onPages) }
@@ -298,7 +286,6 @@ private fun OverflowTiles(
                 )
             }
         }
-        if (paperEditable) add { MenuTile(R.drawable.ms_description, stringResource(R.string.editor_paper_title), actions.onPaper) }
         if (!compact) {
             actions.onSplit?.let { onSplit ->
                 add {
@@ -312,6 +299,15 @@ private fun OverflowTiles(
                 }
             }
         }
+        add {
+            MenuTile(
+                R.drawable.ms_auto_stories,
+                stringResource(R.string.editor_read_mode),
+                actions.onToggleReadMode,
+                selected = readMode,
+                selectedIcon = R.drawable.ms_auto_stories_fill,
+            )
+        }
         if (!narrow) add { MenuTile(R.drawable.ms_fullscreen, stringResource(R.string.editor_menu_focus), actions.onFocusMode) }
     }
     Column(verticalArrangement = Arrangement.spacedBy(TileGap)) {
@@ -321,57 +317,60 @@ private fun OverflowTiles(
     }
 }
 
-/** Second level of the menu: what is set once in a while. */
+/** What is set about the pages: how they look, how one sees them, and what is there only now and then. */
 @Composable
-private fun RareOptions(
+private fun PageAdjustments(
     actions: OverflowActions,
     narrow: Boolean,
-    paged: Boolean,
+    paper: String?,
+    /** The word for [scrollMode]; null on a whiteboard, which has none. */
+    direction: String?,
     scrollMode: ScrollMode,
     fingerDrawing: Boolean,
     pageText: Boolean,
-    onBack: () -> Unit,
 ) {
-    // One of these rows comes to lie where "More options" was: the second of two quick taps does not mean it.
-    var read by remember { mutableStateOf(false) }
-    val doubleTap = LocalViewConfiguration.current.doubleTapTimeoutMillis
-    LaunchedEffect(Unit) {
-        delay(doubleTap)
-        read = true
-    }
-    fun whenRead(act: () -> Unit): () -> Unit = { if (read) act() }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        BnIconButton(R.drawable.ms_arrow_back, stringResource(R.string.action_back), onBack)
-        Text(
-            stringResource(R.string.editor_menu_more),
-            style = MaterialTheme.typography.titleSmallEmphasized,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.padding(start = 4.dp),
-        )
-    }
+    val vertical = scrollMode == ScrollMode.VERTICAL
     BnListGroup {
-        if (paged) {
+        if (paper != null) MenuRow(stringResource(R.string.editor_paper_title), supporting = paper, icon = R.drawable.ms_description, onClick = actions.onPaper)
+        if (direction != null) {
             MenuRow(
                 stringResource(R.string.editor_menu_scroll),
-                supporting = stringResource(if (scrollMode == ScrollMode.VERTICAL) R.string.editor_scroll_vertical else R.string.editor_scroll_horizontal),
-                icon = if (scrollMode == ScrollMode.VERTICAL) R.drawable.ms_swap_vert else R.drawable.ms_swap_horiz,
-                onClick = whenRead(actions.onToggleScrollMode),
+                supporting = direction,
+                icon = if (vertical) R.drawable.ms_swap_vert else R.drawable.ms_swap_horiz,
+                onClick = actions.onToggleScrollMode,
             )
         }
-        MenuRow(stringResource(R.string.editor_menu_zoom_fit), icon = R.drawable.ms_fit_width, onClick = whenRead(actions.onZoomToFit))
-        if (narrow) MenuRow(stringResource(R.string.editor_menu_focus), icon = R.drawable.ms_fullscreen, onClick = whenRead(actions.onFocusMode))
-        // Until a pen has been seen, fingers always draw (the canvas cannot know otherwise):
-        // show that effective state and keep the switch disabled.
-        MenuRow(
+    }
+    BnListGroup {
+        // Pages below each other fill the width of the window, pages beside each other lie in it as a whole.
+        val byWidth = direction != null && vertical
+        val whole = if (direction == null) R.string.editor_zoom_all else if (byWidth) R.string.editor_zoom_width else R.string.editor_zoom_page
+        MenuRow(stringResource(whole), icon = if (byWidth) R.drawable.ms_fit_width else R.drawable.ms_fit_page, onClick = actions.onZoomToFit)
+        // Until a pen has been seen fingers draw, so it is on then.
+        MenuSwitch(
             stringResource(R.string.editor_menu_finger),
+            checked = fingerDrawing,
+            onCheckedChange = { actions.onToggleFingerDrawing() },
             supporting = stringResource(R.string.editor_menu_finger_hint),
             icon = R.drawable.ms_touch_app,
-            onClick = whenRead(actions.onToggleFingerDrawing),
-            trailing = { Switch(checked = fingerDrawing, onCheckedChange = null) },
         )
-        if (paged && pageText) {
-            MenuRow(stringResource(R.string.editor_menu_remove_page_text), icon = R.drawable.ms_format_clear, onClick = whenRead(actions.onRemovePageText))
-        }
+        if (narrow) MenuRow(stringResource(R.string.editor_menu_focus), icon = R.drawable.ms_fullscreen, onClick = actions.onFocusMode)
+    }
+    if (actions.onEarlierStates == null && !pageText) return
+    BnListGroup {
+        actions.onEarlierStates?.let { MenuRow(stringResource(R.string.undo_states), icon = R.drawable.ms_history, onClick = it) }
+        if (pageText) MenuRow(stringResource(R.string.editor_menu_remove_page_text), icon = R.drawable.ms_format_clear, onClick = actions.onRemovePageText)
+    }
+}
+
+/** What the paper of [pages] is called, said once for all of them; null when none has paper of its own (imported PDF pages). */
+@Composable
+internal fun paperInWords(pages: List<PageEntity>): String? {
+    val papers = pages.filterNot { it.isImported }.distinctBy { it.ownPaper ?: it.template.pattern }
+    return when (papers.size) {
+        0 -> null
+        1 -> stringResource(if (papers.first().ownPaper != null) R.string.editor_paper_own else papers.first().template.pattern.label)
+        else -> stringResource(R.string.editor_paper_mixed)
     }
 }
 
@@ -440,7 +439,7 @@ internal fun PageIndicator(
     } else {
         stringResource(R.string.editor_page_of, pageIndex + 1, pageCount.coerceAtLeast(1))
     }
-    val action = stringResource(if (infinite) R.string.editor_menu_zoom_fit else R.string.editor_pages)
+    val action = stringResource(if (infinite) R.string.editor_zoom_all else R.string.editor_pages)
     val scheme = MaterialTheme.colorScheme
     val color by animateColorAsState(if (quiet) scheme.onSurfaceVariant else scheme.onSurface, MaterialTheme.motionScheme.defaultEffectsSpec(), label = "indicator")
     val open = animateFloatAsState(if (tag?.isShown == true && name.isNotEmpty()) 1f else 0f, MaterialTheme.motionScheme.slowEffectsSpec(), label = "indicatorName")

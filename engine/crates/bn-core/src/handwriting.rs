@@ -8,7 +8,7 @@
 //! then put into reading order: top to bottom, side-by-side lines left to right.
 
 use crate::geom::Rect;
-use crate::model::Stroke;
+use crate::model::{kind, Stroke};
 use crate::page::PageView;
 
 /// A stroke overlapping a line's band by less than this share of the smaller height does not
@@ -18,6 +18,13 @@ const MIN_OVERLAP: f32 = 0.4;
 const MAX_GAP: f32 = 3.0;
 /// Strokes lower than this share of the typical height are marks (dots, commas, dashes).
 const MARK_HEIGHT: f32 = 0.4;
+
+/// What was written near by: at most so far away, this many strokes of the last ones of the page, and
+/// nothing that is higher (mm on the glass) than letters are.
+const NEAR_MM: f32 = 25.0;
+const NEAR_STROKES: usize = 6;
+const LAST_ELEMENTS: usize = 64;
+const HIGHEST_LETTER_MM: f32 = 18.0;
 
 /// A line of handwriting found on a page.
 #[derive(Clone, Debug, PartialEq)]
@@ -43,6 +50,18 @@ impl InkLine {
         let ((top, bottom), (other_top, other_bottom)) = (self.band(), other.band());
         bottom.min(other_bottom) - top.max(other_top) > 0.5 * self.height.min(other.height)
     }
+}
+
+/// Height (pt) of what was last written near `area`: that of the tallest of its strokes, 0 when there are only
+/// drawings, `None` when there is nothing. `glass_mm_per_pt`: millimetres on the glass per point of the page.
+pub(crate) fn written_near(view: &PageView, area: &Rect, glass_mm_per_pt: f32) -> Option<f32> {
+    let around = area.inflate(NEAR_MM / glass_mm_per_pt);
+    let last = view.elements.iter().rev().take(LAST_ELEMENTS).filter_map(|e| e.as_stroke());
+    let height = |stroke: &Stroke| {
+        let height = if stroke.is_handwriting() { stroke.path_bounds().height() } else { 0.0 };
+        if height * glass_mm_per_pt <= HIGHEST_LETTER_MM { height } else { 0.0 }
+    };
+    last.filter(|s| s.kind_bit() == kind::STROKE && s.bounds().intersects(&around)).take(NEAR_STROKES).map(|s| height(s)).reduce(f32::max)
 }
 
 /// Groups the freehand pen strokes of the page that `keep` accepts into lines, in reading order.
@@ -162,7 +181,7 @@ mod tests {
     use crate::geom::vec2;
     use crate::model::{Brush, Sample, ShapeKind, ShapeMeta, StrokeData};
     use crate::page::Page;
-    use crate::testutil::{handwriting, line_samples, open_page, stroke_data, Rng};
+    use crate::testutil::{bent, figure_data, handwriting, line_samples, open_page, smooth, stroke_data, Rng};
 
     /// Decoded stroke: id and `(x, y, tMs)` points.
     type DecodedStroke = (u64, Vec<(f32, f32, u32)>);
@@ -223,6 +242,11 @@ mod tests {
             shape: Some(ShapeMeta { kind: ShapeKind::Line, points: vec![vec2(40.0, 135.0), vec2(300.0, 135.0)] }),
             ..stroke_data(id, Brush::Shape, 1.0, line_samples(vec2(40.0, 135.0), vec2(300.0, 135.0), 260.0))
         });
+        // Figures of the size of letters, among them.
+        let nodes = [vec2(100.0, 95.0), vec2(106.0, 90.0), vec2(112.0, 98.0)];
+        for figure in [bent(&nodes, false), smooth(&nodes, true)] {
+            add(&page, |id| figure_data(id, &figure));
+        }
 
         let lines = decode(&handwriting_lines(&page.view(), false));
         let ids: Vec<Vec<u64>> = lines.iter().map(|l| l.strokes.iter().map(|s| s.0).collect()).collect();

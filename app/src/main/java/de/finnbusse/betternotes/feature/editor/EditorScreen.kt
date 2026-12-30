@@ -100,6 +100,8 @@ import de.finnbusse.betternotes.core.data.IntegrityEvent
 import de.finnbusse.betternotes.core.data.PageTransfer
 import de.finnbusse.betternotes.core.data.PaperBefore
 import de.finnbusse.betternotes.core.data.SearchRepository
+import de.finnbusse.betternotes.core.data.isImported
+import de.finnbusse.betternotes.core.data.withPaper
 import de.finnbusse.betternotes.core.model.DocumentType
 import de.finnbusse.betternotes.core.model.PaperColors
 import de.finnbusse.betternotes.core.model.ScrollMode
@@ -199,6 +201,7 @@ import de.finnbusse.betternotes.feature.editor.chrome.matchingRegions
 import de.finnbusse.betternotes.feature.editor.chrome.offerTransferUndo
 import de.finnbusse.betternotes.feature.editor.chrome.openLink
 import de.finnbusse.betternotes.feature.editor.chrome.pagePanelShown
+import de.finnbusse.betternotes.feature.editor.chrome.paperInWords
 import de.finnbusse.betternotes.feature.editor.chrome.pasteSource
 import de.finnbusse.betternotes.feature.editor.chrome.rememberChromeHaptics
 import de.finnbusse.betternotes.feature.editor.chrome.rememberDockRoom
@@ -223,6 +226,7 @@ import de.finnbusse.betternotes.feature.editor.graph.GraphShelf
 import de.finnbusse.betternotes.feature.editor.graph.rememberFormulaKeyboardState
 import de.finnbusse.betternotes.feature.handwriting.HwrModelStatus
 import de.finnbusse.betternotes.feature.share.ShareArrivalNotices
+import java.io.IOException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -925,6 +929,7 @@ internal fun EditorScaffold(
         }
     }
     val paperChanged = stringResource(R.string.undo_paper_changed)
+    val paperNotChanged = stringResource(R.string.paper_not_changed)
     fun announceTransfer(transfer: PageTransfer, text: String) {
         scope.launch { offerTransferUndo(snackbar, app.pages, transfer, text, undoLabel, actionFailed) }
     }
@@ -1407,7 +1412,6 @@ internal fun EditorScaffold(
                                     palette = toolState.penPalette,
                                     actions = SelectionActions(
                                         onRecolor = controller::recolorSelection,
-                                        onAdapt = controller::setSelectionAdapts,
                                         onScaleWidth = controller::scaleSelectionStrokeWidth,
                                         onDuplicate = controller::duplicateSelection,
                                         onCopy = { copySelection(cut = false) },
@@ -1622,7 +1626,7 @@ internal fun EditorScaffold(
                                 onPaper = {
                                     chrome.popover = null
                                     // An imported PDF page has no paper of its own: then it is about the others.
-                                    chrome.sheet = ChromeSheet.Paper(allPages = currentPage?.pdfAsset != null)
+                                    chrome.sheet = ChromeSheet.Paper(allPages = currentPage?.isImported == true)
                                 },
                                 onToggleScrollMode = {
                                     val next = if (document?.scrollMode == ScrollMode.HORIZONTAL) ScrollMode.VERTICAL else ScrollMode.HORIZONTAL
@@ -1636,7 +1640,6 @@ internal fun EditorScaffold(
                                     currentPage?.let { page -> scope.launch { app.pages.setBookmarked(page.id, !page.bookmarked, docId) } }
                                 },
                                 onToggleFingerDrawing = {
-                                    haptics.toggle(!settings.fingersDraw)
                                     scope.launch { app.settings.update { it.withFingersDrawing(!it.fingersDraw) } }
                                 },
                                 onToggleReadMode = {
@@ -1670,7 +1673,7 @@ internal fun EditorScaffold(
                             compact = compact,
                             narrow = narrow,
                             paged = !infinite,
-                            paperEditable = pages.any { it.pdfAsset == null },
+                            paper = paperInWords(pages),
                             scrollMode = document?.scrollMode ?: ScrollMode.VERTICAL,
                             bookmarked = currentPage?.bookmarked == true,
                             fingerDrawing = settings.fingersDraw,
@@ -1696,6 +1699,7 @@ internal fun EditorScaffold(
                                     actions = SelectionMoreActions(
                                         onGraph = graph?.onClick,
                                         changesGraph = graph?.isKnown == true,
+                                        onAdapt = controller::setSelectionAdapts,
                                         onToFront = { controller.reorderSelection(toFront = true) },
                                         onToBack = { controller.reorderSelection(toFront = false) },
                                         onConvertToText = {
@@ -1772,19 +1776,18 @@ internal fun EditorScaffold(
                 onApply = { ids, spec, resize, all ->
                     chrome.sheet = null
                     scope.launch {
-                        val before = pageActions.changePaper(ids, spec, resize)
+                        val before = try {
+                            pageActions.changePaper(ids, spec, resize)
+                        } catch (_: IOException) {
+                            // No room for the copy of an own paper; nothing has changed.
+                            snackbar.showSnackbar(paperNotChanged)
+                            return@launch
+                        }
                         val current = document
                         if (all && current != null) {
                             // New pages follow the paper the user just chose for the whole document.
-                            app.library.updateDocument(
-                                (app.library.getDocument(docId) ?: current).copy(
-                                    defaultTemplate = spec.template,
-                                    defaultPaperColor = spec.paperColor,
-                                    defaultSpacing = spec.spacing,
-                                    defaultWidth = if (resize) spec.width else current.defaultWidth,
-                                    defaultHeight = if (resize) spec.height else current.defaultHeight,
-                                ),
-                            )
+                            val latest = app.library.getDocument(docId) ?: current
+                            app.library.updateDocument(latest.withPaper(if (resize || spec.own != null) spec else spec.copy(width = latest.defaultWidth, height = latest.defaultHeight)))
                         }
                         announceTransfer(PageTransfer.ofPaper(docId, PaperBefore(before, current.takeIf { all })), paperChanged)
                     }

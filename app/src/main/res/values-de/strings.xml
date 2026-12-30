@@ -22,16 +22,6 @@
     <string name="type_whiteboard">Whiteboard</string>
     <string name="type_pdf">PDF</string>
 
-    <string name="template_blank">Blanko</string>
-    <string name="template_ruled">Liniert</string>
-    <string name="template_ruled_margin">Liniert mit Rand</string>
-    <string name="template_grid">Kariert</string>
-    <string name="template_grid_margin">Kariert mit Rand</string>
-    <string name="template_dotted">Punktiert</string>
-    <string name="template_cornell">Cornell-Notizen</string>
-    <string name="template_graph_mm">Millimeter\u00ADpapier</string>
-    <string name="template_isometric">Isometrisch</string>
-    <string name="template_music">Notenlinien</string>
 
     <plurals name="page_count">
         <item quantity="one">%d Seite</item>
