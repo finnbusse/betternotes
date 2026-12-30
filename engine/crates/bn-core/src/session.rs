@@ -300,7 +300,9 @@ impl StrokeSession {
             return shape.kind as i32; // already a shape
         }
         let points: Vec<Vec2> = self.builder.samples().iter().map(Sample::pos).collect();
-        let (Some(shape), Some(pen)) = (shapes::recognize(&points, allowed_mask), points.last()) else {
+        let asked = shapes::Asked { mask: allowed_mask, glass_mm_per_pt: 0.35, always: false, writing: None };
+        let stored = |found: shapes::Found| found.figure.store(&self.stroke_data(0, Vec::new(), None)).shape;
+        let (Some(shape), Some(pen)) = (shapes::recognize(&points, &asked).and_then(stored), points.last()) else {
             return 0;
         };
         let kind = shape.kind;

@@ -24,6 +24,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import de.finnbusse.betternotes.core.model.AccentColor
 import de.finnbusse.betternotes.feature.editor.canvas.CanvasHostView
 import de.finnbusse.betternotes.testing.Compositions
 import de.finnbusse.betternotes.testing.Devices
@@ -57,7 +58,7 @@ internal abstract class SplitMotionBase(motion: Float = 1f) : SplitViewTestBase(
     protected val window: View get() = compose.activity.window.decorView
     protected val dp get() = compose.activity.resources.displayMetrics.density
 
-    protected fun open(state: SplitViewState, ink: Boolean = false, dark: Boolean = false, content: () -> Unit = {}) {
+    protected fun open(state: SplitViewState, ink: Boolean = false, dark: Boolean = false, accent: AccentColor = AccentColor.INK, content: () -> Unit = {}) {
         setUp(ink)
         content()
         runBlocking { app.settings.update { it.copy(hapticFeedback = true, stylusSeen = true) } }
@@ -68,7 +69,7 @@ internal abstract class SplitMotionBase(motion: Float = 1f) : SplitViewTestBase(
                 felt += hapticFeedbackType
             }
         }
-        show(split, dark) {
+        show(split, dark, accent) {
             keys = LocalInputModeManager.current
             CompositionLocalProvider(LocalHapticFeedback provides hand) {
                 EditorScreen(own, null, onBack = {}, onSwitchDocument = { switched += it; own = it }, split = split)

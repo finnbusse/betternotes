@@ -19,6 +19,16 @@ Nothing here knows a constellation, and nothing is listed by case. There are fea
 - **Reach.** How far a hand may have been off is no constant. It follows from the zoom, from how roughly this
   line was drawn, from the size of the figure and from how close together the targets are.
 
+What was meant when much is possible is weighed, not ranked. For a relation speaks how rarely a hand comes that near by
+accident: a corner of another figure is rare, a line of squared paper is everywhere. Against it speaks how far the figure
+would have to move, measured in what a hand is off. Where many targets are close together each says less. What holds
+already is a little surer than what is new, and one relation that is true makes the next one of its sort more likely: three
+square corners are no accident. Every other number, also how far something reaches, follows from these few.
+
+Whoever means the squares of the paper means one of them, however large they are shown. Where they are large on the glass
+only what is near a line goes there. Where they are hardly larger than what a hand is off, as on a phone that shows a page
+as wide as it is, everything goes to the nearest one, which is never farther than that hand is off.
+
 A circle that touches four lines, the altitude of a triangle or a tangent are named nowhere in the code. They
 follow. The test for that: the same scene moved, turned and scaled at random, without a grid, has to end in the
 same relations. A `match` over kinds of shapes in the code for relations is a defect.

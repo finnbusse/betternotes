@@ -113,6 +113,23 @@ class PenGesturesTest {
         assertFalse("the next stroke is another one", h.isOver)
     }
 
+    @Test
+    fun aRestThatMeantNothingDoesNotEndTheMatter() {
+        val h = hold()
+        assertTrue(h.check(700))
+        h.again()
+        assertTrue(h.isWaiting)
+        assertFalse("the same rest is not looked at twice", h.check(5000))
+        assertFalse(h.checkLonger(5000))
+        h.add(103f, 0f, 5010) // a hand trembles
+        assertFalse(h.check(9000))
+        h.add(140f, 0f, 9010)
+        assertFalse(h.isWaiting)
+        assertFalse("another rest takes as long", h.check(9400))
+        assertTrue(h.check(9460))
+        assertTrue("and may last", h.checkLonger(9010 + 1050))
+    }
+
     // ------------------------------------------------------------------ how a line closes round something
 
     private val frame = floatArrayOf(110f, 112f, 190f, 138f)

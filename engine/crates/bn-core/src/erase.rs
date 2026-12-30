@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use crate::error::{EngineError, Result};
 use crate::geom::{dist_sq_point_segment, dist_sq_segment_segment, Rect, Vec2};
-use crate::model::{kind, Element, ElementList, Stroke, StrokeData, STROKE_CUT_END, STROKE_CUT_START, STROKE_POLYLINE};
+use crate::model::{kind, Element, ElementList, Stroke, StrokeData, STROKE_CURVE, STROKE_CUT_END, STROKE_CUT_START, STROKE_POLYLINE};
 use crate::page::{Page, DIRTY_MARGIN};
 
 /// What an erase gesture does to the strokes it touches.
@@ -156,8 +156,8 @@ fn cut_stroke(stroke: &Stroke, capsule: &Capsule) -> Option<Vec<StrokeData>> {
             return; // a leftover crumb
         }
         // Ends created by the eraser are blunt; the original ends keep their character. A
-        // polyline (shape) stays a polyline but is no longer a shape.
-        let mut flags = stroke.flags & !(STROKE_CUT_START | STROKE_CUT_END);
+        // polyline (shape) stays a polyline but is no longer a shape, nor a curve with nodes.
+        let mut flags = stroke.flags & !(STROKE_CUT_START | STROKE_CUT_END | STROKE_CURVE);
         flags |= if from > 0.0 { STROKE_CUT_START } else { stroke.flags & STROKE_CUT_START };
         flags |= if to < end { STROKE_CUT_END } else { stroke.flags & STROKE_CUT_END };
         if stroke.is_polyline() {

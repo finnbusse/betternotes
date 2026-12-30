@@ -272,6 +272,10 @@ pub const STROKE_POLYLINE: u8 = 4;
 /// be shown in another one to stay readable ([`crate::render::Paper::ink`]). Since 1.2; older
 /// versions keep the bit and draw every stroke as stored anyway.
 pub const STROKE_EXACT_COLOR: u8 = 8;
+/// Stroke flag: the polyline is a path with curves whose nodes are marked in its samples
+/// ([`crate::shapes::Figure`]). Always together with [`STROKE_POLYLINE`]. Since 1.5; older versions
+/// keep the bit, also in the pieces they cut, so it means nothing beside `STROKE_CUT_*`.
+pub const STROKE_CURVE: u8 = 16;
 
 /// Smallest and largest stroke width the engine stores, in pt.
 pub const WIDTH_RANGE: (f32, f32) = (0.05, 400.0);
@@ -289,7 +293,7 @@ pub struct StrokeData {
     pub width: f32,
     /// Pressure sensitivity `0..=1` (multiples of 1/255).
     pub sensitivity: f32,
-    /// `STROKE_CUT_*`, [`STROKE_POLYLINE`] and [`STROKE_EXACT_COLOR`].
+    /// `STROKE_CUT_*`, [`STROKE_POLYLINE`], [`STROKE_EXACT_COLOR`] and [`STROKE_CURVE`].
     pub flags: u8,
     /// Creation time, epoch ms.
     pub created_ms: i64,

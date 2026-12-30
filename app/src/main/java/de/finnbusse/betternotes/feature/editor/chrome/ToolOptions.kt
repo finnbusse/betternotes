@@ -158,6 +158,12 @@ private fun PenOptions(
         checked = state.holdToShape,
         onCheckedChange = { on -> onUpdate { it.copy(holdToShape = on) } },
     )
+    SwitchRow(
+        title = stringResource(R.string.editor_shape_snap),
+        supporting = stringResource(R.string.editor_shape_snap_hint),
+        checked = state.snapFigures,
+        onCheckedChange = { on -> onUpdate { it.copy(snapFigures = on) } },
+    )
 }
 
 /** Width slider with the three presets; moving the slider while a preset is selected re-defines it. */
