@@ -40,5 +40,6 @@
     <string name="film_news_next">Weiter</string>
 
     <!-- Try-outs -->
+    <string name="film_sugar_word">Zucker</string>
     <string name="film_print_your_turn">Jetzt du</string>
 </resources>

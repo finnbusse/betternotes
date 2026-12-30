@@ -48,11 +48,15 @@ import kotlinx.coroutines.withTimeoutOrNull
  * A touch that begins on the thing belongs to it, every other one goes on to whoever is around. It draws only while something moves
  * and it is [playing]; where animations are switched off it is the finished picture, which one can touch all the same.
  *
+ * @param make a new try-out by its name; null when there is none
  * @param onCatch something has caught under the finger of the one who tries it
  * @param onBroken it cannot be shown, for whatever reason: something else has to be
  */
 @Composable
-internal fun Tryout(id: String, modifier: Modifier = Modifier, playing: Boolean = true, onCatch: () -> Unit = {}, onBroken: (String) -> Unit = {}) {
+internal fun Tryout(
+    id: String, modifier: Modifier = Modifier, playing: Boolean = true, make: (String) -> Trial? = Tryouts::of, onCatch: () -> Unit = {},
+    onBroken: (String) -> Unit = {},
+) {
     BoxWithConstraints(modifier.clipToBounds()) {
         val width = constraints.maxWidth.toFloat()
         val height = constraints.maxHeight.toFloat()
@@ -77,7 +81,7 @@ internal fun Tryout(id: String, modifier: Modifier = Modifier, playing: Boolean 
                     pictures[Props.fingertip]
                     Place(Glow(pictures, width, height, density), Words(hint))
                 }
-                val trial = checkNotNull(Tryouts.of(id)) { "no try-out for $id" }
+                val trial = checkNotNull(make(id)) { "no try-out for $id" }
                 withContext(Dispatchers.Default) {
                     trial.fit(place.glow.wide / 2f, place.glow.high / 2f)
                     trial.prepare(place.glow)

@@ -133,7 +133,7 @@ internal class Snapping : Trial() {
         val there = figure
         val u = if (there == null) 0f else spring(since, .5f, .62f)
         val lit = if (there == null) 0f else shown(since, .1f, .5f, .45f)
-        grid(G, alpha = .13f)
+        grid(G, alpha = .15f)
         // the lines of the paper near the figure wake up with it
         if (there != null) {
             val wake = soft(since, .1f, .7f) * dim

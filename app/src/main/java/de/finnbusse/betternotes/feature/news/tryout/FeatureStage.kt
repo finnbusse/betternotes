@@ -16,6 +16,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import de.finnbusse.betternotes.feature.library.components.rememberHaptics
+import de.finnbusse.betternotes.feature.news.Backstage
 import de.finnbusse.betternotes.feature.news.Feature
 import de.finnbusse.betternotes.feature.news.Scene
 import de.finnbusse.betternotes.feature.news.Scenes
@@ -24,16 +25,30 @@ import de.finnbusse.betternotes.feature.news.Stage
 /**
  * The picture of [feature], up to every edge: what one tries oneself where the hand is the point of it ([Tryouts]), a film where not
  * ([Scenes]). There is one stage for all films and one place for all try-outs; from one to the other the picture goes over softly.
+ *
+ * @param ahead what probably comes next: its film is painted while one looks at [feature]
  */
 @Composable
-internal fun FeatureStage(feature: Feature, modifier: Modifier = Modifier, playing: Boolean = true) = Box(modifier.clearAndSetSemantics { }) {
+internal fun FeatureStage(
+    feature: Feature, modifier: Modifier = Modifier, playing: Boolean = true, ahead: Feature? = null, backstage: Backstage = remember { Backstage() },
+) = Box(modifier.clearAndSetSemantics { }) {
+    // A try-out that failed is not tried again: its feature has the calm picture then.
     var broken by rememberSaveable { mutableStateOf(emptyList<String>()) }
-    val isTryout = feature.id in Tryouts.ids && feature.id !in broken
+    fun isTryout(feature: Feature) = feature.id in Tryouts.ids && feature.id !in broken
     val last = remember { Last() }
-    if (isTryout) last.tryout = feature.id else last.film = Scenes.of(feature.id) ?: Scenes.sign(feature.icon)
+    val coming = ahead?.takeIf { !isTryout(it) }?.let(Scenes::of)
+    val isTryout = isTryout(feature)
+    if (isTryout) {
+        last.tryout = feature.id
+        if (last.film == null) last.film = coming
+    } else {
+        last.film = Scenes.of(feature)
+    }
+    // Under a try-out the film before stays, held, until the next one follows it; the first one already waits there.
+    last.film?.let {
+        Stage(it, Modifier.fillMaxSize(), playing && !isTryout, calm = Scenes.sign(feature.icon), ahead = coming, backstage = backstage)
+    }
     val haptics by rememberUpdatedState(rememberHaptics())
-    // The film before stays below, held, until the next one follows it.
-    last.film?.let { Stage(it, Modifier.fillMaxSize(), playing && !isTryout) }
     AnimatedVisibility(isTryout, Modifier.fillMaxSize(), enter = fadeIn(tween(OVER)), exit = fadeOut(tween(OVER))) {
         last.tryout?.let { id ->
             Tryout(id, Modifier.fillMaxSize(), playing && isTryout, onCatch = { haptics.tick() }, onBroken = { broken = broken + it })

@@ -6,6 +6,7 @@ import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PorterDuff
+import android.graphics.PorterDuffColorFilter
 import android.graphics.PorterDuffXfermode
 import android.graphics.RadialGradient
 import android.graphics.Shader
@@ -26,8 +27,10 @@ import de.finnbusse.betternotes.feature.news.stage.Words
 import de.finnbusse.betternotes.feature.news.stage.comma
 import de.finnbusse.betternotes.feature.news.stage.mix
 import de.finnbusse.betternotes.feature.news.stage.soft
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.floor
+import kotlin.math.hypot
 import kotlin.math.pow
 import kotlin.math.sin
 
@@ -47,11 +50,13 @@ internal class Glow(val pictures: Pictures, private val width: Float, private va
     // the one colour of the films, as light
     private val hue = Hct.fromInt(pictures.colors.light.ink).hue
     private val halo = tone(hue, 82.0, 44.0)
-    private val shine = tone(hue, 58.0, 66.0)
+    val shine = tone(hue, 58.0, 66.0)
 
     /** Quiet marks and numbers that are written on the ground. */
     val pale: Int = tone(hue, 14.0, 93.0)
-    private val mist = Bitmap.createBitmap(paintMist(), WIDE, HIGH, Bitmap.Config.ARGB_8888)
+    private val mist: Bitmap
+    private val shade: Bitmap
+    private val gleam: Bitmap
     private val place = Matrix()
     private val image = Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
     private val adding = PorterDuffXfermode(PorterDuff.Mode.ADD)
@@ -66,6 +71,27 @@ internal class Glow(val pictures: Pictures, private val width: Float, private va
     private val pose = Pose()
     lateinit var canvas: Canvas
         private set
+    private var life = 0f
+
+    init {
+        // how bright the mist is, and how much of the evening is in it
+        val smoke = FloatArray(WIDE * HIGH)
+        val late = FloatArray(WIDE * HIGH)
+        for (i in smoke.indices) smoke(i % WIDE / HIGH.toFloat() * 2.6f, i / WIDE / HIGH.toFloat() * 2.6f) { u, w ->
+            smoke[i] = u
+            late[i] = w
+        }
+        // two ramps from the dark into light: the colour of the app, and the evening beside it
+        val near = IntArray(STEPS) { (it / (STEPS - 1.0)).let { u -> tone(hue, 30.0 + 52.0 * u, 3.0 + 33.0 * u) } }
+        val evening = IntArray(STEPS) { (it / (STEPS - 1.0)).let { u -> tone(hue + 20.0, 34.0 + 22.0 * u, 5.0 + 48.0 * u) } }
+        mist = painted { i -> (smoke[i] * (STEPS - 1)).toInt().let { blend(near[it], evening[it], late[i]) } }
+        // on paper it is quieter: one light from the right, and the smoke only lies in it
+        fun far(i: Int) = hypot(i % WIDE / HIGH.toFloat() - .92f, i / WIDE / HIGH.toFloat() - .42f)
+        shade = painted { i -> (255 * (.05f + .66f * soft(far(i), .05f, 1.15f) + .22f * (.45f - smoke[i])).coerceIn(0f, .8f)).toInt() shl 24 }
+        gleam = painted { i -> (255 * (.75f * (1f - soft(far(i), 0f, .5f)) + .50f * soft(smoke[i], .25f, .95f)).coerceIn(0f, .9f)).toInt() shl 24 or 0xFFFFFF }
+    }
+
+    private inline fun painted(color: (Int) -> Int): Bitmap = Bitmap.createBitmap(IntArray(WIDE * HIGH) { color(it) }, WIDE, HIGH, Bitmap.Config.ARGB_8888)
 
     /** Draws what [block] draws on [canvas]. */
     inline fun on(canvas: Canvas, block: Glow.() -> Unit) {
@@ -93,13 +119,22 @@ internal class Glow(val pictures: Pictures, private val width: Float, private va
 
     /** The mist, as it lies after [life] seconds of moving. */
     fun mist(life: Float) {
-        layer(life * .06f, 1.22f, 1f, null)
+        this.life = life
+        layer(mist, life * .06f, 1.22f, 1f, null)
         // the same once more, larger and the other way round: so it never only slides
-        layer(2.1f - life * .043f, -1.6f, .30f, adding)
+        layer(mist, 2.1f - life * .043f, -1.6f, .30f, adding)
     }
 
-    private fun layer(way: Float, size: Float, alpha: Float, mode: PorterDuffXfermode?) {
-        val s = maxOf(wide / WIDE, high / HIGH) * kotlin.math.abs(size)
+    /** The same mist as light on something bright: folds of [color], [deep] ones, and between them white, [bright]. */
+    fun veil(color: Int, deep: Float, bright: Float) {
+        image.colorFilter = PorterDuffColorFilter(color, PorterDuff.Mode.SRC_IN)
+        layer(shade, life * .06f, 1.22f, deep, null)
+        image.colorFilter = null
+        layer(gleam, life * .06f, 1.22f, bright, null)
+    }
+
+    private fun layer(mist: Bitmap, way: Float, size: Float, alpha: Float, mode: PorterDuffXfermode?) {
+        val s = maxOf(wide / WIDE, high / HIGH) * abs(size)
         val spareX = (WIDE * s - wide) / 2f
         val spareY = (HIGH * s - high) / 2f
         place.setScale(if (size < 0f) -s else s, s)
@@ -107,34 +142,27 @@ internal class Glow(val pictures: Pictures, private val width: Float, private va
         image.alpha = (255 * alpha).toInt()
         image.xfermode = mode
         canvas.drawBitmap(mist, place, image)
+        image.xfermode = null
     }
 
-    private fun paintMist(): IntArray {
-        // two ramps from the dark into light: the colour of the app, and the evening beside it
-        val near = IntArray(STEPS) { (it / (STEPS - 1.0)).let { u -> tone(hue, 30.0 + 52.0 * u, 3.0 + 33.0 * u) } }
-        val late = IntArray(STEPS) { (it / (STEPS - 1.0)).let { u -> tone(hue + 20.0, 34.0 + 22.0 * u, 5.0 + 48.0 * u) } }
-        return IntArray(WIDE * HIGH) {
-            val x = it % WIDE / HIGH.toFloat() * 2.6f
-            val y = it / WIDE / HIGH.toFloat() * 2.6f
-            // smoke: a cloud pushed aside by a cloud that was pushed aside itself
-            val a = cloud(x, y)
-            val b = cloud(x + 5.2f, y + 1.3f)
-            val c = cloud(x + 2.4f * a + 1.7f, y + 2.4f * b + 9.2f)
-            val d = cloud(x + 2.4f * a + 8.3f, y + 2.4f * b + 2.8f)
-            val smoke = cloud(x + 2.2f * c, y + 2.2f * d)
-            val u = (.05f + 1.15f * ((smoke - .28f) * 1.7f).coerceAtLeast(0f).pow(1.6f) + .22f * (c - .45f)).coerceIn(0f, 1f)
-            val w = soft(d * .8f + y / 2.6f * .5f, .62f, .96f)
-            blend(near[(u * (STEPS - 1)).toInt()], late[(u * (STEPS - 1)).toInt()], w)
-        }
+    /** Smoke at ([x], [y]): a cloud pushed aside by a cloud that was pushed aside itself. */
+    private inline fun smoke(x: Float, y: Float, put: (bright: Float, late: Float) -> Unit) {
+        val a = cloud(x, y)
+        val b = cloud(x + 5.2f, y + 1.3f)
+        val c = cloud(x + 2.4f * a + 1.7f, y + 2.4f * b + 9.2f)
+        val d = cloud(x + 2.4f * a + 8.3f, y + 2.4f * b + 2.8f)
+        val smoke = cloud(x + 2.2f * c, y + 2.2f * d)
+        val u = (.05f + 1.15f * ((smoke - .28f) * 1.7f).coerceAtLeast(0f).pow(1.6f) + .22f * (c - .45f)).coerceIn(0f, 1f)
+        put(u, soft(d * .8f + y / 2.6f * .5f, .62f, .96f))
     }
 
     private fun cloud(x: Float, y: Float) = .5f * noise(x, y) + .28f * noise(2f * x + 3.1f, 2f * y + 7.7f) + .15f * noise(4f * x, 4f * y) + .07f * noise(8f * x, 8f * y)
 
-    /** The fine lines of squared paper, [apart], going through ([x], [y]); [near] a figure they are brighter. */
-    fun grid(apart: Float, x: Float = 0f, y: Float = 0f, alpha: Float = .15f) {
+    /** The fine lines of squared paper, [apart], going through ([x], [y]). */
+    fun grid(apart: Float, x: Float = 0f, y: Float = 0f, alpha: Float = .15f, color: Int = pale, width: Float = .9f) {
         fine.style = Paint.Style.STROKE
-        fine.strokeWidth = .9f
-        fine.color = of(pale, alpha)
+        fine.strokeWidth = width
+        fine.color = of(color, alpha)
         var at = x - floor((x + wide / 2f) / apart) * apart
         while (at < wide / 2f) {
             canvas.drawLine(at, -high / 2f, at, high / 2f, fine)
@@ -231,7 +259,7 @@ internal class Glow(val pictures: Pictures, private val width: Float, private va
         val w = type.measureText(words.signs, 0, words.length) + size * 1.7f
         val h = size * 2.05f
         val colors = pictures.colors
-        pencil.rect(x, y + 2.5f, w + 3f, h + 3f, h / 2f, 0xFF000000.toInt(), .16f * alpha)
+        for (i in 1..4) pencil.rect(x, y + 1f + i, w + 2.4f * i, h + 2.4f * i, h / 2f + 1.2f * i, 0xFF060816.toInt(), .055f * alpha)
         pencil.rect(x, y, w + 1.2f, h + 1.2f, h / 2f, if (colors.dark) -0x1 else colors.quiet, .18f * alpha)
         pencil.rect(x, y, w, h, h / 2f, colors.floating, alpha)
         pencil.label(words, x, y, size, colors.text, alpha)

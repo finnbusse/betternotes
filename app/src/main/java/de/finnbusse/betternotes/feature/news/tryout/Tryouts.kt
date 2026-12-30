@@ -4,6 +4,10 @@ package de.finnbusse.betternotes.feature.news.tryout
 internal object Tryouts {
     private val all: Map<String, () -> Trial> = mapOf(
         "einrasten" to ::Snapping,
+        "aendern" to ::Changing,
+        "regler" to ::Sliding,
+        "anpassen" to ::Papering,
+        "kritzeln" to ::Scribbling,
     )
 
     val ids: Set<String> get() = all.keys
