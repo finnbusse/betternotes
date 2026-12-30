@@ -108,6 +108,7 @@
     <string name="library_delete_folder_title">„%1$s“ löschen?</string>
     <string name="library_delete_folder_folders">Auch die Unterordner werden gelöscht.</string>
     <string name="library_delete_folder_notebooks">Die Hefte darin kommen in den Papierkorb.</string>
+    <string name="library_msg_not_created">Das Heft konnte nicht angelegt werden. Vielleicht ist der Speicher voll.</string>
     <string name="library_msg_folder_deleted">„%1$s“ gelöscht</string>
     <string name="library_trash_restore">Wiederherstellen</string>
     <string name="library_trash_empty_action">Papierkorb leeren</string>
