@@ -29,6 +29,7 @@ android {
         applicationId = "de.finnbusse.betternotes"
         minSdk = 26
         targetSdk = 36
+        // A new version needs its entry in feature/news/News.kt (docs/DESIGN.md, "What is new"); NewsTest asks for it.
         versionCode = 9
         versionName = "1.4.1"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
