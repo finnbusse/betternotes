@@ -84,7 +84,7 @@ impl Around {
 
     /// Nothing but the paper, and not even that when nothing catches.
     pub fn nothing(hand: Hand) -> Around {
-        let grid = hand.grid.as_ref().filter(|_| hand.catches).and_then(Grid::of);
+        let grid = hand.grid.as_ref().filter(|_| hand.catches).and_then(|grid| Grid::of(grid, f64::from(hand.glass_mm_per_pt)));
         Around { hand, all: Near { grid, ..Near::default() } }
     }
 
