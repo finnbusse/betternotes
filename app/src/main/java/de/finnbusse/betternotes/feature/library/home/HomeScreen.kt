@@ -45,8 +45,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
@@ -60,7 +58,6 @@ import de.finnbusse.betternotes.core.data.db.DocumentEntity
 import de.finnbusse.betternotes.core.model.DocumentType
 import de.finnbusse.betternotes.core.model.StartSort
 import de.finnbusse.betternotes.core.ui.StepContent
-import de.finnbusse.betternotes.core.ui.components.BnChip
 import de.finnbusse.betternotes.core.ui.components.BnIcon
 import de.finnbusse.betternotes.core.ui.components.BnListGroup
 import de.finnbusse.betternotes.core.ui.components.BnSectionHeader
@@ -79,23 +76,27 @@ import de.finnbusse.betternotes.feature.library.Overlay
 import de.finnbusse.betternotes.feature.library.components.CardGap
 import de.finnbusse.betternotes.feature.library.components.DocumentCard
 import de.finnbusse.betternotes.feature.library.components.DocumentMenu
-import de.finnbusse.betternotes.feature.library.components.LibraryMenuChoice
-import de.finnbusse.betternotes.feature.library.components.LibraryMenuLabel
-import de.finnbusse.betternotes.feature.library.components.LibraryPopover
+import de.finnbusse.betternotes.feature.library.components.FilterChips
+import de.finnbusse.betternotes.feature.library.components.FilterOptions
 import de.finnbusse.betternotes.feature.library.components.LocalLibraryClock
 import de.finnbusse.betternotes.feature.library.components.LocalNow
 import de.finnbusse.betternotes.feature.library.components.LocalShellChrome
+import de.finnbusse.betternotes.feature.library.components.OptionsMenu
+import de.finnbusse.betternotes.feature.library.components.OptionsPage
+import de.finnbusse.betternotes.feature.library.components.OptionsRow
 import de.finnbusse.betternotes.feature.library.components.PaneHeader
 import de.finnbusse.betternotes.feature.library.components.PaneMiddle
 import de.finnbusse.betternotes.feature.library.components.PaneMiddleFoot
 import de.finnbusse.betternotes.feature.library.components.QuietLink
 import de.finnbusse.betternotes.feature.library.components.SearchAndOptions
 import de.finnbusse.betternotes.feature.library.components.ShellChrome
+import de.finnbusse.betternotes.feature.library.components.SortOptions
 import de.finnbusse.betternotes.feature.library.components.atPaneEnd
 import de.finnbusse.betternotes.feature.library.components.filterLabel
 import de.finnbusse.betternotes.feature.library.components.folderCards
 import de.finnbusse.betternotes.feature.library.components.overhanging
 import de.finnbusse.betternotes.feature.library.components.rememberNameOrder
+import de.finnbusse.betternotes.feature.library.components.sortLabel
 import de.finnbusse.betternotes.feature.library.components.toPaneEnd
 import de.finnbusse.betternotes.feature.library.components.withLinesThatStay
 import de.finnbusse.betternotes.feature.library.dragScroll
@@ -125,7 +126,7 @@ private fun Start(data: LibraryData, actions: LibraryActions) {
     var type by remember { mutableStateOf<DocumentType?>(null) }
     val options: @Composable () -> Unit = {
         SearchAndOptions(onSearch = { actions.nav.open(LibrarySection.SEARCH) }) { expanded, dismiss ->
-            StartOptions(expanded, dismiss, type, { type = it }, settings.startSort, actions.vm::setStartSort)
+            StartOptions(expanded, dismiss, DocumentFilter(type), { type = it.type }, settings.startSort, actions.vm::setStartSort)
         }
     }
     Column(Modifier.fillMaxSize()) {
@@ -336,33 +337,30 @@ private fun QuickCreate(actions: LibraryActions, modifier: Modifier = Modifier, 
 private fun StartOptions(
     expanded: Boolean,
     onDismiss: () -> Unit,
-    type: DocumentType?,
-    onType: (DocumentType?) -> Unit,
+    filter: DocumentFilter,
+    onFilter: (DocumentFilter) -> Unit,
     sort: StartSort,
     onSort: (StartSort) -> Unit,
 ) {
-    LibraryPopover(expanded, onDismiss, width = 256.dp) {
-        LibraryMenuLabel(stringResource(R.string.library_show))
-        BnListGroup {
-            (listOf<DocumentType?>(null) + DocumentType.entries).forEach { value ->
-                LibraryMenuChoice(stringResource(filterLabel(value)), type == value) {
+    OptionsMenu(
+        expanded,
+        onDismiss,
+        page = { page ->
+            when (page) {
+                OptionsPage.FILTER -> FilterOptions(filter, {
                     onDismiss()
-                    onType(value)
+                    onFilter(it)
+                })
+                else -> SortOptions(StartSort.entries, sort, { sortLabel(it) }) {
+                    onDismiss()
+                    onSort(it)
                 }
             }
-        }
-        LibraryMenuLabel(stringResource(R.string.library_sort))
+        },
+    ) { open ->
         BnListGroup {
-            StartSort.entries.forEach { value ->
-                val label = when (value) {
-                    StartSort.OPENED -> R.string.library_sort_opened
-                    StartSort.TITLE -> R.string.library_sort_title
-                }
-                LibraryMenuChoice(stringResource(label), sort == value) {
-                    onDismiss()
-                    onSort(value)
-                }
-            }
+            OptionsRow(OptionsPage.FILTER, stringResource(filterLabel(filter.type)), open)
+            OptionsRow(OptionsPage.SORT, stringResource(sortLabel(sort)), open)
         }
     }
 }
@@ -370,7 +368,6 @@ private fun StartOptions(
 /** Heading of the first shelf; it says what the order is, and names a filter while there is one. */
 @Composable
 private fun NextHeader(type: DocumentType?, onClearType: () -> Unit, sort: StartSort, empty: Boolean, actions: LibraryActions, modifier: Modifier) {
-    val clear = stringResource(R.string.library_filter_reset)
     Column(modifier.toPaneEnd(LocalShellChrome.current)) {
         BnSectionHeader(
             stringResource(
@@ -386,15 +383,7 @@ private fun NextHeader(type: DocumentType?, onClearType: () -> Unit, sort: Start
         )
         Spacer(Modifier.height(4.dp))
         if (type != null) {
-            // Never a silent filter: it would look as if notebooks had gone.
-            BnChip(
-                stringResource(filterLabel(type)),
-                selected = true,
-                onClick = onClearType,
-                modifier = Modifier.semantics { stateDescription = clear },
-                icon = R.drawable.ms_close,
-            )
-            Spacer(Modifier.height(8.dp))
+            FilterChips(DocumentFilter(type), { onClearType() }, Modifier.padding(bottom = 8.dp))
             if (empty) {
                 Text(
                     stringResource(R.string.library_home_none_of_type),

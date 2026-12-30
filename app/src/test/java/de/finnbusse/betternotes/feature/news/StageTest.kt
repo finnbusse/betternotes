@@ -1,19 +1,23 @@
 package de.finnbusse.betternotes.feature.news
 
 import android.animation.ValueAnimator
-
 import android.os.Looper
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.feature.news.stage.Mood
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -33,7 +37,10 @@ class StageTest {
 
     /** The moments of the film that were on the screen. */
     private val shown = ArrayList<Float>()
-    private val scene = Scene(Mood.SEA, seconds = 4f, still = 1.25f) { t -> if (Looper.myLooper() == Looper.getMainLooper()) shown += t }
+    private val scene = Scene(Mood.SEA, seconds = 4f, still = 1.25f) { t -> if (isOnTheScreen()) shown += t }
+
+    /** A film is painted beside the main thread, and drawn on it. */
+    private fun isOnTheScreen() = Looper.myLooper() == Looper.getMainLooper()
 
     @After
     fun animationsAreBack() = moveBy(1f)
@@ -42,9 +49,9 @@ class StageTest {
         ValueAnimator::class.java.getMethod("setDurationScale", Float::class.javaPrimitiveType).invoke(null, scale)
     }
 
-    private fun show(playing: () -> Boolean = { true }) {
+    private fun show(scene: Scene = this.scene, calm: Scene? = null, playing: () -> Boolean = { true }) {
         compose.mainClock.autoAdvance = false
-        compose.setContent { Stage(scene, Modifier.size(384.dp, 330.dp), playing()) }
+        compose.setContent { Stage(scene, Modifier.size(384.dp, 330.dp), playing(), calm) }
         // the pictures are painted beside the main thread
         repeat(20) {
             Thread.sleep(20)
@@ -84,5 +91,60 @@ class StageTest {
         pass(1500)
         assertTrue(shown.isNotEmpty())
         assertEquals(setOf(1.25f), shown.toSet())
+    }
+
+    /** There is white paper on a ground of another colour, not one plain surface. */
+    private fun assertThereIsPaper() {
+        val seen = compose.onRoot().captureToImage().toPixelMap()
+        val colors = HashSet<Int>()
+        var white = 0
+        for (y in 0 until seen.height step 9) for (x in 0 until seen.width step 9) seen[x, y].let {
+            colors += it.toArgb()
+            if (it.luminance() > .5f) white++
+        }
+        assertTrue("${colors.size} colours, $white white", colors.size > 50 && white > 50)
+    }
+
+    private fun notEmptyBeforeTheFilmIsPainted() {
+        val mayPaint = CountDownLatch(1)
+        try {
+            compose.mainClock.autoAdvance = false
+            compose.setContent {
+                Stage(Scene(Mood.SEA, 4f, 1f) { if (!isOnTheScreen()) mayPaint.await(20, TimeUnit.SECONDS) }, Modifier.size(384.dp, 330.dp))
+            }
+            assertThereIsPaper()
+        } finally {
+            mayPaint.countDown()
+        }
+    }
+
+    @Test
+    fun theStageIsNeverEmpty() = notEmptyBeforeTheFilmIsPainted()
+
+    @Test
+    fun norWithoutAnimations() {
+        moveBy(0f)
+        notEmptyBeforeTheFilmIsPainted()
+    }
+
+    /** What a film does wrong must not end the app: the calm picture is there instead of it. */
+    private fun calmInsteadOf(film: () -> Unit) {
+        show(Scene(Mood.SEA, 4f, 1f) { film() }, calm = scene)
+        pass(1500)
+        assertTrue("the calm picture is shown", shown.isNotEmpty())
+    }
+
+    @Test
+    fun aFilmThatCannotBePaintedLeavesTheCalmPicture() = calmInsteadOf { if (!isOnTheScreen()) throw OutOfMemoryError("no room") }
+
+    @Test
+    fun aFilmThatCannotBeDrawnLeavesTheCalmPicture() = calmInsteadOf { if (isOnTheScreen()) error("no film") }
+
+    @Test
+    fun whenNothingCanBeDrawnThePaperIsStillThere() {
+        val fails = { Scene(Mood.SEA, 4f, 1f) { if (isOnTheScreen()) error("no film") } }
+        show(fails(), calm = fails())
+        pass(1500)
+        assertThereIsPaper()
     }
 }

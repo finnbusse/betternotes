@@ -1,0 +1,19 @@
+<!-- A thin stroke of ink and a minus: a step thinner, in the weight of the Material Symbols used beside it. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+  <path
+      android:strokeColor="@android:color/white"
+      android:strokeWidth="1.25"
+      android:strokeLineCap="round"
+      android:strokeLineJoin="round"
+      android:pathData="M3.5,9.5C6.5,4.5 9.5,4.5 12,7.5C14.5,10.5 17.5,10.5 20.5,5.5"/>
+  <path
+      android:strokeColor="@android:color/white"
+      android:strokeWidth="1.5"
+      android:strokeLineCap="round"
+      android:strokeLineJoin="round"
+      android:pathData="M9,17.5H15"/>
+</vector>

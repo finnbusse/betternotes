@@ -159,6 +159,13 @@ Rules:
 - Menus are `LibraryPopover` / `PopoverMenu` with `BnListGroup`s. What is needed in a lesson stands
   on the first level; rare things sit behind one row. Deleting comes last and in `error`; what
   cannot be taken back asks first. What can never work on this device is left out, not greyed out.
+- **"... anpassen".** In front stands what one does, behind it what one sets. The last row of a menu or of
+  the window of a tool leads there (`AdjustRow`): its icon, its name, in small what applies now, a
+  chevron. It opens a page in the same window (`AdjustSteps`, `AdjustPage`) with the way back and the
+  same name on top. What is set applies at once, without a "Fertig". Back goes one step, a tap beside
+  the window closes it, and opened again it begins in front. There is no third level and no window over
+  a window. What is not as usual is seen in front. The second of two quick taps means nothing: what has
+  come lies where something else was tapped.
 - Sheets start with `SheetHeader` or `LibrarySheet`; their content begins under the title, at 24dp. Title
   and content stand at the same height in both.
   A level inside a sheet has its back arrow in the header (`onBack`) and a `BackHandler`, and no
@@ -194,9 +201,23 @@ Rules:
   words begin at one edge. What is chosen from a list has its tick at the end.
 - A row with a switch is the switch as a whole: one thing to touch, with one name and one state.
 - Colours to choose from are `ColorSwatch`es, in the library (`Swatch`, 24dp in 44dp), for pens (28dp)
-  and for paper (30dp, `PaperColorRow`): the chosen one with a ring of 2dp in `outline`. The first dot,
-  not the room around it, stands under its label (`swatchInset`). Paper has names a screen reader can
-  say, ink has its number.
+  and for paper (30dp, `ToneSwatch`, with a line of `onSurface` 26 % instead of `outlineVariant`): the
+  chosen one with a ring of 2dp in `outline`. The first dot, not the room around it, stands under its
+  label (`swatchInset`). Paper has names a screen reader can say, ink has its number.
+- A choice of colours that fills a sheet goes from edge to edge in rows that are all full (`DotRow`): one
+  row where the dots have room, else two. Here the ring stays inside of both margins, and the touch area
+  reaches half way to the neighbour.
+- **Paper is shown, not named by a symbol** (`PaperPicture`): the painter of the pages draws it, with
+  the distance, tone and margin this user has. What is too fine to be seen in small is looked at from
+  closer by; tiles beside each other have one scale, so that wide lines look wider than small squares.
+  A small tile is full of its pattern; what a margin does is seen on the sheet. The lines are 1.6
+  times as strong as on a page (1.25 times on the large sheet).
+- **The last place of a row leads on**: "Anpassen" after the papers, "Eigener" after the distances, the
+  palette after the colours, "Eigenes" after the formats, "PDF als Papier" under the patterns. What lies
+  behind it is only there once it is chosen.
+- `PaperSettings` are the same everywhere. Under 480dp the sheet with its words stands above them and
+  stays while they scroll; from there on it stands beside them. A quality that a paper does not have is
+  not there, never greyed out.
 - **Sharing is one sheet** (`ExportSheet`), wherever it is asked for. From the library, where no page is
   open, it says the name of the notebook instead of asking for pages. The work says how far it is and can
   be stopped; what goes wrong is said there, with its reason.
@@ -296,15 +317,24 @@ Pressed states morph their shape (comes with the `shapes` parameters of the Mate
   compact); gaps between cards 12dp, between sections 20–24dp. Everything on a 4dp grid.
 - Grids are adaptive (`GridCells.Adaptive`), never fixed counts. Text-only content ≤ 720dp wide.
 - Under a header 8dp stay free: what is scrolled away ends there, not at the buttons.
-- What scrolls sideways (a path, filters, tabs) fades out where it goes on (`fadingEdges`).
+- What scrolls sideways (a path, tabs) fades out where it goes on (`fadingEdges`).
 - Whitespace is a feature: when in doubt, remove an element rather than shrink the gaps.
 
 ## Library
 
 - The header has the title at the start and round `HeaderButton`s: navigation (medium and compact),
-  search, options (⋮). Sorting, filters and the view live in the options menu, not in the header.
+  search, options (⋮). Sorting, filters and the view live in the options menu, not in the header and
+  not over the list: folders and notebooks begin right under the title.
   Search and options stay in their place while the list is scrolled, in Start as in the notes. The
   greeting is the first line of the list of Start: it goes with it, and nothing takes its place.
+- The options of a list are one `OptionsMenu`, the same in the notes and on Start: what one does in
+  front, and the pages "Filtern", "Sortieren" and "Ordner" behind it. A choice closes the menu; a filter
+  that is chosen has the tick, and chosen again it goes.
+- Never a silent filter. What a list is narrowed to stands above it, a chip for each part
+  (`FilterChips`), wherever it was set, and one tap takes one away. The chips scroll with the list; when
+  a filter is new, or one comes back to it from another section, the list begins at its chips. A filter
+  ends with the folder it was set in, with its tag and with "Notizen" in the left column, which is
+  everything; it outlives a look at Start, an open notebook and the app being put away.
 - Folders lie among the notebooks: the same cell, the same place for name and line below, a folder
   made of paper instead of a cover, with the first notebooks looking out. Folders come first.
 - A long press lifts a notebook or a folder; it can be dropped on a folder, on a step of the path or
@@ -331,8 +361,25 @@ Pressed states morph their shape (comes with the `shapes` parameters of the Mate
   docks to bottom/top (horizontal) or the sides (vertical), collapsible.
 - Top-left pill: back + title + tabs. Top-right pill: undo/redo + overflow. Bottom corner pill:
   page indicator / zoom. Separate small `BnFloatingSurface`s – never a full-width app bar.
+- **The menu of a notebook (⋮)** has up to six tiles for what one does in a lesson, in rows of two or three:
+  none stands alone, whatever the window has room for in its bars. A tile that is on (bookmark, two notebooks,
+  read mode) has the darker tone. Under them one row, "Seiten anpassen" ("Whiteboard anpassen"), says paper and
+  direction as they are and leads to them, to the view, to drawing with a finger and to what is there only now and
+  then. The word for fitting says what happens: "Ganze Breite" where pages lie below each other, "Ganze Seite"
+  where they lie beside each other, "Alles" on a whiteboard.
+- **The window of the pen** has the kinds of pen, the sample line and the width; what one sets once lies behind
+  "Stift anpassen". **The window of the shapes** has two tiles, set square and coordinate system, and the colours and
+  widths of the pen in one row, because shapes draw with the pen. That row (`QuickInk`) is the one of the strip,
+  and the pen has it in its window where the strip is missing: its first and last dot stand on the edges of what is above.
+- **"Schwarz und Weiß immer lesbar"** has this one name for the pen, a text and in the settings, in short "Immer
+  lesbar". It is a rule about black and white, so it can be set with a coloured pen in the hand. Switched off for everything,
+  the pen and a selection do not offer it.
 - Selection shows a contextual pill right above/below the selection bounds. A bar that does not fit
   fades out where it goes on, on both sides.
+- **The bar of a selection** is one level deep: behind the colour stand the five colours and, for ink, a step thinner
+  and a step thicker. Steps and not widths, because what is selected may have many; each is seen at once on the page,
+  and where ink cannot go on that is felt and nothing else happens. "More" has the graph first, then what one makes of
+  the selection, then its place among the others, and "Immer lesbar" only where black or white is selected.
 - **The open tab is always in sight**, whatever makes the strip narrower, and a tab that is in sight does
   not move when it is tapped. The tabs a strip begins with are there with the cross of the open one, and nothing
   of them grows. In a narrow window the only name has all the room there is, and
@@ -399,7 +446,8 @@ Pressed states morph their shape (comes with the `shapes` parameters of the Mate
   corners (it stays one), an ellipse at the ends of its two axes (the middle stays), and the turning handle when it is closed;
   no frame. Freehand ink, and everything selected together, keep the frame. The line itself, and the inside of a closed
   figure, moves it; the empty room beside a slanted line belongs to the page. The middle of whatever is selected moves
-  it, also when it is smaller than a fingertip. A tap with the finger on its line selects a figure.
+  it, also when it is smaller than a fingertip. A tap with the finger on its line selects a figure, also with one
+  that draws: the dot it began is no ink then.
 - **A line may begin on a figure.** An altitude, a median and a radius all do, and a pupil aims before drawing. A pen that
   rests on a figure therefore only shows its handles, and draws on from there as if nothing had been; it takes hold of
   the figure after a second, with a tick, and pulls it then. Lifted, it leaves nothing selected and draws again. A short tap of
@@ -564,8 +612,11 @@ badge, no dot, no banner, no notification says that there is something new.
   the app itself. Repairs and small things go into the one quiet line, `also`.
 - The film of a feature is found by its id (`Scenes.of`). Without one the stage shows the icon of the
   feature on a sheet of paper, so a release never waits for a film.
+- A film is decoration and must never end the app: whatever fails while it is painted or drawn, the
+  icon takes its place, then a bare sheet, then the ground (`Show`). The stage is never empty either:
+  from the first frame on there is a sheet, from which the film sets off once it is painted.
 - The window follows from the room (`NewsForm`): narrow, it is a sheet almost as high as the screen
-  with the stage in the upper two fifths; wide, a window in the middle with the stage beside the
+  with the stage in the upper half or a little less; wide, a window in the middle with the stage beside the
   words, or above them where the room is higher than wide. It does not change its size from step to
   step. One step says one thing: the version as a chip, the name in the serif, the text.
 - After an update the steps come once, by themselves (`UpdateNews`, `NewsAfterUpdate`): what has not

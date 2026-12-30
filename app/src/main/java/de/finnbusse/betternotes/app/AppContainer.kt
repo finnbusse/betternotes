@@ -33,8 +33,8 @@ import de.finnbusse.betternotes.feature.news.UpdateNews
 import de.finnbusse.betternotes.feature.pdf.DefaultDocumentExporter
 import de.finnbusse.betternotes.feature.pdf.DefaultPdfImporter
 import de.finnbusse.betternotes.feature.pdf.DocumentExporter
-import de.finnbusse.betternotes.feature.pdf.NoOwnPapers
 import de.finnbusse.betternotes.feature.pdf.OwnPapers
+import de.finnbusse.betternotes.feature.pdf.PaperCollection
 import de.finnbusse.betternotes.feature.pdf.PdfImporter
 import de.finnbusse.betternotes.feature.pdf.PdfPageSource
 import de.finnbusse.betternotes.feature.pdf.PdfRendererPageSource
@@ -158,7 +158,7 @@ class AppContainer(context: Context, database: AppDatabase? = null) {
     val pdfImporter: PdfImporter by lazy { DefaultPdfImporter(this) }
 
     /** The PDFs the user keeps as paper. */
-    val ownPapers: OwnPapers = NoOwnPapers
+    val ownPapers: OwnPapers by lazy { PaperCollection(this) }
 
     /**
      * The first page of every document: one query for all the small pictures of the library, and it

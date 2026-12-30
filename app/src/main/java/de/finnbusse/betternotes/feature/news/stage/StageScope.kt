@@ -20,19 +20,22 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /** What a layer is. When one film follows another, layers that are the same thing in both go from place to place. */
-internal enum class Role { PAGE, PAGE_2, PAGE_3, BAR, TOOLS, CARD, CARD_2, CARD_3, CHIP, CHIP_2, FINGER, PEN }
+internal enum class Role { PAGE, PAGE_2, PAGE_3, BAR, TOOLS, CARD, CARD_2, CARD_3, CARD_4, CARD_5, CARD_6, CHIP, CHIP_2, FINGER, FINGER_2, PEN }
 
-/** A sheet of paper on the stage, in pt: 14 x 20 cm, so that a line of squared paper goes through its middle both ways. */
+/** A sheet of paper on the stage, in pt: 20 x 29 cm, so that a line of squared paper goes through its middle both ways. */
 internal object Sheet {
     const val CM = 72f / 2.54f
 
     /** One square of squared paper. */
     const val SQUARE = CM / 2f
-    const val WIDTH = 28 * SQUARE
-    const val HEIGHT = 40 * SQUARE
+    const val WIDTH = 40 * SQUARE
+    const val HEIGHT = 58 * SQUARE
 
-    /** Where writing stands on the ruled line number [n] (1 is the first one of the page). */
-    fun line(n: Int): Float = PaperTemplate.RULED.defaultSpacing.let { PaperGeometry.ruledTop(it) + (n - 1) * it } - HEIGHT / 2f
+    /** So far writing lies nearer to the middle of an open notebook than to the middle of its page. */
+    const val ASIDE = 6 * SQUARE
+
+    /** Where writing stands on the ruled line number [n], counted from one a little above the middle of the page. */
+    fun line(n: Int): Float = PaperTemplate.RULED.defaultSpacing.let { PaperGeometry.ruledTop(it) + (n + 4) * it } - HEIGHT / 2f
 }
 
 /**
@@ -43,9 +46,8 @@ internal object Sheet {
 internal class StageScope(private val pictures: Pictures) {
     val colors: StageColors get() = pictures.colors
 
-    /** The colours of the film that is drawn. */
-    var mood: Mood = Mood.NIGHT
-        private set
+    /** The colours of every film: `mood.ink` is the coloured ink. */
+    val mood: Light get() = colors.light
 
     private val space = Space()
     private val pencil = Pencil(pictures, space)
@@ -55,13 +57,20 @@ internal class StageScope(private val pictures: Pictures) {
     private val pose = Pose()
     private val view = View()
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1.2f }
     private val image = Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
     private val soft = Paint(Paint.FILTER_BITMAP_FLAG)
     private val lamp = Paint(Paint.DITHER_FLAG or Paint.ANTI_ALIAS_FLAG)
     private val lampPlace = Matrix()
-    private val lamps = arrayOfNulls<Shader>(Mood.entries.size)
-    private val shades = IntArray(Mood.entries.size) { Mood.entries[it].shade(colors.dark) }
-    private val shadowColors = IntArray(Mood.entries.size) { Mood.entries[it].shadow(colors.dark) }
+    private val evening = pictures.colors.light.let { light ->
+        fun a(color: Int, alpha: Float) = color and 0xFFFFFF or ((255 * alpha).toInt() shl 24)
+        val colors = intArrayOf(a(light.dusk, 0f), a(light.dusk, .05f), a(light.dusk, .27f), a(light.night, .64f))
+        RadialGradient(0f, 0f, 1f, colors, floatArrayOf(.08f, .34f, .64f, 1f), Shader.TileMode.CLAMP)
+    }
+    private val rulings = Rulings()
+
+    /** The ruling is clear below the lamp and gets lost in the evening. */
+    private val ruled = pictures.colors.light.ruling.let { RadialGradient(0f, 0f, 1f, intArrayOf(it, it, it and 0xFFFFFF or (0x66 shl 24)), floatArrayOf(0f, .30f, .95f), Shader.TileMode.CLAMP) }
 
     // ---- what the show asks for
     /** Only the layer with this number is drawn; ALL for all of them, NONE to look where they are. */
@@ -97,8 +106,7 @@ internal class StageScope(private val pictures: Pictures) {
     }
 
     /** The film as it is at one moment, on the stage or, with [into], only where its layers are. */
-    internal fun play(mood: Mood, film: StageScope.(Float) -> Unit, t: Float, only: Int = ALL, over: Pose? = null, look: View? = null, pictureFade: Float = 1f, blockFade: Float = 1f, lampFade: Float = pictureFade, into: Frame? = null) {
-        this.mood = mood
+    internal fun play(film: StageScope.(Float) -> Unit, t: Float, only: Int = ALL, over: Pose? = null, look: View? = null, pictureFade: Float = 1f, blockFade: Float = 1f, lampFade: Float = pictureFade, into: Frame? = null) {
         this.only = only
         this.frame = into
         this.overPose = over
@@ -224,14 +232,25 @@ internal class StageScope(private val pictures: Pictures) {
                 outline(hidden, Sheet.WIDTH - INSIDE, Sheet.HEIGHT - INSIDE, 0f)
                 canvas.clipOutPath(hidden)
             }
-            shadowAt(sheetShape, pictures[sheetShape], pose.x + 40f, pose.y + 62f, pose.z - DEEP, 3, .55f * a)
+            canvas.save()
+            for (j in 0 until groundCount) canvas.clipOutPath(grounds[j].outline)
+            deepShadow(.55f * a)
+            canvas.restore()
+            for (j in 0 until groundCount) {
+                if (grounds[j].alpha > .99f) continue
+                canvas.save()
+                canvas.clipPath(grounds[j].outline)
+                for (k in 0 until groundCount) if (k != j && grounds[k].alpha > .99f) canvas.clipOutPath(grounds[k].outline)
+                deepShadow(.55f * a * (1f - grounds[j].alpha))
+                canvas.restore()
+            }
             canvas.restore()
             if (a < 1f) canvas.saveLayerAlpha(0f, 0f, width, height, (255 * a).toInt()) else canvas.save()
             for (i in under downTo 1) {
                 canvas.save()
-                space.plane(pose.x + 1.1f * i, pose.y + 1.8f * i, pose.z - 2.6f * i, cosOf(pose) * pose.scale, sinOf(pose) * pose.scale, 0f, -sinOf(pose) * pose.scale, cosOf(pose) * pose.scale, 0f, matrix)
+                space.plane(pose.x + 1.5f * i, pose.y + 2.4f * i, pose.z - 3.6f * i, cosOf(pose) * pose.scale, sinOf(pose) * pose.scale, 0f, -sinOf(pose) * pose.scale, cosOf(pose) * pose.scale, 0f, matrix)
                 canvas.concat(matrix)
-                fill.color = between(tone, shades[mood.ordinal], .16f + .10f * i)
+                fill.color = between(tone, mood.dusk, .20f + .12f * i)
                 canvas.drawRect(-w, -h, w, h, fill)
                 canvas.restore()
             }
@@ -241,13 +260,34 @@ internal class StageScope(private val pictures: Pictures) {
             canvas.translate(-w, -h)
             fill.color = tone
             canvas.drawRect(0f, 0f, 2 * w, 2 * h, fill)
-            painter.draw(canvas, paper, spacing, tone, 2 * w, 2 * h, 0f, 0f, 2 * w, 2 * h, unit * view.zoom * pose.scale, drawPaper = false, adaptive = false)
+            val dark = PaperColors.isDark(tone)
+            if (!dark) {
+                placeLamp()
+                lampPlace.postTranslate(w, h)
+                ruled.setLocalMatrix(lampPlace)
+            }
+            if (!rulings.draw(canvas, paper, spacing, if (dark) -0x1 else mood.ruling, if (dark) null else ruled)) {
+                painter.draw(canvas, paper, spacing, tone, 2 * w, 2 * h, 0f, 0f, 2 * w, 2 * h, unit * view.zoom * pose.scale, drawPaper = false, adaptive = false)
+            }
+            edge.color = between(tone, -0x1, .7f)
+            canvas.drawRect(.6f, .6f, 2 * w - .6f, 2 * h - .6f, edge)
             canvas.restore()
             canvas.restore()
         }
         stand(Sheet.WIDTH, Sheet.HEIGHT, 0f, a)
         pencil.begin(canvas, pose, INK, alpha * blockFade)
         return pencil
+    }
+
+    /** The ruling of [paper] on the present sheet, a blank one, from [top] to [bottom]: so one paper gives way to another. */
+    fun Pencil.ruling(paper: PaperTemplate, top: Float = -Sheet.HEIGHT / 2f, bottom: Float = Sheet.HEIGHT / 2f) {
+        if (bottom <= top) return
+        val canvas = this@StageScope.canvas!!
+        canvas.save()
+        canvas.clipRect(-Sheet.WIDTH / 2f, top, Sheet.WIDTH / 2f, bottom)
+        canvas.translate(-Sheet.WIDTH / 2f, -Sheet.HEIGHT / 2f)
+        rulings.draw(canvas, paper, paper.defaultSpacing, mood.ruling, ruled, alphaNow * blockFade)
+        canvas.restore()
     }
 
     internal fun endSheet() {
@@ -259,24 +299,23 @@ internal class StageScope(private val pictures: Pictures) {
         canvas.save()
         space.lying(pose, 0f, matrix)
         canvas.concat(matrix)
-        val s = LAMP / view.zoom / pose.scale
-        lampPlace.setScale(s, s)
-        lampPlace.postTranslate((view.x - pose.x - 30f + 16f * sin(wander * .5f)) / pose.scale, (view.y - pose.y - 26f + 12f * cos(wander * .4f)) / pose.scale)
-        val shader = lampOf(mood)
-        shader.setLocalMatrix(lampPlace)
-        lamp.shader = shader
+        placeLamp()
+        evening.setLocalMatrix(lampPlace)
+        lamp.shader = evening
         lamp.alpha = (255 * a).toInt()
         // a little over the edge, or the smooth edge of the paper shines through
         canvas.drawRect(-Sheet.WIDTH / 2f - .5f, -Sheet.HEIGHT / 2f - .5f, Sheet.WIDTH / 2f + .5f, Sheet.HEIGHT / 2f + .5f, lamp)
         canvas.restore()
     }
 
-    private fun lampOf(mood: Mood): Shader = lamps[mood.ordinal] ?: run {
-        val c = shades[mood.ordinal] and 0xFFFFFF
-        fun a(alpha: Float) = c or ((255 * alpha).toInt() shl 24)
-        RadialGradient(0f, 0f, 1f, intArrayOf(a(0f), a(.03f), a(.22f), a(.50f), a(.74f)), floatArrayOf(.0f, .28f, .56f, .80f, 1f), Shader.TileMode.CLAMP)
-            .also { lamps[mood.ordinal] = it }
+    /** Where the lamp is over the present layer. */
+    private fun placeLamp() {
+        val s = LAMP / view.zoom / pose.scale
+        lampPlace.setScale(s, s)
+        lampPlace.postTranslate((view.x - pose.x - 30f + 16f * sin(wander * .5f)) / pose.scale, (view.y - pose.y - 26f + 12f * cos(wander * .4f)) / pose.scale)
     }
+
+    private fun deepShadow(alpha: Float) = shadowAt(sheetShape, pictures[sheetShape], pose.x + 40f, pose.y + 62f, pose.z - DEEP, 3, alpha)
 
     /** From here on this layer catches the shadows of what comes above it. */
     private fun stand(width: Float, height: Float, corner: Float, alpha: Float) {
@@ -329,7 +368,7 @@ internal class StageScope(private val pictures: Pictures) {
             shadows(picture, a)
             space.lying(pose, 0f, matrix)
             show(picture, matrix, a)
-            if (picture.shadow) stand(picture.width, picture.height, picture.corner, a)
+            if (picture.shadow && picture.outline == null) stand(picture.width, picture.height, picture.corner, a)
         }
         pencil.begin(canvas, pose, colors.text, alpha * blockFade)
         return pencil
@@ -355,6 +394,14 @@ internal class StageScope(private val pictures: Pictures) {
     private fun shadows(shape: Picture, alpha: Float) {
         if (!shape.shadow) return
         val painted = pictures[shape]
+        val canvas = canvas!!
+        canvas.save()
+        // what is of glass is clear: its shadow lies only beside it
+        shape.outline?.let {
+            space.lying(pose, 0f, matrix)
+            it.transform(matrix, hidden)
+            canvas.clipOutPath(hidden)
+        }
         for (i in 0 until groundCount) {
             val g = grounds[i]
             val h = pose.z - g.pose.z
@@ -363,7 +410,7 @@ internal class StageScope(private val pictures: Pictures) {
             var step = 0
             while (step < Pictures.Blurs.size - 2 && Pictures.Blurs[step + 1] < blur) step++
             val u = part(blur, Pictures.Blurs[step], Pictures.Blurs[step + 1])
-            val strength = alpha * g.alpha * (.42f + .16f * part(h, 0f, 20f)) / (1f + h * .004f)
+            val strength = alpha * g.alpha * (.36f + .12f * part(h, 0f, 20f)) / (1f + h * .004f)
             val x = pose.x + h * LIGHT_X
             val y = pose.y + h * LIGHT_Y
             var through = -1
@@ -373,10 +420,11 @@ internal class StageScope(private val pictures: Pictures) {
                     shadowAt(shape, painted, x, y, g.pose.z, step, strength * (1f - u) * seen)
                     shadowAt(shape, painted, x, y, g.pose.z, step + 1, strength * u * seen)
                 }
-                canvas!!.restore()
+                canvas.restore()
                 through = nextOver(i, through)
             } while (through >= 0)
         }
+        canvas.restore()
     }
 
     /**
@@ -409,7 +457,7 @@ internal class StageScope(private val pictures: Pictures) {
         space.plane(x, y, z, cosOf(pose) * pose.scale, sinOf(pose) * pose.scale, 0f, -sinOf(pose) * pose.scale, cosOf(pose) * pose.scale, 0f, matrix)
         canvas.concat(matrix)
         canvas.scale(1f / scale, 1f / scale)
-        soft.color = shadowColors[mood.ordinal]
+        soft.color = mood.shadow
         soft.alpha = (255 * min(1f, alpha)).toInt()
         canvas.drawBitmap(bitmap, -bitmap.width / 2f, -bitmap.height / 2f, soft)
         canvas.restore()
@@ -422,9 +470,9 @@ internal class StageScope(private val pictures: Pictures) {
 
     /**
      * The pen with its tip at ([x], [y]), [z] above what it writes on. [here] 0..1: how far it has come; at 0 it is away, above the
-     * right edge. [sway] turns it a little, as a hand does while it writes.
+     * right edge. [sway] turns it a little, as a hand does while it writes. [flat] 1 lays it down, as one holds a pencil to shade.
      */
-    fun pen(x: Float, y: Float, z: Float = 0f, here: Float = 1f, sway: Float = 0f, on: Float = 0f) {
+    fun pen(x: Float, y: Float, z: Float = 0f, here: Float = 1f, sway: Float = 0f, on: Float = 0f, flat: Float = 0f) {
         val away = 1f - here
         val seen = part(here, 0f, .3f)
         if (!enter(Role.PEN, x + 120f * away, y + 30f * away, on + z + 190f * away, 1f, 0f, seen, null)) return
@@ -432,7 +480,7 @@ internal class StageScope(private val pictures: Pictures) {
         val a = seen * pictureFade
         var ax = .60f + .05f * sin(sway)
         var ay = -.22f + .04f * cos(sway * 1.3f)
-        var az = .77f
+        var az = mix(.77f, .24f, flat)
         val n = 1f / sqrt(ax * ax + ay * ay + az * az)
         ax *= n
         ay *= n
@@ -458,17 +506,17 @@ internal class StageScope(private val pictures: Pictures) {
         }
         space.leaning(pose.x, pose.y, pose.z, ax, ay, az, matrix)
         matrix.preTranslate(Props.PEN / 2f, 0f)
-        show(Props.pens[mood.ordinal], matrix, a)
+        show(Props.pen, matrix, a)
     }
 
     /**
      * A fingertip at ([x], [y]), [z] above the ground. [here] as with the [pen]; [press] 0..1 how firmly it lies; [since] the seconds
-     * since it touched, for the ring that goes out from it once.
+     * since it touched, for the ring that goes out from it once. A second finger has another [role].
      */
-    fun finger(x: Float, y: Float, z: Float = 0f, here: Float = 1f, press: Float = 0f, since: Float = -1f) {
+    fun finger(x: Float, y: Float, z: Float = 0f, here: Float = 1f, press: Float = 0f, since: Float = -1f, role: Role = Role.FINGER) {
         val away = 1f - here
         val seen = part(here, 0f, .3f)
-        if (!enter(Role.FINGER, x + 60f * away, y + 70f * away, z + 3f + 130f * away, 1f - .13f * press, 0f, seen, Props.fingertip)) return
+        if (!enter(role, x + 60f * away, y + 70f * away, z + 3f + 130f * away, 1f - .13f * press, 0f, seen, Props.fingertip)) return
         val a = seen * pictureFade
         shadows(Props.fingertip, a * (1f - .45f * press))
         space.lying(pose, 0f, matrix)
@@ -476,8 +524,8 @@ internal class StageScope(private val pictures: Pictures) {
         if (since in 0f..RIPPLE) {
             val u = since / RIPPLE
             pencil.begin(canvas!!, pose, -0x1, a * (1f - u))
-            pencil.ring(0f, 0f, 17f + 30f * u, 3f * (1f - u) + .5f, mood.pale)
-            pencil.ring(0f, 0f, 18.4f + 30f * u, .8f, mood.ink, .5f)
+            pencil.ring(0f, 0f, 20f + 32f * u, 3f * (1f - u) + .5f, mood.pale)
+            pencil.ring(0f, 0f, 21.4f + 32f * u, .9f, mood.ink, .6f)
             pencil.end()
         }
     }
@@ -502,8 +550,8 @@ internal class StageScope(private val pictures: Pictures) {
 
         /** So far inside its edge a sheet hides everything, also where the edge is smooth. */
         private const val INSIDE = 6f
-        private const val LIGHT_X = .34f
-        private const val LIGHT_Y = .46f
+        private const val LIGHT_X = .22f
+        private const val LIGHT_Y = .34f
         private const val RIPPLE = .55f
 
         private val sheetShape = Picture(Sheet.WIDTH, Sheet.HEIGHT, near = .1f) {}

@@ -1,11 +1,11 @@
 package de.finnbusse.betternotes.feature.editor.chrome
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -24,7 +24,6 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,13 +48,9 @@ import de.finnbusse.betternotes.core.model.PenStyle
 import de.finnbusse.betternotes.core.model.ShapeKind
 import de.finnbusse.betternotes.core.model.Tool
 import de.finnbusse.betternotes.core.model.ToolState
-import de.finnbusse.betternotes.core.ui.StepContent
 import de.finnbusse.betternotes.core.ui.components.BnIcon
-import de.finnbusse.betternotes.core.ui.components.BnIconButton
 import de.finnbusse.betternotes.core.ui.components.BnListGroup
-import de.finnbusse.betternotes.feature.editor.chrome.rows.AxesRow
 import de.finnbusse.betternotes.feature.editor.chrome.rows.MakeRoomRow
-import de.finnbusse.betternotes.feature.editor.chrome.rows.SetSquareRow
 import de.finnbusse.betternotes.feature.editor.render.InkContrast
 
 /**
@@ -64,7 +59,7 @@ import de.finnbusse.betternotes.feature.editor.render.InkContrast
  *
  * @param initialEditColor palette index to open the colour picker for right away, or null
  * @param paperColor paper of the current page, so previews show ink on the real background
- * @param stripShown the toolbar right beside shows all quick settings: they are left out here
+ * @param stripShown the toolbar right beside shows the quick settings of the tool: they are left out here
  * @param setSquare whether it lies on the page
  * @param onSetSquare lays it there or takes it away; null where there is no page
  * @param onAxes begins a graph; null where nothing can be written
@@ -84,42 +79,34 @@ internal fun ToolOptions(
     onAxes: (() -> Unit)? = null,
     onRoom: (() -> Unit)? = null,
 ) {
-    var editing by remember(tool, initialEditColor) { mutableStateOf(initialEditColor) }
-    BackHandler(enabled = editing != null) { editing = null }
-    StepContent(
-        editing,
-        modifier = modifier.widthIn(max = 344.dp.withLetters()).fillMaxWidth(),
-        depth = { if (it == null) 0 else 1 },
-        sized = true,
-    ) { index ->
-        Column(
-            Modifier.verticalScroll(rememberScrollState()).padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            if (index != null && (tool == Tool.PEN || tool == Tool.SHAPE || tool == Tool.HIGHLIGHTER)) {
-                PaletteEditor(tool, index, state, onUpdate, onBack = { editing = null })
-            } else {
+    var page by remember(tool, initialEditColor) { mutableStateOf<OptionsPage?>(initialEditColor?.let(OptionsPage::Colour)) }
+    val onEdit = { index: Int -> page = OptionsPage.Colour(index) }
+    AdjustSteps(page, onBack = { page = null }, modifier.widthIn(max = 344.dp.withLetters()).fillMaxWidth()) { shown ->
+        when (shown) {
+            OptionsPage.Pen -> PenAdjustments(state, onUpdate, onBack = { page = null })
+            is OptionsPage.Colour -> PaletteEditor(tool, shown.index, state, onUpdate, onBack = { page = null })
+            null -> Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 when (tool) {
-                    Tool.PEN -> PenOptions(state, onUpdate, paperColor, stripShown, onEdit = { editing = it })
-                    Tool.HIGHLIGHTER -> HighlighterOptions(state, onUpdate, paperColor, stripShown, onEdit = { editing = it })
+                    Tool.PEN -> PenOptions(state, onUpdate, paperColor, stripShown, onEdit, onAdjust = { page = OptionsPage.Pen })
+                    Tool.HIGHLIGHTER -> HighlighterOptions(state, onUpdate, paperColor, stripShown, onEdit)
                     Tool.ERASER -> EraserOptions(state, onUpdate, stripShown)
                     Tool.LASSO -> LassoOptions(state, onUpdate, stripShown, onRoom)
-                    Tool.SHAPE -> {
-                        if (!stripShown) ShapeGrid(state, onUpdate)
-                        // one group: the gap between the two is that of a list
-                        if (onSetSquare != null || onAxes != null) Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                            if (onSetSquare != null) SetSquareRow(setSquare, onSetSquare)
-                            if (onAxes != null) AxesRow(onAxes)
-                        }
-                        PenWidthSection(state, onUpdate)
-                        PenPaletteSection(state, onUpdate, onEdit = { editing = it })
-                    }
+                    Tool.SHAPE -> ShapeOptions(state, onUpdate, stripShown, setSquare, onSetSquare, onAxes, onEdit)
                     Tool.LASER -> LaserOptions(state, onUpdate)
                     Tool.TEXT, Tool.PAN -> Unit
                 }
             }
         }
     }
+}
+
+/** What lies behind the options of a tool. */
+private sealed interface OptionsPage {
+    /** "Adjust pen". */
+    data object Pen : OptionsPage
+
+    /** The colour at [index] of the palette. */
+    data class Colour(val index: Int) : OptionsPage
 }
 
 // ------------------------------------------------------------------------------------------- pen
@@ -131,6 +118,7 @@ private fun PenOptions(
     paperColor: Int,
     stripShown: Boolean,
     onEdit: (Int) -> Unit,
+    onAdjust: () -> Unit,
 ) {
     ConnectedChoice(
         choices = listOf(
@@ -150,43 +138,62 @@ private fun PenOptions(
         modifier = Modifier.fillMaxWidth().height(72.dp),
         paperColor = paperColor,
     )
-    PenWidthSection(state, onUpdate, presets = !stripShown)
-    PenPaletteSection(state, onUpdate, onEdit, colors = !stripShown)
-    SwitchRow(
-        title = stringResource(R.string.editor_shape_hold),
-        supporting = stringResource(R.string.editor_shape_hold_hint),
-        checked = state.holdToShape,
-        onCheckedChange = { on -> onUpdate { it.copy(holdToShape = on) } },
-    )
-    SwitchRow(
-        title = stringResource(R.string.editor_shape_snap),
-        supporting = stringResource(R.string.editor_shape_snap_hint),
-        checked = state.snapFigures,
-        onCheckedChange = { on -> onUpdate { it.copy(snapFigures = on) } },
-    )
+    PenWidth(state, onUpdate)
+    if (!stripShown) QuickInk(state, onUpdate, onEdit)
+    BnListGroup { AdjustRow(stringResource(R.string.editor_pen_adjust), penInWords(state), onAdjust) }
 }
 
-/** Width slider with the three presets; moving the slider while a preset is selected re-defines it. */
+/** What of [PenAdjustments] is on, in words so short that all of it has room in one line. */
 @Composable
-private fun PenWidthSection(state: ToolState, onUpdate: ((ToolState) -> ToolState) -> Unit, presets: Boolean = true) {
-    val haptics = rememberChromeHaptics()
-    val width = state.pen.width
-    Column {
-        SectionLabel(stringResource(R.string.editor_width_label, formatWidth(width))) {
-            if (presets) state.penWidths.forEach { preset ->
-                WidthDot(
-                    widthPt = preset,
-                    selected = matchingPreset(listOf(preset), width) == 0,
-                    onClick = {
-                        haptics.tick()
-                        onUpdate { it.withPen(it.pen.copy(width = preset)) }
-                    },
-                    modifier = Modifier.size(40.dp),
+private fun penInWords(state: ToolState): String {
+    val on = buildList {
+        if (state.holdToShape) add(stringResource(R.string.editor_shape_hold_short))
+        if (state.snapFigures) add(stringResource(R.string.editor_shape_snap))
+        if (state.adaptInk && inkAdaptsAtAll()) add(stringResource(R.string.editor_adapt_short))
+    }
+    return if (on.isEmpty()) stringResource(R.string.editor_all_off) else on.joinToString(" · ")
+}
+
+/** What one sets about the pen once and for all. */
+@Composable
+private fun PenAdjustments(state: ToolState, onUpdate: ((ToolState) -> ToolState) -> Unit, onBack: () -> Unit) {
+    AdjustPage(stringResource(R.string.editor_pen_adjust), onBack, Modifier.padding(8.dp)) {
+        BnListGroup {
+            MenuSwitch(
+                stringResource(R.string.editor_shape_hold),
+                checked = state.holdToShape,
+                onCheckedChange = { on -> onUpdate { it.copy(holdToShape = on) } },
+                supporting = stringResource(R.string.editor_shape_hold_hint),
+                icon = R.drawable.ms_shapes,
+            )
+            MenuSwitch(
+                stringResource(R.string.editor_shape_snap),
+                checked = state.snapFigures,
+                onCheckedChange = { on -> onUpdate { it.copy(snapFigures = on) } },
+                supporting = stringResource(R.string.editor_shape_snap_hint),
+                icon = R.drawable.ms_grid_4x4,
+            )
+            // It is about black and white, whatever colour the pen has now. Off for everything it could do nothing.
+            if (inkAdaptsAtAll()) {
+                MenuSwitch(
+                    stringResource(R.string.editor_adapt),
+                    checked = state.adaptInk,
+                    onCheckedChange = { on -> onUpdate { it.copy(adaptInk = on) } },
+                    supporting = stringResource(R.string.editor_adapt_coloured),
+                    icon = R.drawable.ms_contrast,
                 )
             }
         }
+    }
+}
+
+/** Moving the slider while one of the three quick widths is chosen changes that one. */
+@Composable
+private fun PenWidth(state: ToolState, onUpdate: ((ToolState) -> ToolState) -> Unit) {
+    Column {
+        SectionLabel(stringResource(R.string.editor_width_label, formatWidth(state.pen.width)))
         Slider(
-            value = width,
+            value = state.pen.width,
             onValueChange = { raw ->
                 val value = roundWidth(raw)
                 onUpdate { current ->
@@ -200,13 +207,19 @@ private fun PenWidthSection(state: ToolState, onUpdate: ((ToolState) -> ToolStat
     }
 }
 
+/** The colours and widths of the pen in one row, as in the strip of the toolbar: for where that is missing, and for the shapes, whose strip holds their kinds. */
 @Composable
-private fun PenPaletteSection(state: ToolState, onUpdate: ((ToolState) -> ToolState) -> Unit, onEdit: (Int) -> Unit, colors: Boolean = true) {
+private fun QuickInk(state: ToolState, onUpdate: ((ToolState) -> ToolState) -> Unit, onEdit: (Int) -> Unit) {
     val haptics = rememberChromeHaptics()
-    if (colors) Column {
-        SectionLabel(stringResource(R.string.editor_color_label))
-        Spacer(Modifier.height(4.dp))
-        Row(Modifier.fillMaxWidth().bleed(swatchInset(28.dp, 48.dp)), horizontalArrangement = Arrangement.SpaceBetween) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        // As wide as they can be with the first and the last dot in line with everything above them.
+        val count = state.penPalette.size + state.penWidths.size
+        val item = ((maxWidth - QuickDot - QuickLine) / (count - 1)).coerceAtMost(48.dp)
+        Row(
+            Modifier.fillMaxWidth().bleed(swatchInset(QuickDot, item)),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             state.penPalette.forEachIndexed { index, color ->
                 val selected = color == state.pen.color
                 ColorSwatch(
@@ -217,35 +230,45 @@ private fun PenPaletteSection(state: ToolState, onUpdate: ((ToolState) -> ToolSt
                         if (selected) onEdit(index) else onUpdate { it.withPen(it.pen.copy(color = color)) }
                     },
                     label = stringResource(R.string.editor_color_value, colorToHex(color)),
-                    dotSize = 28.dp,
-                    width = 48.dp,
+                    dotSize = QuickDot,
+                    width = item,
                     height = 48.dp,
                     editable = true,
                     onLongClick = { onEdit(index) },
                 )
             }
+            Box(Modifier.width(QuickLine).padding(horizontal = (QuickLine - 1.dp) / 2).height(24.dp).background(MaterialTheme.colorScheme.outlineVariant))
+            state.penWidths.forEach { width ->
+                WidthDot(
+                    widthPt = width,
+                    selected = matchingPreset(listOf(width), state.pen.width) == 0,
+                    onClick = {
+                        haptics.tick()
+                        onUpdate { it.withPen(it.pen.copy(width = width)) }
+                    },
+                    modifier = Modifier.size(item, 48.dp),
+                )
+            }
         }
     }
-    AdaptRow(neutral = InkContrast.isNeutral(state.pen.color), adapts = state.adaptInk, onChange = { on -> onUpdate { it.copy(adaptInk = on) } })
 }
 
+private val QuickDot = 24.dp
+
+/** The line between colours and widths with the air beside it. */
+private val QuickLine = 9.dp
+
 /**
- * "Adapt automatically" under the colours of a pen or text: whether black and white follow what
- * lies under them. Says why it has no effect when the colour is not [neutral].
+ * "Black and white always readable" under the colours of a text. Says why it has no effect when the colour is not
+ * [neutral], or when nothing adapts at all.
  */
 @Composable
 internal fun AdaptRow(neutral: Boolean, adapts: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier = Modifier) {
     val atAll = inkAdaptsAtAll()
     SwitchRow(
         title = stringResource(R.string.editor_adapt),
-        supporting = stringResource(
-            when {
-                !atAll -> R.string.editor_adapt_off_everywhere
-                !neutral -> R.string.editor_adapt_coloured
-                adapts -> R.string.editor_adapt_on
-                else -> R.string.editor_adapt_exact
-            },
-        ),
+        // always one line, so nothing jumps while colours are tried
+        supporting = stringResource(if (atAll) R.string.editor_adapt_coloured else R.string.editor_adapt_off_everywhere),
         enabled = atAll && neutral,
         checked = adapts && atAll,
         onCheckedChange = onChange,
@@ -282,26 +305,24 @@ private fun PaletteEditor(
             }
         }
     }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        BnIconButton(R.drawable.ms_arrow_back, stringResource(R.string.action_back), onBack)
-        Spacer(Modifier.width(4.dp))
-        Text(stringResource(R.string.editor_color_edit), style = MaterialTheme.typography.titleMediumEmphasized)
-    }
-    ColorPicker(
-        color = color,
-        onColorChange = { picked ->
-            onUpdate { current ->
-                if (highlighter) {
-                    val next = current.highlighterPalette.toMutableList().also { if (index in it.indices) it[index] = picked }
-                    current.copy(highlighterPalette = next, highlighterColor = picked)
-                } else {
-                    val next = current.penPalette.toMutableList().also { if (index in it.indices) it[index] = picked }
-                    current.copy(penPalette = next).withPen(current.pen.copy(color = picked))
+    AdjustPage(stringResource(R.string.editor_color_edit), onBack, Modifier.padding(8.dp)) {
+        ColorPicker(
+            color = color,
+            onColorChange = { picked ->
+                onUpdate { current ->
+                    if (highlighter) {
+                        val next = current.highlighterPalette.toMutableList().also { if (index in it.indices) it[index] = picked }
+                        current.copy(highlighterPalette = next, highlighterColor = picked)
+                    } else {
+                        val next = current.penPalette.toMutableList().also { if (index in it.indices) it[index] = picked }
+                        current.copy(penPalette = next).withPen(current.pen.copy(color = picked))
+                    }
                 }
-            }
-        },
-        recentColors = state.recentColors,
-    )
+            },
+            recentColors = state.recentColors,
+            modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
+        )
+    }
 }
 
 // ----------------------------------------------------------------------------------- highlighter
@@ -425,6 +446,47 @@ private fun LassoOptions(state: ToolState, onUpdate: ((ToolState) -> ToolState) 
 }
 
 // ----------------------------------------------------------------------------------------- shape
+
+/** Shapes draw with the pen, so of it there is only what one changes from one figure to the next. */
+@Composable
+private fun ShapeOptions(
+    state: ToolState,
+    onUpdate: ((ToolState) -> ToolState) -> Unit,
+    stripShown: Boolean,
+    setSquare: Boolean,
+    onSetSquare: ((Boolean) -> Unit)?,
+    onAxes: (() -> Unit)?,
+    onEdit: (Int) -> Unit,
+) {
+    val haptics = rememberChromeHaptics()
+    if (!stripShown) ShapeGrid(state, onUpdate)
+    if (onSetSquare != null || onAxes != null) {
+        TileRow {
+            if (onSetSquare != null) {
+                MenuTile(
+                    R.drawable.ic_set_square,
+                    stringResource(R.string.set_square),
+                    onClick = {
+                        haptics.toggle(!setSquare)
+                        onSetSquare(!setSquare)
+                    },
+                    selected = setSquare,
+                )
+            }
+            if (onAxes != null) {
+                MenuTile(
+                    R.drawable.ic_axes_curve,
+                    stringResource(R.string.graph_axes_title),
+                    onClick = {
+                        haptics.tick()
+                        onAxes()
+                    },
+                )
+            }
+        }
+    }
+    QuickInk(state, onUpdate, onEdit)
+}
 
 @Composable
 private fun ShapeGrid(state: ToolState, onUpdate: ((ToolState) -> ToolState) -> Unit) {

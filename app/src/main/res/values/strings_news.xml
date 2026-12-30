@@ -18,13 +18,13 @@
     <string name="news_shapes_snap_text">Draw a shape and hold the pen still at the end. It settles on the squares and on other shapes nearby. You can turn off “Snap” in the options of the pen.</string>
     <string name="news_shapes_edit">Tap shapes to change them</string>
     <string name="news_shapes_edit_line">With lengths and angles beside the shape</string>
-    <string name="news_shapes_edit_text">Tap a shape with your finger and pull its dots. You no longer need the lasso for that.</string>
+    <string name="news_shapes_edit_text">Tap the line of a shape with your finger and pull its dots. You no longer need the lasso for that.</string>
     <string name="news_paper_adapt">Adjust paper</string>
     <string name="news_paper_adapt_line">Four papers in front, everything else behind them</string>
     <string name="news_paper_adapt_text">Dotted, squared, ruled or blank is one tap. Behind “Adjust paper” are margin, spacing, colour and format. You set your default in the settings.</string>
     <string name="news_paper_pdf">A PDF as paper</string>
     <string name="news_paper_pdf_line">Letter paper with a logo, for example</string>
-    <string name="news_paper_pdf_text">Choose a PDF, and every new page in the notebook gets this sheet. It is behind “Adjust paper”, at the end of the patterns.</string>
+    <string name="news_paper_pdf_text">Choose a PDF, and your new notebook has this sheet. New pages take it over from the page before. You find it behind “Adjust paper”, below the patterns.</string>
     <string name="news_menus">Tidier menus</string>
     <string name="news_menus_line">What you use often in front, the rest behind it</string>
     <string name="news_menus_text">In Notes, sorting and filters are now behind ⋮. In a notebook and in the pen options, the last row leads to everything you only set once.</string>

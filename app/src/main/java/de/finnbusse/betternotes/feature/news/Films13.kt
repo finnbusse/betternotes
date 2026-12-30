@@ -3,6 +3,7 @@ package de.finnbusse.betternotes.feature.news
 import android.graphics.Paint
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.core.model.PaperTemplate
+import de.finnbusse.betternotes.feature.news.stage.Curve
 import de.finnbusse.betternotes.feature.news.stage.Mood
 import de.finnbusse.betternotes.feature.news.stage.Painter
 import de.finnbusse.betternotes.feature.news.stage.Pencil
@@ -11,13 +12,15 @@ import de.finnbusse.betternotes.feature.news.stage.Prop
 import de.finnbusse.betternotes.feature.news.stage.Role
 import de.finnbusse.betternotes.feature.news.stage.Sheet
 import de.finnbusse.betternotes.feature.news.stage.Shot
+import de.finnbusse.betternotes.feature.news.stage.UNIT
 import de.finnbusse.betternotes.feature.news.stage.Words
+import de.finnbusse.betternotes.feature.news.stage.axes
+import de.finnbusse.betternotes.feature.news.stage.comma
 import de.finnbusse.betternotes.feature.news.stage.hand
 import de.finnbusse.betternotes.feature.news.stage.mix
 import de.finnbusse.betternotes.feature.news.stage.part
 import de.finnbusse.betternotes.feature.news.stage.soft
 import de.finnbusse.betternotes.feature.news.stage.spring
-import java.text.DecimalFormatSymbols
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.sin
@@ -31,50 +34,15 @@ internal val films13: Map<String, () -> Scene> = mapOf(
     "wieder" to ::openAgain,
 )
 
-/** One unit of the graphs: two squares. */
-private const val UNIT = 2 * Sheet.SQUARE
-
-/** The points of a curve, computed anew in every frame. */
-private class Curve(val n: Int = 90) {
-    val points = FloatArray(2 * n + 2)
-
-    /** [f] from [from] to [to], its origin at ([x], [y]) of the page. */
-    inline fun set(from: Float, to: Float, x: Float, y: Float, f: (Float) -> Float): FloatArray {
-        for (i in 0..n) {
-            val u = mix(from, to, i / n.toFloat())
-            points[2 * i] = x + u * UNIT
-            points[2 * i + 1] = y - f(u) * UNIT
-        }
-        return points
-    }
-}
-
-/** Two axes through ([x], [y]) with arrows and a tick at every unit; the numbers are units. */
-private fun Pencil.axes(x: Float, y: Float, left: Float, right: Float, down: Float, up: Float) {
-    val ink = 0xFF3A3F52.toInt()
-    line(x - left * UNIT, y, x + right * UNIT, y, 1.7f, ink)
-    line(x, y + down * UNIT, x, y - up * UNIT, 1.7f, ink)
-    val r = x + right * UNIT
-    line(r, y, r - 7f, y - 4f, 1.7f, ink)
-    line(r, y, r - 7f, y + 4f, 1.7f, ink)
-    val o = y - up * UNIT
-    line(x, o, x - 4f, o + 7f, 1.7f, ink)
-    line(x, o, x + 4f, o + 7f, 1.7f, ink)
-    for (i in -left.toInt()..(right - .5f).toInt()) if (i != 0) line(x + i * UNIT, y - 3f, x + i * UNIT, y + 3f, 1.3f, ink)
-    for (i in -down.toInt()..(up - .5f).toInt()) if (i != 0) line(x - 3f, y - i * UNIT, x + 3f, y - i * UNIT, 1.3f, ink)
-}
-
-private val comma = Prop { DecimalFormatSymbols.getInstance(context.resources.configuration.locales[0]).decimalSeparator }
-
 /** A letter in the function has a slider on the page. The finger pulls it, and the parabola goes along. */
 private fun slider(): Scene {
     val s = Sheet.SQUARE
-    val name = hand("f(x) = a·x²", -12f * s, -11f * s, 38f, Mood.PLUM.ink)
+    val name = hand("f(x) = a·x²", -12f * s, -11f * s, 38f, Pencil.COLOURED)
     val curve = Curve()
     val value = Prop { Words(16) }
     val shots = arrayOf(
-        Shot(0f, 0f, x = -10f, y = -36f, zoom = .98f, tilt = 45f, turn = 10f),
-        Shot(.4f, 4f, x = 8f, y = -20f, zoom = 1.08f, tilt = 42f, turn = -7f),
+        Shot(0f, 0f, x = -8f, y = -26f, zoom = 1.05f, tilt = 42f, turn = 10f),
+        Shot(.4f, 4f, x = 4f, y = -13f, zoom = 1.10f, tilt = 40f, turn = -7f),
     )
     return Scene(Mood.PLUM, 5.8f, 2.35f) { t ->
         camera(t, shots)
@@ -120,7 +88,7 @@ private fun Painter.keyCap(column: Int, row: Int, isPressed: Boolean) {
     round(keyX(column), keyY(row), 47f, 39f, 13f, if (isPressed) colors.accent else cap.toInt())
     val ink = if (isPressed) colors.onAccent else colors.text
     if (sign == "⌫") icon(R.drawable.ms_backspace, keyX(column), keyY(row), 20f, ink)
-    else text(if (sign == ",") DecimalFormatSymbols.getInstance(context.resources.configuration.locales[0]).decimalSeparator.toString() else sign, keyX(column), keyY(row), if (sign.length > 2) 15f else 18f, ink, 550, Paint.Align.CENTER)
+    else text(if (sign == ",") comma.make(this).toString() else sign, keyX(column), keyY(row), if (sign.length > 2) 15f else 18f, ink, 550, Paint.Align.CENTER)
 }
 
 /** With every key the formula grows, and the curve on the page is another one at once. */
@@ -145,8 +113,8 @@ private fun formulaKeys(): Scene {
     val lines = listOf("f(x) =", "f(x) = x", "f(x) = x²", "f(x) = x² −", "f(x) = x² − 2").map(::Words)
     val line = Curve()
     val shots = arrayOf(
-        Shot(0f, 0f, x = 6f, y = 4f, z = 16f, zoom = .90f, tilt = 47f, turn = -9f),
-        Shot(.6f, 4f, x = 0f, y = -4f, z = 16f, zoom = .95f, tilt = 43f, turn = 6f),
+        Shot(0f, 0f, x = 6f, y = 2f, z = 16f, zoom = .96f, tilt = 43f, turn = -9f),
+        Shot(.6f, 4f, x = 0f, y = -4f, z = 16f, zoom = 1.0f, tilt = 41f, turn = 6f),
     )
     return Scene(Mood.NIGHT, 5.4f, 2.5f) { t ->
         camera(t, shots)
@@ -192,13 +160,13 @@ private fun formulaKeys(): Scene {
 /** A finger runs along a curve. At its high point it is held for a moment, and a tap leaves a cross there. */
 private fun alongTheCurve(): Scene {
     val curve = Curve(140)
-    val name = hand("f(x) = x³ - 3x", .5f * UNIT, 3.6f * UNIT, 29f, Mood.SEA.ink)
+    val name = hand("f(x) = x³ - 3x", .5f * UNIT, 3.6f * UNIT, 29f, Pencil.COLOURED)
     val pill = Picture(124f, 46f, 21f) { surface(120f, 42f, 21f) }
     val said = Prop { Words(24) }
     val shots = arrayOf(
-        Shot(0f, 0f, x = 22f, y = -34f, zoom = 1.0f, tilt = 45f, turn = -10f),
-        Shot(.5f, 2.6f, x = 4f, y = -36f, zoom = 1.12f, tilt = 42f, turn = 2f),
-        Shot(3.7f, 1.6f, x = 6f, y = -30f, zoom = 1.08f, tilt = 45f, turn = 8f),
+        Shot(0f, 0f, x = 26f, y = -28f, zoom = 1.18f, tilt = 43f, turn = -10f),
+        Shot(.5f, 2.6f, x = 12f, y = -32f, zoom = 1.30f, tilt = 41f, turn = 2f),
+        Shot(3.7f, 1.6f, x = 18f, y = -26f, zoom = 1.26f, tilt = 42f, turn = 8f),
     )
     return Scene(Mood.SEA, 5.6f, 2.6f) { t ->
         camera(t, shots)
@@ -250,8 +218,8 @@ private fun openAgain(): Scene {
     val lines = said.map(::Words)
     val ends = Prop { FloatArray(said.size) { width(said[it], 24f, 550) } }
     val shots = arrayOf(
-        Shot(0f, 0f, x = -8f, y = -62f, zoom = .96f, tilt = 47f, turn = -10f),
-        Shot(.8f, 3.6f, x = 6f, y = -10f, zoom = 1.12f, tilt = 42f, turn = 7f),
+        Shot(0f, 0f, x = 0f, y = -38f, zoom = 1.06f, tilt = 42f, turn = -10f),
+        Shot(.8f, 3.6f, x = 6f, y = -10f, zoom = 1.16f, tilt = 41f, turn = 7f),
     )
     return Scene(Mood.CLAY, 5.4f, 2.9f) { t ->
         camera(t, shots)

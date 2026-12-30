@@ -4,7 +4,7 @@ import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import de.finnbusse.betternotes.BuildConfig
 import de.finnbusse.betternotes.R
-import java.time.YearMonth
+import java.time.LocalDate
 
 /** The number of a version of the app. "1.4" and "1.4.0" are the same one, said the short way. */
 internal data class Version(val major: Int, val minor: Int, val patch: Int = 0) : Comparable<Version> {
@@ -36,7 +36,7 @@ internal class Feature(
 /** What one [version] brought: its [features], the most important ones first, and in one quiet line what there was [also]. */
 internal class Release(
     val version: Version,
-    val month: YearMonth,
+    val day: LocalDate,
     @StringRes val also: Int? = null,
     val features: List<Feature> = emptyList(),
 )
@@ -50,7 +50,7 @@ internal class Release(
 internal object News {
     val all: List<Release> = listOf(
         Release(
-            Version(1, 5), YearMonth.of(2026, 12),
+            Version(1, 5), LocalDate.of(2026, 12, 30),
             features = listOf(
                 Feature("einrasten", R.string.news_shapes_snap, R.string.news_shapes_snap_line, R.string.news_shapes_snap_text, R.drawable.ms_shapes),
                 Feature("aendern", R.string.news_shapes_edit, R.string.news_shapes_edit_line, R.string.news_shapes_edit_text, R.drawable.ms_touch_app),
@@ -60,14 +60,14 @@ internal object News {
             ),
         ),
         Release(
-            Version(1, 4, 2), YearMonth.of(2026, 12), also = R.string.news_1_4_2_also,
+            Version(1, 4, 2), LocalDate.of(2026, 12, 30), also = R.string.news_1_4_2_also,
             features = listOf(
                 Feature("neuerungen", R.string.news_changelog, R.string.news_changelog_line, R.string.news_changelog_text, R.drawable.ms_info),
             ),
         ),
-        Release(Version(1, 4, 1), YearMonth.of(2026, 12), also = R.string.news_1_4_1_also),
+        Release(Version(1, 4, 1), LocalDate.of(2026, 12, 30), also = R.string.news_1_4_1_also),
         Release(
-            Version(1, 4), YearMonth.of(2026, 12), also = R.string.news_1_4_also,
+            Version(1, 4), LocalDate.of(2026, 12, 27), also = R.string.news_1_4_also,
             features = listOf(
                 Feature("kritzeln", R.string.news_scratch_out, R.string.news_scratch_out_line, R.string.news_scratch_out_text, R.drawable.ms_ink_eraser),
                 Feature("einkreisen", R.string.news_encircle, R.string.news_encircle_line, R.string.news_encircle_text, R.drawable.ms_lasso_select),
@@ -76,7 +76,7 @@ internal object News {
             ),
         ),
         Release(
-            Version(1, 3), YearMonth.of(2026, 12), also = R.string.news_1_3_also,
+            Version(1, 3), LocalDate.of(2026, 12, 26), also = R.string.news_1_3_also,
             features = listOf(
                 Feature("regler", R.string.news_sliders, R.string.news_sliders_line, R.string.news_sliders_text, R.drawable.ms_linear_scale),
                 Feature("tastatur", R.string.news_formula_keys, R.string.news_formula_keys_line, R.string.news_formula_keys_text, R.drawable.ms_keyboard),
@@ -85,7 +85,7 @@ internal object News {
             ),
         ),
         Release(
-            Version(1, 2, 3), YearMonth.of(2026, 12), also = R.string.news_1_2_3_also,
+            Version(1, 2, 3), LocalDate.of(2026, 12, 25), also = R.string.news_1_2_3_also,
             features = listOf(
                 Feature("tabs", R.string.news_tabs_aside, R.string.news_tabs_aside_line, R.string.news_tabs_aside_text, R.drawable.ms_tabs),
                 Feature("geodreieck", R.string.news_set_square, R.string.news_set_square_line, R.string.news_set_square_text, R.drawable.ms_square_foot),
@@ -96,7 +96,7 @@ internal object News {
             ),
         ),
         Release(
-            Version(1, 2, 2), YearMonth.of(2026, 12), also = R.string.news_1_2_2_also,
+            Version(1, 2, 2), LocalDate.of(2026, 12, 25), also = R.string.news_1_2_2_also,
             features = listOf(
                 Feature("widget", R.string.news_widget, R.string.news_widget_line, R.string.news_widget_text, R.drawable.ms_widgets),
                 Feature("schnell", R.string.news_quick_access, R.string.news_quick_access_line, R.string.news_quick_access_text, R.drawable.ms_bolt),
@@ -104,7 +104,7 @@ internal object News {
             ),
         ),
         Release(
-            Version(1, 2, 1), YearMonth.of(2026, 12), also = R.string.news_1_2_1_also,
+            Version(1, 2, 1), LocalDate.of(2026, 12, 24), also = R.string.news_1_2_1_also,
             features = listOf(
                 Feature("zwei", R.string.news_two_notebooks, R.string.news_two_notebooks_line, R.string.news_two_notebooks_text, R.drawable.ms_splitscreen_right),
                 Feature("staende", R.string.news_earlier, R.string.news_earlier_line, R.string.news_earlier_text, R.drawable.ms_history),
@@ -115,7 +115,7 @@ internal object News {
             ),
         ),
         Release(
-            Version(1, 2), YearMonth.of(2026, 12), also = R.string.news_1_2_also,
+            Version(1, 2), LocalDate.of(2026, 12, 9), also = R.string.news_1_2_also,
             features = listOf(
                 Feature("ziehen", R.string.news_pull_page, R.string.news_pull_page_line, R.string.news_pull_page_text, R.drawable.ms_note_add),
                 Feature("seiten", R.string.news_page_panel, R.string.news_page_panel_line, R.string.news_page_panel_text, R.drawable.ms_side_navigation),
@@ -126,7 +126,7 @@ internal object News {
             ),
         ),
         Release(
-            Version(1, 1), YearMonth.of(2026, 12), also = R.string.news_1_1_also,
+            Version(1, 1), LocalDate.of(2026, 12, 7), also = R.string.news_1_1_also,
             features = listOf(
                 Feature("bleistift", R.string.news_pencil, R.string.news_pencil_line, R.string.news_pencil_text, R.drawable.ms_stylus_pencil),
                 Feature("seitentext", R.string.news_page_text, R.string.news_page_text_line, R.string.news_page_text_text, R.drawable.ms_text_fields),
@@ -136,7 +136,7 @@ internal object News {
             ),
         ),
         Release(
-            Version(1, 0), YearMonth.of(2026, 12), also = R.string.news_1_0_also,
+            Version(1, 0), LocalDate.of(2026, 12, 5), also = R.string.news_1_0_also,
             features = listOf(
                 Feature("schreiben", R.string.news_pens, R.string.news_pens_line, R.string.news_pens_text, R.drawable.ms_stylus_fountain_pen),
                 Feature("halten", R.string.news_hold_shape, R.string.news_hold_shape_line, R.string.news_hold_shape_text, R.drawable.ms_gesture),
