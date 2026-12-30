@@ -23,6 +23,7 @@ import de.finnbusse.betternotes.feature.editor.EditorEvent
 import de.finnbusse.betternotes.feature.editor.render.InkContrast
 import de.finnbusse.betternotes.feature.editor.render.InkTone
 import de.finnbusse.betternotes.feature.editor.render.TextLinks
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
@@ -101,6 +102,30 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
     private var holdEnabled = false
     private val hold = HoldDetector()
 
+    /** The stroke is held as a figure: it follows the pen and says its measures. */
+    private var isFigure = false
+    private val figure = FigureRead()
+
+    /** The first rest may take hold of a figure that is there already: [offered] is the one the pen rests on, else 0. */
+    private var pressEnabled = false
+    private var offered = 0L
+    private val sign = FigureSign(c)
+
+    /** The pen has taken hold of what is selected by resting on it, and leaves nothing selected. */
+    private var tookFigure = false
+    private val rest = HandRest(c) { followAtRest() }
+
+    /** When the hand came down that writes or holds something, uptime ms. */
+    private var handSince = 0L
+
+    /** It is a pen, and no finger. */
+    var isPenDown = false
+        private set
+
+    /** To which side the pen leans, and with it the hand: 1 to the right, -1 to the left, 0 as long as it has not said. */
+    var penLeans = 0
+        private set
+
     /** When a pen that rests since its last event has been held (uptime ms), and whether a timer waits for that. */
     private var holdDue = 0L
     private var holdWatched = false
@@ -169,6 +194,9 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
     private var linked: PageSlot? = null
 
     val isBusy: Boolean get() = op != Op.NONE
+
+    /** How long the hand has been down where it is now, ms: small enough for a Float. */
+    fun handTime(): Float = ((event?.eventTime ?: SystemClock.uptimeMillis()) - handSince).toFloat()
 
     /** Something on the page is being written, pointed at or dragged: the page stands still under it. */
     val needsStillPage: Boolean get() = isBusy || classifier.isClaimed
@@ -265,6 +293,9 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         claimSlop = if (stylus) classifier.touchSlop / 3f else classifier.touchSlop
         claimX = x
         claimY = y
+        handSince = event?.eventTime ?: SystemClock.uptimeMillis()
+        isPenDown = stylus
+        noteLean()
         sel.beginDrag(h, x, y)
         return true
     }
@@ -329,6 +360,9 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         c.holdStill()
         val e = event
         downTime = e?.eventTime ?: timeMs
+        handSince = downTime
+        isPenDown = kind != PointerKind.FINGER
+        noteLean()
         if (kind == PointerKind.STYLUS || kind == PointerKind.ERASER) noteStylus()
         val tool = c.toolFor(kind, stylusButton)
         c.setOverrideTool(if (tool != c.tools.active) tool else null)
@@ -541,7 +575,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
             val slop = classifier.touchSlop / 2 / c.viewport.scale
             if ((1 until p.n).any { hypot(s[it * 5] - s[0], s[it * 5 + 1] - s[1]) > slop }) {
                 shapeSet = true
-                if (!c.assists.isGuided) c.engineCall { NativeEngine.strokeSetShape(stroke, shapeFixed) }
+                if (!c.assists.isGuided) spanShape()
             }
         }
         var i = 1
@@ -653,7 +687,10 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         shapeFixed = if (tool == Tool.SHAPE) shapeConst(t.shapeKind) else 0
         autoShape = tool == Tool.SHAPE && t.shapeKind == ShapeKind.AUTO
         shapeSet = false
-        holdEnabled = tool == Tool.PEN && t.holdToShape
+        holdEnabled = tool == Tool.PEN && t.holdToShape || autoShape
+        pressEnabled = t.holdToShape || tool == Tool.SHAPE
+        isFigure = false
+        c.marks.leave()
         hold.radius = 6f * c.density
         hold.minTravel = 16f * c.density
         hold.reset(startX, startY, event?.eventTime ?: downTime)
@@ -669,6 +706,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         c.assists.begin()
         feedStroke(1)
         c.assists.moved(pts, 1)
+        if (pressEnabled) watchHold()
     }
 
     private fun shapeConst(kind: ShapeKind): Int = when (kind) {
@@ -687,6 +725,15 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         return p.coerceIn(0f, 1f)
     }
 
+    private fun noteLean() {
+        val e = event
+        val i = e?.actionIndex ?: 0
+        // the orientation is where the tip points to, 0 is up: the hand is on the other side
+        val aside = if (e == null || !isPenDown) 0f else -sin(e.getOrientation(i)) * sin(e.getAxisValue(MotionEvent.AXIS_TILT, i))
+        // one that stands upright for a moment is in the same hand
+        if (abs(aside) >= LEANS) penLeans = if (aside > 0f) 1 else -1
+    }
+
     private fun tiltOf(e: MotionEvent, idx: Int, h: Int): Float =
         if (h < 0) e.getAxisValue(MotionEvent.AXIS_TILT, idx) else e.getHistoricalAxisValue(MotionEvent.AXIS_TILT, idx, h)
 
@@ -701,20 +748,23 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
                 val n = collect(e, idx, ps)
                 feedStroke(n)
                 c.assists.moved(pts, n)
-                if (holdEnabled) {
+                if (isFigure && shapeFixed == 0 && c.engineCall { NativeEngine.strokeSteps(stroke) } == 1) drawOn()
+                if (holdEnabled || pressEnabled) {
                     for (h in 0 until e.historySize) hold.add(e.getHistoricalX(idx, h), e.getHistoricalY(idx, h), e.getHistoricalEventTime(h))
                     hold.add(x, y, e.eventTime)
+                    if (offered != 0L && !hold.canPress) dropOffer()
                     // a pen never lies quite still: only one that goes on is followed at once
                     if (glides && hypot(x - glideX, y - glideY) > GLIDE_REST_DP * c.density) glides = false
                     look(e.eventTime)
                 }
-                if (shapeFixed != 0 && !shapeSet && hypot(x - startX, y - startY) > classifier.touchSlop / 2) {
+                if (op == Op.STROKE && shapeFixed != 0 && !shapeSet && hypot(x - startX, y - startY) > classifier.touchSlop / 2) {
                     shapeSet = true
                     if (!c.assists.isGuided) {
-                        c.engineCall { NativeEngine.strokeSetShape(stroke, shapeFixed) }
+                        spanShape()
                         repeatLast()
                     }
                 }
+                if (isFigure) rest.moved()
             }
             Op.ERASE -> {
                 val ps = opSlot ?: return
@@ -752,6 +802,44 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
             }
             else -> Unit
         }
+    }
+
+    /** The stroke is a figure from now on. */
+    private fun beFigure() {
+        isFigure = true
+        c.pill.still = false
+        rest.moved()
+    }
+
+    /** The pen rests: the figure catches now what it would not while the pen went on. */
+    private fun followAtRest() {
+        if (op != Op.STROKE || !isFigure) return
+        lastDt = (SystemClock.uptimeMillis() - downTime).toFloat()
+        repeatLast()
+    }
+
+    /**
+     * The pen draws on instead of pulling the figure its stroke has become: a rest on the way was not the end, the stroke is
+     * its line again, and the next rest is about the whole of it.
+     */
+    private fun drawOn() {
+        isFigure = false
+        glides = false
+        rest.stop()
+        c.marks.hide()
+        hold.drawsOn()
+        c.assists.drawsOn()
+        watchHold()
+    }
+
+    /** Says what the figure in the hand is now. */
+    private fun tellFigure(ps: PageSlot) {
+        val state = c.engineCall { NativeEngine.strokeFigure(stroke) }
+        // a shape of a fixed kind can still be too small
+        if (!figure.read(state)) return c.marks.hide()
+        // the end of an open line is where the pen is
+        val held = if (figure.isClosed) FigureMarks.ALL else figure.count - 1
+        c.marks.show(ps, figure, held, c.toScreenX(ps, lastPx), c.toScreenY(ps, lastPy), isPenDown, penLeans)
     }
 
     private fun pointLaser(docX: Float, docY: Float) {
@@ -836,6 +924,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         wetAhead = m > 0
         w.apply(delta)
         if (w.pencil) c.engineCall { NativeEngine.strokeColor(stroke) }?.let { w.argb = it }
+        if (isFigure) tellFigure(w.slot)
     }
 
     /**
@@ -843,7 +932,9 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
      * on is followed at once, and one that is lifted leaves the shape itself, whatever is seen of it by then.
      */
     fun showShape() {
+        beFigure()
         repeatLast()
+        c.assists.stroke.ps.let(::tellFigure)
         if (!c.motionAllowed()) return
         glides = true
         glideStart = SystemClock.uptimeMillis()
@@ -862,6 +953,29 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         c.engineCall { NativeEngine.strokeMorph(stroke, 1f - left * left * left) }?.let(w::apply)
     }
 
+    /**
+     * The stroke becomes the shape it was meant to be: its `SHAPE_*`. [isAsked]: the shape tool wants one, so nobody has to
+     * look out for handwriting. A scribble that takes ink away stays one.
+     */
+    fun recognise(isAsked: Boolean): Int {
+        val s = c.assists.stroke
+        val options = c.snapOptions or when {
+            isAsked -> NativeEngine.SNAP_ALWAYS
+            c.tools.scratchToErase && s.penStyle != PenStyle.PENCIL -> NativeEngine.SNAP_SCRATCHES
+            else -> 0
+        }
+        return c.engineCall {
+            NativeEngine.strokeSnapShape(stroke, NativeEngine.SHAPE_MASK_ALL, s.glassMmPerPt, s.ps.printedLines.forEngine(), options)
+        } ?: NativeEngine.SHAPE_NONE
+    }
+
+    /** The stroke is a shape of the fixed kind from now on, spanned from where it began to where the pen is. */
+    private fun spanShape() {
+        val s = c.assists.stroke
+        c.engineCall { NativeEngine.strokeSetShape(stroke, shapeFixed, s.glassMmPerPt, s.ps.printedLines.forEngine(), c.snapOptions) }
+        beFigure()
+    }
+
     /** Feeds the last sample again: a shape the stroke has just become follows the pen from there. */
     private fun repeatLast() {
         pts[0] = lastPx; pts[1] = lastPy; pts[2] = lastPressure; pts[3] = lastTilt; pts[4] = lastDt
@@ -873,7 +987,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
      * One timer is under way at most; it finds out itself that the pen has moved on since it was set.
      */
     private fun watchHold() {
-        if (hold.isOver || hold.isWaiting) return
+        if (!holdCounts()) return
         val wait = if (hold.hasFired) hold.longMs - hold.holdMs else hold.holdMs + 10
         holdDue = SystemClock.uptimeMillis() + wait
         if (!holdWatched) holdWatched = c.host?.postDelayed(holdCheck, wait) ?: false
@@ -881,22 +995,89 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
 
     private fun checkHold() {
         holdWatched = false
-        if (op != Op.STROKE || !holdEnabled || hold.isOver || hold.isWaiting) return
+        if (op != Op.STROKE || !holdCounts()) return
         val now = SystemClock.uptimeMillis()
         if (now < holdDue) holdWatched = c.host?.postDelayed(holdCheck, holdDue - now) ?: false else look(now)
     }
 
+    /** A rest of the pen can still mean something. */
+    private fun holdCounts() = pressEnabled && hold.canPress || holdEnabled && !hold.isOver
+
     /** Whether the pen has rested long enough at [now] to mean something by it. */
     private fun look(now: Long) {
-        if (hold.check(now)) {
-            if (!c.assists.hold(1)) hold.again()
-        } else if (hold.checkLonger(now)) {
-            c.assists.hold(2)
+        if (pressEnabled) {
+            if (hold.checkPress(now) && !offerFigure(now)) hold.dropPress()
+            // a finger that rests would open the menu now, it does not draw on from here
+            if (offered != 0L && (!isPenDown || hold.checkLongPress(now)) && takeFigure()) return
+        }
+        if (holdEnabled) {
+            if (hold.check(now)) {
+                if (c.assists.hold(1)) hold.keep()
+            } else if (hold.checkLonger(now)) {
+                c.assists.hold(2)
+            }
         }
         if (op == Op.STROKE) watchHold()
     }
 
+    /**
+     * The hand has come down on the line of a figure and rests there without having drawn. That is how a line begins as
+     * well that starts at a figure, so nothing happens but that its handles are seen. False when there is none.
+     */
+    private fun offerFigure(now: Long): Boolean {
+        val ps = wet?.slot ?: return false
+        if (c.assists.isGuided || c.replay != null) return false
+        val x = c.toScreenX(ps, lastPx)
+        val y = c.toScreenY(ps, lastPy)
+        if (SharedPages.graphOn(c.docId, ps.id)?.guest?.isOnGraph(x, y) == true) return false
+        val ep = ps.engine ?: return false
+        val id = c.figureAt(ps, x, y, if (isPenDown) PEN_ON_FIGURE_DP else FINGER_ON_FIGURE_DP)
+        if (id == 0L || !sign.show(ps, c.engineCall { NativeEngine.figureState(ep.handle, id) }, now)) return false
+        offered = id
+        return true
+    }
+
+    private fun dropOffer() {
+        offered = 0L
+        sign.leave()
+    }
+
+    /** It has rested on: the figure is selected, and the hand holds what of it lies there, without having been lifted. */
+    private fun takeFigure(): Boolean {
+        val ps = wet?.slot ?: return false
+        val id = offered
+        val x = c.toScreenX(ps, lastPx)
+        val y = c.toScreenY(ps, lastPy)
+        offered = 0L
+        sign.hide()
+        cancelStroke()
+        classifier.takePress()
+        op = Op.TAP
+        c.selectById(ps, id)
+        val sel = c.selectionState
+        if (sel.slot !== ps) return true
+        c.feel(Tick.LONG_PRESS)
+        op = Op.CATCH
+        tookFigure = isPenDown
+        claimMoved = false
+        claimSlop = if (isPenDown) classifier.touchSlop / 3f else classifier.touchSlop
+        claimX = x
+        claimY = y
+        val held = sel.hit(x, y, isPenDown)
+        sel.beginDrag(if (held >= SelectionGeometry.SHAPE_CORNER) held else SelectionGeometry.BODY, x, y)
+        return true
+    }
+
+    /** The pen lets go of what it holds since it has rested. What it had taken hold of only for that is not selected any more, and it draws again. */
+    private fun endCatch(cancelled: Boolean) {
+        c.selectionState.endDrag(cancelled)
+        if (tookFigure) c.selectionState.clear()
+        tookFigure = false
+    }
+
     private fun stopHold() {
+        rest.stop()
+        dropOffer()
         c.host?.removeCallbacks(holdCheck)
         holdWatched = false
     }
@@ -942,7 +1123,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
             }
             Op.TEXT -> if (ps != null && !handleTap(x, y)) textTap(ps, x, y)
             Op.TAP -> if (tap) handleTap(x, y)
-            Op.CATCH -> c.selectionState.endDrag(cancelled = !claimMoved)
+            Op.CATCH -> endCatch(cancelled = !claimMoved)
             Op.PENDING -> {
                 hoverVisible = false
                 val p = pending
@@ -965,12 +1146,13 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         val w = wet ?: return
         glides = false
         if (c.assists.lifted()) wetBehind = true
-        if (autoShape && !c.assists.isGuided) {
-            c.engineCall { NativeEngine.strokeSnapShape(stroke, NativeEngine.SHAPE_MASK_ALL) }
+        if (autoShape && !isFigure && !c.assists.isGuided) {
+            if (recognise(isAsked = true) != NativeEngine.SHAPE_NONE) beFigure()
             repeatLast()
         }
         // What stays on screen until the tiles are there is what was drawn: all of it, and no tip ahead of the pen.
         if (wetBehind || wetAhead) fetchWetInk(w, 0)
+        if (isFigure) letFigureGo()
         val handle = stroke
         stroke = 0L
         wet = null
@@ -983,6 +1165,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
 
     /** The stroke [handle], which looks like [w], is ink from now on: its id, 0 when there is nothing of it. */
     private fun commit(handle: Long, w: WetStroke): Long {
+        val steps = c.engineCall { NativeEngine.strokeSteps(handle) } ?: 1
         val id = c.engineCall { NativeEngine.strokeEnd(handle, d) } ?: 0L
         val ep = w.slot.engine
         if (id == 0L || ep == null) return 0L
@@ -991,11 +1174,22 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         d.copyInto(w.dirty)
         w.level = c.renderLevel
         committed += w
-        c.applied(w.slot, d, 1, layer = w.layer)
+        // a line that has become a shape: undo gives the line back first
+        c.applied(w.slot, d, steps, layer = w.layer, apart = true)
         return id
     }
 
+    /** The figure is ink in a moment: its measures can still be read, and TalkBack says them. */
+    private fun letFigureGo() {
+        isFigure = false
+        rest.stop()
+        c.marks.letGo()
+        if (!figure.isNone) c.host?.say(FigureWords.of(c.context.resources, figure))
+    }
+
     private fun cancelStroke() {
+        if (isFigure) c.marks.hide()
+        isFigure = false
         if (stroke != 0L) {
             c.engineCall { NativeEngine.strokeCancel(stroke) }
             c.assists.cancelled()
@@ -1063,7 +1257,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
      * The pen has drawn a line around something and rests: selects what lies within [line] (page pt,
      * [count] points), and the stroke leaves neither ink nor a step; only undo can still bring it
      * back ([returnLoop]). From then on the pen holds the selection without having been lifted.
-     * Returns the ink as it was seen last, or null when nothing lies within the line and the stroke
+     * Returns the ink as it was seen last, or null when nothing lies within the line that it goes around, and the stroke
      * goes on. That is also so when it marks something on a graph that is being worked on.
      */
     fun encircle(line: FloatArray, count: Int): WetStroke? {
@@ -1074,11 +1268,17 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         if (graph?.touches(line, count, 6f * c.density / c.viewport.scale, isArea = true) == true) return null
         SharedPages.dropPulls(c.docId)
         val n = c.engineCall { NativeEngine.selectLasso(ep.handle, line, count, NativeEngine.KIND_ALL, d) } ?: 0
+        if (n > 0 && !goesAround(ep.handle, line)) {
+            c.engineCall { NativeEngine.selectionClear(ep.handle, d) }
+            return null
+        }
         if (n > 0) c.selectionState.refresh(ps, changed = false)
         if (c.selectionState.slot !== ps) return null
         glides = false
         fetchWetInk(w, 0)
         dropLoop()
+        if (isFigure) c.marks.hide()
+        isFigure = false
         loop = Loop(stroke, w, c.graphSteps)
         stroke = 0L
         wet = null
@@ -1092,6 +1292,23 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         claimY = c.toScreenY(ps, lastPy)
         c.selectionState.beginDrag(SelectionGeometry.BODY, claimX, claimY)
         return w
+    }
+
+    /**
+     * Whether the closed [line] has been drawn around what the [page] has selected in it, to get hold of that. One that has
+     * only a mark in it, or that is tied to a figure in it (it touches it, or has the same middle), is a figure itself.
+     */
+    private fun goesAround(page: Long, line: FloatArray): Boolean {
+        c.engineCall { NativeEngine.selectionBounds(page, d) }
+        if (!PenLoop.isFilled(line, d)) return false
+        val ids = c.engineCall { NativeEngine.selectionIds(page) } ?: return true
+        val other = FigureRead()
+        return ids.none { id ->
+            other.read(c.engineCall { NativeEngine.figureState(page, id) }) && (
+                isFigure && hypot(other.centreX - figure.centreX, other.centreY - figure.centreY) <= PenLoop.TIED_PT ||
+                    c.engineCall { NativeEngine.figureLine(page, id) }?.let { PenLoop.meet(line, it) } == true
+                )
+        }
     }
 
     private fun boundsDiagonal(poly: FloatArray, count: Int): Float {
@@ -1123,7 +1340,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
             Op.ERASE -> endErase(opSlot)
             Op.LASSO -> lasso.clear()
             Op.LASER -> c.laser.down = false
-            Op.CATCH -> c.selectionState.endDrag(cancelled = true)
+            Op.CATCH -> endCatch(cancelled = true)
             Op.PENDING -> {
                 pending?.let {
                     it.cutOff = true
@@ -1280,10 +1497,10 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         if (c.readOnly) return
         val vp = c.viewport
         val ps = c.slotAt(vp.docX(x), vp.docY(y))
-        if (c.selectionState.slot != null) {
-            c.selectionState.clear()
-            return
-        }
+        val isClosing = c.selectionState.slot != null
+        if (isClosing) c.selectionState.clear()
+        if (ps != null && c.tools.active != Tool.TEXT && tapFigure(ps, x, y)) return
+        if (isClosing) return
         if (ps == null) return c.graphDesk.finished.tapped(null, x, y)
         if (c.tools.active == Tool.TEXT) {
             textTap(ps, x, y)
@@ -1296,6 +1513,18 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
             val id = c.engineCall { NativeEngine.elementHit(ep.handle, px, py, 2f / vp.scale, NativeEngine.KIND_IMAGE or NativeEngine.KIND_TEXT) } ?: 0L
             if (id != 0L) c.selectById(ps, id) else c.graphDesk.finished.tapped(ps, x, y)
         }
+    }
+
+    /** A tap on the line of a figure selects it, with its handles. What lies right under the finger comes first. */
+    private fun tapFigure(ps: PageSlot, x: Float, y: Float): Boolean {
+        val ep = ps.engine ?: return false
+        if (ep.readOnly || c.graphDesk.finished.isAt(ps, x, y)) return false
+        val exact = c.figureAt(ps, x, y, FINGER_ON_LINE_DP)
+        val id = if (exact != 0L) exact else c.figureAt(ps, x, y, FINGER_ON_FIGURE_DP)
+        if (id == 0L) return false
+        if (exact == 0L && (c.engineCall { NativeEngine.elementHit(ep.handle, c.toPageX(ps, x), c.toPageY(ps, y), 2f / c.viewport.scale, NativeEngine.KIND_IMAGE or NativeEngine.KIND_TEXT) } ?: 0L) != 0L) return false
+        c.selectById(ps, id)
+        return c.selectionState.slot === ps
     }
 
     override fun onDoubleTap(x: Float, y: Float) {
@@ -1312,6 +1541,8 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
                 return
             }
         }
+        // the first of the two may have selected something
+        c.selectionState.clear()
         if (vp.zoom < 1.5f) {
             c.glideTo(vp.clampScale(vp.baseScale * 2f), vp.docX(x), vp.docY(y), x, y)
         } else {
@@ -1465,7 +1696,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
     // ------------------------------------------------------------------ overlay drawing
 
     /** True while something above the page changes with time and not only with input. */
-    fun overlayAnimating(): Boolean = c.laser.size > 0 || c.flashes.isNotEmpty() || glides || c.marks.isRunning
+    fun overlayAnimating(): Boolean = c.laser.size > 0 || c.flashes.isNotEmpty() || glides || c.marks.isRunning || sign.isRunning
 
     /** The next frame shows what changes with time as it is at [now] (uptime ms), and no more of what has faded out by then. */
     fun animate(now: Long) {
@@ -1476,6 +1707,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
             if (now - glideStart >= GLIDE_MS) glides = false
         }
         c.marks.animate(now)
+        sign.animate(now)
         if (c.flashes.isEmpty()) {
             c.host?.ink?.onInkChanged()
             return
@@ -1496,6 +1728,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         if (ink) {
             drawLaser(canvas)
             drawCursor(canvas)
+            sign.draw(canvas)
         }
     }
 
@@ -1520,6 +1753,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         pending?.let { wetInk.cover(it, out) }
         if (op == Op.LASSO) opSlot?.let { lasso.cover(it, out) }
         coverLaser(out)
+        sign.cover(out)
         c.marks.cover(out)
         if (cursorShown) {
             val r = cursorRadius() + c.density
@@ -1548,6 +1782,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         drawLasso(canvas)
         drawLaser(canvas)
         drawCursor(canvas)
+        sign.draw(canvas)
         c.marks.draw(canvas)
     }
 
@@ -1747,6 +1982,14 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
 
         /** How long a line takes to its shape. */
         const val GLIDE_MS = 170f
+
+        /** So near its line a figure is meant by a pen or a finger that rests, and by a finger that taps it although something else lies there. */
+        private const val PEN_ON_FIGURE_DP = 8f
+        private const val FINGER_ON_FIGURE_DP = 14f
+        private const val FINGER_ON_LINE_DP = 5f
+
+        /** A pen leans to a side when its upper end is this much of its length to that side of the tip. */
+        private const val LEANS = 0.15f
 
         /** A pen that goes no farther than this while it does so still rests. */
         private const val GLIDE_REST_DP = 3f

@@ -44,7 +44,7 @@ mod tests;
 
 use crate::geom::{dist_sq_point_segment, path_length, resample, vec2, Rect, Vec2};
 use crate::model::{kind, Brush, Element, ElementList, Sample, Stroke};
-use crate::page::{Page, DIRTY_MARGIN};
+use crate::page::{Page, PageView, DIRTY_MARGIN};
 pub use print::Picture;
 use zigzag::Zigzag;
 
@@ -57,6 +57,8 @@ const MIN_RATE: f32 = 10.0;
 /// Fewest samples per run. With less, nobody saw where the pen turned, at a contour or beside
 /// it. A hand turns about fifteen times a second, so even 60 samples a second are enough.
 const MIN_SAMPLES: usize = 3;
+/// A pen that keeps this close to where it is lifted rests there, mm.
+const REST: f32 = 0.3;
 /// Way of the pen relative to the larger side of the scribble.
 const MIN_LENGTH: f32 = 3.5;
 /// Least share of the way made along the axis. Loops and curls have less.
@@ -210,6 +212,14 @@ impl Page {
     }
 }
 
+impl PageView {
+    /// Whether `stroke`, which is not on the page yet, scratches out ink there, as far as the ink tells
+    /// ([`Page::scratch_plan`]).
+    pub(crate) fn is_scratched_by(&self, stroke: &Stroke, glass_mm_per_pt: f32) -> bool {
+        scribble(Some(stroke), glass_mm_per_pt).is_some_and(|(stroke, area)| !area.scratched_out(&self.elements, stroke).is_empty())
+    }
+}
+
 /// A stroke with the shape and the speed of a scratch, and the area it covers.
 fn scribble(stroke: Option<&Stroke>, glass_mm_per_pt: f32) -> Option<(&Stroke, ScratchArea)> {
     let stroke = stroke.filter(|stroke| is_pen(stroke))?;
@@ -228,7 +238,7 @@ fn analyse(samples: &[Sample], glass_mm_per_pt: f32) -> Option<ScratchArea> {
     if !(mm.is_finite() && mm > 0.0) {
         return None;
     }
-    let duration = samples.last()?.dt_ms - samples.first()?.dt_ms;
+    let duration = stopped(samples, mm)? - samples.first()?.dt_ms;
     if !(duration > 0.0 && duration <= MAX_DURATION) {
         return None;
     }
@@ -241,6 +251,13 @@ fn analyse(samples: &[Sample], glass_mm_per_pt: f32) -> Option<ScratchArea> {
         && zigzag.spacing <= MAX_SPACING
         && (!must_be_tall || zigzag.evenness >= MIN_EVENNESS);
     is_scratch.then_some(ScratchArea { zigzag, must_be_tall, mm })
+}
+
+/// When the pen came to rest at the end of the stroke, ms: how long it stays there says nothing about how fast it was.
+fn stopped(samples: &[Sample], mm: f32) -> Option<f32> {
+    let end = samples.last()?.pos();
+    let arrived = samples.iter().rposition(|sample| sample.pos().distance(end) > REST * mm).map_or(0, |last| last + 1);
+    Some(samples[arrived].dt_ms)
 }
 
 /// The runs go up and down, in the direction of the strokes of "m" and "u".
@@ -513,7 +530,7 @@ impl ScratchArea {
 /// Tells the ink of graphs, axes, crosses and sliders from what a hand has drawn.
 ///
 /// Numbers, graphs and everything of a slider are lines of even width that are no known shape. Of
-/// a hand only the eraser leaves such lines, from its shapes. Arrows and ticks of the axes are shapes
+/// a hand only the eraser leaves such lines, from its shapes: its curves are marked as such. Arrows and ticks of the axes are shapes
 /// like those a hand draws, but all of them have the same time to the millisecond, also after a
 /// graph was pasted.
 struct Made {
@@ -524,7 +541,7 @@ struct Made {
 impl Made {
     /// Knows about the strokes `near`, which are some of `elements`.
     fn among(near: &[&Stroke], elements: &ElementList) -> Made {
-        let mut wanted: Vec<i64> = near.iter().filter(|s| s.brush == Brush::Shape && s.shape.is_some()).map(|s| s.created_ms).collect();
+        let mut wanted: Vec<i64> = near.iter().filter(|s| s.brush == Brush::Shape && (s.shape.is_some() || s.is_curve())).map(|s| s.created_ms).collect();
         wanted.sort_unstable();
         wanted.dedup();
         if wanted.is_empty() {
@@ -542,7 +559,8 @@ impl Made {
     }
 
     fn has(&self, stroke: &Stroke) -> bool {
-        stroke.brush == Brush::Shape && (stroke.shape.is_none() || self.times.binary_search(&stroke.created_ms).is_ok())
+        let is_figure = stroke.shape.is_some() || stroke.is_curve();
+        stroke.brush == Brush::Shape && (!is_figure || self.times.binary_search(&stroke.created_ms).is_ok())
     }
 }
 

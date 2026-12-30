@@ -200,14 +200,6 @@ native!(fn strokeAdd(env, stroke: jlong, points: JFloatArray<'l>, n: jint, predi
     float_array(env, &delta)
 });
 
-native!(fn strokeSnapShape(_env, stroke: jlong, allowed_mask: jint) -> jint = 0; {
-    engine().stroke_snap_shape(stroke as u64, allowed_mask as u32).map_err(fail)
-});
-
-native!(fn strokeSetShape(_env, stroke: jlong, shape: jint) -> () = (); {
-    engine().stroke_set_shape(stroke as u64, shape).map_err(fail)
-});
-
 /// Reads a guide: `[ax, ay, bx, by, width]`, with where the stroke begins behind it or without.
 fn read_guide(env: &mut JNIEnv<'_>, array: &JFloatArray<'_>) -> JniResult<EdgeGuide> {
     let mut guide = EdgeGuide::from_array(read_array(env, array, "guide")?);

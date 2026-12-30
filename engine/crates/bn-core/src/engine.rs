@@ -18,6 +18,7 @@ use crate::model::Brush;
 use crate::page::{lock, Page};
 use crate::select::Clipboard;
 use crate::session::{EdgeGuide, StrokeSession};
+use crate::shapes::{Grip, Hand};
 
 struct PageEntry {
     page: Arc<Page>,
@@ -70,6 +71,7 @@ pub struct Engine {
     pages: Mutex<PageTable>,
     strokes: SessionTable<StrokeSession>,
     erases: SessionTable<EraseSession>,
+    pulls: SessionTable<Grip>,
     /// Shared by all pages of the engine.
     clipboard: Mutex<Arc<Clipboard>>,
     next_handle: AtomicU64,
@@ -101,6 +103,7 @@ impl Engine {
             pages: Mutex::new(PageTable::default()),
             strokes: SessionTable::new("stroke"),
             erases: SessionTable::new("erase"),
+            pulls: SessionTable::new("figure"),
             clipboard: Mutex::new(Arc::new(Clipboard::default())),
             next_handle: AtomicU64::new(1),
         }
@@ -231,13 +234,23 @@ impl Engine {
     }
 
     /// Tries to turn the stroke into a recognised shape; returns the `SHAPE_*` code or 0.
-    pub fn stroke_snap_shape(&self, stroke: u64, allowed_mask: u32) -> Result<i32> {
-        self.strokes.with(stroke, |session| session.snap_shape(allowed_mask))
+    pub fn stroke_snap_shape(&self, stroke: u64, allowed_mask: u32, hand: Hand, options: u32) -> Result<i32> {
+        self.strokes.with(stroke, |session| session.snap_shape(allowed_mask, hand, options))
     }
 
     /// Forces the stroke to be the shape `shape` spanned from its first to its latest sample.
-    pub fn stroke_set_shape(&self, stroke: u64, shape: i32) -> Result<()> {
-        self.strokes.with(stroke, |session| session.set_shape(shape))?
+    pub fn stroke_set_shape(&self, stroke: u64, shape: i32, hand: Hand) -> Result<()> {
+        self.strokes.with(stroke, |session| session.set_shape(shape, hand))?
+    }
+
+    /// The figure a stroke has become (`NativeEngine.strokeFigure`).
+    pub fn stroke_figure(&self, stroke: u64) -> Result<Vec<f32>> {
+        self.strokes.with(stroke, |session| session.figure_state())
+    }
+
+    /// How many undo steps ending the stroke would make right now (`NativeEngine.strokeSteps`).
+    pub fn stroke_steps(&self, stroke: u64) -> Result<usize> {
+        self.strokes.with(stroke, |session| session.steps())
     }
 
     /// Geometry of a recognised stroke while it glides into its shape (`NativeEngine.strokeMorph`).
@@ -277,6 +290,41 @@ impl Engine {
     /// Ends an erase gesture; returns whether it erased anything.
     pub fn erase_end(&self, erase: u64) -> Result<bool> {
         self.erases.finish(erase, |session| session.end())
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Figures in the hand
+    // -----------------------------------------------------------------------------------------
+
+    /// Takes hold of a figure ([`Grip::new`]) and returns the handle of the pull, 0 when there is nothing to
+    /// hold (`NativeEngine.figureBegin`).
+    pub fn figure_begin(&self, page: u64, id: u64, handle: i32, at: Vec2, hand: Hand) -> Result<u64> {
+        let Some(grip) = Grip::new(self.page(page)?, id, handle, at, hand) else {
+            return Ok(0);
+        };
+        let pull = self.new_handle();
+        self.pulls.insert(pull, grip);
+        Ok(pull)
+    }
+
+    /// The hand has moved; returns what the figure is now (`NativeEngine.figureMove`).
+    pub fn figure_move(&self, pull: u64, at: Vec2, time_ms: f32) -> Result<Vec<f32>> {
+        self.pulls.with(pull, |grip| grip.to(at, time_ms))
+    }
+
+    /// The ink of the figure as it is now (`NativeEngine.figureOutline`).
+    pub fn figure_outline(&self, pull: u64) -> Result<Vec<f32>> {
+        self.pulls.with(pull, |grip| grip.outline())
+    }
+
+    /// Lets go and stores the figure; returns the dirty area (empty = nothing is different).
+    pub fn figure_end(&self, pull: u64) -> Result<Rect> {
+        self.pulls.finish(pull, Grip::end)
+    }
+
+    /// Lets go and leaves the page as it is.
+    pub fn figure_cancel(&self, pull: u64) -> Result<()> {
+        self.pulls.finish(pull, |_| ())
     }
 
     // -----------------------------------------------------------------------------------------
