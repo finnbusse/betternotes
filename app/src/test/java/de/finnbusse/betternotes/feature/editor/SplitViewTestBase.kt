@@ -18,6 +18,7 @@ import androidx.compose.ui.test.performTouchInput
 import de.finnbusse.betternotes.app.AppContainer
 import de.finnbusse.betternotes.core.data.db.DocumentEntity
 import de.finnbusse.betternotes.core.engine.NativeEngine
+import de.finnbusse.betternotes.core.model.AccentColor
 import de.finnbusse.betternotes.core.model.DocumentType
 import de.finnbusse.betternotes.core.model.PageSpec
 import de.finnbusse.betternotes.core.model.PaperColors
@@ -67,9 +68,9 @@ internal abstract class SplitViewTestBase(effects: CoroutineContext = EmptyCorou
         app.library.createDocument(DocumentType.NOTEBOOK, title, spec = PageSpec(595f, 842f, template, PaperColors.WHITE))
     }
 
-    protected fun show(split: SplitViewState, dark: Boolean = false, content: (@Composable () -> Unit)? = null) {
+    protected fun show(split: SplitViewState, dark: Boolean = false, accent: AccentColor = AccentColor.INK, content: (@Composable () -> Unit)? = null) {
         compose.setContent {
-            TestApp(app, dark) {
+            TestApp(app, dark, accent) {
                 content?.invoke() ?: EditorScreen(a.id, null, onBack = {}, onSwitchDocument = { switched += it }, split = split)
             }
         }
