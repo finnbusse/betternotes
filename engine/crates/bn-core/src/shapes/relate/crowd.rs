@@ -24,6 +24,8 @@ pub(crate) struct Crowd {
 struct Rival {
     rank: usize,
     is_own: bool,
+    /// It is about the squares of the paper.
+    is_square: bool,
     odds: f64,
     /// 1 when the figure is there, 0 where the next one of its sort would be.
     presence: f64,
@@ -55,7 +57,7 @@ impl Crowd {
             With::Squares | With::Paper => 1.0 / MEAN[rows.len() - 1],
             With::Itself | With::Around => (1.0 - 2.0 * off / found.span).max(0.0),
         };
-        self.all.push(Rival { rank: rows.len(), is_own: found.with == With::Itself, odds: found.odds, presence, target: 0 });
+        self.all.push(Rival { rank: rows.len(), is_own: found.with == With::Itself, is_square: found.with == With::Squares, odds: found.odds, presence, target: 0 });
         for k in 0..2 {
             let row = &rows[k.min(rows.len() - 1)];
             let by = 1.0 / dot(row, row).sqrt().max(1e-12);
@@ -83,9 +85,9 @@ impl Crowd {
     }
 
     /// Whether the hand has to choose between the two. A form says nothing about a place; but in the hand all of
-    /// it is a question of where the hand goes.
+    /// it is a question of where the hand goes. Who draws on the squares means all of them.
     fn are_rivals(&self, one: &Rival, other: &Rival) -> bool {
-        one.rank == other.rank && (!self.is_drawn || one.is_own == other.is_own)
+        one.rank == other.rank && (!self.is_drawn || one.is_own == other.is_own && !(one.is_square && other.is_square))
     }
 
     /// Puts together those that come to the same for the hand, no farther than `same` from each other.

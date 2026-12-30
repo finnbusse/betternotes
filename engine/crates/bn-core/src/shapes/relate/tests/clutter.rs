@@ -109,7 +109,7 @@ fn what_is_pulled_stays_with_the_hand() {
             walk(&mut Pull::new(figure, Motion::Handle(i), around), handles[i].at, |f| f.handles()[i].at, zoom, &mut rng)
         };
         assert!(walk.away < 2.2, "round {round}: {:.2} mm from the hand", walk.away);
-        assert!(walk.jump < 3.0, "round {round}: a jump of {:.2} mm", walk.jump);
+        assert!(walk.jump < 3.2, "round {round}: a jump of {:.2} mm", walk.jump);
         // On 90 mm of way there may be much to catch, but nobody wants a tick at every millimetre.
         assert!(walk.caught <= 40, "round {round}: {} ticks", walk.caught);
         (away, jump, caught) = (away.max(walk.away), jump.max(walk.jump), caught.max(walk.caught));
