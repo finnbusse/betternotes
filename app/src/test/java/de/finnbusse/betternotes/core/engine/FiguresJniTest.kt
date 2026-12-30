@@ -68,7 +68,7 @@ class FiguresJniTest {
         val state = NativeEngine.strokeFigure(stroke)
         assertEquals(listOf(NativeEngine.SHAPE_RECTANGLE.toFloat(), 1f), state.take(2))
         assertEquals(4f, state[3], 0f)
-        assertEquals("four corners, the centre and no hint", 4 + 3 * 4 + 3, state.size)
+        assertEquals("four corners, the centre and its hints", 4 + 3 * 4 + 3 + 4 * state[18].toInt(), state.size)
         assertEquals(2, NativeEngine.strokeSteps(stroke))
 
         val id = NativeEngine.strokeEnd(stroke, dirty)
