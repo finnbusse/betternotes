@@ -62,6 +62,11 @@ impl PaperGrid {
         PaperGrid { origin: vec2(x0, y0), step: vec2(dx, dy) }
     }
 
+    /// A point of the grid and the distances between its lines, as they came.
+    pub(crate) fn origin_and_step(&self) -> (Vec2, Vec2) {
+        (self.origin, self.step)
+    }
+
     /// The vertical line nearest to `x`.
     pub(crate) fn near_x(&self, x: f64) -> Option<f64> {
         PaperGrid::line(x, self.origin.x, self.step.x)
