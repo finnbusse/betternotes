@@ -42,6 +42,9 @@ internal val comma = Prop { DecimalFormatSymbols.getInstance(context.resources.c
 /** Words of the interface that are typed letter by letter, with the mark that says where one is. */
 internal class Typed(val text: String, private val size: Float = 24f) {
     private val shown = List(text.length + 1) { Words(text.take(it)) }
+    private val letters = List(text.length) { Words(text.substring(it, it + 1)) }
+
+    /** Where each letter ends. */
     private val ends = Prop { FloatArray(shown.size) { width(text.take(it), size, 550) } }
 
     /** The first [count] letters from [x] on, in the middle of the line at [y]; the last one is just coming. */
@@ -50,7 +53,7 @@ internal class Typed(val text: String, private val size: Float = 24f) {
         val n = at.toInt()
         val coming = part(at - n, 0f, .5f)
         label(shown[n], x, y, size, color, align = Paint.Align.LEFT)
-        if (n < text.length) label(shown[n + 1], x, y, size, color, coming, Paint.Align.LEFT)
+        if (n < text.length) label(letters[n], x + ends()[n], y, size, color, coming, Paint.Align.LEFT)
         rect(x + mix(ends()[n], ends()[(n + 1).coerceAtMost(text.length)], coming) + 6f, y, 2f, size * 1.15f, 1f, mark)
     }
 }

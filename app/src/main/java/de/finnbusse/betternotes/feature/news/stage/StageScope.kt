@@ -69,6 +69,9 @@ internal class StageScope(private val pictures: Pictures) {
     }
     private val rulings = Rulings()
 
+    /** The ruling is clear below the lamp and gets lost in the evening. */
+    private val ruled = pictures.colors.light.ruling.let { RadialGradient(0f, 0f, 1f, intArrayOf(it, it, it and 0xFFFFFF or (0x66 shl 24)), floatArrayOf(0f, .30f, .95f), Shader.TileMode.CLAMP) }
+
     // ---- what the show asks for
     /** Only the layer with this number is drawn; ALL for all of them, NONE to look where they are. */
     private var only = ALL
@@ -257,7 +260,13 @@ internal class StageScope(private val pictures: Pictures) {
             canvas.translate(-w, -h)
             fill.color = tone
             canvas.drawRect(0f, 0f, 2 * w, 2 * h, fill)
-            if (!rulings.draw(canvas, paper, spacing, if (PaperColors.isDark(tone)) -0x1 else mood.ruling)) {
+            val dark = PaperColors.isDark(tone)
+            if (!dark) {
+                placeLamp()
+                lampPlace.postTranslate(w, h)
+                ruled.setLocalMatrix(lampPlace)
+            }
+            if (!rulings.draw(canvas, paper, spacing, if (dark) -0x1 else mood.ruling, if (dark) null else ruled)) {
                 painter.draw(canvas, paper, spacing, tone, 2 * w, 2 * h, 0f, 0f, 2 * w, 2 * h, unit * view.zoom * pose.scale, drawPaper = false, adaptive = false)
             }
             edge.color = between(tone, -0x1, .7f)
@@ -279,15 +288,20 @@ internal class StageScope(private val pictures: Pictures) {
         canvas.save()
         space.lying(pose, 0f, matrix)
         canvas.concat(matrix)
-        val s = LAMP / view.zoom / pose.scale
-        lampPlace.setScale(s, s)
-        lampPlace.postTranslate((view.x - pose.x - 30f + 16f * sin(wander * .5f)) / pose.scale, (view.y - pose.y - 26f + 12f * cos(wander * .4f)) / pose.scale)
+        placeLamp()
         evening.setLocalMatrix(lampPlace)
         lamp.shader = evening
         lamp.alpha = (255 * a).toInt()
         // a little over the edge, or the smooth edge of the paper shines through
         canvas.drawRect(-Sheet.WIDTH / 2f - .5f, -Sheet.HEIGHT / 2f - .5f, Sheet.WIDTH / 2f + .5f, Sheet.HEIGHT / 2f + .5f, lamp)
         canvas.restore()
+    }
+
+    /** Where the lamp is over the present layer. */
+    private fun placeLamp() {
+        val s = LAMP / view.zoom / pose.scale
+        lampPlace.setScale(s, s)
+        lampPlace.postTranslate((view.x - pose.x - 30f + 16f * sin(wander * .5f)) / pose.scale, (view.y - pose.y - 26f + 12f * cos(wander * .4f)) / pose.scale)
     }
 
     private fun deepShadow(alpha: Float) = shadowAt(sheetShape, pictures[sheetShape], pose.x + 40f, pose.y + 62f, pose.z - DEEP, 3, alpha)
