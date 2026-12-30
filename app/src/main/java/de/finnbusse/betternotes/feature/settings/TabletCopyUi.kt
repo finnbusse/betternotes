@@ -45,6 +45,7 @@ import de.finnbusse.betternotes.feature.settings.backup.CopyProblem
 import de.finnbusse.betternotes.feature.settings.backup.RemoteDocument
 import de.finnbusse.betternotes.feature.settings.backup.RemoteIndex
 import de.finnbusse.betternotes.feature.settings.backup.ServerProblem
+import de.finnbusse.betternotes.feature.settings.backup.SharedFolder
 import de.finnbusse.betternotes.feature.settings.backup.TabletCopyStatus
 import java.time.Instant
 import java.time.LocalDate
@@ -192,7 +193,7 @@ private data class CopyPage(val origin: CopyOrigin?, val choice: CopyChoice?, va
 }
 
 /** Where the picker starts: the folder the copies are in. */
-private val CopyFolderUri: Uri by lazy { DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:Documents/BetterNotes") }
+private val CopyFolderUri: Uri by lazy { DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:Documents/${SharedFolder.NAME}") }
 
 /** What the copy is and is not, its switch with its state, and the ways back. */
 @Composable

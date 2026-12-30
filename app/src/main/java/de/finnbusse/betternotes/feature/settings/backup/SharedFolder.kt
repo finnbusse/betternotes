@@ -15,6 +15,7 @@ import android.provider.MediaStore
 import android.system.ErrnoException
 import android.system.OsConstants
 import androidx.annotation.RequiresApi
+import de.finnbusse.betternotes.BuildConfig
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -101,7 +102,7 @@ internal interface SharedFolder : ReadableFolder {
     data class Space(val free: Long, val total: Long)
 
     companion object {
-        const val NAME = "BetterNotes"
+        const val NAME = BuildConfig.SHARED_FOLDER
 
         fun of(context: Context): SharedFolder =
             if (Build.VERSION.SDK_INT >= 29) MediaStoreFolder(context) else DocumentsFolder(context)
