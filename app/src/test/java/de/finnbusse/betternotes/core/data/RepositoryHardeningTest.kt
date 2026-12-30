@@ -119,7 +119,7 @@ class RepositoryHardeningTest {
         val page = app.pages.getFirstPage(doc.id)!!
         app.db.pageDao().touch(page.id, 42)
         val before = app.pages.getPage(page.id)!!
-        app.pages.updatePaper(listOf(page.id), paperColor = 0xFF112233.toInt())
+        app.pages.updatePaper(listOf(page.id)) { it.paper().copy(paperColor = 0xFF112233.toInt()) }
         val after = app.pages.getPage(page.id)!!
         assertEquals(0xFF112233.toInt(), after.paperColor)
         assertEquals(before.position, after.position)

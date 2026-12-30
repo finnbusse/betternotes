@@ -691,7 +691,8 @@ internal class PenGesturesE2ETest : PenGesturesBase() {
         go(loop)
         h.advance(470)
         val at = loop.last()
-        for (p in trace(at.x, at.y, at.x + 40f, at.y + 30f)) move(p)
+        // as a hand pulls: one that goes on as briskly as it has drawn draws on
+        for (p in trace(at.x, at.y, at.x + 40f, at.y + 30f, step = 0.8f)) move(p)
         h.advance(1500)
         assertNull("the hand is busy with the shape", h.controller.selectionState.slot)
         lift(Pt(at.x + 40f, at.y + 30f))
@@ -812,11 +813,18 @@ internal class PenGesturesE2ETest : PenGesturesBase() {
         h.advance(480)
         val at = loop.last()
         move(Pt(at.x + 30f, at.y + 20f))
-        val followed = h.renderOverlay()
+        val followed = inkAlone()
         h.advance(400)
-        assertTrue("nothing of it still glides", followed.sameAs(h.renderOverlay()))
+        assertTrue("nothing of it still glides", followed.sameAs(inkAlone()))
         lift(Pt(at.x + 30f, at.y + 20f))
         assertEquals(1, h.count())
+    }
+
+    /** The stroke under the pen without its measures, which take their time to come. */
+    private fun inkAlone(): Bitmap {
+        h.controller.input.updateWetInk()
+        h.controller.marks.hide()
+        return h.renderOverlay()
     }
 
     // ------------------------------------------------------------------ what it costs

@@ -8,10 +8,12 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.app.AppContainer
 import de.finnbusse.betternotes.core.data.PdfBackground
 import de.finnbusse.betternotes.core.data.db.PageEntity
+import de.finnbusse.betternotes.core.data.paper
 import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.core.model.ElementJson
 import de.finnbusse.betternotes.core.model.PageSpec
 import de.finnbusse.betternotes.core.model.PaperColors
+import de.finnbusse.betternotes.core.model.PaperPattern
 import de.finnbusse.betternotes.core.model.PaperTemplate
 import de.finnbusse.betternotes.core.model.PenConfig
 import de.finnbusse.betternotes.core.model.PenStyle
@@ -82,7 +84,7 @@ class InkOnPaperE2ETest {
 
     /** Changes the paper the way the paper sheet does and waits until the canvas shows the page with it. */
     private fun setPaper(color: Int) {
-        runBlocking { app.pages.updatePaper(listOf(h.slot().id), paperColor = color) }
+        runBlocking { app.pages.updatePaper(listOf(h.slot().id)) { it.paper().copy(paperColor = color) } }
         waitUntil(message = "paper") { h.slot().entity.paperColor == color }
     }
 
@@ -348,7 +350,7 @@ class InkOnPaperE2ETest {
     @Test
     fun aWrittenPageSwitchedToDarkPaper() {
         // real notes on ruled white paper, then the whole notebook turned dark: the screenshot to look at
-        runBlocking { app.pages.updatePaper(listOf(page().id), template = PaperTemplate.RULED) }
+        runBlocking { app.pages.updatePaper(listOf(page().id)) { it.paper().with(PaperPattern.LINED) } }
         RealInk.fill(app, docId, page().id)
         open()
         saveForInspection(h.renderPages(), "written_page_light")

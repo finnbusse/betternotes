@@ -109,6 +109,8 @@ sealed interface LibraryEvent {
     /** The folder [id] moved into the folder [targetName] (null = out of all folders); [from] is where it was. */
     data class FolderMoved(val id: String, val name: String, val targetName: String?, val from: String?) : LibraryEvent
     data class Duplicated(val count: Int) : LibraryEvent
+    /** A notebook could not be made: its paper did not fit into the storage. */
+    data object NotCreated : LibraryEvent
     data class FolderDeleted(val name: String, val trashedDocuments: Int) : LibraryEvent
     data object ExportSaved : LibraryEvent
 }
