@@ -34,7 +34,7 @@ internal class ShapeHandlesE2ETest : SelectionPages() {
         val page = h.handle
         val d = FloatArray(4)
         val stroke = NativeEngine.strokeBegin(page, brush, argb, width, 0f, flags, 1_000)
-        NativeEngine.strokeSetShape(stroke, kind)
+        NativeEngine.strokeSetShape(stroke, kind, 0.35f, null, NativeEngine.SNAP_CATCHES)
         NativeEngine.strokeFeed(stroke, floatArrayOf(corners[0], corners[1], 0.5f, 0f, 0f, corners[0] + 90f, corners[1] + 70f, 0.5f, 0f, 50f), 2)
         val id = NativeEngine.strokeEnd(stroke, d)
         if (NativeEngine.shapePoints(page, id) != null) assertTrue(NativeEngine.shapeSetPoints(page, id, corners, d))

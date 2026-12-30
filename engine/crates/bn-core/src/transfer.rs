@@ -79,7 +79,7 @@ mod tests {
     use crate::render::{Layer, Paper};
     use crate::render_tests::{fixture, viewport, Fixture};
     use crate::storage::{self, Health};
-    use crate::testutil::{line_samples, open_page, stored, stroke_data, temp_dir, wavy_stroke};
+    use crate::testutil::{bent, figure_data, line_samples, open_page, smooth, stored, stroke_data, temp_dir, wavy_stroke};
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::mpsc;
     use std::time::Duration;
@@ -293,6 +293,22 @@ mod tests {
             let reloaded = storage::load(page.path()).expect("the page can be read again");
             assert_eq!(stored(&reloaded.elements), stored(&page.view().elements), "{matrix:?}");
         }
+    }
+
+    /// Copied to another page and brought to another size there, a figure is still the same figure.
+    #[test]
+    fn figures_with_bends_and_curves_are_copied_as_figures() {
+        let nodes = [vec2(20.0, 20.0), vec2(90.0, 35.0), vec2(60.0, 80.0), vec2(120.0, 95.0)];
+        let (from, to) = (open_page("transfer-figures"), open_page("transfer-figures-to"));
+        let matrix = Affine { a: 1.5, b: 0.0, c: 0.0, d: 0.75, tx: 40.0, ty: -3.0 };
+        for figure in [bent(&nodes, false), bent(&nodes, true), smooth(&nodes, false), smooth(&nodes, true)] {
+            let (id, _) = from.add_stroke(|id| Stroke::new(figure_data(id, &figure)));
+            let (copies, _) = to.copy_elements(&from, &[id], &matrix).expect("copied");
+            assert_eq!(to.view().figure(copies[0]), Some(figure.transformed(&matrix)));
+        }
+        assert!(to.save().expect("save"));
+        let reloaded = Page::open(to.path()).expect("open");
+        assert!(reloaded.view().elements.iter().all(|e| reloaded.view().figure(e.id()).is_some()));
     }
 
     /// A shape an older version left far outside of what ink can reach.

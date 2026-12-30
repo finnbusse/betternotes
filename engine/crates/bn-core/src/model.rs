@@ -120,6 +120,16 @@ pub struct ShapeMeta {
     pub points: Vec<Vec2>,
 }
 
+impl ShapeMeta {
+    /// Where a straight line or arrow begins and ends. `None` for all other shapes, also for a line with bends.
+    pub fn ends(&self) -> Option<(Vec2, Vec2)> {
+        match (self.kind, self.points.as_slice()) {
+            (ShapeKind::Line | ShapeKind::Arrow, [a, b]) | (ShapeKind::Arrow, [a, b, _, _]) => Some((*a, *b)),
+            _ => None,
+        }
+    }
+}
+
 /// Quantisation steps of stored samples. Samples are snapped to this lattice when they enter
 /// the engine so that a saved and reloaded stroke reproduces exactly the same geometry.
 pub mod quantum {
@@ -272,6 +282,10 @@ pub const STROKE_POLYLINE: u8 = 4;
 /// be shown in another one to stay readable ([`crate::render::Paper::ink`]). Since 1.2; older
 /// versions keep the bit and draw every stroke as stored anyway.
 pub const STROKE_EXACT_COLOR: u8 = 8;
+/// Stroke flag: the polyline is a path with curves whose nodes are marked in its samples
+/// ([`crate::shapes::Figure`]). Always together with [`STROKE_POLYLINE`]. Since 1.5; older versions
+/// keep the bit, also in the pieces they cut, so it means nothing beside `STROKE_CUT_*`.
+pub const STROKE_CURVE: u8 = 16;
 
 /// Smallest and largest stroke width the engine stores, in pt.
 pub const WIDTH_RANGE: (f32, f32) = (0.05, 400.0);
@@ -289,7 +303,7 @@ pub struct StrokeData {
     pub width: f32,
     /// Pressure sensitivity `0..=1` (multiples of 1/255).
     pub sensitivity: f32,
-    /// `STROKE_CUT_*`, [`STROKE_POLYLINE`] and [`STROKE_EXACT_COLOR`].
+    /// `STROKE_CUT_*`, [`STROKE_POLYLINE`], [`STROKE_EXACT_COLOR`] and [`STROKE_CURVE`].
     pub flags: u8,
     /// Creation time, epoch ms.
     pub created_ms: i64,
@@ -303,6 +317,13 @@ impl StrokeData {
     /// True when the geometry is a uniform-width polyline through the samples.
     pub fn is_polyline(&self) -> bool {
         self.brush == Brush::Shape || self.shape.is_some() || self.flags & STROKE_POLYLINE != 0
+    }
+
+    /// True for a figure with curves that is still in one piece ([`STROKE_CURVE`]). Other lines of even width that are
+    /// no shape were drawn by the app, or the eraser has left them.
+    pub fn is_curve(&self) -> bool {
+        let whole = STROKE_CURVE | STROKE_POLYLINE;
+        self.shape.is_none() && self.flags & (whole | STROKE_CUT_START | STROKE_CUT_END) == whole
     }
 
     /// True when the stored colour is the one to draw on every ground.

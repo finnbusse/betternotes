@@ -334,8 +334,7 @@ pub fn read_axes(view: &PageView) -> Option<Axes> {
     let selected = view.elements.iter().filter(|e| view.is_selected(e.id()));
     let strokes: Vec<&StrokeData> = selected.filter_map(|e| if let Element::Stroke(s) = &**e { Some(s.data()) } else { None }).collect();
     let shapes = |kind: ShapeKind| {
-        let shapes = strokes.iter().filter_map(|s| s.shape.as_ref()).filter(move |shape| shape.kind == kind);
-        shapes.filter_map(|shape| Some((*shape.points.first()?, *shape.points.get(1)?)))
+        strokes.iter().filter_map(|s| s.shape.as_ref()).filter(move |shape| shape.kind == kind).filter_map(|shape| shape.ends())
     };
     let arrows: Vec<(Vec2, Vec2)> = shapes(ShapeKind::Arrow).collect();
     let across: Vec<Span> = arrows.iter().filter_map(|(a, b)| Span::horizontal(*a, *b)).filter(|s| s.to > s.from).collect();

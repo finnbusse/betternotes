@@ -2,18 +2,17 @@
 
 use super::*;
 use crate::geom::{dist_sq_point_segment, vec2, Rect};
-use crate::model::Brush;
+use crate::model::{Brush, ShapeKind};
 use crate::page::Page;
 use crate::render::fill_contours;
 use crate::render_tests::{parse_wire, viewport, write_png};
 use crate::session::StrokeSession;
-use crate::shapes::{line_shape, recognize, spanned_shape};
+use crate::shapes::{line_shape, recognize, spanned_shape, Asked, Found, Hand, Node, Role, SHAPE_MASK_ALL};
 use crate::stroke::StrokeBuilder;
-use crate::testutil::{curve, draw, open_page, Rng};
+use crate::testutil::{curve, draw, hand, open_page, Rng};
 use std::f32::consts::TAU;
 use std::sync::Arc;
 
-const ALL_SHAPES: u32 = 0x7E;
 const PENS: [(Brush, f32); 5] =
     [(Brush::Fountain, 1.6), (Brush::Ballpoint, 1.2), (Brush::Felt, 2.2), (Brush::Pencil, 1.6), (Brush::Highlighter, 12.0)];
 
@@ -122,11 +121,11 @@ fn hold(drawing: &Drawing, brush: Brush, width: f32) -> Held {
         batch.iter().for_each(|sample| builder.add(*sample));
     }
     wet.extend_from(&tail, 0);
-    assert_eq!(session.snap_shape(ALL_SHAPES), drawing.kind as i32, "{}", drawing.name);
+    assert_eq!(session.snap_shape(SHAPE_MASK_ALL, hand(), 0), drawing.kind as i32, "{}", drawing.name);
     let samples = builder.samples();
     let points: Vec<Vec2> = samples.iter().map(Sample::pos).collect();
-    let shape = recognize(&points, ALL_SHAPES).expect("shape");
-    let morph = Morph::new(&samples, &style, &shape).expect("morph");
+    let asked = Asked { mask: SHAPE_MASK_ALL, glass_mm_per_pt: hand().glass_mm_per_pt, always: false, writing: None };
+    let morph = Morph::new(&samples, &style, &recognize(&points, &asked).expect("figure").figure).expect("morph");
     Held { page, session, wet, morph }
 }
 
@@ -271,6 +270,91 @@ fn the_barbs_of_an_arrow_stay_on_their_side() {
     }
 }
 
+/// Figures without a kind of their own in page files: with bends, curves and both.
+fn figures() -> Vec<(&'static str, Figure)> {
+    let path = |nodes: &[(f32, f32, bool)], closed: bool, arrow: bool| Figure::Path {
+        nodes: nodes.iter().map(|&(x, y, smooth)| Node { at: vec2(x, y), smooth }).collect(),
+        closed,
+        arrow,
+    };
+    let star = (0..10).map(|i| vec2(130.0, 100.0) + vec2(if i % 2 == 0 { 80.0 } else { 34.0 }, 0.0).rotated(0.2 + i as f32 * TAU / 10.0));
+    vec![
+        ("stairs", path(&[(30.0, 40.0, false), (90.0, 40.0, false), (90.0, 80.0, false), (150.0, 80.0, false), (150.0, 120.0, false), (220.0, 120.0, false)], false, false)),
+        ("bent arrow", path(&[(30.0, 160.0, false), (140.0, 160.0, false), (200.0, 60.0, false)], false, true)),
+        ("wave", path(&[(30.0, 90.0, false), (70.0, 50.0, true), (120.0, 130.0, true), (170.0, 50.0, true), (220.0, 100.0, false)], false, false)),
+        ("arc", path(&[(40.0, 140.0, false), (120.0, 60.0, true), (220.0, 150.0, false)], false, false)),
+        ("curved arrow", path(&[(40.0, 140.0, false), (120.0, 60.0, true), (220.0, 150.0, false)], false, true)),
+        ("half circle", path(&[(60.0, 120.0, false), (130.0, 50.0, true), (200.0, 120.0, false)], true, false)),
+        ("bean", path(&[(60.0, 60.0, true), (130.0, 80.0, true), (200.0, 55.0, true), (190.0, 130.0, true), (80.0, 135.0, true)], true, false)),
+        ("star", Figure::Path { nodes: star.map(Node::corner).collect(), closed: true, arrow: false }),
+    ]
+}
+
+/// The figures drawn by hand, from both ends or from two places and in both directions.
+fn drawn_figures(rng: &mut Rng) -> Vec<(String, Vec<Vec2>, Figure)> {
+    let mut all = Vec::new();
+    for (name, figure) in figures() {
+        let is_arrow = matches!(figure, Figure::Path { arrow: true, .. });
+        let line = along(&if is_arrow { figure.polyline() } else { figure.line().0 });
+        let mut starts = vec![line.clone()];
+        if figure.is_closed() {
+            let mut later = line[..line.len() - 1].to_vec();
+            later.rotate_left(line.len() / 3);
+            later.push(later[0]);
+            starts.push(later);
+        }
+        for mut path in starts {
+            for way in ["", " the other way"] {
+                // Nobody begins an arrow with its head.
+                if way.is_empty() || !is_arrow {
+                    all.push((format!("{name}{way}"), by_hand(name, ShapeKind::Line, path.clone(), rng).path, figure.clone()));
+                }
+                path.reverse();
+            }
+        }
+    }
+    all
+}
+
+#[test]
+fn bends_and_curves_glide_to_where_they_belong() {
+    for (name, path, figure) in drawn_figures(&mut Rng(21)) {
+        let page = open_page("morph-figures");
+        let mut session = StrokeSession::new(page.clone(), Brush::Ballpoint, 0xFF20_3040, 1.4, 1.0, 0, 1_000).expect("begin");
+        let (_, mut wet, tail) = feed(&mut session, &draw(&path, 320.0, &mut Rng(6)));
+        wet.extend_from(&tail, 0);
+        let samples: Vec<Sample> = {
+            let mut builder = StrokeBuilder::new(StrokeStyle { brush: Brush::Ballpoint, width: 1.4, sensitivity: 1.0, flags: 0 });
+            draw(&path, 320.0, &mut Rng(6)).into_iter().for_each(|sample| builder.add(sample));
+            builder.samples()
+        };
+        let found = Found { figure: figure.clone(), rough: 0.5 };
+        assert_eq!(session.become_figure(found, *path.last().expect("pen"), Hand::new(0.35, None, 0)), figure.code(), "{name}");
+
+        // Both ends are what is seen before and after.
+        assert_eq!(shown(&session.morph(0.0)), wet, "{name}");
+        let (_, _, ink) = feed(&mut session, &[]);
+        assert_eq!(shown(&session.morph(1.0)), ink, "{name}");
+
+        // Every bend arrives at its node, and nothing goes a longer way than it has to.
+        let morph = Morph::new(&samples, &StrokeStyle { brush: Brush::Ballpoint, width: 1.4, sensitivity: 1.0, flags: 0 }, &figure).expect("morph");
+        let (line, end) = (at(&morph, 0.0), at(&morph, 1.0));
+        assert!(away(&end, &figure.polyline()) < 0.05, "{name}: {} pt beside the figure", away(&end, &figure.polyline()));
+        for handle in figure.handles().iter().filter(|handle| handle.role == Role::Corner) {
+            let off = end.iter().map(|p| p.distance(handle.at)).fold(f32::INFINITY, f32::min);
+            assert!(off < 0.05, "{name}: nothing arrives at {:?}", handle.at);
+        }
+        let least = away(&line, &end).max(away(&end, &line));
+        let largest = line.iter().zip(&end).map(|(a, b)| a.distance(*b)).fold(0.0, f32::max);
+        assert!(largest <= 1.3 * least + 2.0, "{name}: {largest} pt for {least} pt");
+        // Nothing crosses over. A head runs back over itself.
+        if !matches!(figure, Figure::Path { arrow: true, .. }) {
+            let counts: Vec<usize> = (0..=20).map(|i| crossings(&at(&morph, i as f32 / 20.0))).collect();
+            assert!(counts.iter().all(|n| *n <= counts[0]), "{name}: {counts:?}");
+        }
+    }
+}
+
 #[test]
 fn it_leads_to_the_shape_as_the_pen_has_changed_it() {
     for drawing in drawings(&mut Rng(11)) {
@@ -296,10 +380,10 @@ fn strokes_that_were_not_recognised_have_no_way_to_a_shape() {
     let mut session = StrokeSession::new(page, Brush::Fountain, 0xFF00_0000, 2.0, 1.0, 0, 0).expect("begin");
     assert!(session.morph(0.5).is_empty(), "no sample yet");
     feed(&mut session, &draw(&curve(|t| vec2(20.0 + 90.0 * t, 60.0 + 20.0 * (9.0 * t).sin()), 1.0), 200.0, &mut Rng(1)));
-    assert_eq!(session.snap_shape(ALL_SHAPES), 0);
+    assert_eq!(session.snap_shape(SHAPE_MASK_ALL, hand(), 0), 0);
     assert!(session.morph(0.0).is_empty() && session.morph(1.0).is_empty(), "freehand");
     assert!(session.shape_line().is_empty(), "freehand");
-    session.set_shape(ShapeKind::Rectangle as i32).expect("shape");
+    session.set_shape(ShapeKind::Rectangle as i32, hand()).expect("shape");
     assert!(session.morph(0.5).is_empty(), "spanned by the shape tool");
 }
 
@@ -320,16 +404,18 @@ fn odd_lines_and_shapes_do_not_panic() {
         spanned_shape(ShapeKind::Rectangle, vec2(0.0, 0.0), vec2(0.0, 0.0)),
         spanned_shape(ShapeKind::Ellipse, vec2(-far, -far), vec2(far, far)),
         spanned_shape(ShapeKind::Triangle, vec2(0.0, 0.0), vec2(1e-3, 50.0)),
-        ShapeMeta { kind: ShapeKind::Polygon, points: vec![] },
-        ShapeMeta { kind: ShapeKind::Polygon, points: vec![vec2(1.0, 1.0)] },
-        ShapeMeta { kind: ShapeKind::Ellipse, points: vec![vec2(1.0, 1.0), vec2(9.0, 1.0)] },
-        ShapeMeta { kind: ShapeKind::Arrow, points: vec![vec2(1.0, 1.0), vec2(9.0, 1.0)] },
     ];
+    let path = |nodes: &[Vec2], closed, arrow| Figure::Path { nodes: nodes.iter().copied().map(Node::smooth).collect(), closed, arrow };
+    let mut figures: Vec<Figure> = shapes.iter().filter_map(Figure::from_shape).collect();
+    assert_eq!(figures.len(), shapes.len());
+    let places = [vec2(1.0, 1.0), vec2(9.0, 1.0), vec2(9.0, 1.0), vec2(30.0, -80.0), vec2(1.0, 1.0)];
+    figures.extend((0..=places.len()).flat_map(|n| [(false, false), (true, false), (false, true)].map(|(closed, arrow)| path(&places[..n], closed, arrow))));
     for samples in &lines {
-        for shape in &shapes {
+        for figure in &figures {
+            let is_nothing = samples.is_empty() || figure.line().0.is_empty();
             for (brush, width) in PENS {
-                let morph = Morph::new(samples, &StrokeStyle { brush, width, sensitivity: 1.0, flags: 0 }, shape);
-                assert_eq!(morph.is_none(), samples.is_empty() || shape.points.is_empty());
+                let morph = Morph::new(samples, &StrokeStyle { brush, width, sensitivity: 1.0, flags: 0 }, figure);
+                assert_eq!(morph.is_none(), is_nothing, "{figure:?}");
                 for t in [0.0, 0.3, 0.999] {
                     let contours = morph.as_ref().map_or_else(Contours::new, |m| m.contours(t));
                     assert!(contours.iter().flatten().all(|v| v.is_finite()));
@@ -351,28 +437,43 @@ fn bench_morph() {
     }
 }
 
-/// Writes `test-out/morph.png`: every drawing in five steps from the line to the shape.
-#[test]
-fn morph_sheet() {
-    let mut rng = Rng(11);
-    let drawings = drawings(&mut rng);
+/// Writes a picture with a row for each of the strokes, from the line to the shape in five steps.
+fn write_sheet(name: &str, strokes: &[StrokeSession]) {
     const STEPS: usize = 6;
     let (cell_w, cell_h) = (260.0, 190.0);
     let mut sheet = Contours::new();
-    for (row, drawing) in drawings.iter().enumerate() {
-        let held = hold(drawing, Brush::Fountain, 3.0);
+    for (row, session) in strokes.iter().enumerate() {
         for step in 0..STEPS {
             let shift = vec2(cell_w * step as f32, cell_h * row as f32);
-            for contour in shown(&held.session.morph(step as f32 / (STEPS - 1) as f32)).iter() {
+            for contour in shown(&session.morph(step as f32 / (STEPS - 1) as f32)).iter() {
                 contour.chunks_exact(2).for_each(|p| sheet.push(vec2(p[0], p[1]) + shift));
                 sheet.close();
             }
         }
     }
-    let vp = viewport(Rect { l: 0.0, t: 0.0, r: cell_w * STEPS as f32, b: cell_h * drawings.len() as f32 }, 1.0);
+    let vp = viewport(Rect { l: 0.0, t: 0.0, r: cell_w * STEPS as f32, b: cell_h * strokes.len() as f32 }, 1.0);
     let mut pixels = vec![0u8; vp.byte_len()];
     fill_contours(&sheet, 0xFF10_2040, &vp, &mut pixels).expect("fill");
     let rgb: Vec<u8> =
         pixels.chunks_exact(4).flat_map(|px| [0, 1, 2].map(|i| (u16::from(px[i]) + 255 - u16::from(px[3])).min(255) as u8)).collect();
-    write_png("morph.png", &vp, &rgb);
+    write_png(name, &vp, &rgb);
+}
+
+/// `test-out/morph.png`: every drawing. `test-out/morph-figures.png`: bends and curves, drawn badly, so that there is
+/// something to see.
+#[test]
+fn morph_sheets() {
+    let rows: Vec<StrokeSession> = drawings(&mut Rng(11)).iter().map(|drawing| hold(drawing, Brush::Fountain, 3.0).session).collect();
+    write_sheet("morph.png", &rows);
+    let rows: Vec<StrokeSession> = drawn_figures(&mut Rng(3))
+        .into_iter()
+        .map(|(_, mut path, figure)| {
+            path.iter_mut().for_each(|p| *p = *p + vec2(6.0 * (p.y * 0.05).sin(), 6.0 * (p.x * 0.04).cos()));
+            let mut session = StrokeSession::new(open_page("morph-sheet"), Brush::Fountain, 0xFF20_3040, 3.0, 1.0, 0, 1_000).expect("begin");
+            feed(&mut session, &draw(&path, 320.0, &mut Rng(6)));
+            session.become_figure(Found { figure, rough: 0.5 }, path[path.len() - 1], Hand::new(0.35, None, 0));
+            session
+        })
+        .collect();
+    write_sheet("morph-figures.png", &rows);
 }

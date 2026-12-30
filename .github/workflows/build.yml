@@ -5,15 +5,23 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      what:
+        description: "all: tests and every APK. tests: only the tests. preview: only the preview APK."
+        type: choice
+        options: [all, tests, preview]
+        default: all
 
 concurrency:
-  group: build-${{ github.ref }}
+  group: build-${{ github.ref }}-${{ inputs.what || 'all' }}
   cancel-in-progress: true
 
 jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 120
+    env:
+      WHAT: ${{ inputs.what || 'all' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -31,6 +39,7 @@ jobs:
           workspaces: engine
 
       - name: Install cargo-ndk
+        if: env.WHAT != 'tests'
         run: cargo install cargo-ndk --locked
 
       - name: Install Android NDK and platform
@@ -41,21 +50,43 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Engine tests
+        if: env.WHAT != 'preview'
         working-directory: engine
         run: cargo test --workspace
 
       - name: Unit and screenshot tests
+        if: env.WHAT != 'preview'
         run: ./gradlew :app:testDebugUnitTest
 
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: test-results
+          path: app/build/test-results/testDebugUnitTest/*.xml
+
+      # Installs beside the released app, with a library of its own.
+      - name: Assemble preview
+        if: env.WHAT != 'tests'
+        run: ./gradlew :app:assemblePreview
+
+      - uses: actions/upload-artifact@v4
+        if: env.WHAT != 'tests'
+        with:
+          name: BetterNotes-preview-apk
+          path: app/build/outputs/apk/preview/*.apk
+
       - name: Assemble
+        if: env.WHAT == 'all'
         run: ./gradlew :app:assembleDebug
 
       # The only variant with R8 and resource shrinking: keep rules (JNI, serialization, stickers
       # looked up by name) are checked here. Falls back to debug signing without a keystore.
       - name: Assemble release (minified)
+        if: env.WHAT == 'all'
         run: ./gradlew :app:assembleRelease
 
       - uses: actions/upload-artifact@v4
+        if: env.WHAT == 'all'
         with:
           name: BetterNotes-debug-apk
           path: app/build/outputs/apk/debug/*.apk
