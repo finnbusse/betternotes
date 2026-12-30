@@ -2,7 +2,11 @@ package de.finnbusse.betternotes.feature.editor.chrome
 
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
@@ -10,6 +14,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.toSize
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -20,8 +25,11 @@ import de.finnbusse.betternotes.core.model.Tool
 import de.finnbusse.betternotes.feature.editor.EditorScaffold
 import de.finnbusse.betternotes.feature.editor.InkAdaption
 import de.finnbusse.betternotes.feature.editor.SelectionInfo
+import de.finnbusse.betternotes.feature.editor.canvas.CanvasEditorController
 import de.finnbusse.betternotes.testing.TestApp
 import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -41,6 +49,12 @@ class EditorPlacesTest {
     val compose = createAndroidComposeRule<ComponentActivity>()
 
     private val chrome = EditorChromeState()
+    private var canvas: CanvasEditorController? = null
+
+    @After
+    fun tearDown() {
+        canvas?.dispose()
+    }
 
     private fun named(id: Int): SemanticsMatcher {
         val name = compose.activity.getString(id)
@@ -56,7 +70,8 @@ class EditorPlacesTest {
         val fixture = EditorFixture()
         // Settings outlive a test within a process.
         runBlocking { fixture.container.settings.update { AppSettings() } }
-        val controller = fixture.controller(tool, selection)
+        // The set square and the axes lie on a real page.
+        val controller = if (tool == Tool.SHAPE) CanvasEditorController(fixture.container, fixture.document.id, null).also { it.selectTool(tool); canvas = it } else fixture.controller(tool, selection)
         compose.setContent {
             TestApp(fixture.container, dark = true) {
                 EditorScaffold(
@@ -72,7 +87,14 @@ class EditorPlacesTest {
         compose.waitForIdle()
     }
 
-    /** Takes the picture, once each of [ids] is there and wholly inside the window. */
+    private fun texts(node: SemanticsNode): List<TextLayoutResult> {
+        val seen = mutableListOf<TextLayoutResult>()
+        compose.onAllNodes(hasAnyAncestor(SemanticsMatcher("node ${node.id}") { it.id == node.id }), useUnmergedTree = true).fetchSemanticsNodes()
+            .forEach { it.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action?.invoke(seen) }
+        return seen
+    }
+
+    /** Takes the picture, and each of [ids] is there, wholly inside the window and with all of its words. */
     private fun sees(picture: String, vararg ids: Int) {
         val window = compose.onRoot().fetchSemanticsNode().boundsInRoot
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/place_$picture.png")
@@ -85,6 +107,7 @@ class EditorPlacesTest {
                 at.left >= window.left && at.top >= window.top && at.right <= window.right && at.bottom <= window.bottom
             }
             assertTrue("$picture: all of $name is in sight", whole)
+            nodes.forEach { node -> texts(node).forEach { assertFalse("$picture: \"${it.layoutInput.text}\" is cut", it.hasVisualOverflow) } }
         }
     }
 
