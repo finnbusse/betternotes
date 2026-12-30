@@ -16,7 +16,7 @@ internal class Rulings {
     private val brush = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND }
 
     /** Draws them in [color], or as [light] falls on them, or says that this [paper] is one the painter of the app draws better. */
-    fun draw(canvas: Canvas, paper: PaperTemplate, spacing: Float, color: Int, light: Shader? = null): Boolean {
+    fun draw(canvas: Canvas, paper: PaperTemplate, spacing: Float, color: Int, light: Shader? = null, alpha: Float = 1f): Boolean {
         val i = paper.ordinal
         if (points[i] == null || spacings[i] != spacing) {
             points[i] = layOut(paper, spacing) ?: return false
@@ -26,11 +26,11 @@ internal class Rulings {
         brush.shader = light
         if (paper == PaperTemplate.DOTTED) {
             brush.strokeWidth = 2.2f
-            brush.alpha = 120
+            brush.alpha = (120 * alpha).toInt()
             canvas.drawPoints(points[i]!!, brush)
         } else {
             brush.strokeWidth = .9f
-            brush.alpha = 108
+            brush.alpha = (108 * alpha).toInt()
             canvas.drawLines(points[i]!!, brush)
         }
         return true

@@ -6,8 +6,10 @@ import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.core.model.PaperTemplate
+import de.finnbusse.betternotes.feature.editor.render.PaperGeometry
 import de.finnbusse.betternotes.feature.news.stage.Mood
 import de.finnbusse.betternotes.feature.news.stage.Painter
+import de.finnbusse.betternotes.feature.news.stage.Pencil
 import de.finnbusse.betternotes.feature.news.stage.Picture
 import de.finnbusse.betternotes.feature.news.stage.Props
 import de.finnbusse.betternotes.feature.news.stage.Props.print
@@ -20,13 +22,128 @@ import de.finnbusse.betternotes.feature.news.stage.part
 import de.finnbusse.betternotes.feature.news.stage.soft
 import de.finnbusse.betternotes.feature.news.stage.spring
 import kotlin.math.PI
+import kotlin.math.max
 import kotlin.math.sin
 
 /** The films of version 1.5. */
 internal val films15: Map<String, () -> Scene> = mapOf(
+    "aendern" to ::touchedAndPulled,
+    "anpassen" to ::adjustPaper,
     "pdfpapier" to ::pdfAsPaper,
     "menues" to ::tidyMenu,
 )
+
+/** A finger touches the line of a triangle, its corners can be pulled at once, and it says its measures meanwhile. */
+private fun touchedAndPulled(): Scene {
+    val s = Sheet.SQUARE
+    val shape = floatArrayOf(-5f * s, 3f * s, 5f * s, 3f * s, 0f, 0f)
+    // where the line is touched
+    val onX = -3.75f * s
+    val onY = .25f * s
+    val shots = arrayOf(
+        Shot(0f, 0f, x = -8f, y = 0f, zoom = 1.40f, tilt = 42f, turn = 9f),
+        Shot(.9f, 2.6f, x = 14f, y = -14f, zoom = 1.30f, tilt = 37f, turn = -6f),
+        Shot(3.9f, 1.8f, x = 8f, y = -8f, zoom = 1.26f, tilt = 40f, turn = -9f),
+    )
+    return Scene(Mood.SEA, 5.8f, 3.2f) { t ->
+        camera(t, shots)
+        val pulled = soft(t, 1.75f, 3f)
+        val cx = s * mix(-2.5f, 3f, pulled)
+        val cy = s * (mix(-2.5f, -5f, pulled) - .9f * sin(PI.toFloat() * pulled))
+        shape[4] = cx
+        shape[5] = cy
+        val chosen = spring(t - .82f, .4f, .7f) * (1f - part(t, 4.9f, 5.2f))
+        val shown = chosen.coerceIn(0f, 1f)
+        val held = spring(t - 1.6f, .3f, .7f) - soft(t, 3.6f, 3.8f)
+        val told = part(t, 1.65f, 1.85f) - part(t, 4.3f, 4.6f)
+        sheet(PaperTemplate.GRID) {
+            area(shape, mood.ink, .10f * shown)
+            trace(shape, 1f, 3f, alpha = 1f - shown, closed = true)
+            trace(shape, 1f, 3.2f, mood.ink, shown, closed = true)
+            angleAtTop(shape, mood.ink, told)
+            handle(shape[0], shape[1], chosen, mood.ink)
+            handle(shape[2], shape[3], chosen, mood.ink)
+            handle(cx, cy, chosen * (1f + .5f * held), mood.ink)
+        }
+        lengths(shape, told)
+        val touch = part(t, .7f, .8f) - part(t, .92f, 1.05f)
+        val over = soft(t, 1.05f, 1.55f)
+        finger(
+            mix(onX, cx, over) + 4f, mix(onY, cy, over) + 7f, 12f * sin(PI.toFloat() * over), here = spring(t - .1f, .6f) - soft(t, 3.75f, 4.35f),
+            press = max(touch, held).coerceIn(0f, 1f), since = if (t < 1.4f) t - .76f else t - 1.62f,
+        )
+    }
+}
+
+/** The four papers one mostly wants: the page changes under the finger. The last place leads to the rest, here to the margin. */
+private fun adjustPaper(): Scene {
+    val papers = arrayOf(PaperTemplate.DOTTED, PaperTemplate.GRID, PaperTemplate.RULED, PaperTemplate.BLANK)
+    val row = Props.card(ROW, 74f, 32f) {
+        papers.forEachIndexed { i, paper -> piece(paper, tileX(i), 0f, 48f, 46f, 13f) }
+        icon(R.drawable.ms_tune, tileX(4), 0f, 26f, colors.text)
+    }
+    val ring = Pencil.frame(0f, 0f, 55f, 53f, 16f)
+    val rest = Props.card(ROW, 122f, 28f) {
+        text(string(R.string.film_adjust_paper), -ROW / 2f + 24f, -34f, 18f, weight = 650)
+        round(0f, 21f, ROW - 18f, 60f, 20f, colors.card)
+        text(string(R.string.film_margin), -ROW / 2f + 26f, 21f, 17f, weight = 600)
+    }
+    val from = -300f
+    val to = 260f
+    val marginX = -Sheet.WIDTH / 2f + PaperGeometry.marginX(PaperTemplate.RULED_MARGIN, Sheet.WIDTH)
+    val shots = arrayOf(
+        Shot(0f, 0f, x = -88f, y = -34f, zoom = 1.14f, tilt = 40f, turn = -8f),
+        Shot(.6f, 2.4f, x = -98f, y = -22f, zoom = 1.18f, tilt = 41f, turn = 9f),
+        Shot(3.5f, 2.2f, x = -104f, y = -30f, zoom = 1.14f, tilt = 38f, turn = 3f),
+    )
+    return Scene(Mood.DAWN, 6.6f, 2.72f) { t ->
+        camera(t, shots)
+        val squared = mix(from, to, soft(t, 1.05f, 2f))
+        val ruled = mix(from, to, soft(t, 2.2f, 3.15f))
+        sheet(PaperTemplate.BLANK) {
+            ruling(PaperTemplate.RULED, bottom = if (ruled < to) ruled else Sheet.HEIGHT / 2f)
+            if (ruled < to) ruling(PaperTemplate.GRID, top = ruled, bottom = if (squared < to) squared else Sheet.HEIGHT / 2f)
+            if (squared < to) ruling(PaperTemplate.DOTTED, top = squared)
+            val margin = soft(t, 5.05f, 5.75f)
+            if (margin > 0f) line(marginX, from, marginX, mix(from, to, margin), 1.6f, mood.ink, .7f)
+        }
+        // from the paper that was to the one that is
+        val second = soft(t, .95f, 1.15f)
+        val third = soft(t, 2f, 2.3f)
+        val opens = spring(t - 3.82f, .5f, .85f)
+        if (opens < .999f) {
+            layer(Role.BAR, row, x = ROW_X, y = 6f, z = 40f, scale = 1f - .06f * opens, alpha = 1f - part(opens, .1f, .6f)) {
+                val tuned = part(t, 3.62f, 3.72f)
+                moved(tileX(0) + (second + third) * (tileX(1) - tileX(0)), 0f) { trace(ring, 1f, 2.8f, colors.accent, closed = true) }
+                if (tuned > 0f) rect(tileX(4), 0f, 48f, 46f, 13f, colors.accent, .22f * tuned)
+            }
+        }
+        if (opens > .001f) {
+            layer(Role.CARD, rest, x = ROW_X, y = mix(6f, 16f, opens), z = 40.5f, scale = mix(.86f, 1f, opens), alpha = part(opens, 0f, .5f)) {
+                val on = spring(t - 4.96f, .3f, .8f)
+                val x = ROW / 2f - 46f
+                rect(x, 21f, 50f, 30f, 15f, colors.chosen)
+                rect(x, 21f, 50f, 30f, 15f, colors.accent, on.coerceIn(0f, 1f))
+                disc(x + mix(-10f, 10f, on), 21f, mix(7f, 11f, on), if (on < .5f) colors.quiet else colors.onAccent)
+            }
+        }
+        val slides = soft(t, 1.95f, 2.3f)
+        val on = soft(t, 3.05f, 3.5f)
+        val down = soft(t, 4.2f, 4.75f)
+        val pressed = part(t, .92f, 1.02f) - part(t, 2.5f, 2.65f) + part(t, 3.6f, 3.7f) - part(t, 3.84f, 3.96f) + part(t, 4.84f, 4.94f) - part(t, 5.08f, 5.2f)
+        finger(
+            ROW_X + mix(mix(mix(tileX(1), tileX(2), slides), tileX(4), on), ROW / 2f - 44f, down) + 3f, mix(12f, 46f, down), 41f + 8f * sin(PI.toFloat() * on) + 8f * sin(PI.toFloat() * down),
+            here = spring(t - .15f, .7f) - soft(t, 5.2f, 5.8f), press = pressed, since = if (t < 3f) t - .98f else if (t < 4.5f) t - 3.66f else t - 4.9f,
+        )
+    }
+}
+
+private const val ROW = 306f
+
+/** The row of papers stands over the left half of the page, where its margin is. */
+private const val ROW_X = -98f
+
+private fun tileX(i: Int) = (i - 2) * 58f
 
 /** A letterhead out of a PDF lies down on the page, and the next page of the notebook has it as well. */
 private fun pdfAsPaper(): Scene {
@@ -58,7 +175,7 @@ private fun pdfAsPaper(): Scene {
         Shot(.9f, 2f, x = -14f, y = -196f, zoom = 1.12f, tilt = 37f, turn = 4f),
         Shot(3f, 2f, x = -34f, y = -190f, zoom = 1.22f, tilt = 41f, turn = -6f),
     )
-    return Scene(Mood.CLAY, 6f, 2.35f) { t ->
+    return Scene(Mood.CLAY, 6f, 4.95f) { t ->
         camera(t, shots)
         val lands = soft(t, 1.35f, 2.35f)
         val next = spring(t - 3f, .9f, .92f)
