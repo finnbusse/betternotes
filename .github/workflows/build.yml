@@ -165,7 +165,7 @@ jobs:
 
       - name: Lint
         if: matrix.part == 'lint'
-        run: ./gradlew :app:lintDebug
+        run: .github/gradle.sh :app:lintDebug
 
       - uses: actions/upload-artifact@v4
         if: matrix.part == 'lint' && always()
@@ -175,7 +175,7 @@ jobs:
 
       - name: Assemble release (minified)
         if: matrix.part == 'release'
-        run: ./gradlew :app:assembleRelease
+        run: .github/gradle.sh :app:assembleRelease
 
       - uses: actions/upload-artifact@v4
         if: matrix.part == 'release'
@@ -187,7 +187,7 @@ jobs:
 
       - name: Unit and screenshot tests
         if: ${{ !contains(fromJSON('["engine", "lint", "release"]'), matrix.part) }}
-        run: ./gradlew :app:testDebugUnitTest --continue -Pbn.testForks=3 -Pbn.testPart=${{ matrix.part }}/8
+        run: .github/gradle.sh :app:testDebugUnitTest --continue -Pbn.testForks=3 -Pbn.testPart=${{ matrix.part }}/8
 
       - uses: actions/upload-artifact@v4
         if: ${{ always() && !contains(fromJSON('["engine", "lint", "release"]'), matrix.part) }}
@@ -238,7 +238,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Assemble release (minified)
-        run: ./gradlew :app:assembleRelease
+        run: .github/gradle.sh :app:assembleRelease
 
       - uses: actions/upload-artifact@v4
         with:
