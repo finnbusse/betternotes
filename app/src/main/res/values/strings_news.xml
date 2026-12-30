@@ -12,7 +12,7 @@
 
     <!-- What each version brought (feature/news/News.kt): the name, one short line, and what it does and where it is. -->
 
-    <!-- 1.5: What is being built for 1.5; not shown before the app is 1.5 -->
+    <!-- 1.5 -->
     <string name="news_shapes_snap">Shapes that snap</string>
     <string name="news_shapes_snap_line">To squares, to corners and to each other</string>
     <string name="news_shapes_snap_text">Draw a shape and hold the pen still at the end. It settles on the squares and on other shapes nearby. You can turn off “Snap” in the options of the pen.</string>
@@ -28,6 +28,7 @@
     <string name="news_menus">Tidier menus</string>
     <string name="news_menus_line">What you use often in front, the rest behind it</string>
     <string name="news_menus_text">In Notes, sorting and filters are now behind ⋮. In a notebook and in the pen options, the last row leads to everything you only set once.</string>
+    <string name="news_1_5_also">Parabolas, lines with bends and polygons become clean now, too. A line around something selects it when you hold the pen still for about a second. Lift it earlier, and the line stays as a shape.</string>
 
     <!-- 1.4.2 -->
     <string name="news_changelog">Everything new</string>
@@ -43,7 +44,7 @@
     <string name="news_scratch_out_line">Gone, without reaching for the eraser</string>
     <string name="news_scratch_out_text">Scribble over a word with the pen and it disappears. The pencil does not erase, so that you can shade with it. You can turn this off in the options of the eraser.</string>
     <string name="news_encircle">Circling selects</string>
-    <string name="news_encircle_line">A line around it, then hold the pen still</string>
+    <string name="news_encircle_line">A line around it, then hold the pen for a second</string>
     <string name="news_encircle_text">What is inside the line is then selected, and you can pull it away at once without lifting the pen.</string>
     <string name="news_pull_selection">Selections to other pages</string>
     <string name="news_pull_selection_line">Pull them over instead of cutting and pasting</string>
