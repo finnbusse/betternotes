@@ -146,7 +146,12 @@ A paper is a `PageSpec`: a size, a `PaperTemplate`, a colour and a distance, eve
   PDF (`PageEntity.isImported`, not `pdfAsset != null`): it can get another paper, and new pages follow
   it. The database needs nothing new for it. The PDF is copied into the notebook and is on disk
   before a row names it (`DocumentFiles.ensurePaper`), so a notebook does not need the collection.
-  Where that is not possible nothing changes and an `IOException` says so.
+  Where that is not possible nothing changes and an `IOException` says so. What is printed on it is
+  neither indexed nor a table of contents, and a page with nothing else on it counts as empty.
+- **The collection** (`PaperCollection`) is the folder `DocumentFiles.papersDir`: `<id>.pdf`, named
+  by the hash of its content, and `<id>.json` with its name, the page to begin with and the sizes of
+  the pages. The PDFs are the truth. It lies below the stickers and so is in every kind of backup,
+  also in those that an earlier version makes after it restored one.
 - **Standards.** `AppSettings.paper` (`PaperStandards`) is what everything begins with that is made
   without a question: pattern, margin, a distance for every pattern, a tone for light and one for
   dark paper, the size, an own paper, and what whiteboards have instead. `spec` and `board` give the

@@ -59,6 +59,8 @@ class BetterNotesApp : Application() {
                     withContext(Dispatchers.IO) { container.earlierStates.tidy(pageIds) }
                 }
             }
+            // Its first look clears up what was taken out of it.
+            step("own papers") { container.ownPapers }
             step("tidying shared files") { withContext(Dispatchers.IO) { IncomingShare.sweep(container) } }
             // It tells the user what is wrong. A process the system started for a backup has nobody to tell.
             container.presence.changes.first { container.presence.inFront }
