@@ -507,13 +507,7 @@ def begin():
     shot("start")
     dump("start")
     new_notebook("Physik")
-    if SDK < 31:
-        tap("Mehr", settle=1.5)
-        tap("Seiten anpassen", settle=1.5)
-        tap("(?s).*Mit dem Finger zeichnen.*", settle=1)
-        shot("finger")
-        sh("input keyevent BACK; input keyevent BACK")
-        time.sleep(1)
+    # Fingers draw until a pen was seen; older versions of the command cannot say that it is one.
     shot("notebook")
     tool = "stylus" if SDK >= 31 else "touchscreen"
     pen(line(1000, 600, 1500, 640, wobble=5), tool=tool)
