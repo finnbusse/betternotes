@@ -21,6 +21,7 @@ import de.finnbusse.betternotes.core.engine.PageHealth
 import de.finnbusse.betternotes.core.model.AppSettings
 import de.finnbusse.betternotes.core.model.BoxElement
 import de.finnbusse.betternotes.core.model.ElementJson
+import de.finnbusse.betternotes.core.model.PaperStandards
 import de.finnbusse.betternotes.core.model.TextPayload
 import de.finnbusse.betternotes.core.model.ToolState
 import de.finnbusse.betternotes.feature.audio.AdtsAudio
@@ -314,6 +315,8 @@ class UpgradeTest {
             put("onboardingDone", settings.onboardingDone); put("pressureSensitivity", settings.pressureSensitivity)
             put("fingerDrawing", settings.fingerDrawing); put("stylusSeen", settings.stylusSeen); put("adaptInk", settings.adaptInk)
         }, wantSettings, "settings")
+        // No version before 1.5 has a golden library with a paper of its own: all begin with the standards of today.
+        if (settings.storedPaper == null) check("the paper of new notebooks", PaperStandards(), settings.paper)
         // The tool state may have gained fields since; everything the old version stored must still be there.
         val haveTools = toolJson.encodeToJsonElement(ToolState.serializer(), tools)
         missingIn(haveTools, expectedTools(expected), "tool state")

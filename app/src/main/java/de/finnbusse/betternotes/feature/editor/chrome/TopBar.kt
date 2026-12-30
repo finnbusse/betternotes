@@ -58,6 +58,8 @@ import androidx.compose.ui.unit.sp
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.core.data.db.OpenTab
 import de.finnbusse.betternotes.core.data.db.PageEntity
+import de.finnbusse.betternotes.core.data.isImported
+import de.finnbusse.betternotes.core.data.ownPaper
 import de.finnbusse.betternotes.core.model.ScrollMode
 import de.finnbusse.betternotes.core.ui.components.BnFloatingSurface
 import de.finnbusse.betternotes.core.ui.components.BnIconButton
@@ -362,10 +364,10 @@ private fun PageAdjustments(
 /** What the paper of [pages] is called, said once for all of them; null when none has paper of its own (imported PDF pages). */
 @Composable
 internal fun paperInWords(pages: List<PageEntity>): String? {
-    val templates = pages.mapNotNullTo(LinkedHashSet()) { page -> page.template.takeIf { page.pdfAsset == null } }
-    return when (templates.size) {
+    val papers = pages.filterNot { it.isImported }.distinctBy { it.ownPaper ?: it.template }
+    return when (papers.size) {
         0 -> null
-        1 -> stringResource(templateLabel(templates.first()))
+        1 -> stringResource(if (papers.first().ownPaper != null) R.string.editor_paper_own else templateLabel(papers.first().template))
         else -> stringResource(R.string.editor_paper_mixed)
     }
 }

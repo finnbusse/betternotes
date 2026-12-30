@@ -118,6 +118,7 @@
     <string name="editor_pages_delete_all_message">Das Heft beginnt wieder mit einer leeren Seite. Was gelöscht ist, liegt noch 30\u00A0Tage im Papierkorb.</string>
     <string name="editor_paper_title">Papier</string>
     <string name="editor_paper_mixed">Gemischt</string>
+    <string name="editor_paper_own">Eigenes</string>
     <string name="editor_paper_template">Vorlage</string>
     <string name="editor_paper_color">Papierfarbe</string>
     <string name="editor_paper_white">Weiß</string>

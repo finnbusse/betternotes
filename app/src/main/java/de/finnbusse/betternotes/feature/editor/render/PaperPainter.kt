@@ -49,6 +49,24 @@ object PaperGeometry {
     /** Offset that centres a grid of [step] within [size] (so margins are equal on both sides). */
     fun centredOrigin(size: Float, step: Float): Float = if (size <= 0f || step <= 0f) 0f else (size % step) / 2f
 
+    /**
+     * How many rulings of [spacing] a page of this size has: lines below each other, staves, or
+     * squares, dots and triangles across its shorter side.
+     */
+    fun rulings(template: PaperTemplate, spacing: Float, width: Float, height: Float): Int {
+        // The named sheets are in whole points (210 mm are 595 and not 595.3): three times 70 mm fit.
+        fun whole(room: Float, step: Float): Int = floor((room + 0.5f) / step).toInt().coerceAtLeast(0)
+        fun lines(first: Float, last: Float, step: Float): Int = if (last < first) 0 else whole(last - first, step) + 1
+        return when (template) {
+            PaperTemplate.BLANK -> 0
+            PaperTemplate.RULED, PaperTemplate.RULED_MARGIN -> lines(ruledTop(spacing), height - spacing, spacing)
+            PaperTemplate.CORNELL -> lines(cornellHeader(height, spacing) + spacing, cornellSummaryTop(height) - spacing * 0.5f, spacing)
+            PaperTemplate.MUSIC -> lines(MUSIC_TOP, height - MUSIC_TOP * 0.5f - spacing * 4f, staffPitch(spacing))
+            PaperTemplate.GRID_MARGIN -> whole(min(width, height) - 2 * GRID_INSET, spacing)
+            PaperTemplate.GRID, PaperTemplate.DOTTED, PaperTemplate.GRAPH_MM, PaperTemplate.ISOMETRIC -> whole(min(width, height), spacing)
+        }
+    }
+
     /** Rulings are skipped when their on-screen distance falls below this (px). */
     const val MIN_SCREEN_SPACING = 3.5f
 

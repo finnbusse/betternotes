@@ -24,6 +24,7 @@ import com.github.takahirom.roborazzi.captureRoboImage
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.core.model.AppSettings
 import de.finnbusse.betternotes.core.model.DocumentType
+import de.finnbusse.betternotes.core.model.OwnPaper
 import de.finnbusse.betternotes.core.model.PaperTemplate
 import de.finnbusse.betternotes.core.model.ScrollMode
 import de.finnbusse.betternotes.feature.editor.EditorScaffold
@@ -226,10 +227,11 @@ class OverflowMenuTest {
         val fixture = EditorFixture()
         val ruled = fixture.pages.filter { it.template == PaperTemplate.RULED }
         val pdf = fixture.pages[3].copy(pdfAsset = "a.pdf")
+        val own = fixture.pages[3].copy(pdfAsset = OwnPaper.asset("a1"))
         val said = ArrayList<String?>()
-        compose.setContent { said += paperInWords(ruled); said += paperInWords(ruled + pdf); said += paperInWords(listOf(pdf)); said += paperInWords(fixture.pages) }
+        compose.setContent { said += paperInWords(ruled); said += paperInWords(ruled + pdf); said += paperInWords(listOf(pdf)); said += paperInWords(fixture.pages); said += paperInWords(listOf(own, pdf)) }
         compose.waitForIdle()
-        assertEquals(listOf("Liniert", "Liniert", null, "Gemischt"), said.take(4))
+        assertEquals(listOf("Liniert", "Liniert", null, "Gemischt", "Eigenes"), said.take(5))
     }
 
     /** Back leaves the second level first, then the menu; and the menu always opens on its first level. */

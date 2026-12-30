@@ -189,7 +189,7 @@ class TrashStore(
                 pages.delete(gone)
                 gone.forEach { search.deletePage(it) }
                 search.deleteIndexStateForPages(gone)
-                if (blank != null && leaveOne != null && kept.isEmpty()) pages.insert(listOf(blankPage(blank, docId, leaveOne, now)))
+                if (blank != null && leaveOne != null && kept.isEmpty()) pages.insert(listOf(leaveOne.newPage(docId, 0, now, blank)))
                 renumber(docId, pages.getForDocument(docId).map { it.id })
                 documents.refreshPageCount(docId)
                 documents.touch(docId, now)
@@ -409,9 +409,7 @@ class TrashStore(
             sounds.values.forEach { recordings.upsert(it) }
             if (order.isEmpty()) {
                 // A notebook that comes back with only a recording needs a page to be opened.
-                val old = there.first().record.document
-                val spec = PageSpec(old.defaultWidth, old.defaultHeight, old.defaultTemplate, old.defaultPaperColor, old.defaultSpacing)
-                val page = blankPage(newId(), docId, spec, now)
+                val page = there.first().record.document.paper().newPage(docId, 0, now)
                 pages.insert(listOf(page))
                 order += page.id
             }
@@ -787,10 +785,6 @@ class TrashStore(
     } catch (e: LinkageError) {
         null
     }
-
-    private fun blankPage(id: String, docId: String, spec: PageSpec, now: Long) = PageEntity(
-        id, docId, 0, spec.width, spec.height, spec.template, spec.paperColor, spec.spacing, createdAt = now, modifiedAt = now,
-    )
 
     private suspend fun renumber(docId: String, order: List<String>) {
         val now = pages.getForDocument(docId).associate { it.id to it.position }

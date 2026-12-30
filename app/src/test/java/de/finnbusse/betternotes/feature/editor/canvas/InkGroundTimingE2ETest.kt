@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import de.finnbusse.betternotes.core.data.paper
 import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.core.model.ElementJson
 import de.finnbusse.betternotes.core.model.ImagePayload
@@ -138,7 +139,7 @@ internal class InkGroundTimingE2ETest : BackdropCanvas() {
         c.redo()
         assertEquals(listOf(light, black).map(::hex), coloursUntilDone(400f, 200f))
         // another paper: everything on it is readable at once
-        runBlocking { app.pages.updatePaper(listOf(h.slot().id), paperColor = PaperColors.WHITE) }
+        runBlocking { app.pages.updatePaper(listOf(h.slot().id)) { it.paper().copy(paperColor = PaperColors.WHITE) } }
         waitUntil(message = "paper") { h.slot().entity.paperColor == PaperColors.WHITE }
         val s = screen()
         assertEquals(listOf(black, black).map(::hex), listOf(hex(at(s, 150f, 200f)), hex(at(s, 400f, 200f))))
