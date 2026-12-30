@@ -92,7 +92,9 @@ private fun fourPens(): Scene {
         val marked = soft(t, 4.55f, 5.15f)
         val to = end() + 5f
         sheet {
-            if (marked > 0f) line(-122f, high, mix(-122f, to, marked), high, 27f, YELLOW)
+            // the tip spreads when it is set down
+            val set = part(t, 4.47f, 4.57f)
+            if (set > 0f) line(-122f, high, mix(-122f, to, marked), high, 27f * set, YELLOW)
             write(first, one)
             write(second, two)
             write(third, three)
