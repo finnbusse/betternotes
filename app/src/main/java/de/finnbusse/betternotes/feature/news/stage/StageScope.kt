@@ -279,6 +279,17 @@ internal class StageScope(private val pictures: Pictures) {
         return pencil
     }
 
+    /** The ruling of [paper] on the present sheet, a blank one, from [top] to [bottom]: so one paper gives way to another. */
+    fun Pencil.ruling(paper: PaperTemplate, top: Float = -Sheet.HEIGHT / 2f, bottom: Float = Sheet.HEIGHT / 2f) {
+        if (bottom <= top) return
+        val canvas = this@StageScope.canvas!!
+        canvas.save()
+        canvas.clipRect(-Sheet.WIDTH / 2f, top, Sheet.WIDTH / 2f, bottom)
+        canvas.translate(-Sheet.WIDTH / 2f, -Sheet.HEIGHT / 2f)
+        rulings.draw(canvas, paper, paper.defaultSpacing, mood.ruling, ruled, alphaNow * blockFade)
+        canvas.restore()
+    }
+
     internal fun endSheet() {
         pencil.end()
         val a = alphaNow * lampFade

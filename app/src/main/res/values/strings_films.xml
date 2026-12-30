@@ -36,6 +36,8 @@
     <string name="film_orchestra">School orchestra</string>
     <string name="film_adjust_pages">Adjust pages</string>
     <string name="film_fit_width">Show the full width</string>
+    <string name="film_adjust_paper">Adjust paper</string>
+    <string name="film_margin">Margin</string>
     <string name="film_homework">Homework</string>
     <string name="film_ideas">Ideas</string>
     <string name="film_light">Light and water</string>
