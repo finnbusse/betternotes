@@ -59,6 +59,8 @@ pub(super) struct Pieces<'a> {
     pub closed: bool,
     /// Square of what a hand is off at least, however short the piece.
     pub floor: f64,
+    /// What it costs that the pen slips, times the way of the slip and how far it goes.
+    slip: f64,
     /// A line is divided only at every so many points.
     stride: usize,
     /// Places at which it can be divided; those of a closed line count for one more turn.
@@ -72,9 +74,9 @@ pub(super) struct Pieces<'a> {
 
 impl<'a> Pieces<'a> {
     /// All stretches of the open line through `points`.
-    pub fn new(points: &'a [DVec2], step: f64, floor: f64) -> Pieces<'a> {
+    pub fn new(points: &'a [DVec2], step: f64, floor: f64, slip: f64) -> Pieces<'a> {
         let stride = STRIDE[usize::from(points.len() > LONG)];
-        let mut pieces = Pieces::with(points, step, false, floor, stride, (points.len() - 1).div_ceil(stride) + 1);
+        let mut pieces = Pieces::with(points, step, false, (floor, slip), stride, (points.len() - 1).div_ceil(stride) + 1);
         for from in 0..pieces.places - 1 {
             for len in 1..=pieces.places {
                 pieces.costs.push(if from + len < pieces.places { pieces.cost(pieces.at(from), pieces.at(from + len)) } else { NONE });
@@ -87,7 +89,7 @@ impl<'a> Pieces<'a> {
     pub fn closed(&self, of: Range<usize>) -> Pieces<'a> {
         let first = of.start / self.stride;
         let points = &self.points[first * self.stride..of.end];
-        let mut pieces = Pieces::with(points, self.step, true, self.floor, self.stride, points.len().div_ceil(self.stride));
+        let mut pieces = Pieces::with(points, self.step, true, (self.floor, self.slip), self.stride, points.len().div_ceil(self.stride));
         for from in 0..pieces.places {
             for len in 1..=pieces.places {
                 let (a, b) = (pieces.at(from), pieces.at(from + len));
@@ -98,7 +100,7 @@ impl<'a> Pieces<'a> {
     }
 
     /// Without the costs.
-    fn with(points: &'a [DVec2], step: f64, closed: bool, floor: f64, stride: usize, places: usize) -> Pieces<'a> {
+    fn with(points: &'a [DVec2], step: f64, closed: bool, (floor, slip): (f64, f64), stride: usize, places: usize) -> Pieces<'a> {
         let count = points.len();
         let all = if closed { 2 * count } else { count };
         let (mut sums, mut turned) = (vec![Sums::default()], vec![[0.0; 4]]);
@@ -117,7 +119,7 @@ impl<'a> Pieces<'a> {
                 [n + 1.0, sum + direction, squares + direction * direction, placed + direction * i as f64]
             });
         }
-        Pieces { points, step, closed, floor, stride, places, sums, turned, costs: Vec::with_capacity(places * places) }
+        Pieces { points, step, closed, floor, slip, stride, places, sums, turned, costs: Vec::with_capacity(places * places) }
     }
 
     pub fn count(&self) -> usize {
@@ -212,7 +214,7 @@ impl<'a> Pieces<'a> {
                 let at = self.at(if at_end { self.places - 1 - by } else { by });
                 let out = if at_end { at..self.points.len() } else { 0..at + 1 };
                 let way = (out.len() - 1) as f64 * self.step;
-                HAND.slip * way * out.map(|i| self.points[i].distance(self.points[at])).fold(0.0, f64::max)
+                self.slip * way * out.map(|i| self.points[i].distance(self.points[at])).fold(0.0, f64::max)
             };
             (0..self.places - 1).map(left_out).take_while(|cost| *cost <= 5.0).collect()
         })
@@ -221,6 +223,17 @@ impl<'a> Pieces<'a> {
     /// How far these pieces are off, together.
     pub fn off(&self, stretches: &[Stretch]) -> f64 {
         stretches.iter().map(|s| { let costs = self.costs_of(s); f64::from(if s.is_arc() { costs.arc } else { costs.line }) }).sum()
+    }
+
+    /// How high the drawn line is over the chord of this stretch, as a share of it: positive when it turns like the
+    /// angles count. All of the way counts, up to the corners: a curve bends most where it was taken for one. As much
+    /// to one side as to the other is nothing.
+    pub fn bow(&self, s: &Stretch) -> f64 {
+        let (from, to) = (self.point(s.from), self.point(s.to));
+        let chord = to - from;
+        let count = (s.to - s.from).max(1) as f64;
+        // An arc is half as high again as it is on the average.
+        1.5 * (s.from..s.to).map(|i| (self.point(i) - from).cross(chord)).sum::<f64>() / (count * chord.dot(chord).max(1e-9))
     }
 
     /// How many times on the way along these pieces a hand is off in another direction.

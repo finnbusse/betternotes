@@ -1,5 +1,6 @@
 package de.finnbusse.betternotes.feature.paper
 
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.performTextReplacement
@@ -19,7 +20,6 @@ import de.finnbusse.betternotes.testing.testContainer
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -27,6 +27,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowDialog
 import java.util.Locale
 
 /** What a stranger does with the paper of a new notebook or whiteboard, on the way as he goes it. */
@@ -142,10 +143,12 @@ class PaperSheetsTest {
         stage.tap("Papier anpassen")
         stage.tap("Eigene Farbe")
         assertFalse(stage.shown("Muster"))
-        stage.tap("Zurück")
+        back()
         assertTrue(stage.shown("Muster"))
-        stage.tap("Zurück")
+        back()
         assertTrue(stage.shown("Erstellen"))
+        back()
+        assertFalse(stage.shown("Erstellen"))
     }
 
     @Test
@@ -185,12 +188,25 @@ class PaperSheetsTest {
         assertFalse(stage.shown("Dunkel"))
     }
 
-    /** Nothing is offered that is not there yet. */
+    /** The way to a PDF stands with the patterns of a notebook; the ground of a whiteboard has no edges it could fill. */
     @Test
-    fun withoutACollectionThereIsNoWayIntoIt() {
+    fun aPdfIsPaperForNotebooksOnly() {
         newNotebook()
         stage.tap("Papier anpassen")
-        if (app.ownPapers === de.finnbusse.betternotes.feature.pdf.NoOwnPapers) assertFalse(stage.shown("PDF als Papier"))
-        assertNull(standards.own)
+        assertTrue(stage.shown("PDF als Papier"))
+        back()
+        back()
+        back()
+        stage.new("Neues Whiteboard", "Whiteboard")
+        stage.tap("Papier anpassen")
+        assertTrue(stage.shown("Punktabstand"))
+        assertFalse(stage.shown("PDF als Papier"))
+    }
+
+    /** The back of the system, as a tap on the arrow: one level, and from the first one out of the sheet. */
+    private fun back() {
+        val sheet = ShadowDialog.getLatestDialog()
+        compose.runOnUiThread { for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) sheet.dispatchKeyEvent(KeyEvent(action, KeyEvent.KEYCODE_BACK)) }
+        stage.settle()
     }
 }

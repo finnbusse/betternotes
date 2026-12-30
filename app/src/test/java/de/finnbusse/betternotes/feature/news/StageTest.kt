@@ -79,8 +79,11 @@ class StageTest {
         pass(800)
         assertEquals(held, shown.last(), 0f)
         isSeen = true
+        // it sets off with the main thread's next turn, not within this frame
+        pass(50)
+        val again = shown.last()
         pass(500)
-        assertTrue(shown.last() > held + .2f)
+        assertTrue("$held, $again, then ${shown.last()}", again < held + .2f && shown.last() > again + .3f)
     }
 
     @Test

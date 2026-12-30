@@ -30,8 +30,8 @@ android {
         minSdk = 26
         targetSdk = 36
         // A new version needs its entry in feature/news/News.kt (docs/DESIGN.md, "What is new"); NewsTest asks for it.
-        versionCode = 10
-        versionName = "1.4.2"
+        versionCode = 11
+        versionName = "1.5.0"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
         // The folder below Documents that keeps the copy on the device: one for each app that can be installed.
         buildConfigField("String", "SHARED_FOLDER", "\"BetterNotes\"")
@@ -238,6 +238,13 @@ tasks.withType<Test>().configureEach {
     // Test classes are independent: -Pbn.testForks=3 runs them in that many processes (about
     // 2 GB each), for a full run on a machine that does nothing else.
     maxParallelForks = providers.gradleProperty("bn.testForks").map(String::toInt).getOrElse(1)
+    // -Pbn.testPart=2/8 runs the second of eight parts of the classes, for a full run on several machines.
+    providers.gradleProperty("bn.testPart").orNull?.let { wanted ->
+        val (part, parts) = wanted.split('/').map(String::toInt)
+        exclude {
+            !it.isDirectory && Math.floorMod(it.path.removeSuffix(".class").substringBefore('$').hashCode(), parts) != part - 1
+        }
+    }
     // The heap of a test stays small, so nothing collects the pictures whose native memory hangs on
     // it: one process grew to 5 GB, and two of them do not fit on a small machine. A collection every
     // few seconds, few malloc arenas and a new process after some classes keep one at about 2 GB.

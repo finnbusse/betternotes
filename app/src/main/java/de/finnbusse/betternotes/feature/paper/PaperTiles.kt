@@ -185,7 +185,7 @@ internal fun PaperRow(paper: PaperStandards, onChange: (PaperStandards) -> Unit,
         val adjust = stringResource(R.string.paper_adjust)
         val words = patterns.map { stringResource(it.label) }
         val last = when {
-            spec.own != null -> own?.name ?: stringResource(R.string.editor_paper_title)
+            spec.own != null -> own?.name ?: stringResource(R.string.pdf_own_paper)
             other -> stringResource(pattern.label)
             width >= WordyTile -> adjust
             else -> stringResource(R.string.paper_adjust_short)

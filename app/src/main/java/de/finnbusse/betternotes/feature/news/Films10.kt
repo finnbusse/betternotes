@@ -92,7 +92,9 @@ private fun fourPens(): Scene {
         val marked = soft(t, 4.95f, 5.55f)
         val to = end() + 5f
         sheet {
-            if (marked > 0f) line(-122f, high, mix(-122f, to, marked), high, 27f, YELLOW, part(marked, 0f, .05f))
+            // the tip spreads when it is set down
+            val set = part(t, 4.87f, 4.97f)
+            if (set > 0f) line(-122f, high, mix(-122f, to, marked), high, 27f * set, YELLOW)
             write(first, one)
             write(second, two)
             write(third, three)
@@ -384,7 +386,7 @@ private fun noEdge(): Scene {
     val shots = arrayOf(
         Shot(0f, 0f, x = 14f, y = 4f, zoom = 1.34f, tilt = 41f, turn = -7f),
         Shot(.8f, 1.7f, x = 176f, y = -36f, zoom = 1.40f, tilt = 39f, turn = -1f),
-        Shot(2.3f, 1.7f, x = 336f, y = 28f, zoom = 1.40f, tilt = 39f, turn = 5f),
+        Shot(2.2f, 1.3f, x = 340f, y = 28f, zoom = 1.40f, tilt = 39f, turn = 5f),
         Shot(4.1f, 1.8f, x = 102f, y = 14f, zoom = .54f, tilt = 38f, turn = -4f),
     )
     return Scene(Mood.NIGHT, 6.4f, 4.0f) { t ->
@@ -405,17 +407,19 @@ private fun noEdge(): Scene {
             write(sea, one)
             write(ice, two)
         }
-        // from the end of each line to the beginning of the next
-        var x = 0f
-        var y = 0f
-        for (i in 0..3) {
-            val go = if (i == 0) 1f else soft(t, times[2 * i] - .1f, times[2 * i])
-            if (go <= 0f) break
-            handAt(steps[i], part(t, times[2 * i], times[2 * i + 1]), spot)
+        var i = 0
+        while (i < 3 && t >= times[2 * i + 2]) i++
+        handAt(steps[i], part(t, times[2 * i], times[2 * i + 1]), spot)
+        var x = spot[0]
+        var y = spot[1]
+        var lift = 0f
+        if (i < 3) {
+            val go = soft(t, times[2 * i + 1], times[2 * i + 2])
+            handAt(steps[i + 1], 0f, spot)
             x = mix(x, spot[0], go)
             y = mix(y, spot[1], go)
+            lift = arc(go) / BOARD
         }
-        var lift = 0f
         // the word comes when the loop is closed, and the next way begins at the loop
         val inSea = soft(t, 1.65f, 1.75f) - soft(t, 2.4f, 2.55f)
         val tip = tip(sea, one)

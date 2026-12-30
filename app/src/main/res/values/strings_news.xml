@@ -18,7 +18,7 @@
     <string name="news_shapes_snap_text">Draw a shape and hold the pen still at the end. It settles on the squares and on other shapes nearby. You can turn off “Snap” in the options of the pen.</string>
     <string name="news_shapes_edit">Tap shapes to change them</string>
     <string name="news_shapes_edit_line">With lengths and angles beside the shape</string>
-    <string name="news_shapes_edit_text">Tap the line of a shape with your finger and pull its dots. You no longer need the lasso for that. If you draw with your finger, hold it still there for a moment.</string>
+    <string name="news_shapes_edit_text">Tap the line of a shape with your finger and pull its dots. You no longer need the lasso for that.</string>
     <string name="news_paper_adapt">Adjust paper</string>
     <string name="news_paper_adapt_line">Four papers in front, everything else behind them</string>
     <string name="news_paper_adapt_text">Dotted, squared, ruled or blank is one tap. Behind “Adjust paper” are margin, spacing, colour and format. You set your default in the settings.</string>
