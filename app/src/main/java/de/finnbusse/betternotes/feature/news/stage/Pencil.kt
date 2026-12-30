@@ -91,7 +91,7 @@ internal class Pencil(private val pictures: Pictures, private val space: Space) 
     internal fun drop() = lift(0f)
 
     private fun Paint.set(color: Int, alpha: Float): Paint {
-        this.color = if (color == 0) ink else color
+        this.color = if (color == 0) ink else if (color == COLOURED) pictures.colors.light.ink else color
         this.alpha = (this.alpha * (alpha * fade).coerceIn(0f, 1f) + .5f).toInt()
         return this
     }
@@ -241,18 +241,34 @@ internal class Pencil(private val pictures: Pictures, private val space: Space) 
         canvas.drawArc(box, -90f, 360f * of.coerceAtMost(1f), false, stroke.set(color, alpha))
     }
 
+    /** Draws [content] smaller, its middle at ([x], [y]): a page within a page. */
+    inline fun at(x: Float, y: Float, scale: Float, content: Pencil.() -> Unit) {
+        place(x, y, scale)
+        content()
+        unclip()
+    }
+
+    fun place(x: Float, y: Float, scale: Float) {
+        canvas.save()
+        canvas.translate(x, y)
+        canvas.scale(scale, scale)
+    }
+
     /** The four places to pull at of what is selected. */
     fun handles(x: Float, y: Float, width: Float, height: Float, size: Float = 1f, color: Int = 0, alpha: Float = 1f) {
         for (i in 0 until 4) handle(x + (if (i % 2 == 0) -width else width) / 2f, y + (if (i < 2) -height else height) / 2f, size, color, alpha)
     }
 
     /** A small pen drawn on the layer, with its tip at ([x], [y]): for a film within a film. */
-    fun smallPen(x: Float, y: Float, scale: Float, mood: Mood, alpha: Float = 1f) {
+    fun smallPen(x: Float, y: Float, scale: Float, alpha: Float = 1f) {
         val half = Props.PEN / 2f * scale
-        picture(Props.pens[mood.ordinal], x + half * .60f, y - half * .80f, scale, -53.13f, alpha)
+        picture(Props.pen, x + half * .60f, y - half * .80f, scale, -53.13f, alpha)
     }
 
     companion object {
+        /** Instead of a colour: the coloured ink of the films, which depends on the theme. */
+        const val COLOURED = 1
+
         /** So many points of a line make a dash and its gap. */
         private const val DASH = 4
 

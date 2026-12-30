@@ -199,8 +199,6 @@ private fun deviceCopy(): Scene {
         text("BetterNotes", 0f, -8f, 15.5f, Color.WHITE, 650, Paint.Align.CENTER)
         text("Documents", 0f, 11f, 10.5f, Color.WHITE, 500, Paint.Align.CENTER)
     }
-    // how the sheets stand in a folder of the app, the front one last
-    val places = arrayOf(floatArrayOf(-.03f, .02f, -4.2f), floatArrayOf(.035f, .07f, 3.2f), floatArrayOf(-.01f, .15f, -1.6f))
     val roles = arrayOf(Role.CARD_2, Role.CARD_3, Role.CARD_4)
     val shots = arrayOf(
         Shot(0f, 0f, x = 0f, y = -96f, z = 20f, zoom = .96f, tilt = 34f, turn = 9f),
@@ -218,11 +216,11 @@ private fun deviceCopy(): Scene {
             val from = .75f + .5f * i
             val on = soft(t, from, from + 1f)
             if (on <= 0f) continue
-            val place = places[i]
+            val place = Shelf.stands[i]
             val high = sin(PI.toFloat() * on)
             layer(
-                roles[i], cards[i], x = place[0] * Shelf.WIDE * size, y = mix(-168f, y + (place[1] - .14f) * Shelf.HIGH * size, on) - 34f * high, z = 4f + 4f * i + 26f * high,
-                scale = mix(.26f, .8f * size, part(on, 0f, .75f)), turn = place[2] * on + (if (i == 1) -9f else 9f) * high, alpha = part(on, 0f, .12f),
+                roles[i], cards[i], x = place[0] * Shelf.WIDE * size, y = mix(-168f, y + (place[1] - Shelf.STAND) * Shelf.HIGH * size, on) - 34f * high, z = 4f + 4f * i + 26f * high,
+                scale = mix(.26f, Shelf.IN_FOLDER * size, part(on, 0f, .75f)), turn = place[2] * on + (if (i == 1) -9f else 9f) * high, alpha = part(on, 0f, .12f),
             )
         }
         layer(Role.CARD_5, pocket, y = y + Shelf.POCKET * folder * sprung, z = 36f, scale = folder * sprung, alpha = part(open, 0f, .3f))

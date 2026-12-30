@@ -37,7 +37,7 @@ internal val films13: Map<String, () -> Scene> = mapOf(
 /** A letter in the function has a slider on the page. The finger pulls it, and the parabola goes along. */
 private fun slider(): Scene {
     val s = Sheet.SQUARE
-    val name = hand("f(x) = a·x²", -12f * s, -11f * s, 38f, Mood.PLUM.ink)
+    val name = hand("f(x) = a·x²", -12f * s, -11f * s, 38f, Pencil.COLOURED)
     val curve = Curve()
     val value = Prop { Words(16) }
     val shots = arrayOf(
@@ -160,7 +160,7 @@ private fun formulaKeys(): Scene {
 /** A finger runs along a curve. At its high point it is held for a moment, and a tap leaves a cross there. */
 private fun alongTheCurve(): Scene {
     val curve = Curve(140)
-    val name = hand("f(x) = x³ - 3x", .5f * UNIT, 3.6f * UNIT, 29f, Mood.SEA.ink)
+    val name = hand("f(x) = x³ - 3x", .5f * UNIT, 3.6f * UNIT, 29f, Pencil.COLOURED)
     val pill = Picture(124f, 46f, 21f) { surface(120f, 42f, 21f) }
     val said = Prop { Words(24) }
     val shots = arrayOf(

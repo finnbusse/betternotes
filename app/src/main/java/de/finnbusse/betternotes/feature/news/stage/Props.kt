@@ -16,38 +16,36 @@ internal object Props {
     const val PEN = 330f
     private const val THICK = 15.5f
 
-    /** The pen as it lies: its tip at the left end. One for each colour of the light. */
-    val pens: List<Picture> = Mood.entries.map { mood ->
-        Picture(PEN, THICK + 4f, near = 1.7f) {
-            canvas.translate(-PEN / 2f, 0f)
-            val r = THICK / 2f
-            fun across(colors: IntArray, at: FloatArray) = LinearGradient(0f, -r, 0f, r, colors, at, Shader.TileMode.CLAMP)
-            val tones = mood.barrel()
-            paint.style = Paint.Style.FILL
-            // the barrel
-            paint.shader = across(tones, floatArrayOf(0f, .12f, .3f, .62f, .9f, 1f))
-            canvas.drawPath(Path().apply {
-                moveTo(36f, -r); lineTo(PEN, -r); lineTo(PEN, r); lineTo(36f, r); close()
-            }, paint)
-            // the cone
-            paint.shader = across(intArrayOf(-0x1, mood.pale, tones[1], tones[2]), floatArrayOf(0f, .34f, .78f, 1f))
-            canvas.drawPath(Path().apply {
-                moveTo(6f, -1.7f); quadTo(20f, -4.7f, 36f, -r); lineTo(36f, r); quadTo(20f, 4.7f, 6f, 1.7f); close()
-            }, paint)
-            // the tip
-            paint.shader = null
-            paint.color = tones[3]
-            canvas.drawPath(Path().apply {
-                moveTo(0f, -.7f); lineTo(7f, -1.9f); lineTo(7f, 1.9f); lineTo(0f, .7f); close()
-            }, paint)
-            // the ring
-            paint.shader = across(intArrayOf(-0x1, mood.pale, tones[1]), floatArrayOf(0f, .4f, 1f))
-            canvas.drawRect(36f, -r, 39.4f, r, paint)
-            paint.shader = null
-            // the button
-            round(94f, -1.2f, 34f, 5.4f, 2.7f, tones[4])
-            round(94f, -2.2f, 30f, 1f, .5f, tones[1], .45f)
-        }
+    /** The pen as it lies: its tip at the left end. */
+    val pen = Picture(PEN, THICK + 4f, near = 1.7f) {
+        canvas.translate(-PEN / 2f, 0f)
+        val r = THICK / 2f
+        fun across(colors: IntArray, at: FloatArray) = LinearGradient(0f, -r, 0f, r, colors, at, Shader.TileMode.CLAMP)
+        val tones = colors.light.barrel
+        paint.style = Paint.Style.FILL
+        // the barrel
+        paint.shader = across(tones, floatArrayOf(0f, .12f, .3f, .62f, .9f, 1f))
+        canvas.drawPath(Path().apply {
+            moveTo(36f, -r); lineTo(PEN, -r); lineTo(PEN, r); lineTo(36f, r); close()
+        }, paint)
+        // the cone
+        paint.shader = across(intArrayOf(-0x1, colors.light.pale, tones[1], tones[2]), floatArrayOf(0f, .34f, .78f, 1f))
+        canvas.drawPath(Path().apply {
+            moveTo(6f, -1.7f); quadTo(20f, -4.7f, 36f, -r); lineTo(36f, r); quadTo(20f, 4.7f, 6f, 1.7f); close()
+        }, paint)
+        // the tip
+        paint.shader = null
+        paint.color = tones[3]
+        canvas.drawPath(Path().apply {
+            moveTo(0f, -.7f); lineTo(7f, -1.9f); lineTo(7f, 1.9f); lineTo(0f, .7f); close()
+        }, paint)
+        // the ring
+        paint.shader = across(intArrayOf(-0x1, colors.light.pale, tones[1]), floatArrayOf(0f, .4f, 1f))
+        canvas.drawRect(36f, -r, 39.4f, r, paint)
+        paint.shader = null
+        // the button
+        round(94f, -1.2f, 34f, 5.4f, 2.7f, tones[4])
+        round(94f, -2.2f, 30f, 1f, .5f, tones[1], .45f)
     }
 
     /** The shadow of the pen: thin and dark at the tip, wide and pale further on. */
@@ -73,20 +71,27 @@ internal object Props {
         paint.maskFilter = null
     }
 
-    /** A fingertip: a drop of glass, so that one sees what lies under it. */
-    val fingertip = Picture(40f, 40f, corner = 17f, near = 2f) {
-        val r = 17f
+    /** A fingertip: a drop of glass with a ring in the colour of the app, so that one sees what lies under it. */
+    val fingertip = Picture(46f, 46f, corner = 20f, near = 2.4f) {
+        val r = 20f
+        val glass = colors.light.glass
+        fun a(color: Int, alpha: Int) = color and 0xFFFFFF or (alpha shl 24)
         paint.style = Paint.Style.FILL
-        paint.shader = RadialGradient(-5f, -6f, r * 1.5f, intArrayOf(0xF2FFFFFF.toInt(), 0xC8F2F2F6.toInt(), 0xB4C9CAD4.toInt()), floatArrayOf(0f, .55f, 1f), Shader.TileMode.CLAMP)
+        paint.shader = RadialGradient(-6f, -8f, r * 1.45f, intArrayOf(a(glass[0], 236), a(glass[1], 190), a(glass[2], 214)), floatArrayOf(0f, .52f, 1f), Shader.TileMode.CLAMP)
         canvas.drawCircle(0f, 0f, r, paint)
+        paint.shader = RadialGradient(3f, 4f, r * .62f, intArrayOf(a(glass[1], 40), a(glass[2], 150)), floatArrayOf(.2f, 1f), Shader.TileMode.CLAMP)
+        canvas.drawCircle(0f, 0f, r * .56f, paint)
         paint.shader = null
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = 1.5f
+        paint.color = a(colors.light.ink, 120)
+        canvas.drawCircle(0f, 0f, r * .56f, paint)
+        paint.strokeWidth = 1.9f
         paint.color = -0x1
-        canvas.drawCircle(0f, 0f, r - .7f, paint)
-        paint.strokeWidth = .7f
-        paint.color = 0x70141826
-        canvas.drawCircle(0f, 0f, r + .4f, paint)
+        canvas.drawCircle(0f, 0f, r - .9f, paint)
+        paint.strokeWidth = .9f
+        paint.color = a(colors.light.night, 130)
+        canvas.drawCircle(0f, 0f, r + .5f, paint)
     }
 
     /** The tools of the app in their order. */

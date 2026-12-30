@@ -31,7 +31,10 @@ internal class StageColors(
     val quiet: Int,
     val accent: Int,
     val onAccent: Int,
-)
+) {
+    /** The colour of the films. */
+    val light = Light(accent)
+}
 
 /**
  * A flat thing that does not change while a film runs (a bar, a card, a word): painted once, then only moved. The origin is its

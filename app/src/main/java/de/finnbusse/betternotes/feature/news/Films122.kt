@@ -9,6 +9,7 @@ import de.finnbusse.betternotes.feature.news.stage.Book
 import de.finnbusse.betternotes.feature.news.stage.Books
 import de.finnbusse.betternotes.feature.news.stage.Mood
 import de.finnbusse.betternotes.feature.news.stage.Painter
+import de.finnbusse.betternotes.feature.news.stage.Pencil
 import de.finnbusse.betternotes.feature.news.stage.Picture
 import de.finnbusse.betternotes.feature.news.stage.Prop
 import de.finnbusse.betternotes.feature.news.stage.Props
@@ -127,7 +128,7 @@ private fun quickAccess(): Scene {
             text(string(words), -wide / 2f + 64f, 0f, 16.5f, weight = 550)
         }
     }
-    val dotted = hand(R.string.film_ideas, -92f, -80f, 56f, Mood.NIGHT.ink)
+    val dotted = hand(R.string.film_ideas, -92f, -80f, 56f, Pencil.COLOURED)
     val round = FloatArray(2 * 61) { val w = 6.6f * (it / 2) / 60f - 2.4f; if (it % 2 == 0) -26f + 96f * cos(w) else -96f + 48f * sin(w) }
     val iconX = -42f
     val iconY = 150f

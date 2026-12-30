@@ -15,6 +15,8 @@ import de.finnbusse.betternotes.feature.news.stage.Mood
 import de.finnbusse.betternotes.feature.news.stage.Painter
 import de.finnbusse.betternotes.feature.news.stage.Picture
 import de.finnbusse.betternotes.feature.news.stage.Prop
+import de.finnbusse.betternotes.feature.news.stage.Pencil
+import de.finnbusse.betternotes.feature.news.stage.StageScope
 import de.finnbusse.betternotes.feature.news.stage.Props
 import de.finnbusse.betternotes.feature.news.stage.Props.print
 import de.finnbusse.betternotes.feature.news.stage.Role
@@ -56,10 +58,10 @@ private fun tabAside(): Scene {
     val places = Props.tabPlaces(names, wide)
     val tab = Props.tab(R.string.film_maths, 124f)
     val half = Picture(196f, 372f, shadow = false, near = .8f) {
-        round(0f, 0f, 190f, 366f, 26f, Mood.NIGHT.ink, .20f)
+        round(0f, 0f, 190f, 366f, 26f, colors.light.ink, .20f)
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = 3f
-        paint.color = Mood.NIGHT.ink
+        paint.color = colors.light.ink
         canvas.drawRoundRect(-95f, -183f, 95f, 183f, 26f, 26f, paint)
     }
     val title = hand(R.string.film_breathing, -160f, Sheet.line(3), 46f)
@@ -172,9 +174,9 @@ private fun coordinates(): Scene {
     val typed = Typed("f(x) = 2·sin(x)")
     val f = Curve()
     val slope = Curve()
-    val warm = Mood.CLAY.ink
-    val first = hand("f", 1.95f * unit, -2.25f * unit, 34f, Mood.SEA.ink)
-    val second = hand("f'", -1.35f * unit, -2.1f * unit, 34f, warm)
+    val black = StageScope.INK
+    val first = hand("f", 1.95f * unit, -2.25f * unit, 34f, Pencil.COLOURED)
+    val second = hand("f'", -1.35f * unit, -2.1f * unit, 34f, black)
     val shots = arrayOf(
         Shot(0f, 0f, x = 8f, y = 14f, zoom = .96f, tilt = 44f, turn = 9f),
         Shot(1.9f, 3f, x = 6f, y = -8f, zoom = 1.04f, tilt = 41f, turn = -7f),
@@ -189,15 +191,15 @@ private fun coordinates(): Scene {
         sheet(PaperTemplate.GRID) {
             axes(0f, 0f, 5.2f * grown, 5.2f * grown, 2.8f * grown, 3.2f * grown, unit, alpha = part(grown, 0f, .5f))
             trace(f.set(-4.75f, 4.75f, 0f, 0f, unit) { 2f * sin(it) }, drawn, 3.4f, mood.ink)
-            if (along > 0f) trace(slope.set(-FROM, x, 0f, 0f, unit) { 2f * cos(it) }, 1f, 3f, warm)
+            if (along > 0f) trace(slope.set(-FROM, x, 0f, 0f, unit) { 2f * cos(it) }, 1f, 3f, black)
             if (touches > 0f) {
                 val y = 2f * sin(x)
                 val m = 2f * cos(x)
                 val dx = 1.6f / sqrt(1f + m * m)
-                line((x - dx) * unit, -(y - dx * m) * unit, (x + dx) * unit, -(y + dx * m) * unit, 2.2f, warm, touches)
-                line(x * unit, -y * unit, x * unit, -m * unit, 1.3f, warm, .45f * touches)
+                line((x - dx) * unit, -(y - dx * m) * unit, (x + dx) * unit, -(y + dx * m) * unit, 2.2f, black, touches)
+                line(x * unit, -y * unit, x * unit, -m * unit, 1.3f, black, .45f * touches)
                 handle(x * unit, -y * unit, touches, mood.ink)
-                disc(x * unit, -m * unit, 4f, warm, touches)
+                disc(x * unit, -m * unit, 4f, black, touches)
             }
             write(first, alpha = part(t, 2.5f, 2.7f))
             write(second, alpha = part(t, 5.0f, 5.2f))
@@ -220,7 +222,7 @@ private fun makeRoom(): Scene {
     val title = hand(R.string.film_weimar, -170f, Sheet.line(1) + 3f, 42f)
     val before = listOf(R.string.film_weimar_1919, R.string.film_weimar_1923).mapIndexed { i, year -> hand(year, -160f, Sheet.line(3 + 2 * i), 34f) }
     val below = hand(R.string.film_weimar_1933, -160f, Sheet.line(7), 34f)
-    val missing = hand(R.string.film_weimar_1929, -160f, Sheet.line(7), 34f, Mood.DAWN.ink)
+    val missing = hand(R.string.film_weimar_1929, -160f, Sheet.line(7), 34f, Pencil.COLOURED)
     val offer = Props.chip(176f, 44f, R.drawable.ms_height) { string(R.string.room_make) }
     val pill = Prop { Array(2) { n -> Words(context.resources.getQuantityString(R.plurals.room_lines, n + 1, (n + 1).toString())) } }
     val count = Picture(106f, 44f, 20f) { surface(102f, 40f, 20f) }
@@ -322,7 +324,7 @@ private fun shareInto(): Scene {
 }
 
 /** A printed page as teachers hand it out: a heading, a leaf with names to fill in and a few lines. */
-private val worksheet = Picture(Sheet.WIDTH, Sheet.HEIGHT, shadow = false, near = 1.2f) {
+private val worksheet = Picture(PRINT_WIDE, PRINT_HIGH, shadow = false, near = 1.2f) {
     val ink = 0xFF2A2D3A.toInt()
     text(string(R.string.film_print_leaf), -160f, -226f, 27f, ink, 650)
     print(-160f, -190f, 320f, 2)
@@ -353,7 +355,7 @@ private fun Painter.leaf(x: Float, y: Float, scale: Float, color: Int) {
     }
     paint.strokeCap = Paint.Cap.ROUND
     paint.style = Paint.Style.FILL
-    paint.color = 0xFFDDEBD8.toInt()
+    paint.color = StageScope.between(-0x1, colors.light.pale, .55f)
     canvas.drawPath(edge, paint)
     paint.style = Paint.Style.STROKE
     paint.color = color
@@ -372,11 +374,13 @@ private fun Painter.leaf(x: Float, y: Float, scale: Float, color: Int) {
 
 private const val PRINT = 21f
 private const val PRINT_X = -158f
+private const val PRINT_WIDE = 400f
+private const val PRINT_HIGH = 570f
 
 private fun rowY(i: Int) = -148f + 34f * i
 
 /** A page of a textbook about leaves. */
-internal val printed = Picture(Sheet.WIDTH, Sheet.HEIGHT, shadow = false, near = 1.3f) {
+internal val printed = Picture(PRINT_WIDE, PRINT_HIGH, shadow = false, near = 1.3f) {
     val ink = 0xFF22252F.toInt()
     text(string(R.string.film_photosynthesis), PRINT_X, -206f, 31f, ink, 700, font = TextFont.SERIF)
     string(R.string.film_print_plants).split('\n').forEachIndexed { i, line -> text(line, PRINT_X, rowY(i), PRINT, ink, 400, font = TextFont.SERIF) }
