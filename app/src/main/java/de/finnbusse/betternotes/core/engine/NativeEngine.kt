@@ -623,8 +623,9 @@ object NativeEngine {
      *
      * @param allowedMask bit set of `1 shl SHAPE_*`
      * @param glassMmPerPt how large the page is on the screen: millimetres of glass for one pt
-     * @param grid the printed grid `[x0, y0, dx, dy]`: one of its points and the distances (pt)
-     *   between its lines, 0 in a direction without lines; null without a grid
+     * @param grid the printed grid `[x0, y0, dx, dy, left, top, right, bottom]`: one of its points, the
+     *   distances (pt) between its lines, 0 in a direction without lines, and the area it is printed in,
+     *   infinite on a board; null without a grid
      * @param options `SNAP_*`
      * @return the recognised `SHAPE_*` or [SHAPE_NONE]
      */
@@ -1433,7 +1434,7 @@ object NativeEngine {
      *   one that is shown
      * @param pivotX the point (page pt) that stays where it is when the angle is corrected: the
      *   middle between the fingers
-     * @param grid the printed grid `[x0, y0, dx, dy]` as in [shapeSnap]; null without one
+     * @param grid the printed grid `[x0, y0, dx, dy, left, top, right, bottom]` as in [strokeSnapShape]; null without one
      * @param settle true when the fingers have left: an angle that caught nothing settles on
      *   the nearest whole degree
      * @param out receives the pose to show, degrees in `[0, 360)`. On entry it holds what the

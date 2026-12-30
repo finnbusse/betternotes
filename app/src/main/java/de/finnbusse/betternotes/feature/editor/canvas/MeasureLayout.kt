@@ -124,17 +124,19 @@ internal class MeasureLayout(private val density: Float) {
         for (l in labels) l.place = NONE
     }
 
-    /** Finds a place for every number of [m] that is said. [widths] in px, all are [height] px high. [towards] is the end of the axis a radius is drawn to. */
-    fun lay(f: FigureRead, m: FigureMeasures, widths: FloatArray, height: Float, towards: Int) {
+    /**
+     * Finds a place for every number of [m] that is said. [widths] in px, all are [height] px high. [held] is the handle that is in
+     * the hand, else -1: its angle comes first, then what else the hand changes, then the rest.
+     */
+    fun lay(f: FigureRead, m: FigureMeasures, widths: FloatArray, height: Float, held: Int) {
         val given = takens
         for (i in 0 until nodes) if (!f.isSmooth(i)) {
             val r = HANDLE_DP * density
             take(x[i] - r, y[i] - r, x[i] + r, y[i] + r)
         }
-        // what changes has the first choice
-        for (pass in 0..1) for (i in 0 until m.count) {
+        for (pass in 0..2) for (i in 0 until m.count) {
             val measure = m[i]
-            if (measure.changes != (pass == 0)) continue
+            if (pass != if (measure.kind == MeasureKind.ANGLE && measure.at == held) 0 else if (measure.changes) 1 else 2) continue
             val l = labels[i]
             l.halfWidth = widths[i] / 2f
             l.halfHeight = height / 2f
@@ -148,8 +150,8 @@ internal class MeasureLayout(private val density: Float) {
             when (measure.kind) {
                 MeasureKind.LENGTH -> side(f, measure, l)
                 MeasureKind.ANGLE -> angle(measure, l)
-                MeasureKind.RADIUS -> if (f.isRound) spoke(l, if (towards >= 0) towards else measure.a) else bow(measure, l)
-                MeasureKind.AXIS_A, MeasureKind.AXIS_B -> spoke(l, if (towards == measure.a || towards == measure.b) towards else measure.a)
+                MeasureKind.RADIUS -> if (f.isRound) spokes(l, 0, 1, held) else bow(measure, l)
+                MeasureKind.AXIS_A, MeasureKind.AXIS_B -> spokes(l, measure.a, 2, held)
             }
             l.place = best
             if (best == NONE) {
@@ -213,7 +215,11 @@ internal class MeasureLayout(private val density: Float) {
         return if (size < 4 * density) (if (ny > 0f || ny == 0f && nx < 0f) -1f else 1f) else away / size
     }
 
-    /** In the corner, on the line that halves the angle; beyond the tip where there is no room between the sides. */
+    /**
+     * In the corner, on the line that halves the angle; beyond the tip where there is no room between the sides. An angle the hand
+     * changes is not left out as long as there is room anywhere around its corner: farther in, or in any other direction, so
+     * far out that it is clear of the hand.
+     */
     private fun angle(m: Measure, l: Label) {
         val cx = x[m.at]
         val cy = y[m.at]
@@ -257,37 +263,70 @@ internal class MeasureLayout(private val density: Float) {
             t = max(t, (gap + abs(by) * l.halfWidth + abs(bx) * l.halfHeight) / s)
         }
         val farthest = FARTHEST_OF_SIDE * shorter * cos(min(half, 1f))
-        if (t + reach * 0.5f <= farthest) offer(l, 0, cx + t * ux, cy + t * uy, 0f)
-        val away = (HANDLE_DP + GAP_DP) * dp + reach
-        offer(l, 1, cx - away * ux, cy - away * uy, BEYOND)
-        if (best == 0) l.arc = max(least, min(t - reach - ARC_GAP_DP * dp, ARC_MOST_DP * dp))
-        if (best == 1) l.arc = least
+        for (step in 0..if (m.changes) FARTHER else 0) {
+            val s = t + step * FARTHER_DP * dp
+            if (s + reach * 0.5f <= farthest) offer(l, 2 * step, cx + s * ux, cy + s * uy, step * 0.5f)
+        }
+        val away = (HANDLE_DP + GAP_DP) * dp
+        offer(l, 1, cx - (away + reach) * ux, cy - (away + reach) * uy, BEYOND)
+        if (m.changes) around(l, cx, cy, away, -ux, -uy)
+        if (best == NONE) return
+        val isInside = best < AROUND && best % 2 == 0
+        l.arc = if (isInside) max(least, min(t + best / 2 * FARTHER_DP * dp - reach - ARC_GAP_DP * dp, ARC_MOST_DP * dp)) else least
     }
 
-    /** Beside the line from the centre to the end [end] of an axis, or outside of the figure when it is too small for that. */
-    private fun spoke(l: Label, end: Int) {
+    /** In any direction from ([cx], [cy]), [away] px or more from there; rather towards ([ox], [oy]). */
+    private fun around(l: Label, cx: Float, cy: Float, away: Float, ox: Float, oy: Float) {
+        for (i in 0 until DIRECTIONS) {
+            val w = 2 * PI.toFloat() * i / DIRECTIONS
+            val dx = sin(w)
+            val dy = -cos(w)
+            val clear = away + abs(dx) * l.halfWidth + abs(dy) * l.halfHeight
+            val turned = (1 - dx * ox - dy * oy) / 2
+            for (step in 0..FARTHER) {
+                val s = clear + step * FARTHER_DP * density
+                offer(l, AROUND + (FARTHER + 1) * i + step, cx + s * dx, cy + s * dy, BEYOND + turned + step * 0.5f)
+            }
+        }
+    }
+
+    /**
+     * Beside a line from the centre to an end of an axis: to every [step]th from [first] on, whichever has room, or to the
+     * one that is in the hand ([held]). Outside when the figure is too small for that.
+     */
+    private fun spokes(l: Label, first: Int, step: Int, held: Int) {
+        val isHeld = held >= 0 && (held - first) % step == 0
+        for (end in first until 4 step step) if (!isHeld || end == held) spoke(l, end)
+        for (i in 0 until 4) {
+            val ox = x[i] - centreX
+            val oy = y[i] - centreY
+            val o = max(hypot(ox, oy), 1f)
+            val dot = HANDLE_DP * density
+            beside(l, OUTSIDE + i, x[i] + dot * ox / o, y[i] + dot * oy / o, ox / o, oy / o, BEYOND + 2f + oy / o)
+        }
+        if (best == NONE) return
+        val at = if (best < OUTSIDE) best / PER_SPOKE else best - OUTSIDE
+        val end = if (isHeld) held else if ((at - first) % step == 0) at else first
         l.endX = x[end]
         l.endY = y[end]
-        val dx = l.endX - centreX
-        val dy = l.endY - centreY
+    }
+
+    private fun spoke(l: Label, end: Int) {
+        val dx = x[end] - centreX
+        val dy = y[end] - centreY
         val length = hypot(dx, dy)
         if (length < 1f) return
+        // rather to the right, and rather one that is level
+        val aside = TURNED * (1 - dx / length)
         val nx = dy / length
         val ny = -dx / length
         // rather above it
         val up = -ny
         for (step in 0..2) {
             val t = 0.5f + (step + 1) / 2 * (if (step % 2 == 0) STEP else -STEP) / 2
-            val at = (step + 1) / 2 * ASIDE
-            beside(l, 2 * step, centreX + t * dx, centreY + t * dy, nx, ny, at + INSIDE / 2 * (1 - up))
-            beside(l, 2 * step + 1, centreX + t * dx, centreY + t * dy, -nx, -ny, at + INSIDE / 2 * (1 + up))
-        }
-        for (i in 0 until 4) {
-            val ox = x[i] - centreX
-            val oy = y[i] - centreY
-            val o = max(hypot(ox, oy), 1f)
-            val dot = HANDLE_DP * density
-            beside(l, 6 + i, x[i] + dot * ox / o, y[i] + dot * oy / o, ox / o, oy / o, BEYOND + 1f + oy / o)
+            val at = (step + 1) / 2 * ASIDE + aside
+            beside(l, PER_SPOKE * end + 2 * step, centreX + t * dx, centreY + t * dy, nx, ny, at + INSIDE / 2 * (1 - up))
+            beside(l, PER_SPOKE * end + 2 * step + 1, centreX + t * dx, centreY + t * dy, -nx, -ny, at + INSIDE / 2 * (1 + up))
         }
     }
 
@@ -450,6 +489,17 @@ internal class MeasureLayout(private val density: Float) {
         private const val ASIDE = 1f
         private const val INSIDE = 2.6f
         private const val BEYOND = 2f
+        private const val TURNED = 0.4f
+
+        /** An angle in the hand has places in so many directions, and in each so many more farther out, so far apart; the first of them. */
+        private const val DIRECTIONS = 12
+        private const val FARTHER = 2
+        private const val FARTHER_DP = 18f
+        private const val AROUND = 2 * FARTHER + 2
+
+        /** So many places there are beside the line to one end of an axis; the first one outside of the circle or ellipse. */
+        private const val PER_SPOKE = 6
+        private const val OUTSIDE = 4 * PER_SPOKE
 
         /** Another place has to be so much better before a number moves there. */
         private const val KEEPS = 1.4f

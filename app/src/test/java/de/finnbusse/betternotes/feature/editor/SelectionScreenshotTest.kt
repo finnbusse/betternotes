@@ -15,6 +15,7 @@ import de.finnbusse.betternotes.core.model.PaperTemplate
 import de.finnbusse.betternotes.core.model.Tool
 import de.finnbusse.betternotes.feature.editor.canvas.CanvasEditorController
 import de.finnbusse.betternotes.feature.editor.canvas.CanvasHostView
+import de.finnbusse.betternotes.testing.Figures
 import de.finnbusse.betternotes.testing.HandLettering
 import de.finnbusse.betternotes.testing.HandwrittenPage
 import de.finnbusse.betternotes.testing.RealInk
@@ -48,13 +49,7 @@ internal class SelectionScreenshotTest : SplitPictures() {
         NativeEngine.strokeEnd(stroke, FloatArray(4))
     }
 
-    private fun shape(page: Long, kind: Int, argb: Int, vararg corners: Float): Long {
-        val d = FloatArray(4)
-        val stroke = NativeEngine.strokeBegin(page, NativeEngine.BRUSH_SHAPE, argb, 1.6f, 0f, 0, System.currentTimeMillis())
-        NativeEngine.strokeSetShape(stroke, kind, 0.35f, null, NativeEngine.SNAP_CATCHES)
-        NativeEngine.strokeAdd(stroke, floatArrayOf(corners[0], corners[1], 0.5f, 0f, 0f, corners[0] + 60f, corners[1] + 40f, 0.5f, 0f, 50f), 2, null, 0)
-        return NativeEngine.strokeEnd(stroke, d).also { NativeEngine.shapeSetPoints(page, it, corners, d) }
-    }
+    private fun shape(page: Long, kind: Int, argb: Int, vararg corners: Float): Long = Figures.put(page, kind, argb, *corners)
 
     private fun row(n: Int) = HandwrittenPage.line(n) - 1
 

@@ -9,14 +9,19 @@
     <string name="selection_page_elsewhere">The page is in another notebook now</string>
     <string name="selection_page_deleted">The page is deleted</string>
 
-    <!-- Said by TalkBack when the end of a line was pulled. %1$s: how long it is ("6.3 cm"), %2$d: its angle to the lines of the page. -->
-    <plurals name="shape_end_spoken">
-        <item quantity="one">%1$s, %2$d degree</item>
-        <item quantity="other">%1$s, %2$d degrees</item>
+    <!-- What TalkBack says of a shape that is let go: its name, then its measures. %1$s: a length ("6.3 cm"), %1$d: a number. -->
+    <string name="figure_circle">Circle</string>
+    <string name="figure_arc">Arc</string>
+    <string name="figure_curve">Curve</string>
+    <string name="figure_path">Line with corners</string>
+    <plurals name="figure_polygon">
+        <item quantity="one">Shape with %1$d corner</item>
+        <item quantity="other">Shape with %1$d corners</item>
     </plurals>
-    <!-- The same at the corner of a triangle. %1$s and %2$s: the two sides there ("6.3 cm"), %3$d: the angle between them. -->
-    <plurals name="shape_corner_spoken">
-        <item quantity="one">%1$s and %2$s, %3$d degree</item>
-        <item quantity="other">%1$s and %2$s, %3$d degrees</item>
+    <string name="figure_radius">radius %1$s</string>
+    <string name="figure_half_axis">half axis %1$s</string>
+    <plurals name="figure_degrees">
+        <item quantity="one">%1$d degree</item>
+        <item quantity="other">%1$d degrees</item>
     </plurals>
 </resources>

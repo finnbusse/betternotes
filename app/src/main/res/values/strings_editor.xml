@@ -53,7 +53,7 @@
     <string name="editor_shape_ellipse">Ellipse</string>
     <string name="editor_shape_triangle">Triangle</string>
     <string name="editor_shape_hold">Hold to shape</string>
-    <string name="editor_shape_hold_hint">Rest the pen at the end of a stroke to tidy it up</string>
+    <string name="editor_shape_hold_hint">Hold the pen still: a stroke becomes a clean shape, and a finished shape can be pulled</string>
     <string name="editor_shape_snap">Snap</string>
     <string name="editor_shape_snap_hint">Shapes catch gently on the squares and on each other</string>
     <string name="editor_laser_trail">Trail</string>

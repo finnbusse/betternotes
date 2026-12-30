@@ -51,6 +51,9 @@ internal class FinishedGraphs(private val c: CanvasEditorController, private val
         graphs.ask((if (other == null) graph else find(ps, x, y, isAlone = false)) ?: return, ms, open) { answers() && !c.isDrawing.value && !c.guests.isHeld && c.selectionState.slot == null }
     }
 
+    /** A tap at ([x], [y]) px of [ps] is about a graph: about the one that is open, or about one that lies there. */
+    fun isAt(ps: PageSlot, x: Float, y: Float): Boolean = SharedPages.graphIn(c) != null || answers() && find(ps, x, y, isAlone = true) != null
+
     /** A tap can mean a graph now. */
     private fun answers(): Boolean = !c.readOnly && c.replay == null && !c.input.isHand && !c.stylus.isNear(SystemClock.uptimeMillis()) && c.tools.active != Tool.TEXT
 

@@ -9,13 +9,13 @@ import kotlin.math.roundToInt
 
 /** What a number at a figure says. */
 internal enum class MeasureKind {
-    /** The straight side from the handle `a` to the handle `b`, tenths of a cm. */
+    /** The straight side from the handle `a` to the handle `b`, hundredths of a cm. */
     LENGTH,
 
     /** The angle at the handle `at` between the sides to `a` and to `b`, degrees. */
     ANGLE,
 
-    /** The radius of a circle, or of the arc from `a` over `at` to `b`, tenths of a cm. */
+    /** The radius of a circle, or of the arc from `a` over `at` to `b`, hundredths of a cm. */
     RADIUS,
 
     /** The two half axes of an ellipse that is no circle. */
@@ -33,7 +33,10 @@ internal class Measure {
     /** Before rounding: pt or degrees. */
     var exact = 0f
 
-    /** As it is said: tenths of a cm, or degrees. */
+    /** What [exact] was when the figure was read the last time; NaN when it was not. */
+    var last = Float.NaN
+
+    /** As it is said: hundredths of a cm, whole millimetres mostly (see [FigureMeasures.said]), or degrees. */
     var value = 0
 
     /** An angle that is right, and not only nearly. */
@@ -104,6 +107,7 @@ internal class FigureMeasures {
         m.a = a
         m.b = b
         m.at = at
+        m.last = if (isNew) Float.NaN else m.exact
         m.exact = exact
     }
 
@@ -199,7 +203,7 @@ internal class FigureMeasures {
                 m.isRight = abs(m.exact - 90f) <= RIGHT_DEGREES
                 angles++
             } else {
-                m.value = if (m.same != i) all[m.same].value else (m.exact / SetSquareShape.PT_PER_MM).roundToInt()
+                m.value = if (m.same != i) all[m.same].value else said(m)
             }
         }
         if (angles == 0) return
@@ -209,6 +213,17 @@ internal class FigureMeasures {
         rounding.round(if (together) 180 * (angles - 2) else -1)
         var k = 0
         for (i in 0 until count) if (all[i].kind == MeasureKind.ANGLE) all[i].value = rounding.value(k++)
+    }
+
+    /**
+     * A length in hundredths of a cm: rounded to millimetres, and to half ones where it stands still on one. What catches between the
+     * lines of the paper is said as it is ("1,25 cm"), and a number that runs along with the hand keeps its digits.
+     */
+    private fun said(m: Measure): Int {
+        val mm = m.exact / SetSquareShape.PT_PER_MM
+        val halves = (2 * mm).roundToInt()
+        val isStill = m.last.isNaN() || abs(m.exact - m.last) <= SAME_PT
+        return if (isStill && abs(m.exact - halves * SetSquareShape.PT_PER_MM / 2) <= ON_PT) 5 * halves else 10 * mm.roundToInt()
     }
 
     private fun isLike(a: Measure, b: Measure): Boolean =
@@ -247,6 +262,9 @@ internal class FigureMeasures {
         /** What the lattice of the page file makes of two sides that are the same, pt. */
         const val SAME_PT = 0.03f
         const val SAME_DEGREES = 0.06f
+
+        /** So near to half a millimetre a length is one (pt): paper has its lines so exactly, over a hand's breadth. */
+        private const val ON_PT = 0.05f
         const val RIGHT_DEGREES = 0.06f
 
         /** An arc with a larger radius is seen as a line, pt. */
