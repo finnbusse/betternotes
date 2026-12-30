@@ -1,0 +1,177 @@
+package de.finnbusse.betternotes.feature.news
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Picture
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import de.finnbusse.betternotes.R
+import de.finnbusse.betternotes.core.model.PaperTemplate
+import de.finnbusse.betternotes.feature.editor.canvas.warmUpNativeGraphics
+import de.finnbusse.betternotes.feature.editor.render.PaperPainter
+import de.finnbusse.betternotes.feature.news.stage.Show
+import de.finnbusse.betternotes.feature.news.stage.Writing
+import java.lang.management.ManagementFactory
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/** The films about new features, moment by moment. */
+@RunWith(AndroidJUnit4::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(qualifiers = "de-w384dp-h832dp-port-xhdpi")
+class FilmsTest {
+    /** Every film in five moments: its beginning, its best one, and the way between. */
+    @Test
+    fun strips() {
+        for (id in Scenes.ids) {
+            val scene = Scenes.of(id)!!
+            FilmStrips.strip("film_$id", scene, listOf(0f, .15f, .3f, .5f, .75f, 1f).map { it * scene.seconds }.plus(scene.still).sorted().take(6))
+        }
+    }
+
+    /** The moment that says most in the rooms of a tablet, and in the light theme. */
+    @Test
+    fun rooms() {
+        val stills = Scenes.ids.map { Scenes.of(it)!! }
+        FilmStrips.save("films_beside", stills.map { FilmStrips.still(it, it.still, 440, 480, 1f) }, 4, 1f)
+        FilmStrips.save("films_upright", stills.map { FilmStrips.still(it, it.still, 560, 300, 1f) }, 3, 1f)
+        FilmStrips.save("films_light", stills.map { FilmStrips.still(it, it.still, density = 1.2f, colors = FilmStrips.light) }, 4, 1.2f)
+    }
+
+    @Test
+    fun aFeatureWithoutAFilmHasItsIcon() {
+        FilmStrips.strip("film_sign", Scenes.sign(R.drawable.ms_shapes), listOf(0f, 4f, 7.5f))
+    }
+
+    /** What stands on the pages is written with letters the hand has, in both languages. */
+    @Test
+    fun theHandKnowsAllItWrites() {
+        for (language in listOf("de", "en")) {
+            RuntimeEnvironment.setQualifiers("+$language")
+            val context = ApplicationProvider.getApplicationContext<Context>()
+            for (field in R.string::class.java.fields.filter { it.name.startsWith("film_") }) {
+                val text = context.getString(field.getInt(null))
+                assertTrue("${field.name} in $language: $text", Writing.knows(text))
+            }
+        }
+    }
+
+    /**
+     * From the end of a film to its beginning, from one film into the next and when the next comes before the last has arrived.
+     * What only moves fast changes less the shorter the time between two frames is. A jump stays one.
+     */
+    @Test
+    fun nothingJumps() {
+        val suspicious = walk(emptySet()).filterValues { it > MOST }.keys
+        val jumps = walk(suspicious).filter { it.key in suspicious && it.value > MOST }
+        assertTrue(jumps.toString(), jumps.isEmpty())
+    }
+
+    /** All films one after the other in steps of 1/60 s, those of [closely] in 16 smaller ones: how much a field changes at most in each. */
+    private fun walk(closely: Set<String>): Map<String, Float> {
+        val scenes = Scenes.ids.map { it to Scenes.of(it)!! } + ("sign" to Scenes.sign(R.drawable.ms_shapes))
+        val (show, px) = FilmStrips.stage(192, 165, 1f)
+        val canvas = Canvas(px)
+        show.begin(scenes[0].second)
+        show.draw(canvas)
+        val before = FloatArray(FIELDS * FIELDS)
+        val now = FloatArray(FIELDS * FIELDS)
+        brightness(px, before)
+        val changes = LinkedHashMap<String, Float>()
+        fun run(name: String, seconds: Float) {
+            for (step in 0 until (seconds * 60).toInt()) {
+                val key = "$name at ${step / 60f} s"
+                val parts = if (key in closely) 16 else 1
+                var most = 0f
+                repeat(parts) {
+                    show.advance(1 / 60f / parts)
+                    show.draw(canvas)
+                    brightness(px, now)
+                    for (i in now.indices) most = max(most, abs(now[i] - before[i]))
+                    now.copyInto(before)
+                }
+                changes[key] = most
+            }
+        }
+        for ((name, scene) in scenes) {
+            show.turnTo(scene)
+            run(name, scene.seconds + Show.REST + 2 * Show.TURN)
+        }
+        for ((name, scene) in scenes.reversed()) {
+            show.turnTo(scene)
+            run("quickly to $name", .3f)
+        }
+        return changes
+    }
+
+    /**
+     * What the app itself has to do for a frame of a film, everything but filling the pixels, which the graphics chip does,
+     * is no more than for drawing a few written pages of a notebook.
+     */
+    @Test
+    fun aFrameIsCheap() {
+        warmUpNativeGraphics()
+        val lines = List(24) { Writing("The pen writes and the page keeps it", 20f, 40f + it * 25.5f, 22f) }
+        val paper = PaperPainter()
+        val ink = Paint(Paint.ANTI_ALIAS_FLAG)
+        val page = least { canvas ->
+            canvas.scale(2.7f, 2.7f)
+            paper.draw(canvas, PaperTemplate.RULED, 25.5f, Color.WHITE, 400f, 800f, 0f, 0f, 400f, 800f, 2.7f)
+            for (line in lines) for (stroke in line.strokes) canvas.drawPath(stroke.whole, ink)
+        }
+        val dear = Scenes.ids.mapNotNull { id ->
+            val scene = Scenes.of(id)!!
+            val (show, _) = FilmStrips.stage(density = 2.8f)
+            show.begin(scene, scene.still)
+            val film = least { show.draw(it) }
+            if (film > 3 * page) "$id: ${film / 1000} us, a page ${page / 1000} us" else null
+        }
+        assertTrue(dear.toString(), dear.isEmpty())
+    }
+
+    /** The least processor time (ns) it took of some times to say what [draw] draws: what else the machine does counts as little as possible. */
+    private inline fun least(draw: (Canvas) -> Unit): Long {
+        val clock = ManagementFactory.getThreadMXBean()
+        val said = Picture()
+        var least = Long.MAX_VALUE
+        repeat(40) {
+            val canvas = said.beginRecording(1080, 2160)
+            val from = clock.currentThreadCpuTime
+            draw(canvas)
+            least = min(least, clock.currentThreadCpuTime - from)
+            said.endRecording()
+        }
+        return least
+    }
+
+    /** How bright each of [FIELDS] x [FIELDS] fields is, 0..255. */
+    private fun brightness(px: Bitmap, into: FloatArray) {
+        val all = IntArray(px.width * px.height)
+        px.getPixels(all, 0, px.width, 0, 0, px.width, px.height)
+        into.fill(0f)
+        val w = px.width / FIELDS
+        val h = px.height / FIELDS
+        for (y in 0 until h * FIELDS) for (x in 0 until w * FIELDS) {
+            val c = all[y * px.width + x]
+            into[y / h * FIELDS + x / w] += ((c shr 16 and 255) + (c shr 8 and 255) + (c and 255)) / 3f
+        }
+        for (i in into.indices) into[i] /= w * h
+    }
+
+    private companion object {
+        const val FIELDS = 10
+
+        /** Nobody sees a field change by this much of 255. */
+        const val MOST = 9f
+    }
+}
