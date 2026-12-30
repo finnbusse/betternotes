@@ -296,6 +296,7 @@ jobs:
               sleep 10
             done
             gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$name.zip"
+            mkdir -p "apk/device-apk-$name"
             unzip -o -d "apk/device-apk-$name" "$name.zip"
           done
 
