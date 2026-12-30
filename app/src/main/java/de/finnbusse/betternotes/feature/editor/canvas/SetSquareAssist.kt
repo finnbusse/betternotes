@@ -82,8 +82,8 @@ internal class SetSquareAssist(private val square: () -> SetSquare?, private val
         along = null
         if (q == null) {
             // a line of the shapes tool, or a stroke that was made straight
-            val ends = s.ps.engine?.let { NativeEngine.shapePoints(it.handle, elementId) }
-            if (ends != null && ends.size == 4) lines.add(s.ps, elementId, LastLines.directionOf(ends), isShape = true)
+            val ends = s.ps.engine?.let { LastLines.endsOf(it.handle, elementId) }
+            if (ends != null) lines.add(s.ps, elementId, LastLines.directionOf(ends), isShape = true)
             return
         }
         q.drawnTo(kept = true)
@@ -132,14 +132,19 @@ internal class LastLines {
             // undone lines may come back: they stay in the list
             if (pages[k] !== ps || NativeEngine.elementTime(page, ids[k]) == 0L) continue
             if (!shapes[k]) return turns[k]
-            val ends = NativeEngine.shapePoints(page, ids[k]) ?: continue
-            if (ends.size == 4) return directionOf(ends)
+            return directionOf(endsOf(page, ids[k]) ?: continue)
         }
         return Float.NaN
     }
 
     companion object {
         private const val KEPT = 8
+
+        /** Where the element [id] of [page] begins and ends, `x, y` each, if it is one straight line; else null. */
+        fun endsOf(page: Long, id: Long): FloatArray? {
+            val state = NativeEngine.figureState(page, id) ?: return null
+            return if (state[1] == 0f && state[3] == 2f) floatArrayOf(state[4], state[5], state[7], state[8]) else null
+        }
 
         /** The direction from the first to the second point, in degrees clockwise. */
         fun directionOf(ends: FloatArray): Float =

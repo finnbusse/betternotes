@@ -649,7 +649,7 @@ internal class PenGesturesE2ETest : PenGesturesBase() {
     }
 
     @Test
-    fun aLoopThatIsNoShapeSelectsAtTheFirstRest() {
+    fun aFreeLoopSelectsLikeAnyOther() {
         open()
         tools { it.copy(lassoMode = LassoMode.RECTANGLE) }
         write()
@@ -657,6 +657,8 @@ internal class PenGesturesE2ETest : PenGesturesBase() {
         val bean = PenHand.bean(88f, 186f, end + 14f, 240f)
         go(bean)
         h.advance(470)
+        assertNull("the first rest does the same for every line", h.controller.selectionState.slot)
+        h.advance(600)
         assertEquals("shape: ${h.count()}", letters, h.controller.selectionState.count)
         lift(bean.last())
         assertEquals(letters, h.count())

@@ -32,7 +32,7 @@ class MeasureLayoutTest {
         layout.window(0f, 0f, 1000f, 1000f)
         chrome?.let { layout.take(it[0], it[1], it[2], it[3]) }
         hand?.let { layout.hand(it.first, it.second, pen, 0) }
-        layout.lay(figure, measures, widths, 15f, -1)
+        layout.lay(figure, measures, widths, 15f, held)
     }
 
     private fun shown() = (0 until measures.count).filter { layout[it].isShown }
@@ -95,6 +95,56 @@ class MeasureLayoutTest {
         assertTrue("$found of $said", found > 0.7 * said)
     }
 
+    /** Triangles as they are drawn, in the window of a phone, of half a tablet and of a whole one: px per cm, and the hand at any corner. */
+    private fun triangles(each: (window: FloatArray, perCm: Float, state: FloatArray, at: FloatArray, held: Int) -> Unit) {
+        val random = Random(11)
+        for ((window, perCm) in listOf(floatArrayOf(0f, 228f, 384f, 800f) to 18.3f, floatArrayOf(0f, 228f, 384f, 800f) to 36.6f, floatArrayOf(0f, 70f, 632f, 950f) to 29.3f, floatArrayOf(0f, 70f, 1100f, 950f) to 43.4f)) {
+            var found = 0
+            while (found < 600) {
+                val size = 5 * perCm
+                val at = FloatArray(6) { (if (it % 2 == 0) (window[0] + window[2]) / 2 else (window[1] + window[3]) / 2) + (random.nextFloat() - 0.5f) * 1.4f * size }
+                val sides = List(3) { hypot(at[2 * it] - at[(2 * it + 2) % 6], at[2 * it + 1] - at[(2 * it + 3) % 6]) }
+                if (sides.any { it < 0.5f * size } || sides.max() > 0.9f * (sides.sum() - sides.max())) continue
+                found++
+                each(window, perCm, FigureStates.closed(*at), at, found % 3)
+            }
+        }
+    }
+
+    private fun lay(window: FloatArray, state: FloatArray, held: Int, x: Float, y: Float, pen: Boolean, leans: Int) {
+        figure.read(state)
+        measures.read(figure, held)
+        for (i in 0 until measures.count) widths[i] = if (measures[i].kind == MeasureKind.ANGLE) 24f else 48f
+        layout.figure(figure, 1f, 0f, 0f)
+        layout.window(window[0], window[1], window[2], window[3])
+        if (!x.isNaN()) layout.hand(x, y, pen, leans)
+        layout.lay(figure, measures, widths, 14.3f, held)
+    }
+
+    @Test
+    fun theAngleInTheHandIsSaidAndNothingIsMissingAfterwards() {
+        for ((pen, leans) in listOf(true to 1, true to -1, true to 0, false to 0)) {
+            val shares = HashMap<Float, IntArray>()
+            triangles { window, perCm, state, at, held ->
+                begin()
+                lay(window, state, held, at[2 * held], at[2 * held + 1], pen, leans)
+                val n = shares.getOrPut(perCm) { IntArray(4) }
+                n[0]++
+                val angle = (0 until measures.count).first { measures[it].kind == MeasureKind.ANGLE && measures[it].at == held }
+                if (layout[angle].isShown || measures[angle].isRight) n[1]++
+                if ((0 until measures.count).all { layout[it].isShown || measures[it].isRight }) n[2]++
+                // the hand has let go: the same figure is laid out again without it
+                lay(window, state, held, Float.NaN, Float.NaN, pen, leans)
+                if ((0 until measures.count).all { layout[it].isShown || measures[it].isRight }) n[3]++
+            }
+            for ((perCm, n) in shares) {
+                val what = "${if (pen) "pen, leans $leans" else "finger"}, $perCm px per cm: of ${n[0]} the angle ${n[1]}, all six ${n[2]}, afterwards ${n[3]}"
+                assertTrue(what, n[1] >= 0.99f * n[0])
+                assertTrue(what, n[3] >= (if (perCm < 20f) 0.88f else 0.99f) * n[0])
+            }
+        }
+    }
+
     @Test
     fun aSideShorterThanItsNumberHasNone() {
         begin()
@@ -124,6 +174,22 @@ class MeasureLayoutTest {
         lay(FigureStates.ellipse(500f, 500f, 14f))
         assertTrue(layout[0].isShown)
         assertTrue(hypot(layout[0].x - 500f, layout[0].y - 500f) > 20f)
+    }
+
+    /** The line to the radius of a circle can go anywhere: where the hand is not. One that is in the hand goes to the hand. */
+    @Test
+    fun aRadiusStepsAsideForTheHand() {
+        begin()
+        lay(FigureStates.ellipse(500f, 500f, 150f))
+        assertTrue("to the right", layout[0].endX > 640f && layout[0].y < 500f)
+        lay(FigureStates.ellipse(500f, 500f, 150f), hand = 600f to 390f)
+        assertTrue(layout[0].isShown)
+        assertTrue("on the free side", layout[0].endX < 360f && layout[0].x < 500f)
+        lay(FigureStates.ellipse(500f, 500f, 150f))
+        assertTrue("and there it stays", layout[0].endX < 360f)
+        begin()
+        lay(FigureStates.ellipse(500f, 500f, 150f), held = 1)
+        assertEquals("to the handle in the hand", figure.y[1], layout[0].endY, 0f)
     }
 
     /** A corner goes along a circle slowly, with a hand that trembles: a number changes its place seldom, and never back at once. */
@@ -163,7 +229,7 @@ class MeasureLayoutTest {
                 layout.figure(figure, 1f, 0f, 0f)
                 layout.window(0f, 0f, 1000f, 1000f)
                 layout.hand(560f, 300f, true, 0)
-                layout.lay(figure, measures, widths, 15f, -1)
+                layout.lay(figure, measures, widths, 15f, 2)
             }
             return bean.getThreadAllocatedBytes(thread) - before
         }

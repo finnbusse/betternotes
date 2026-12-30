@@ -271,10 +271,19 @@ internal class PrintedGrid private constructor(
     val right: Float, val bottom: Float,
     /** Distance of the upright lines, where not all of them have a crossing in each row. */
     private val upright: Float = dx,
+    /** The lines begin here on a page: what is printed lies between this and ([right], [bottom]). */
+    private val left: Float = 0f, private val top: Float = 0f,
 ) {
-    /** `[x0, y0, dx, dy]` for `NativeEngine.setSquareSnap` and `shapeSnap`; null without a printed line. */
-    fun forEngine(): FloatArray? =
-        if (printedX || printedY) floatArrayOf(x0, y0, if (printedX) upright else 0f, if (printedY) dy else 0f) else null
+    /**
+     * `[x0, y0, dx, dy, left, top, right, bottom]` for `NativeEngine.setSquareSnap` and the figures: where the lines are, and the
+     * area they are printed in, which has no end on a board. Null without a printed line.
+     */
+    fun forEngine(): FloatArray? = if (printedX || printedY) printed else null
+
+    private val printed = floatArrayOf(
+        x0, y0, if (printedX) upright else 0f, if (printedY) dy else 0f,
+        if (right.isInfinite()) -right else left, if (right.isInfinite()) -right else top, right, bottom,
+    )
 
     /**
      * Those in [view] (px of the canvas) when the page lies at ([left], [top]) px and is shown with
@@ -328,12 +337,12 @@ internal class PrintedGrid private constructor(
             fun plain() = PrintedGrid(origin(width, PLAIN), PLAIN, false, origin(height, PLAIN), PLAIN, false, w, h)
             fun ruled(first: Float, last: Float) =
                 if (board) PrintedGrid(0f, PLAIN, false, 0f, spacing, true, w, h)
-                else PrintedGrid(origin(width, PLAIN), PLAIN, false, first, spacing, true, w, last)
+                else PrintedGrid(origin(width, PLAIN), PLAIN, false, first, spacing, true, w, last, top = first)
             fun squares(step: Float, major: Float = step, inset: Float = 0f): PrintedGrid {
                 val i = if (board) 0f else inset
                 return PrintedGrid(
                     i + origin(width - 2 * i, major), step, true,
-                    i + origin(height - 2 * i, major), step, true, w - i, h - i,
+                    i + origin(height - 2 * i, major), step, true, w - i, h - i, left = i, top = i,
                 )
             }
             if (spacing <= 0f) return plain()

@@ -553,12 +553,11 @@ class InteractionLogicTest {
         assertTrue(h.check(560))
         // The pen has gone on when it turns out that it draws.
         for (i in 11..14) h.add(i * 5f, 0f, 600 + i * 10L)
-        h.again()
-        assertFalse("not from the place of the first rest", h.check(2000))
-        for (i in 15..20) h.add(i * 5f, 0f, 2000 + i * 10L)
-        assertFalse(h.check(2500))
-        assertTrue(h.check(2660))
-        assertTrue(h.checkLonger(3260))
+        h.drawsOn()
+        assertFalse("not from the place of the first rest", h.check(1180))
+        assertTrue(h.check(1190))
+        assertFalse(h.checkLonger(1700))
+        assertTrue(h.checkLonger(1790))
     }
 
     @Test

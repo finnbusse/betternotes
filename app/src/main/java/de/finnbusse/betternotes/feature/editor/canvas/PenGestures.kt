@@ -16,8 +16,8 @@ import kotlin.math.min
 
 /**
  * What a pen does without another tool: ink it scribbles through goes, a line that ends in a rest
- * becomes a clean shape, and resting on selects what that shape encloses. The engine decides what
- * is a scribble and what is a shape, [PenLoop] what is a line around something.
+ * becomes the clean figure it stands for, and resting on selects what a closed line goes around, whatever figure that
+ * is. The engine decides what is a scribble and what a line stands for, [PenLoop] what is a line around something.
  *
  * It belongs behind the other helpers in the [StrokeAssists] of its canvas: a stroke that one of them
  * has led is none of these. While the pen writes, only its way is kept.
@@ -27,7 +27,7 @@ internal class PenGestures(private val c: CanvasEditorController) : StrokeAssist
     private var way = FloatArray(512)
     private var n = 0
 
-    /** The stroke is held as a shape. */
+    /** The stroke is a figure now, and not what the hand has drawn. */
     private var isShape = false
 
     private val below = PrintBelow(c)
@@ -49,9 +49,8 @@ internal class PenGestures(private val c: CanvasEditorController) : StrokeAssist
     }
 
     override fun move(s: LiveStroke) {
-        if (s.tool != Tool.PEN || !c.tools.holdToShape) return
+        if (s.tool == Tool.PEN && !c.tools.holdToShape || s.tool != Tool.PEN && s.tool != Tool.SHAPE) return
         for (i in 0 until s.count) follow(s.pts[5 * i], s.pts[5 * i + 1])
-        if (isShape && c.input.drawsOn()) isShape = false
     }
 
     private fun follow(x: Float, y: Float) {
@@ -63,19 +62,24 @@ internal class PenGestures(private val c: CanvasEditorController) : StrokeAssist
     }
 
     override fun hold(s: LiveStroke, stage: Int): Boolean {
+        if (s.tool != Tool.PEN && s.tool != Tool.SHAPE) return false
+        if (stage == 1) return snap(s)
         if (s.tool != Tool.PEN) return false
-        if (stage == 1) {
-            isShape = c.input.recognise(isAsked = false) != NativeEngine.SHAPE_NONE
-            if (isShape) {
-                c.feel(Tick.SNAP)
-                c.input.showShape()
-                return true
-            }
-            return PenLoop.of(way, n, s.glassMmPerPt)?.let(::encircle) ?: false
-        }
+        val line = if (isShape) c.engineCall { NativeEngine.strokeShapeLine(s.handle) }?.takeIf(PenLoop::isClosed) else PenLoop.of(way, n, s.glassMmPerPt)
+        return line != null && encircle(line)
+    }
+
+    override fun drawsOn(s: LiveStroke) {
+        isShape = false
+    }
+
+    /** The stroke becomes the clean figure it stands for, if there is one. */
+    private fun snap(s: LiveStroke): Boolean {
+        isShape = c.input.recognise(isAsked = s.tool == Tool.SHAPE) != NativeEngine.SHAPE_NONE
         if (!isShape) return false
-        val line = c.engineCall { NativeEngine.strokeShapeLine(s.handle) } ?: return false
-        return PenLoop.isClosed(line) && encircle(line)
+        c.feel(Tick.SNAP)
+        c.input.showShape()
+        return true
     }
 
     /** Selects what lies within [line], if anything does. */
@@ -252,6 +256,28 @@ internal object PenLoop {
         if (length > MOST * 2 * (r - l + b - t)) return null
         return way.copyOfRange(2 * from, 2 * n)
     }
+
+    /** Something fills at least this share of what goes around it, one way or the other: less is a mark in it. */
+    private const val FILLS = 1f / 3
+
+    /** So near (pt) two figures are where one was meant to meet the other: the engine has put it there. */
+    const val TIED_PT = 0.3f
+
+    /** Whether what has the [bounds] (`l, t, r, b`) and lies within [line] fills it as a word does that somebody has encircled. */
+    fun isFilled(line: FloatArray, bounds: FloatArray): Boolean {
+        var l = line[0]; var t = line[1]; var r = l; var b = t
+        for (i in 1 until line.size / 2) {
+            l = min(l, line[2 * i]); r = max(r, line[2 * i])
+            t = min(t, line[2 * i + 1]); b = max(b, line[2 * i + 1])
+        }
+        return bounds[2] - bounds[0] >= FILLS * (r - l) || bounds[3] - bounds[1] >= FILLS * (b - t)
+    }
+
+    /** Whether two lines touch: [line] and [other], `x, y` for each point. */
+    fun meet(line: FloatArray, other: FloatArray): Boolean = hasPointOn(line, other) || hasPointOn(other, line)
+
+    private fun hasPointOn(line: FloatArray, other: FloatArray): Boolean =
+        (0 until line.size / 2).any { FigureHit.isOn(other, closed = false, line[2 * it], line[2 * it + 1], TIED_PT) }
 
     /** Whether the line of a shape ends where it begins, with room in it. */
     fun isClosed(line: FloatArray): Boolean = line.size >= 8 && line[0] == line[line.size - 2] && line[1] == line[line.size - 1]

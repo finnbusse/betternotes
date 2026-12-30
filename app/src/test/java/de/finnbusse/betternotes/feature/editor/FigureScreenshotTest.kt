@@ -14,6 +14,7 @@ import de.finnbusse.betternotes.feature.editor.canvas.CanvasEditorController
 import de.finnbusse.betternotes.feature.editor.canvas.FigureMarks
 import de.finnbusse.betternotes.feature.editor.canvas.FigureRead
 import de.finnbusse.betternotes.testing.FigureStates
+import de.finnbusse.betternotes.testing.Figures
 import de.finnbusse.betternotes.testing.HandLettering
 import de.finnbusse.betternotes.testing.RealInk
 import java.time.Duration
@@ -52,16 +53,8 @@ internal class FigureScreenshotTest : SplitPictures() {
         NativeEngine.strokeEnd(stroke, FloatArray(4))
     }
 
-    /** A figure with its corners at [at] (`x, y` each); an ellipse in the box between two of them. */
-    private fun figure(page: Long, kind: Int, argb: Int, vararg at: Float): Long {
-        val dirty = FloatArray(4)
-        val s = NativeEngine.strokeBegin(page, NativeEngine.BRUSH_SHAPE, argb, 1.6f, 0f, 0, System.currentTimeMillis())
-        NativeEngine.strokeSetShape(s, kind)
-        NativeEngine.strokeAdd(s, floatArrayOf(at[0], at[1], 0.5f, 0f, 0f, at[at.size / 2 / 2 * 2], at[at.size / 2 / 2 * 2 + 1], 0.5f, 0f, 50f), 2, null, 0)
-        val id = NativeEngine.strokeEnd(s, dirty)
-        if (kind == NativeEngine.SHAPE_LINE || kind == NativeEngine.SHAPE_TRIANGLE) NativeEngine.shapeSetPoints(page, id, at, dirty)
-        return id
-    }
+    /** A figure with its handles at [at] (`x, y` each). */
+    private fun figure(page: Long, kind: Int, argb: Int, vararg at: Float): Long = Figures.put(page, kind, argb, *at)
 
     private fun window(paper: Int = PaperColors.INK, dark: Boolean = true, fill: (Long) -> Unit): CanvasEditorController {
         open(SplitViewState(), dark = dark, accent = AccentColor.INDIGO) {
@@ -110,9 +103,9 @@ internal class FigureScreenshotTest : SplitPictures() {
 
     private fun pen(c: CanvasEditorController) = compose.runOnUiThread { c.updateTools { it.copy(active = Tool.PEN) } }
 
-    /** The figure in the hand is [state], held at the page point ([x], [y]). */
-    private fun CanvasEditorController.says(state: FloatArray, handle: Int, x: Float, y: Float) = compose.runOnUiThread {
-        marks.show(slots[0], FigureRead().apply { read(state) }, handle, toScreenX(slots[0], x), toScreenY(slots[0], y), pen = true)
+    /** The figure in the hand is [state], held at the page point ([x], [y]) by a [pen] in the right hand or by a finger. */
+    private fun CanvasEditorController.says(state: FloatArray, handle: Int, x: Float, y: Float, pen: Boolean = true) = compose.runOnUiThread {
+        marks.show(slots[0], FigureRead().apply { read(state) }, handle, toScreenX(slots[0], x), toScreenY(slots[0], y), pen, leans = if (pen) 1 else 0)
     }
 
     private fun notes(page: Long) {
@@ -135,12 +128,13 @@ internal class FigureScreenshotTest : SplitPictures() {
 
     @Test
     fun dreieck() {
-        val at = crossings(8, 25, 29, 25, 20, 14)
+        // 15, 20 and 25 squares: the tip lies on the half circle over the longest side
+        val at = crossings(8, 27, 33, 27, 17, 15)
         val c = window { page -> notes(page); ids["t"] = figure(page, NativeEngine.SHAPE_TRIANGLE, ink, *at) }
         c.look(270f, 300f, 2.3f)
         c.select(ids["t"]!!)
         picture("griffe-dreieck")
-        c.says(FigureStates.closed(*at, hints = listOf(FigureStates.point(h(20), v(14)))), 2, h(20), v(14))
+        c.says(FigureStates.closed(*at, hints = listOf(FigureStates.point(h(17), v(15)))), 2, h(17), v(15))
         picture("dreieck-ziehen")
     }
 
@@ -195,7 +189,7 @@ internal class FigureScreenshotTest : SplitPictures() {
         val c = window { page -> notes(page); ids["t"] = figure(page, NativeEngine.SHAPE_TRIANGLE, ink, *at) }
         c.look(160f, 270f, 3.3f)
         c.select(ids["t"]!!)
-        c.says(FigureStates.closed(*at), 2, h(14), v(15))
+        c.says(FigureStates.closed(*at), 2, h(14), v(15), pen = false)
         picture("handy")
     }
 }

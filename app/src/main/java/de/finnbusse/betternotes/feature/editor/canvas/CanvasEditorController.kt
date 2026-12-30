@@ -169,6 +169,15 @@ class CanvasEditorController internal constructor(
     internal val guests = PageGuests({ readOnly }) { pages -> if (pages) invalidate() else host?.invalidateOverlay() }
     internal val pill = MeasurePillState()
     internal val marks = FigureMarks(this)
+
+    /** What the engine is to do with a figure in the hand, `NativeEngine.SNAP_*`. */
+    internal val snapOptions: Int get() = if (tools.snapFigures) NativeEngine.SNAP_CATCHES else 0
+
+    /** The figure whose line is within [reachDp] of the place ([x], [y]) (px) on [ps]; 0 when there is none. */
+    internal fun figureAt(ps: PageSlot, x: Float, y: Float, reachDp: Float): Long {
+        val ep = ps.engine ?: return 0L
+        return engineCall { NativeEngine.figureAt(ep.handle, toPageX(ps, x), toPageY(ps, y), reachDp * density / viewport.scale) } ?: 0L
+    }
     internal val setSquare = SetSquares(SetSquareOnController(this), guests, pill)
     internal val print = PrintRows(this)
     internal val gestures = PenGestures(this)
@@ -1487,7 +1496,7 @@ class CanvasEditorController internal constructor(
 
     // ------------------------------------------------------------------ selection API
 
-    override val isSelectionMeasured: Boolean get() = selectionState.corners.isSaid
+    override val isSelectionMeasured: Boolean get() = marks.isSaid
 
     override fun clearSelection() {
         selectionState.clear()

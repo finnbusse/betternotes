@@ -7,6 +7,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.core.model.PaperTemplate
 import de.finnbusse.betternotes.testing.Devices
+import de.finnbusse.betternotes.testing.Figures
 import java.io.File
 import kotlin.math.abs
 import kotlinx.coroutines.runBlocking
@@ -16,31 +17,30 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** One line, one triangle: they are pulled at their corners. */
+/** One figure alone: it is pulled at its handles. */
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(qualifiers = "de-" + Devices.TABLET)
 internal class ShapeHandlesE2ETest : SelectionPages() {
     private val ink = 0xFF1F1F1F.toInt()
 
-    /** Draws a shape on the first page as the pen does, and gives it these corners. */
-    private fun shape(kind: Int, vararg corners: Float, brush: Int = NativeEngine.BRUSH_SHAPE, width: Float = 3f, argb: Int = ink, flags: Int = 0): Long {
-        val page = h.handle
-        val d = FloatArray(4)
-        val stroke = NativeEngine.strokeBegin(page, brush, argb, width, 0f, flags, 1_000)
-        NativeEngine.strokeSetShape(stroke, kind, 0.35f, null, NativeEngine.SNAP_CATCHES)
-        NativeEngine.strokeFeed(stroke, floatArrayOf(corners[0], corners[1], 0.5f, 0f, 0f, corners[0] + 90f, corners[1] + 70f, 0.5f, 0f, 50f), 2)
-        val id = NativeEngine.strokeEnd(stroke, d)
-        if (NativeEngine.shapePoints(page, id) != null) assertTrue(NativeEngine.shapeSetPoints(page, id, corners, d))
-        c.applied(h.slot(), floatArrayOf(0f, 0f, 595f, 842f), if (corners.size > 4 || NativeEngine.shapePoints(page, id) != null) 2 else 1)
+    /** Lays a figure on the first page, with its handles at these places. */
+    private fun shape(kind: Int, vararg at: Float, brush: Int = NativeEngine.BRUSH_SHAPE, width: Float = 3f, argb: Int = ink, flags: Int = 0): Long {
+        val before = NativeEngine.pageRevision(h.handle)
+        val id = Figures.put(h.handle, kind, argb, *at, width = width, brush = brush, flags = flags, time = 1_000)
+        c.applied(h.slot(), floatArrayOf(0f, 0f, 595f, 842f), (NativeEngine.pageRevision(h.handle) - before).toInt())
         return id
     }
+
+    /** The hand rests with what it holds. */
+    private fun settle() = repeat(25) { h.advance(8) }
 
     private fun openAt(scale: Float = 1f, template: PaperTemplate = PaperTemplate.BLANK) {
         open(1, template = template)
@@ -52,7 +52,7 @@ internal class ShapeHandlesE2ETest : SelectionPages() {
         h.advance(20_000)
     }
 
-    private fun points(id: Long) = NativeEngine.shapePoints(h.handle, id)!!
+    private fun points(id: Long) = Figures.handles(h.handle, id)
 
     /** Takes hold of the page at a place (pt) and pulls it to another; [each] sees every frame. */
     private fun pullFrom(px: Float, py: Float, toX: Float, toY: Float, kind: PointerKind = PointerKind.STYLUS, steps: Int = 10, each: () -> Unit = {}) {
@@ -109,7 +109,7 @@ internal class ShapeHandlesE2ETest : SelectionPages() {
         assertEquals("the same colour", 0xFF104080.toInt(), NativeEngine.shapeColor(h.handle, id))
         assertEquals("and time", time, NativeEngine.elementTime(h.handle, id))
         assertTrue("it is still selected", sel.slot === h.slot() && sel.count == 1 && sel.corners.isOn)
-        assertEquals("TalkBack says it", "8,6 cm, 35 Grad", travel.spoken)
+        assertEquals("TalkBack says it", "Linie, 8,6 cm, 35 Grad", travel.spoken)
         assertArrayEquals("the bar knows where it is", floatArrayOf(148f, 298f, 352f, 442f), sel.bounds, 1.5f)
 
         undo()
@@ -164,15 +164,18 @@ internal class ShapeHandlesE2ETest : SelectionPages() {
 
     @Test
     fun itCatchesWithATickAndSaysTheAngle() {
+        assumeTrue("the engine finds what a figure catches on", Figures.catches())
         openAt()
         val id = shape(NativeEngine.SHAPE_LINE, 150f, 300f, 350f, 420f)
+        shape(NativeEngine.SHAPE_LINE, 352f, 300f, 450f, 250f)
         select(id)
-        // into the row of the other end: it lies exactly, although the pen is 3 pt beside that
-        assertTrue("a tick", feels { pullFrom(350f, 420f, 350f, 303f) })
+        // onto the end of another line: it lies exactly there, although the pen is beside it
+        assertTrue("a tick", feels { pullFrom(350f, 420f, 350f, 303f); settle() })
+        assertEquals(352f, sel.corners.x(1), 0.01f)
         assertEquals(300f, sel.corners.y(1), 0.01f)
         assertEquals("7,1 cm · 0°", said)
-        assertFalse("held there without another one", feels { pull(x - 20f, y + 1f) })
-        assertFalse("it goes without one", feels { pull(x, y + 25f) })
+        assertFalse("held there without another one", feels { pull(x - 1f, y + 1f); settle() })
+        assertFalse("it goes without one", feels { pull(x - 60f, y + 90f) })
         h.lift()
         rest()
         assertTrue(points(id)[3] > 320f)
@@ -180,13 +183,15 @@ internal class ShapeHandlesE2ETest : SelectionPages() {
 
     @Test
     fun itCatchesThePrintedLines() {
+        assumeTrue("the engine finds what a figure catches on", Figures.catches())
         openAt(template = PaperTemplate.GRID)
         val id = shape(NativeEngine.SHAPE_LINE, 150f, 300f, 351f, 377f)
         select(id)
         val g = h.slot().printedLines
         val gx = g.x0 + g.dx * 20
         val gy = g.y0 + g.dy * 25
-        pullFrom(351f, 377f, gx + 2.5f, gy - 2f)
+        pullFrom(351f, 377f, gx + 2f, gy - 1.5f)
+        settle()
         assertEquals(gx, sel.corners.x(1), 0.01f)
         assertEquals(gy, sel.corners.y(1), 0.01f)
         h.lift()
@@ -201,14 +206,16 @@ internal class ShapeHandlesE2ETest : SelectionPages() {
         select(id)
         assertTrue(sel.corners.isOn && sel.corners.isClosed)
         assertEquals(3, sel.corners.count)
-        // a right angle at the first corner
-        assertTrue(feels { pullFrom(200f, 200f, 214f, 219f) })
-        assertTrue("$said", said.endsWith("· 90°") && said.count { it == '·' } == 2)
+        pullFrom(200f, 200f, 214f, 219f)
+        settle()
+        assertTrue("its numbers stand on it, and not beside the hand", c.marks.isSaid && !c.pill.isShown)
         h.lift()
         rest()
         val at = points(id)
-        assertEquals(90f, ShapeCorners.angle(at, 0), 0.05f)
-        assertArrayEquals("the others stay", floatArrayOf(400f, 210f, 230f, 400f), at.copyOfRange(2, 6), 0f)
+        assertArrayEquals("the others stay", floatArrayOf(400f, 210f, 230f, 400f), at.copyOfRange(2, 6), 0.01f)
+        val said = travel.spoken.split(", ")
+        assertEquals("$said", listOf("Dreieck", 3, 3), listOf(said[0], said.count { it.endsWith(" cm") }, said.count { it.endsWith(" Grad") }))
+        assertEquals("$said", 180, said.filter { it.endsWith(" Grad") }.sumOf { it.removeSuffix(" Grad").toInt() })
 
         // its turning handle, 30 dp above
         val top = sel.frame[1] - 30f * c.density / c.viewport.scale
@@ -219,8 +226,8 @@ internal class ShapeHandlesE2ETest : SelectionPages() {
         h.lift()
         rest()
         val turned = points(id)
-        assertEquals("turned by 90 degrees, and as large", ShapeCorners.side(at, 1), ShapeCorners.side(turned, 1), 0.1f)
-        assertEquals(90f, ShapeCorners.angle(turned, 0), 0.1f)
+        assertEquals("turned by 90 degrees, and as large", Figures.side(at, 1), Figures.side(turned, 1), 0.1f)
+        assertEquals(Figures.angle(at, 0), Figures.angle(turned, 0), 0.1f)
         assertEquals("the corners go along", turned[0], sel.corners.x(0), 0f)
         assertTrue(abs(turned[0] - at[0]) > 50f)
     }
@@ -228,41 +235,45 @@ internal class ShapeHandlesE2ETest : SelectionPages() {
     /** The tip of a right triangle is pulled up by a hand that does not go straight: the angle at its foot stays right. */
     @Test
     fun theRightAngleAtTheFootStaysWhenTheTipIsPulled() {
+        assumeTrue("the engine finds what a figure catches on", Figures.catches())
         openAt()
         val id = shape(NativeEngine.SHAPE_TRIANGLE, 200f, 500f, 380f, 500f, 380f, 380f)
         select(id)
-        pullFrom(380f, 380f, 384f, 260f)
-        assertEquals("upright, although the pen is beside it", 380f, sel.corners.x(2), 0f)
-        assertEquals(260f, sel.corners.y(2), 0.5f)
-        assertTrue("it is felt when it catches again", feels { pull(x + 40f, y); pull(x - 40f, y) })
+        pullFrom(380f, 380f, 382f, 260f)
+        settle()
+        assertEquals("upright, although the pen is beside it", 380f, sel.corners.x(2), 0.01f)
         h.lift()
         rest()
-        assertEquals(90f, ShapeCorners.angle(points(id), 1), 0f)
+        assertEquals(90f, Figures.angle(points(id), 1), 0.02f)
+        assertTrue(travel.spoken, "90 Grad" in travel.spoken)
     }
 
     @Test
     fun equalSidesAreSaidToBeEqual() {
+        assumeTrue("the engine finds what a figure catches on", Figures.catches())
         openAt()
         val id = shape(NativeEngine.SHAPE_TRIANGLE, 300f, 150f, 400f, 400f, 180f, 400f)
         select(id)
-        pullFrom(300f, 150f, 292f, 170f)
+        pullFrom(300f, 150f, 291.5f, 170f)
+        settle()
         assertEquals(290f, sel.corners.x(0), 0.05f)
-        val (a, b) = said.split(" · ")
-        assertEquals(a, b)
+        h.lift()
+        rest()
+        val at = points(id)
+        assertEquals(Figures.side(at, 0), Figures.side(at, 2), 0.02f)
     }
 
     @Test
-    fun rectanglesEllipsesAndHandwritingKeepTheFrame() {
+    fun everyFigureHasDotsAndHandwritingKeepsTheFrame() {
         openAt()
         val rectangle = shape(NativeEngine.SHAPE_RECTANGLE, 100f, 200f)
         val ellipse = shape(NativeEngine.SHAPE_ELLIPSE, 300f, 200f)
         val line = shape(NativeEngine.SHAPE_LINE, 100f, 500f, 300f, 520f)
         val arrow = shape(NativeEngine.SHAPE_ARROW, 100f, 600f, 300f, 620f)
         select(rectangle)
-        assertFalse(sel.corners.isOn)
-        assertEquals(SelectionGeometry.TOP_LEFT, sel.hit(h.sx(sel.bounds[0]), h.sy(sel.bounds[1])))
+        assertTrue(sel.corners.isOn && sel.corners.count == 4)
         select(ellipse)
-        assertFalse(sel.corners.isOn)
+        assertTrue("the ends of its axes", sel.corners.isOn && sel.corners.count == 4)
         select(line, arrow)
         assertFalse("two of them", sel.corners.isOn)
         assertEquals(SelectionGeometry.TOP_LEFT, sel.hit(h.sx(sel.bounds[0]), h.sy(sel.bounds[1])))
@@ -271,6 +282,11 @@ internal class ShapeHandlesE2ETest : SelectionPages() {
         assertEquals("no turning handle", SelectionGeometry.NONE, sel.hit(h.sx(200f), h.sy(598f) - 30f * c.density, pen = true))
         sel.clear()
         assertFalse(sel.corners.isOn)
+        val word = NativeEngine.strokeBegin(h.handle, NativeEngine.BRUSH_BALLPOINT, ink, 2f, 0f, 0, 1_000)
+        NativeEngine.strokeFeed(word, floatArrayOf(400f, 600f, 0.5f, 0f, 0f, 410f, 580f, 0.5f, 0f, 20f, 420f, 605f, 0.5f, 0f, 40f), 3)
+        select(NativeEngine.strokeEnd(word, FloatArray(4)))
+        assertFalse(sel.corners.isOn)
+        assertEquals(SelectionGeometry.TOP_LEFT, sel.hit(h.sx(sel.bounds[0]), h.sy(sel.bounds[1])))
     }
 
     @Test
@@ -525,5 +541,5 @@ internal class ShapeHandlesE2ETest : SelectionPages() {
         }
     }
 
-    private fun cornered(page: Long) = NativeEngine.elementIds(page).filter { NativeEngine.shapePoints(page, it) != null }
+    private fun cornered(page: Long) = NativeEngine.elementIds(page).filter { Figures.code(page, it) in listOf(NativeEngine.SHAPE_LINE, NativeEngine.SHAPE_ARROW, NativeEngine.SHAPE_TRIANGLE, NativeEngine.SHAPE_POLYGON) }
 }

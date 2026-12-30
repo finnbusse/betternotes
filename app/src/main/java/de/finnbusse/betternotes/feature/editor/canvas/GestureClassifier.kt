@@ -180,6 +180,9 @@ class GestureClassifier(private val listener: GestureListener, private val prese
     private var lastTapTime = Long.MIN_VALUE / 2
     private var lastTapX = 0f
     private var lastTapY = 0f
+
+    /** The last tap was one on the page. What it has selected lies under the second one, which means the page all the same. */
+    private var lastTapOnPage = false
     private var longPressFired = false
     private var committed = false
 
@@ -533,8 +536,10 @@ class GestureClassifier(private val listener: GestureListener, private val prese
                     commit()
                     // several fingers that only touched it mean what they mean everywhere
                     val several = maxFingers >= 2 && !moved && timeMs - gestureStart < multiTapMs
-                    if (!several && !moved && quick && listener.claimTapCounts) noteTap(x, y, timeMs)
-                    listener.onClaimEnd(x, y, cancelled = several, tap = several || !moved && quick)
+                    val second = !several && !moved && quick && !claimByStylus && !listener.keepsClaim && lastTapOnPage && isSecond(x, y, timeMs)
+                    if (!several && !moved && quick && !second && listener.claimTapCounts) noteTap(x, y, timeMs)
+                    listener.onClaimEnd(x, y, cancelled = several || second, tap = several || !moved && quick)
+                    if (second) doubleTap(x, y)
                     if (several && maxFingers <= 3) listener.onMultiFingerTap(maxFingers)
                 }
                 state = State.IGNORE
@@ -604,19 +609,27 @@ class GestureClassifier(private val listener: GestureListener, private val prese
     private fun fireTap(x: Float, y: Float, timeMs: Long) {
         if (gestureStart == takenPress) return
         commit()
-        if (timeMs - lastTapTime < doubleTapMs && hypot(x - lastTapX, y - lastTapY) < touchSlop * 4) {
-            lastTapTime = Long.MIN_VALUE / 2
-            listener.onDoubleTap(x, y)
+        if (isSecond(x, y, timeMs)) {
+            doubleTap(x, y)
         } else {
             noteTap(x, y, timeMs)
+            lastTapOnPage = true
             listener.onTap(x, y, false)
         }
+    }
+
+    private fun isSecond(x: Float, y: Float, timeMs: Long) = timeMs - lastTapTime < doubleTapMs && hypot(x - lastTapX, y - lastTapY) < touchSlop * 4
+
+    private fun doubleTap(x: Float, y: Float) {
+        lastTapTime = Long.MIN_VALUE / 2
+        listener.onDoubleTap(x, y)
     }
 
     private fun noteTap(x: Float, y: Float, timeMs: Long) {
         lastTapTime = timeMs
         lastTapX = x
         lastTapY = y
+        lastTapOnPage = false
     }
 
     /** A pointer was cancelled by the system (`FLAG_CANCELED`). */
@@ -650,6 +663,11 @@ class GestureClassifier(private val listener: GestureListener, private val prese
         presence.penUp(this, timeMs)
         for (i in 0 until maxIds) { active[i] = false; ignored[i] = false }
         state = State.IDLE
+    }
+
+    /** The listener has made something of the press that is under way: it does not become a long press any more. */
+    fun takePress() {
+        longPressFired = true
     }
 
     /** Called periodically while pointers are down (long-press detection). */
