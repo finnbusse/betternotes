@@ -109,6 +109,19 @@ internal class PenGesturesE2ETest : PenGesturesBase() {
     }
 
     @Test
+    fun aScribbleTakesTheWordAlsoWhenThePenRestsAtItsEnd() {
+        open()
+        write()
+        go(scratch)
+        h.advance(700)
+        lift(scratch.last())
+        assertEquals(0, h.count())
+        h.controller.undo()
+        assertEquals("it was ink and never a shape", letters + 1, h.count())
+        assertEquals(0L, scratch.last().let { NativeEngine.figureAt(h.handle, it.x, it.y, 5f) })
+    }
+
+    @Test
     fun itIsOnTheDiskWithoutAnythingElseHappening() {
         open()
         write()
@@ -535,7 +548,9 @@ internal class PenGesturesE2ETest : PenGesturesBase() {
         assertEquals(letters + 1, h.count())
         assertNull(h.controller.selectionState.slot)
         h.controller.undo()
-        assertEquals("one step", letters, h.count())
+        assertEquals("the line as it was drawn", letters + 1, h.count())
+        h.controller.undo()
+        assertEquals(letters, h.count())
     }
 
     @Test
@@ -730,7 +745,7 @@ internal class PenGesturesE2ETest : PenGesturesBase() {
             h.advance(rest)
             lift(loop.last())
             val b = FloatArray(4).also { NativeEngine.pageContentBounds(h.handle, it) }
-            h.controller.undo()
+            repeat(2) { h.controller.undo() }
             h.advance(1000)
             return b.toList()
         }

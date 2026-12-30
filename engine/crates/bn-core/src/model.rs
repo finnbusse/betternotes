@@ -120,6 +120,16 @@ pub struct ShapeMeta {
     pub points: Vec<Vec2>,
 }
 
+impl ShapeMeta {
+    /// Where a straight line or arrow begins and ends. `None` for all other shapes, also for a line with bends.
+    pub fn ends(&self) -> Option<(Vec2, Vec2)> {
+        match (self.kind, self.points.as_slice()) {
+            (ShapeKind::Line | ShapeKind::Arrow, [a, b]) | (ShapeKind::Arrow, [a, b, _, _]) => Some((*a, *b)),
+            _ => None,
+        }
+    }
+}
+
 /// Quantisation steps of stored samples. Samples are snapped to this lattice when they enter
 /// the engine so that a saved and reloaded stroke reproduces exactly the same geometry.
 pub mod quantum {
@@ -307,6 +317,13 @@ impl StrokeData {
     /// True when the geometry is a uniform-width polyline through the samples.
     pub fn is_polyline(&self) -> bool {
         self.brush == Brush::Shape || self.shape.is_some() || self.flags & STROKE_POLYLINE != 0
+    }
+
+    /// True for a figure with curves that is still in one piece ([`STROKE_CURVE`]). Other lines of even width that are
+    /// no shape were drawn by the app, or the eraser has left them.
+    pub fn is_curve(&self) -> bool {
+        let whole = STROKE_CURVE | STROKE_POLYLINE;
+        self.shape.is_none() && self.flags & (whole | STROKE_CUT_START | STROKE_CUT_END) == whole
     }
 
     /// True when the stored colour is the one to draw on every ground.

@@ -64,8 +64,7 @@ internal class PenGestures(private val c: CanvasEditorController) : StrokeAssist
     override fun hold(s: LiveStroke, stage: Int): Boolean {
         if (s.tool != Tool.PEN) return false
         if (stage == 1) {
-            val shape = c.engineCall { NativeEngine.strokeSnapShape(s.handle, NativeEngine.SHAPE_MASK_ALL) } ?: NativeEngine.SHAPE_NONE
-            isShape = shape != NativeEngine.SHAPE_NONE
+            isShape = c.input.recognise(isAsked = false) != NativeEngine.SHAPE_NONE
             if (isShape) {
                 c.feel(Tick.SNAP)
                 c.input.showShape()

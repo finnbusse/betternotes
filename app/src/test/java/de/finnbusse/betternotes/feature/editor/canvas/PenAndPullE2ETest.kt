@@ -64,7 +64,7 @@ internal class PenAndPullE2ETest : SelectionPages() {
         val d = FloatArray(4)
         val corners = floatArrayOf(200f, 740f, 320f, 740f, 320f, 660f)
         val stroke = NativeEngine.strokeBegin(h.handle, NativeEngine.BRUSH_SHAPE, 0xFF1F1F1F.toInt(), 3f, 0f, 0, 1_000)
-        NativeEngine.strokeSetShape(stroke, NativeEngine.SHAPE_TRIANGLE)
+        NativeEngine.strokeSetShape(stroke, NativeEngine.SHAPE_TRIANGLE, 0.35f, null, NativeEngine.SNAP_CATCHES)
         NativeEngine.strokeFeed(stroke, floatArrayOf(200f, 660f, 0.5f, 0f, 0f, 320f, 740f, 0.5f, 0f, 50f), 2)
         val id = NativeEngine.strokeEnd(stroke, d)
         assertTrue(NativeEngine.shapeSetPoints(h.handle, id, corners, d))

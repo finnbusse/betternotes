@@ -13,9 +13,9 @@ use crate::page::PageView;
 use crate::render::{fill_contours, render_selection_over, RENDER_ONLY_INK};
 use crate::render_tests::{time_ms, viewport, write_png};
 use crate::session::StrokeSession;
-use crate::shapes::{line_shape, shape_samples, spanned_shape};
+use crate::shapes::{self, line_shape, shape_samples, spanned_shape, SHAPE_MASK_ALL, SNAP_SCRATCHES};
 use crate::stroke::Contours;
-use crate::testutil::{handwriting, stored, stroke_data, temp_dir, Rng};
+use crate::testutil::{figure_data, handwriting, smooth, stored, stroke_data, temp_dir, Rng};
 
 /// When the scratch begins, epoch ms.
 pub const NOW: i64 = 1_750_000_000_000;
@@ -399,6 +399,48 @@ fn shapes_can_be_scratched_out_and_can_be_shaded() {
         let area = Rect::from_corners(corners(12.0, 7.0).0 * GLASS, corners(12.0, 7.0).1 * GLASS);
         let id = add(&page, Brush::Fountain, &scratch_over(area.inflate(1.0), rng), FAST, GLASS, 0, rng);
         assert_eq!(page.scratch_out(id, GLASS).0, 0);
+    }
+}
+
+/// A curve somebody has drawn is a shape like the others. The app draws the same line as a part of a graph.
+#[test]
+fn a_drawn_curve_can_be_scratched_out() {
+    let mut rng = Rng(12);
+    let mm = 1.0 / GLASS;
+    let bean = [vec2(45.0, 48.0), vec2(50.0, 49.5), vec2(55.0, 47.5), vec2(54.0, 52.5), vec2(47.0, 53.0)].map(|p| p * mm);
+    let curve = StrokeData { created_ms: NOW - 5_000, ..figure_data(0, &smooth(&bean, true)) };
+    let plain = StrokeData { flags: STROKE_POLYLINE, ..curve.clone() };
+    for (line, goes) in [(curve, true), (plain, false)] {
+        let page = empty_page();
+        let area = line.path_bounds();
+        page.add_stroke(|id| Stroke::new(StrokeData { id, ..line }));
+        let outline = Rect { l: area.l * GLASS, t: area.t * GLASS, r: area.r * GLASS, b: area.b * GLASS };
+        let id = add(&page, Brush::Fountain, &scratch_over(outline.inflate(1.0), &mut rng), FAST, GLASS, 0, &mut rng);
+        assert_eq!(page.scratch_out(id, GLASS).0, usize::from(goes));
+    }
+}
+
+/// Whoever rests at the end of a scratch wants the ink gone, not a shape.
+#[test]
+fn a_scratch_is_one_when_the_pen_rests_at_its_end() {
+    let mut rng = Rng(12);
+    for rest in [0.0, 500.0, 3_500.0] {
+        let (page, word, scratch) = word_and_scratch(&mut rng);
+        let drawn = page.view().stroke(scratch).expect("scratch").data().clone();
+        page.remove_element(scratch);
+        let mut session = StrokeSession::new(page.clone(), Brush::Felt, 0xFF00_0000, 1.4, 1.0, 0, NOW).expect("begin");
+        let last = *drawn.samples.last().expect("a sample");
+        // A hand that rests trembles.
+        let still = (1..=20).map(|i| Sample { x: last.x + 0.1 * (i % 3) as f32, dt_ms: last.dt_ms + rest * i as f32 / 20.0, ..last });
+        for s in drawn.samples.iter().copied().chain(still) {
+            session.feed(&[s.x, s.y, s.pressure, s.tilt, s.dt_ms], 1).expect("feed");
+        }
+        let hand = shapes::Hand::new(GLASS, None, 0);
+        assert_eq!(session.snap_shape(SHAPE_MASK_ALL, hand, SNAP_SCRATCHES), 0, "{rest} ms");
+        let (id, _) = session.end();
+        assert_eq!(page.scratch_out(id, GLASS).0, word.len(), "{rest} ms");
+        // Over nothing it scratches nothing out.
+        assert!(!empty_page().view().is_scratched_by(&Stroke::new(drawn), GLASS));
     }
 }
 

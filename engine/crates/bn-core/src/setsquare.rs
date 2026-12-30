@@ -264,10 +264,7 @@ fn line_direction(stroke: &Stroke) -> Option<f64> {
         return None;
     }
     let (a, b) = match &stroke.shape {
-        Some(shape) => match (shape.kind, shape.points.as_slice()) {
-            (ShapeKind::Line | ShapeKind::Arrow, [a, b, ..]) if a.distance(*b) >= MIN_LINE_SHAPE => (*a, *b),
-            _ => return None,
-        },
+        Some(shape) => shape.ends().filter(|(a, b)| a.distance(*b) >= MIN_LINE_SHAPE)?,
         None => straight_ends(stroke)?,
     };
     let degrees = (DVec2::from(b) - DVec2::from(a)).degrees();
@@ -306,7 +303,7 @@ mod tests {
     use crate::page::Page;
     use crate::session::StrokeSession;
     use crate::shapes::{line_shape, shape_samples};
-    use crate::testutil::{handwriting, line_samples, open_page, stroke_data, Rng};
+    use crate::testutil::{bent, figure_data, handwriting, line_samples, open_page, smooth, stroke_data, Rng};
 
     /// A page shown at 100 %: one mm of the page is one mm on the screen.
     const TRUE_SIZE: f32 = 25.4 / 72.0;
@@ -647,6 +644,10 @@ mod tests {
         add_stroke(&page, Brush::Shape, corners[..3].iter().filter_map(|p| Sample::at(*p)).collect(), 104);
         add_stroke(&page, Brush::Felt, vec![Sample::at(a).expect("finite")], 105);
         add_line(&page, ShapeKind::Line, a, a, 106);
+        // Lines with bends and curves, whatever their first piece looks like.
+        for (i, figure) in [bent(&corners[..3], false), bent(&corners[..3], true), smooth(&corners[..3], false)].iter().enumerate() {
+            page.add_stroke(|id| Stroke::new(StrokeData { created_ms: 108 + i as i64, ..figure_data(id, figure) }));
+        }
         page.add_box(kind::IMAGE, crate::geom::Affine::IDENTITY, 50.0, 5.0, "{}".into(), 107).expect("box");
         assert_eq!(turned(&page, 21.0, false), (20.0, SNAP_LINE));
         // Back and forth along an edge is still a line.
