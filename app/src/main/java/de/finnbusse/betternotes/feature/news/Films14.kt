@@ -48,11 +48,11 @@ private fun scribble(): Scene {
         Shot(.1f, 1.7f, x = -34f, y = -138f, zoom = 1.36f, tilt = 45f, turn = -6f),
         Shot(2.1f, 2.8f, x = -14f, y = -146f, zoom = 1.24f, tilt = 47f, turn = 4f),
     )
-    return Scene(Mood.DAWN, 5.4f, 1.72f) { t ->
+    return Scene(Mood.DAWN, 5.8f, 1.72f) { t ->
         camera(t, shots)
         val scribbled = part(t, .85f, 1.8f)
         val gone = part(t, 2.0f, 2.2f)
-        val written = soft(t, 2.75f, 4.3f)
+        val written = mix(part(t, 2.75f, 4.75f), soft(t, 2.75f, 4.75f), .5f)
         sheet {
             write(title)
             write(first)
@@ -69,7 +69,7 @@ private fun scribble(): Scene {
         val x = mix(mix(line[2 * i], line[2 * i + 2], at - i), tip[0], moves)
         val y = mix(mix(line[2 * i + 1], line[2 * i + 3], at - i), tip[1], moves)
         val lift = tip[2] * moves + 26f * sin(PI.toFloat() * moves.coerceIn(0f, 1f))
-        pen(x, y, lift, here = spring(t - .2f, .7f) - soft(t, 4.5f, 5.2f), sway = t * 5f)
+        pen(x, y, lift, here = spring(t - .2f, .7f) - soft(t, 4.95f, 5.6f), sway = t * 5f)
     }
 }
 

@@ -75,12 +75,12 @@ class Writing(val text: String, val x: Float, val y: Float, val size: Float, val
             pen += letter.advance * size
         }
         end = pen
-        // The time a stroke takes is its length; between two of them the pen is quicker, but does lift.
+        // The time a stroke takes is its length; so does the way to the next one, and the pen lifts for it.
         var way = 0f
         val times = drawn.mapIndexed { i, p ->
             if (i > 0) {
                 val from = drawn[i - 1].last()
-                way += hypot(p[0][0] - from[0], p[0][1] - from[1]) * AIR + size * LIFT
+                way += hypot(p[0][0] - from[0], p[0][1] - from[1]) + size * LIFT
             }
             FloatArray(p.size) { k ->
                 if (k > 0) way += hypot(p[k][0] - p[k - 1][0], p[k][1] - p[k - 1][1])
@@ -151,7 +151,6 @@ class Writing(val text: String, val x: Float, val y: Float, val size: Float, val
         private const val FINE = 5
         private const val ROUND = 4
         private const val THIN = .055f
-        private const val AIR = .5f
         private const val LIFT = .06f
 
         /** Letters the hand can write. */
