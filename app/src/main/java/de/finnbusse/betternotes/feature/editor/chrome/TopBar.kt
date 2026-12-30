@@ -61,11 +61,13 @@ import de.finnbusse.betternotes.core.data.db.PageEntity
 import de.finnbusse.betternotes.core.data.isImported
 import de.finnbusse.betternotes.core.data.ownPaper
 import de.finnbusse.betternotes.core.model.ScrollMode
+import de.finnbusse.betternotes.core.model.pattern
 import de.finnbusse.betternotes.core.ui.components.BnFloatingSurface
 import de.finnbusse.betternotes.core.ui.components.BnIconButton
 import de.finnbusse.betternotes.core.ui.components.BnListGroup
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
 import de.finnbusse.betternotes.feature.editor.SplitSide
+import de.finnbusse.betternotes.feature.paper.label
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
@@ -364,10 +366,10 @@ private fun PageAdjustments(
 /** What the paper of [pages] is called, said once for all of them; null when none has paper of its own (imported PDF pages). */
 @Composable
 internal fun paperInWords(pages: List<PageEntity>): String? {
-    val papers = pages.filterNot { it.isImported }.distinctBy { it.ownPaper ?: it.template }
+    val papers = pages.filterNot { it.isImported }.distinctBy { it.ownPaper ?: it.template.pattern }
     return when (papers.size) {
         0 -> null
-        1 -> stringResource(if (papers.first().ownPaper != null) R.string.editor_paper_own else templateLabel(papers.first().template))
+        1 -> stringResource(if (papers.first().ownPaper != null) R.string.editor_paper_own else papers.first().template.pattern.label)
         else -> stringResource(R.string.editor_paper_mixed)
     }
 }

@@ -479,6 +479,7 @@ internal class ShapeHandlesE2ETest : SelectionPages() {
         pullFrom(350f, 300f, 330f, 450f)
         h.lift()
         rest()
+        assertEquals("the lasso leaves no ink", listOf(1, 0), counts())
         select(id)
         take()
         pullTo(1, 250f, 200f)

@@ -227,7 +227,7 @@ private fun SheetWords(spec: PageSpec, own: OwnPaper?, tools: OwnPaperTools, onS
     Column(modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                if (spec.own != null) own?.name ?: stringResource(R.string.editor_paper_title) else words.pattern(spec.template.pattern),
+                if (spec.own != null) own?.name ?: stringResource(R.string.pdf_own_paper) else words.pattern(spec.template.pattern),
                 Modifier.weight(1f, fill = false),
                 color = scheme.onSurface,
                 style = MaterialTheme.typography.titleMediumEmphasized,
