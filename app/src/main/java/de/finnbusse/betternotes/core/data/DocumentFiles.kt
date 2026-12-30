@@ -4,6 +4,7 @@ import android.content.Context
 import de.finnbusse.betternotes.core.data.safety.ArrivalNotes
 import de.finnbusse.betternotes.core.data.safety.DeletionNotes
 import de.finnbusse.betternotes.core.data.safety.FilesBefore
+import de.finnbusse.betternotes.core.model.OwnPaper
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
@@ -152,6 +153,7 @@ class DocumentFiles(private val filesDir: File, private val cacheDir: File) {
         if (!peekDocDir(docId).isDirectory) return false
         fun assetIn(dir: File) = File(File(dir, "assets"), name).takeIf { it.isFile }
         val source = from?.let { assetIn(peekDocDir(it)) }
+            ?: OwnPaper.of(name)?.let(::paperFile)?.takeIf { it.isFile }
             ?: File(filesDir, DOCS).listFiles()?.firstNotNullOfOrNull(::assetIn)
             ?: trashRoot.listFiles()?.firstNotNullOfOrNull(::assetIn)
             ?: return false
@@ -162,6 +164,16 @@ class DocumentFiles(private val filesDir: File, private val cacheDir: File) {
             false
         }
     }
+
+    /** The PDF of the own paper [id] in the collection of the user; may not exist. */
+    fun paperFile(id: String): File = File(File(filesDir, "papers"), "$id.pdf")
+
+    /**
+     * Makes sure [docId] has the PDF of the own paper [id], to be called before a row names it
+     * ([OwnPaper.asset]): from the collection, or from another notebook when it was taken out of
+     * there. Returns false when it is nowhere or cannot be copied. Blocking.
+     */
+    fun ensurePaper(docId: String, id: String): Boolean = ensureAsset(docId, OwnPaper.asset(id))
 
     fun audioFile(docId: String, name: String): File = File(audioDir(docId), name)
 

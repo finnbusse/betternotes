@@ -3,6 +3,7 @@ package de.finnbusse.betternotes.feature.editor.canvas
 import android.graphics.Bitmap
 import android.graphics.Color
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import de.finnbusse.betternotes.core.data.paper
 import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.core.model.DocumentType
 import de.finnbusse.betternotes.core.model.ElementJson
@@ -178,7 +179,7 @@ internal class InkGroundE2ETest : BackdropCanvas() {
         assertCanvas("white paper", black, 100f, 200f)
         // the paper turns dark under both
         act {
-            runBlocking { app.pages.updatePaper(listOf(h.slot().id), paperColor = PaperColors.INK) }
+            runBlocking { app.pages.updatePaper(listOf(h.slot().id)) { it.paper().copy(paperColor = PaperColors.INK) } }
             waitUntil(message = "paper") { h.slot().entity.paperColor == PaperColors.INK }
         }
         assertCanvas("dark note", light, 300f, 200f)
@@ -408,7 +409,7 @@ internal class InkGroundE2ETest : BackdropCanvas() {
         runBlocking { assertTrue(app.pageStore.flushAll()) }
         val stored = app.files.pageFile(docId, h.slot().id).readBytes()
         act {
-            runBlocking { app.pages.updatePaper(listOf(h.slot().id), paperColor = PaperColors.WHITE) }
+            runBlocking { app.pages.updatePaper(listOf(h.slot().id)) { it.paper().copy(paperColor = PaperColors.WHITE) } }
             waitUntil(message = "paper") { h.slot().entity.paperColor == PaperColors.WHITE }
         }
         assertInk("on white paper", InkContrast.ON_LIGHT, 100f to 200f, 300f to 200f)

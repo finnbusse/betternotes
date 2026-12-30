@@ -17,7 +17,6 @@ import de.finnbusse.betternotes.core.model.DocumentType
 import de.finnbusse.betternotes.core.model.LibraryLayout
 import de.finnbusse.betternotes.core.model.LibrarySort
 import de.finnbusse.betternotes.core.model.PageSpec
-import de.finnbusse.betternotes.core.model.PaperTemplate
 import de.finnbusse.betternotes.core.model.ScrollMode
 import de.finnbusse.betternotes.core.model.StartSort
 import de.finnbusse.betternotes.feature.library.goodnotes.GoodNotesImport
@@ -30,6 +29,7 @@ import de.finnbusse.betternotes.feature.pdf.ImportFailure
 import de.finnbusse.betternotes.feature.pdf.ImportResult
 import de.finnbusse.betternotes.feature.widget.WidgetSource
 import java.io.File
+import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -110,31 +110,35 @@ class LibraryViewModel(
 
     // ------------------------------------------------------------------- create
 
-    /** The paper new notebooks start with, taken from the user's defaults. */
-    fun defaultSpec(): PageSpec {
-        return settings.value.defaultPageSpec()
-    }
+    /** The paper new notebooks and whiteboards start with, by the user's standards. */
+    fun defaultSpec(type: DocumentType = DocumentType.NOTEBOOK): PageSpec = QuickCreate.specFor(type, settings.value, app.ownPapers::has)
 
+    /** Without room for the own paper in [spec] there is no notebook: that is said ([LibraryEvent.NotCreated]), and [onFailed] is called. */
     fun createNotebook(
         title: String,
         folderId: String?,
         spec: PageSpec,
         coverColor: Int,
+        onFailed: () -> Unit = {},
         onCreated: (docId: String) -> Unit,
     ) = launch {
-        val doc = library.createDocument(DocumentType.NOTEBOOK, title, folderId, spec, coverColor, settings.value.defaultScrollMode)
+        val doc = try {
+            library.createDocument(DocumentType.NOTEBOOK, title, folderId, spec, coverColor, settings.value.defaultScrollMode)
+        } catch (e: IOException) {
+            eventChannel.send(LibraryEvent.NotCreated)
+            onFailed()
+            return@launch
+        }
         onCreated(doc.id)
     }
 
     fun createWhiteboard(
         title: String,
         folderId: String?,
-        template: PaperTemplate,
-        paperColor: Int,
+        spec: PageSpec,
         coverColor: Int,
         onCreated: (docId: String) -> Unit,
     ) = launch {
-        val spec = PageSpec(0f, 0f, template, paperColor)
         val doc = library.createDocument(DocumentType.WHITEBOARD, title, folderId, spec, coverColor, ScrollMode.VERTICAL)
         onCreated(doc.id)
     }

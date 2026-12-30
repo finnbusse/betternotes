@@ -56,7 +56,7 @@ import de.finnbusse.betternotes.feature.settings.backup.RestoreGaps
 /** Paper new notebooks start with: the shared paper picker plus the scroll direction. */
 @Composable
 internal fun DefaultPaperSheet(settings: AppSettings, update: ((AppSettings) -> AppSettings) -> Unit, onDismiss: () -> Unit) {
-    val spec = settings.defaultPageSpec()
+    val spec = settings.paper.spec(settings.paper.pattern)
     LibrarySheet(stringResource(R.string.settings_paper_default), onDismiss) {
         Column(Modifier.weight(1f, fill = false).sheetScroll()) {
             PaperPicker(
