@@ -6,6 +6,7 @@ mod hands;
 mod kit;
 mod reach;
 mod scenes;
+mod squares;
 
 use std::collections::BTreeMap;
 

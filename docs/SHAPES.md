@@ -25,6 +25,10 @@ would have to move, measured in what a hand is off. Where many targets are close
 already is a little surer than what is new, and one relation that is true makes the next one of its sort more likely: three
 square corners are no accident. Every other number, also how far something reaches, follows from these few.
 
+Whoever means the squares of the paper means one of them, however large they are shown. Where they are large on the glass
+only what is near a line goes there. Where they are hardly larger than what a hand is off, as on a phone that shows a page
+as wide as it is, everything goes to the nearest one, which is never farther than that hand is off.
+
 A circle that touches four lines, the altitude of a triangle or a tangent are named nowhere in the code. They
 follow. The test for that: the same scene moved, turned and scaled at random, without a grid, has to end in the
 same relations. A `match` over kinds of shapes in the code for relations is a defect.

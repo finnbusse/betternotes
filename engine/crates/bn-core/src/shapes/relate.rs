@@ -20,6 +20,15 @@
 //! and what is square in itself mostly stands square on the paper. The squares are there for somebody who does not
 //! care about them, too: one of them that is in doubt says less for the next.
 //!
+//! **The squares, however large they are shown.** Whoever means the squares means one of them, and which one is a
+//! smaller question than whether. So what speaks for them is how near the hand is to any of their lines: where they
+//! are large on the glass only the nearest counts, and what is between them is free. Where they are not much larger
+//! than what a hand is off, as on a phone that shows a page as wide as it is, it always is near one, and the
+//! nearest is the best guess: farther than that hand is off nothing goes there.
+//!
+//! What a figure nearly is in the end, and is not, speaks against a reading: nobody draws a circle that is not quite
+//! round. And what others have moved already for their own sake is not charged again.
+//!
 //! Relations that come to the same are one target ([`crowd`]): a corner that lies on two lines is surer than either
 //! of them, but not a rival of itself. What the paper has is everywhere, so it counts as present wherever it is
 //! looked for. The axes of an ellipse are meant only as far as it is likely that no circle was meant. And who pulls
@@ -100,8 +109,8 @@ mod odds {
     pub const PASSED: f64 = 0.4;
     /// Likeness to something the figure does not hang together with.
     pub const APART: f64 = 0.4;
-    /// The squares of the paper: they are always there, also for somebody who does not care.
-    pub const PRINTED: f64 = 0.5;
+    /// The squares of the paper: whoever draws on them means them as often as not.
+    pub const PRINTED: f64 = 1.0;
     /// Half a square instead of a whole one.
     pub const HALF: f64 = 0.5;
     /// Directions on the paper: a scale in degrees, and how often it is the one that is meant.
