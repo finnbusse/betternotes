@@ -1,6 +1,11 @@
 package de.finnbusse.betternotes.feature.news.tryout
 
 import android.animation.ValueAnimator
+import android.graphics.Bitmap
+import android.os.SystemClock
+import android.view.InputDevice
+import android.view.MotionEvent
+import android.view.ViewGroup
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
@@ -9,6 +14,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -20,6 +26,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.feature.news.Feature
@@ -29,6 +36,7 @@ import de.finnbusse.betternotes.testing.testContainer
 import de.finnbusse.betternotes.testing.waitFor
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -215,6 +223,70 @@ class TryoutTest {
             compose.waitForIdle()
         }
         assertNotEquals("there is something", 0, middle())
+    }
+
+    /** Finger and pen, on a phone and in both windows of a tablet: each of them changes what is there, and the window gets nothing of it. */
+    @Test
+    @Config(qualifiers = "w600dp-h800dp-port-mdpi")
+    fun everyOneTakesAFingerAndAPen() {
+        animate(0f)
+        var id by mutableStateOf("")
+        var room by mutableStateOf(IntSize.Zero)
+        compose.setContent {
+            TestApp(app, dark = true) {
+                Box {
+                    Box(Modifier.size(room.width.dp, room.height.dp).testTag(PLACE).draggable(rememberDraggableState { dragged += it }, Orientation.Horizontal)) {
+                        key(id, room) { if (id.isNotEmpty()) Tryout(id, Modifier.fillMaxSize(), onBroken = { broken += it }) }
+                    }
+                }
+            }
+        }
+        fun seen(): Bitmap = compose.onNodeWithTag(PLACE).captureToImage().asAndroidBitmap().copy(Bitmap.Config.ARGB_8888, false)
+        for (size in listOf(IntSize(384, 316), IntSize(440, 480), IntSize(560, 304))) for (name in Tryouts.ids) {
+            compose.runOnIdle { room = size; id = name }
+            compose.waitFor("$name is there") {
+                compose.mainClock.advanceTimeBy(500)
+                val px = seen()
+                (0 until px.width step 2).any { x -> (0 until px.height step 2).any { y -> px.getPixel(x, y) and 0xFFFFFF == 0xFFFFFF } }
+            }
+            val unit = Glow.unitOf(size.width.toFloat(), size.height.toFloat(), 1f)
+            val w = size.width / 2f / unit
+            val h = size.height / 2f / unit
+            for (tool in listOf(MotionEvent.TOOL_TYPE_FINGER, MotionEvent.TOOL_TYPE_STYLUS)) {
+                val pen = tool == MotionEvent.TOOL_TYPE_STYLUS
+                val (from, to) = when (name) {
+                    "einrasten" -> if (pen) Offset(60f, -60f) to Offset(60f, 60f) else Offset(0f, -60f) to Offset(60f, 0f)
+                    "aendern" -> if (pen) Offset(-128f, 64f) to Offset(-80f, 40f) else Offset(0f, -64f) to Offset(50f, -96f)
+                    "regler" -> if (pen) Offset(-60f, h - 42f) to Offset(90f, h - 42f) else Offset(39f, h - 42f) to Offset(-60f, h - 42f)
+                    "anpassen" -> if (pen) Offset(90f, h - 44f) to Offset(92f, h - 44f) else Offset(-w + 228f, -h + 158f) to Offset(-w + 260f, -h + 182f)
+                    else -> Offset(-60f, 0f) to Offset(60f, 4f)
+                }
+                val before = seen()
+                val during = touch(tool, (from + Offset(w, h)) * unit, (to + Offset(w, h)) * unit) { seen() }
+                assertFalse("$name in $size takes ${if (pen) "a pen" else "a finger"}", before.sameAs(during))
+            }
+        }
+        assertEquals(emptyList<String>(), broken)
+        assertEquals("nothing is left for the window", 0f, dragged, 0f)
+    }
+
+    /** A touch from [from] to [to] with a [tool], as the screen reports it; [look] while it is still down. */
+    private fun <T> touch(tool: Int, from: Offset, to: Offset, look: () -> T): T {
+        val view = compose.activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0)
+        val start = SystemClock.uptimeMillis()
+        fun send(action: Int, at: Offset, after: Long) = compose.runOnUiThread {
+            val finger = MotionEvent.PointerProperties().apply { id = 0; toolType = tool }
+            val where = MotionEvent.PointerCoords().apply { x = at.x; y = at.y; pressure = .5f; size = .1f }
+            val source = if (tool == MotionEvent.TOOL_TYPE_STYLUS) InputDevice.SOURCE_STYLUS else InputDevice.SOURCE_TOUCHSCREEN
+            view.dispatchTouchEvent(MotionEvent.obtain(start, start + after, action, 1, arrayOf(finger), arrayOf(where), 0, 0, 1f, 1f, 0, 0, source, 0))
+        }
+        send(MotionEvent.ACTION_DOWN, from, 0)
+        for (i in 1..12) send(MotionEvent.ACTION_MOVE, from + (to - from) * (i / 12f), 16L * i)
+        compose.waitForIdle()
+        return look().also {
+            send(MotionEvent.ACTION_UP, to, 210)
+            compose.waitForIdle()
+        }
     }
 
     private companion object {
