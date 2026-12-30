@@ -15,10 +15,12 @@ import de.finnbusse.betternotes.feature.pdf.ExportFormat
 import de.finnbusse.betternotes.feature.pdf.ExportRequest
 import de.finnbusse.betternotes.feature.pdf.ExportResult
 import de.finnbusse.betternotes.feature.pdf.NativePdfToolkit
+import de.finnbusse.betternotes.feature.pdf.PaperCollection
 import de.finnbusse.betternotes.feature.pdf.PdfFixtures
 import de.finnbusse.betternotes.feature.pdf.WritingPdfDocument
 import de.finnbusse.betternotes.feature.settings.backup.BackupManager
 import de.finnbusse.betternotes.feature.settings.backup.RestoreResult
+import de.finnbusse.betternotes.testing.Backdrops
 import de.finnbusse.betternotes.testing.testContainer
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -46,6 +48,9 @@ class OwnPaperWayTest {
     val compose = createAndroidComposeRule<ComponentActivity>()
 
     private val app = testContainer()
+
+    /** `PdfRenderer` does not work on the JVM: the pages are drawn by the test, everything else is the app's own. */
+    private val pages = Backdrops.fakePdf(app, Backdrops.FakePdf { _, _, canvas -> Backdrops.printedPage(canvas) })
     private val stage by lazy { PaperStage(compose, app) }
     private val dir: File = Files.createTempDirectory("bn-way").toFile()
 
@@ -81,6 +86,7 @@ class OwnPaperWayTest {
         assertTrue(print.isNotBlank())
         val locked = PdfFixtures.copy("locked.pdf", dir)
 
+        app.withPapers(PaperCollection(app, pages = pages))
         stage.library()
         stage.new("Neues Heft", "Heft")
         stage.tap("Papier anpassen")
@@ -90,6 +96,7 @@ class OwnPaperWayTest {
         until("the PDF is there") { stage.shown("Briefpapier") }
         val paper = app.ownPapers.papers.value.single()
         val spec = paper.sheet.spec()
+        until("it is shown") { pages.renders > 0 }
         stage.tap("Als Standard merken")
         until("it is the standard") { app.settings.settings.value.paper.own == paper.sheet }
         stage.tap("Zurück")
