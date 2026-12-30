@@ -54,6 +54,8 @@
     <string name="editor_shape_triangle">Triangle</string>
     <string name="editor_shape_hold">Hold to shape</string>
     <string name="editor_shape_hold_hint">Rest the pen at the end of a stroke to tidy it up</string>
+    <string name="editor_shape_snap">Snap</string>
+    <string name="editor_shape_snap_hint">Shapes catch gently on the squares and on each other</string>
     <string name="editor_laser_trail">Trail</string>
     <string name="editor_laser_dot">Dot</string>
     <string name="editor_laser_hint">The laser only points; nothing is saved on the page.</string>
