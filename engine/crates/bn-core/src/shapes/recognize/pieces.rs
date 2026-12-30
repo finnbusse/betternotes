@@ -226,16 +226,14 @@ impl<'a> Pieces<'a> {
     }
 
     /// How high the drawn line is over the chord of this stretch, as a share of it: positive when it turns like the
-    /// angles count. What belongs to the corners beside it is left out.
+    /// angles count. All of the way counts, up to the corners: a curve bends most where it was taken for one. As much
+    /// to one side as to the other is nothing.
     pub fn bow(&self, s: &Stretch) -> f64 {
-        let own = self.own(s.from, s.to);
-        if own.len() < 5 {
-            return 0.0;
-        }
-        let (from, to) = (self.point(own.start), self.point(own.end - 1));
-        let (chord, middle) = (to - from, own.start + own.len() / 2);
-        let away = (middle - 1..=middle + 1).map(|i| (self.point(i) - from).cross(chord)).sum::<f64>() / 3.0;
-        away / chord.dot(chord).max(1e-9)
+        let (from, to) = (self.point(s.from), self.point(s.to));
+        let chord = to - from;
+        let count = (s.to - s.from).max(1) as f64;
+        // An arc is half as high again as it is on the average.
+        1.5 * (s.from..s.to).map(|i| (self.point(i) - from).cross(chord)).sum::<f64>() / (count * chord.dot(chord).max(1e-9))
     }
 
     /// How many times on the way along these pieces a hand is off in another direction.

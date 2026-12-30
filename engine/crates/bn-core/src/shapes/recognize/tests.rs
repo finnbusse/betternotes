@@ -136,8 +136,10 @@ fn figures_of_every_kind_wherever_and_however_large_they_are() {
 #[test]
 fn a_curve_stays_a_curve_and_a_bend_a_bend() {
     // What is drawn in lessons: x from -1 to 1, y from -1 to 1, and how wide and high (pt).
-    let curves: [(&str, fn(f32) -> f32, f32, f32); 9] = [
+    let curves: [(&str, fn(f32) -> f32, f32, f32); 11] = [
         ("parabola", |x| 2.0 * x * x - 1.0, 120.0, 100.0),
+        ("steep parabola", |x| 2.0 * x * x - 1.0, 90.0, 110.0),
+        ("steeper parabola", |x| 1.0 - 2.0 * x * x, 80.0, 112.0),
         ("flat parabola", |x| 1.0 - 2.0 * x * x, 170.0, 60.0),
         ("cubic", |x| (1.25 * x).powi(3) * 1.6 - 1.25 * x * 1.7, 110.0, 110.0),
         ("bell", |x| 1.0 - 2.0 * (-7.0 * x * x).exp(), 190.0, 90.0),
@@ -172,6 +174,13 @@ fn a_curve_stays_a_curve_and_a_bend_a_bend() {
             assert_eq!(corners(&figure).len(), path.len(), "scale {scale}: {figure:?}");
             assert_near(&corners(&figure), &path, 6.0 * scale);
         }
+    }
+    // A corner is not where the line turns much, it is where two straight sides meet. A hand bows them a little.
+    for bow in [-0.03, 0.0, 0.03] {
+        let side = |t: f32| (2.0 * t - 1.0, (2.0 * t - 1.0).abs());
+        let path = curve(|t| vec2(45.0 * side(t).0, 110.0 * side(t).1 - 55.0 + bow * 480.0 * side(t).1 * (1.0 - side(t).1)), 1.0);
+        let figure = found(&drawn(&path, 0.004, &mut rng)).figure;
+        assert!(corners(&figure).len() == 3 && nodes(&figure).len() == 3, "sides bowed by {bow}: {figure:?}");
     }
 }
 

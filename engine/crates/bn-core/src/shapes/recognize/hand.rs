@@ -145,7 +145,7 @@ pub(super) const HAND: Hand = Hand {
     curve_aimed: 0.18,
     astray: 1.3,
     bow: 0.06,
-    same_way: 0.03,
+    same_way: 0.02,
     tip: 0.065,
     crisp: 0.2,
     goes_on: 0.8,
