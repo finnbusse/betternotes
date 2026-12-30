@@ -8,7 +8,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -109,6 +111,8 @@ internal fun PaperTile(
     Column(
         modifier
             .width(width)
+            // As high as its neighbours, of which one may have a name of two lines.
+            .fillMaxHeight()
             .clip(RoundedCornerShape(measures.corner))
             .background(if (chosen) BnTheme.chosen else BnTheme.card)
             .clickable(role = Role.RadioButton) {
@@ -128,33 +132,35 @@ internal fun PaperTile(
     }
 }
 
+/** How much smaller than the other words a name may get before it is cut. */
+private const val SmallestName = 0.8f
+
 @Composable
 private fun TileWord(word: String, chosen: Boolean, style: TextStyle, width: Dp, ownWord: Boolean) {
     val shown = if (chosen) style.copy(fontWeight = MaterialTheme.typography.labelMediumEmphasized.fontWeight) else style
-    val fitted = if (!ownWord) shown else {
-        val measurer = rememberTextMeasurer()
-        val density = LocalDensity.current
-        remember(word, shown, width, density) {
-            val share = with(density) { (width - 9.dp).toPx() } / measurer.measure(word, shown, softWrap = false).size.width.coerceAtLeast(1)
-            shown.copy(fontSize = shown.fontSize * share.coerceIn(0.85f, 1f))
-        }
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    // A name gets a little smaller until its longest word fits, and goes on in a second line.
+    val share = remember(word, shown, width, density, ownWord) {
+        if (!ownWord) 1f else word.split(' ').maxOf { measurer.measure(it, shown, softWrap = false).size.width }.let { with(density) { (width - 9.dp).toPx() } / it.coerceAtLeast(1) }
     }
+    val lines = if (ownWord && share >= SmallestName) 2 else 1
     // The tile speaks for all of it. A word may stand closer to its edge than the picture does.
     Text(
         word,
         Modifier.clearAndSetSemantics {}.widerBy(3.dp),
         color = MaterialTheme.colorScheme.onSurface,
-        style = fitted,
+        style = shown.copy(fontSize = shown.fontSize * share.coerceIn(SmallestName, 1f)),
         textAlign = TextAlign.Center,
-        maxLines = 1,
-        softWrap = false,
+        maxLines = lines,
+        softWrap = lines > 1,
         overflow = TextOverflow.Ellipsis,
     )
 }
 
 /** May be [amount] wider than its place, half of it on either side. */
 private fun Modifier.widerBy(amount: Dp): Modifier = layout { measurable, constraints ->
-    val placeable = measurable.measure(constraints.copy(minWidth = 0, maxWidth = constraints.maxWidth + amount.roundToPx()))
+    val placeable = measurable.measure(constraints.copy(minWidth = 0, maxWidth = if (constraints.hasBoundedWidth) constraints.maxWidth + amount.roundToPx() else constraints.maxWidth))
     val width = placeable.width.coerceAtMost(constraints.maxWidth)
     layout(width, placeable.height) { placeable.place((width - placeable.width) / 2, 0) }
 }
@@ -187,7 +193,7 @@ internal fun PaperRow(paper: PaperStandards, onChange: (PaperStandards) -> Unit,
         val style = rememberTileWords(if (spec.own != null) words else words + last, width)
         // In a low window what stands below them would not be seen at all.
         val shape = Modifier.height(min(measures.pictureWidth * spec.ratio.coerceIn(0.62f, 1.5f), window * 0.25f))
-        Row(horizontalArrangement = Arrangement.spacedBy(TileGap)) {
+        Row(Modifier.height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(TileGap)) {
             patterns.forEachIndexed { index, of ->
                 PaperTile(words[index], chosen = !other && of == pattern, onClick = { onChange(paper.with(of, board)) }, width = width, style = style) {
                     PaperPicture(specs[index], it.then(shape), scale, corner = measures.picture)
@@ -248,6 +254,9 @@ internal fun ToneSwatch(color: Int, chosen: Boolean, label: String, onClick: () 
 
 internal val ToneSize = 30.dp
 
+/** How far the ring of a chosen dot reaches over it. */
+private val DotRing = 4.5.dp
+
 /** As high as a finger needs a dot to be; the rows stand a little closer than that. */
 internal val DotReach = 48.dp
 private val DotLine = 44.dp
@@ -260,22 +269,23 @@ internal fun dotsPerRow(count: Int, width: Dp, dot: Dp, least: Dp): Int =
     (count downTo 1).first { count % it == 0 && (it <= 2 || (width - dot) / (it - 1) >= least) }
 
 /**
- * Dots from edge to edge, as many in a row as [full] ones would have ([dotsPerRow]): fewer of them stand at the same
+ * Dots from edge to edge, their rings inside of it, as many in a row as [full] ones would have ([dotsPerRow]): fewer of them stand at the same
  * distances from the start on. [item] gets its width, which reaches half way to its neighbours, so that nothing
  * between them is missed.
  */
 @Composable
 internal fun DotRow(count: Int, dot: Dp, least: Dp, modifier: Modifier = Modifier, full: Int = count, item: @Composable (index: Int, width: Dp) -> Unit) {
     BoxWithConstraints(modifier.fillMaxWidth()) {
-        val perRow = dotsPerRow(full, maxWidth, dot, least)
-        val step = if (perRow > 1) (maxWidth - dot) / (perRow - 1) else maxWidth
+        val ringed = dot + DotRing * 2
+        val perRow = dotsPerRow(full, maxWidth, ringed, least)
+        val step = if (perRow > 1) (maxWidth - ringed) / (perRow - 1) else maxWidth
         Layout({ repeat(count) { item(it, step) } }) { items, _ ->
             val rows = (count + perRow - 1) / perRow
             val line = DotLine.roundToPx()
             val placeables = items.map { it.measure(Constraints()) }
             layout(maxWidth.roundToPx(), rows * line) {
                 placeables.forEachIndexed { index, placeable ->
-                    val middle = (dot / 2 + step * (index % perRow)).toPx()
+                    val middle = (ringed / 2 + step * (index % perRow)).toPx()
                     placeable.placeRelative((middle - placeable.width / 2f).roundToInt(), index / perRow * line + (line - placeable.height) / 2)
                 }
             }

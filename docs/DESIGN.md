@@ -198,14 +198,16 @@ Rules:
   chosen one with a ring of 2dp in `outline`. The first dot, not the room around it, stands under its
   label (`swatchInset`). Paper has names a screen reader can say, ink has its number.
 - A choice of colours that fills a sheet goes from edge to edge in rows that are all full (`DotRow`): one
-  row where the dots have room, else two. The touch area reaches half way to the neighbour.
-- **Paper is shown, not named by a symbol** (`PaperPicture`): the painter of the pages draws it, with the
-  distance, tone and margin this user has. What is too fine to be seen in small is looked at from closer
-  by; tiles beside each other have one scale, so that wide lines look wider than small squares. The lines
-  are 1.6 times as strong as on a page (1.25 times on the large sheet).
+  row where the dots have room, else two. Here the ring stays inside of both margins, and the touch area
+  reaches half way to the neighbour.
+- **Paper is shown, not named by a symbol** (`PaperPicture`): the painter of the pages draws it, with
+  the distance, tone and margin this user has. What is too fine to be seen in small is looked at from
+  closer by; tiles beside each other have one scale, so that wide lines look wider than small squares.
+  A small tile is full of its pattern; what a margin does is seen on the sheet. The lines are 1.6
+  times as strong as on a page (1.25 times on the large sheet).
 - **The last place of a row leads on**: "Anpassen" after the papers, "Eigener" after the distances, the
-  palette after the colours, "Eigenes" after the formats, "PDF als Papier" after the patterns. What lies
-  behind it is only there once it is chosen, and the place then carries the value.
+  palette after the colours, "Eigenes" after the formats, "PDF als Papier" under the patterns. What lies
+  behind it is only there once it is chosen.
 - `PaperSettings` are the same everywhere. Under 480dp the sheet with its words stands above them and
   stays while they scroll; from there on it stands beside them. A quality that a paper does not have is
   not there, never greyed out.

@@ -97,7 +97,7 @@ class EditorDetailsTest : EditorMotionBase() {
         compose.waitForIdle()
         val label = compose.onNodeWithText("Papierfarbe").fetchSemanticsNode().boundsInRoot
         val first = compose.onNodeWithContentDescription("Weiß").fetchSemanticsNode().boundsInRoot
-        assertEquals("the edge of the dot of 30 dp", dp(label.left), dp(first.center.x) - 15f, 0.7f)
+        assertEquals("the ring of the dot of 30 dp", dp(label.left), dp(first.center.x) - 15f - 4.5f, 0.7f)
         compose.onNodeWithContentDescription("Creme").performClick()
         compose.waitForIdle()
         assertEquals(PaperColors.IVORY, paper.lightTone)

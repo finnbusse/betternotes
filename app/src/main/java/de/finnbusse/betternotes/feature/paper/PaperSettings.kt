@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -292,7 +293,8 @@ private fun Patterns(paper: PaperStandards, onChange: (PaperStandards) -> Unit, 
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val columns = if (board) patterns.size else listOf(8, 4, 2).firstOrNull { (maxWidth - TileGap * (it - 1)) / it >= 56.dp } ?: 2
         val width = (maxWidth - TileGap * (columns - 1)) / columns
-        val shape = Modifier.height((width * BOARD_RATIO).coerceIn(40.dp, 56.dp))
+        val high = (width * BOARD_RATIO).coerceIn(40.dp, 56.dp)
+        val shape = Modifier.height(high)
         val density = LocalDensity.current.density
         // One scale for all, from what the patterns are by themselves: a change of one leaves the others as they are.
         val apart = max(3f, PaperGeometry.FADE_SCREEN_SPACING / density)
@@ -302,15 +304,17 @@ private fun Patterns(paper: PaperStandards, onChange: (PaperStandards) -> Unit, 
         val spokenIsometric = stringResource(R.string.paper_isometric_spoken)
         Column(verticalArrangement = Arrangement.spacedBy(TileGap)) {
             (patterns + kept).chunked(columns).forEachIndexed { row, items ->
-                Row(horizontalArrangement = Arrangement.spacedBy(TileGap)) {
+                Row(Modifier.height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(TileGap)) {
                     items.forEachIndexed { column, item ->
                         if (item is PaperPattern) {
                             val label = labels[row * columns + column]
-                            val look = paper.with(item, board).chosen(board)
+                            val look = paper.with(item, board).copy(margin = false).chosen(board)
+                            // Its columns are what it is known by: a small sheet with a dozen lines has all of them.
+                            val near = if (item == PaperPattern.CORNELL) high.value / (look.spacing * 12) else max(scale, if (item.hasDistance) apart / look.spacing else 0f)
                             PaperTile(
                                 label, item == chosen, { onChange(paper.with(item, board)) }, width, style,
                                 spoken = if (item == PaperPattern.ISOMETRIC) spokenIsometric else label,
-                            ) { PaperPicture(look, it.then(shape), max(scale, if (item.hasDistance) apart / look.spacing else 0f), piece = true) }
+                            ) { PaperPicture(look, it.then(shape), near, piece = true) }
                         } else if (item is OwnPaper) {
                             val look = (spec.own?.takeIf { it.paper == item.id } ?: item.sheet).spec()
                             PaperTile(item.name, item.id == own?.id, { onChange(paper.copy(own = item.sheet)) }, width, style, ownWord = true) {
@@ -379,29 +383,32 @@ private fun Distance(pattern: PaperPattern, value: Float, limits: ClosedFloating
     var problem by remember(pattern) { mutableStateOf<String?>(null) }
     val usual = pattern.suggestions.filter { it in range || Lengths.same(it, value) }
     val met = usual.firstOrNull { Lengths.same(it, value) }.takeIf { !typing }
+    val ownIsSet = met == null
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val segment = (maxWidth - 2.dp * usual.size) / (usual.size + 1)
         val measurer = rememberTextMeasurer()
         val style = MaterialTheme.typography.labelLargeEmphasized
-        val long = usual.map(words::millimetres) + words.millimetres(value)
+        val long = usual.map(words::millimetres)
         val room = with(LocalDensity.current) { (segment - 12.dp).toPx() }
         val fits = remember(long, room, style) { long.all { measurer.measure(it, style, softWrap = false).size.width <= room } }
         val say = { pt: Float -> if (fits) words.millimetres(pt) else words.number(pt) }
         Column {
             val label = stringResource(pattern.distanceLabel)
-            ProblemLabel(if (fits) label else stringResource(R.string.paper_in_mm, label), problem.takeIf { typing })
+            ProblemLabel(if (fits) label else stringResource(R.string.paper_in_mm, label), problem.takeIf { ownIsSet })
             ChoiceRow(
-                options = usual.map { Pair<Float?, String>(it, say(it)) } + Pair(null, if (met == null && !typing) say(value) else stringResource(R.string.paper_own_distance)),
+                options = usual.map { Pair<Float?, String>(it, say(it)) } + Pair(null, stringResource(R.string.paper_own_distance)),
                 selected = met,
                 onSelect = {
                     typing = it == null
                     problem = null
                     if (it != null) onChange(it)
                 },
-                onAgain = { if (it == null) typing = !typing },
             )
-            Appearing(typing) {
-                SteppedLength(label, value, range, pattern.distance, onChange, { problem = it }, Modifier.padding(top = 8.dp))
+            Appearing(ownIsSet) {
+                SteppedLength(label, value, range, pattern.distance, {
+                    typing = true
+                    onChange(it)
+                }, { problem = it }, Modifier.padding(top = 8.dp))
             }
         }
     }
@@ -417,7 +424,7 @@ private fun Colour(paper: PaperStandards, onChange: (PaperStandards) -> Unit, on
     FieldLabel(stringResource(R.string.paper_colour))
     SideChoice(paper, onChange, board = board)
     val ownLabel = stringResource(R.string.paper_own_colour)
-    DotRow(tones.size + 1, ToneSize, least = 40.dp, Modifier.padding(top = 4.dp), full = PaperColors.light.size + 1) { index, width ->
+    DotRow(tones.size + 1, ToneSize, least = 38.dp, Modifier.padding(top = 4.dp), full = PaperColors.light.size + 1) { index, width ->
         val tone = tones.getOrNull(index)
         when {
             tone != null -> ToneSwatch(tone, tone == current, stringResource(paperColorLabel(tone)), {
@@ -475,8 +482,14 @@ private fun Format(paper: PaperStandards, onChange: (PaperStandards) -> Unit) {
     Appearing(custom) {
         SheetSize(
             paper.width, paper.height, PaperLimits.side,
-            onWidth = { onChange(paper.copy(width = it)) },
-            onHeight = { onChange(paper.copy(height = it)) },
+            onWidth = {
+                typing = true
+                onChange(paper.copy(width = it))
+            },
+            onHeight = {
+                typing = true
+                onChange(paper.copy(height = it))
+            },
             onProblem = { problem = it },
             Modifier.padding(top = 4.dp, bottom = 4.dp),
         )

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ButtonGroupDefaults
@@ -50,6 +51,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.app.LocalAppContainer
@@ -417,8 +419,6 @@ fun <T> ChoiceRow(
     modifier: Modifier = Modifier,
     /** True when the row sits on a card-toned surface: the idle segments are then paper-white. */
     onCard: Boolean = false,
-    /** A tap on the one that is chosen already, where that leads somewhere. */
-    onAgain: ((T) -> Unit)? = null,
     /** How an option is read aloud if not as it is written. */
     spoken: (T) -> String? = { null },
     /** Before the words of an option. */
@@ -434,9 +434,6 @@ fun <T> ChoiceRow(
                     if (value != selected) {
                         haptics.tick()
                         onSelect(value)
-                    } else if (onAgain != null) {
-                        haptics.tick()
-                        onAgain(value)
                     }
                 },
                 modifier = Modifier.weight(1f).semantics {
@@ -461,10 +458,13 @@ fun <T> ChoiceRow(
                     leading(value)
                     Spacer(Modifier.width(8.dp))
                 }
+                val style = if (value == selected) MaterialTheme.typography.labelLargeEmphasized else MaterialTheme.typography.labelLarge
                 Text(
                     label,
-                    style = if (value == selected) MaterialTheme.typography.labelLargeEmphasized else MaterialTheme.typography.labelLarge,
+                    style = style,
                     maxLines = 1,
+                    // With large letters a word is rather a little smaller than cut.
+                    autoSize = if (options.size >= 3) TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = style.fontSize) else null,
                 )
             }
         }

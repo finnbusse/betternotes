@@ -38,7 +38,6 @@ import de.finnbusse.betternotes.core.model.PageSpec
 import de.finnbusse.betternotes.core.model.PaperColors
 import de.finnbusse.betternotes.core.model.PaperPattern
 import de.finnbusse.betternotes.core.model.pattern
-import de.finnbusse.betternotes.core.model.withMargin
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
 import de.finnbusse.betternotes.feature.editor.render.PaperGeometry
 import de.finnbusse.betternotes.feature.editor.render.PaperPainter
@@ -86,7 +85,7 @@ internal fun sheetScale(spec: PageSpec, width: Dp, density: Float): Float? {
     return (PaperGeometry.FADE_SCREEN_SPACING / density / finest).takeIf { it > whole }
 }
 
-/** What a picture shows: [scale] dp per pt, or the whole sheet; a [piece] is cut out of it where the pattern is. */
+/** What a picture shows: [scale] dp per pt, or the whole sheet; a [piece] is cut out of it that is full of its pattern. */
 private data class PaperLook(val spec: PageSpec, val scale: Float?, val strength: Float, val piece: Boolean, val picture: ImageBitmap?)
 
 /** A look and the one before it, while the new one comes over it. */
@@ -128,7 +127,7 @@ private class Turning(first: PaperLook) {
             }
             spec.own != null -> canvas.drawColor(spec.paperColor)
             else -> {
-                val at = if (look.piece) pieceOf(spec, height) else Piece()
+                val at = if (look.piece) pieceOf(spec) else Piece()
                 canvas.scale(scale, scale)
                 canvas.translate(-at.left, -at.top)
                 painter.draw(
@@ -145,12 +144,10 @@ private class Turning(first: PaperLook) {
     /** Where a piece of a sheet begins, and how much larger the sheet is than the piece. */
     private class Piece(val left: Float = 0f, val top: Float = 0f, val wider: Float = 1f, val higher: Float = 1f)
 
-    /** Its first line, the corner of its margin, its first stave or where its columns end, not the empty head of the sheet. */
-    private fun pieceOf(spec: PageSpec, height: Float): Piece = when (spec.template.pattern) {
+    /** Out of the middle of its lines or staves, not the empty head and edges of the sheet. */
+    private fun pieceOf(spec: PageSpec): Piece = when (spec.template.pattern) {
         PaperPattern.LINED -> Piece(top = PaperGeometry.ruledTop(spec.spacing) - spec.spacing, higher = 2f)
-        PaperPattern.SQUARED -> if (spec.template.withMargin) Piece(wider = 2f, higher = 2f) else Piece()
-        PaperPattern.CORNELL -> (spec.spacing * 3.5f).let { top -> Piece(top = top, higher = ((top + height * 0.7f) / PaperGeometry.cornellSummaryTop(1f) - top) / height) }
-        PaperPattern.MUSIC -> Piece(PaperGeometry.MUSIC_SIDE / 2, PaperGeometry.MUSIC_TOP - 3.5f * spec.spacing, wider = 2f, higher = 3f)
+        PaperPattern.MUSIC -> Piece(PaperGeometry.MUSIC_SIDE * 2, PaperGeometry.MUSIC_TOP - 3.5f * spec.spacing, wider = 3f, higher = 3f)
         else -> Piece()
     }
 }
