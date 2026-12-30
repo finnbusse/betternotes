@@ -424,6 +424,7 @@ private fun LibraryEvent.message(resources: android.content.res.Resources): Stri
     } else {
         resources.getString(R.string.library_msg_folder_deleted, name)
     }
+    LibraryEvent.NotCreated -> resources.getString(R.string.library_msg_not_created)
     LibraryEvent.ExportSaved -> resources.getString(R.string.editor_export_saved)
 }
 

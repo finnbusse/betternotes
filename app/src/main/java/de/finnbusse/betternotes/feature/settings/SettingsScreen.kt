@@ -507,11 +507,13 @@ private val AccentColor.label: Int
     }
 
 @Composable
-private fun paperSummary(settings: AppSettings): String = listOf(
-    stringResource(settings.defaultTemplate.label),
-    stringResource(settings.defaultPaperSize.label),
-    stringResource(if (settings.defaultLandscape) R.string.settings_paper_landscape else R.string.settings_paper_portrait),
-).joinToString(" · ")
+private fun paperSummary(settings: AppSettings): String = settings.paper.spec(settings.paper.pattern).let { spec ->
+    listOf(
+        stringResource(spec.template.label),
+        stringResource(PaperSize.nearest(spec.width, spec.height).label),
+        stringResource(if (spec.width > spec.height) R.string.settings_paper_landscape else R.string.settings_paper_portrait),
+    ).joinToString(" · ")
+}
 
 internal val PaperTemplate.label: Int
     get() = when (this) {
