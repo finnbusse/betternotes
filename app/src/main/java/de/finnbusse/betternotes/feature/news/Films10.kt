@@ -81,18 +81,18 @@ private fun fourPens(): Scene {
     val high = rows[0] - 15f
     val shots = arrayOf(
         Shot(0f, 0f, x = -36f, y = -76f, zoom = 1.62f, tilt = 41f, turn = 8f),
-        Shot(1.0f, 3.2f, x = -30f, y = -18f, zoom = 1.62f, tilt = 39f, turn = -4f),
-        Shot(4.0f, 1.8f, x = -8f, y = -38f, zoom = 1.44f, tilt = 41f, turn = -7f),
+        Shot(1.1f, 3.4f, x = -30f, y = -18f, zoom = 1.62f, tilt = 39f, turn = -4f),
+        Shot(4.4f, 1.8f, x = -8f, y = -38f, zoom = 1.44f, tilt = 41f, turn = -7f),
     )
-    return Scene(Mood.NIGHT, 6.4f, 5.05f) { t ->
+    return Scene(Mood.NIGHT, 6.8f, 5.42f) { t ->
         camera(t, shots)
-        val one = mix(part(t, .6f, 1.6f), soft(t, .6f, 1.6f), .4f)
-        val two = mix(part(t, 1.95f, 2.7f), soft(t, 1.95f, 2.7f), .4f)
-        val three = mix(part(t, 3.05f, 4.05f), soft(t, 3.05f, 4.05f), .4f)
-        val marked = soft(t, 4.55f, 5.15f)
+        val one = mix(part(t, .5f, 1.75f), soft(t, .5f, 1.75f), .3f)
+        val two = mix(part(t, 2.05f, 2.87f), soft(t, 2.05f, 2.87f), .3f)
+        val three = part(t, 3.15f, 4.6f)
+        val marked = soft(t, 4.95f, 5.55f)
         val to = end() + 5f
         sheet {
-            if (marked > 0f) line(-122f, high, mix(-122f, to, marked), high, 27f, YELLOW)
+            if (marked > 0f) line(-122f, high, mix(-122f, to, marked), high, 27f, YELLOW, part(marked, 0f, .05f))
             write(first, one)
             write(second, two)
             write(third, three)
@@ -102,21 +102,21 @@ private fun fourPens(): Scene {
         var x = tip[0]
         var y = tip[1]
         var lift = tip[2]
-        val a = soft(t, 1.6f, 1.95f)
+        val a = soft(t, 1.75f, 2.05f)
         tip = tip(second, two)
         x = mix(x, tip[0], a)
         y = mix(y, tip[1], a)
         lift = mix(lift, tip[2], a) + arc(a)
-        val b = soft(t, 2.7f, 3.05f)
+        val b = soft(t, 2.87f, 3.15f)
         tip = tip(third, three)
         x = mix(x, tip[0], b)
         y = mix(y, tip[1], b)
         lift = mix(lift, tip[2], b) + arc(b)
-        val c = soft(t, 4.1f, 4.55f)
+        val c = soft(t, 4.6f, 4.95f)
         x = mix(x, mix(-122f, to, marked), c)
         y = mix(y, high, c)
         lift = lift * (1f - c) + arc(c)
-        pen(x, y, lift, here = spring(t - .1f, .7f) - soft(t, 5.35f, 6f), sway = t * 5f)
+        pen(x, y, lift, here = spring(t - .1f, .7f) - soft(t, 5.75f, 6.4f), sway = t * 5f)
     }
 }
 
@@ -307,7 +307,7 @@ private fun whatWasSaid(): Scene {
         val jumped = 1f - (1f - part(t, 1.42f, 1.8f)).let { it * it * it }
         val now = mix(AT_FIRST + t, WORD_AT + (t - 1.42f), jumped)
         // the ink follows the voice
-        val said = if (t < 1.42f) .42f + .16f * t else 0f
+        val said = .42f + .16f * min(t, 1.42f)
         val goesOn = part(t, 1.7f, 4.9f)
         sheet(spacing = NOTES) {
             for (i in lines.indices) write(lines[i], alpha = PALE)
@@ -405,11 +405,16 @@ private fun noEdge(): Scene {
             write(sea, one)
             write(ice, two)
         }
-        var i = 0
-        while (i < 3 && t > times[2 * i + 2] - .05f) i++
-        handAt(steps[i], part(t, times[2 * i], times[2 * i + 1]), spot)
-        var x = spot[0]
-        var y = spot[1]
+        // from the end of each line to the beginning of the next
+        var x = 0f
+        var y = 0f
+        for (i in 0..3) {
+            val go = if (i == 0) 1f else soft(t, times[2 * i] - .1f, times[2 * i])
+            if (go <= 0f) break
+            handAt(steps[i], part(t, times[2 * i], times[2 * i + 1]), spot)
+            x = mix(x, spot[0], go)
+            y = mix(y, spot[1], go)
+        }
         var lift = 0f
         // the word comes when the loop is closed, and the next way begins at the loop
         val inSea = soft(t, 1.65f, 1.75f) - soft(t, 2.4f, 2.55f)
@@ -480,7 +485,7 @@ private fun foundAgain(): Scene {
             if (there > 0f) layer(Role.CARD, card, y = 14f + 30f * (1f - there), z = 40f, alpha = part(there, 0f, .5f) * (1f - gone)) { picture(touched, alpha = press) }
         }
         if (open > 0f) {
-            sheet(PaperTemplate.BLANK, y = mix(47f, 0f, open), z = mix(48f, 6f, open), scale = mix(.34f, 1f, open), alpha = part(open, 0f, .3f), role = Role.PAGE_2) {
+            sheet(PaperTemplate.BLANK, y = mix(47f, 0f, open), z = mix(39f, 6f, open), scale = mix(.34f, 1f, open), alpha = part(open, 0f, .3f), role = Role.PAGE_2) {
                 val p = place()
                 rect((p[0] + p[1]) / 2f, p[2], p[1] - p[0] + 7f, 27f, 5f, mood.ink, .26f * lit)
                 picture(page)
