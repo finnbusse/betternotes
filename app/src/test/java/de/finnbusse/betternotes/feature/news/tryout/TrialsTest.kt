@@ -190,4 +190,22 @@ class TrialsTest {
         FilmStrips.save("tryouts_beside", all(440, 480, light = true), 3, 1f)
         FilmStrips.save("tryouts_upright", all(560, 300), 3, 1f)
     }
+
+    /** Everyone in the hand of the one who tries it, under the finger and after it (`tryouts_touched.png`). */
+    @Test
+    fun touched() {
+        val scripts = mapOf(
+            "einrasten" to "6 down:-60:-64 to:66:-60 to:62:66 to:-66:60 to:-58:-40 0 to:-60:-58 up 1.2",
+            "aendern" to "6 down:0:-64 to:80:-104 0.1 up 0.4",
+            "regler" to "6 down:39:129 to:-85:131 0 up 0.3",
+            "anpassen" to "6 down:46:128 up 0.4 down:19:-14 to:58:15 0.2 up",
+            "kritzeln" to "7.5 down:-85:12 to:-70:-22 to:-45:20 to:-25:-24 to:0:18 to:20:-24 to:45:20 to:65:-24 to:88:16 0 up 0.4",
+        )
+        assertEquals(Tryouts.ids, scripts.keys)
+        val moments = scripts.flatMap { (id, script) ->
+            TryoutStrips.moments(ApplicationProvider.getApplicationContext(), id, 384, 316, 1f, FilmStrips.dark, script.split(" ")).drop(1)
+        }
+        assertEquals(10, moments.size)
+        FilmStrips.save("tryouts_touched", moments, 4, 1f)
+    }
 }

@@ -102,7 +102,7 @@ internal class Player(val trial: Trial) {
         trial.draw(glow)
         glow.finger(hand.x, hand.y, if (isShowing) hand.here else leaves, press, if (isShowing) since else -1f)
         val u = soft(hint, 0f, 1f)
-        glow.label(hintWords, 0f, -glow.high / 2f + 27f - 6f * (1f - u), u, 14f)
+        glow.label(hintWords, trial.hintX, -glow.high / 2f + 27f - 6f * (1f - u), u, 14f)
     }
 
     companion object {

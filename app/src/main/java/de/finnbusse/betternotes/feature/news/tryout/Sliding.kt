@@ -15,6 +15,9 @@ internal class Sliding : Trial() {
     override val seconds = 5.1f
     override val still = 5f
 
+    /** Over the function, beside the curve. */
+    override val hintX get() = 108f
+
     /** The number the letter stands for, and what is seen of a jump on the way. */
     var a = FIRST
         private set
