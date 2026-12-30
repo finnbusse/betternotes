@@ -35,6 +35,7 @@
     <string name="editor_adapt_short">Immer lesbar</string>
     <string name="editor_adapt_off_everywhere">In den Einstellungen aus</string>
     <string name="editor_pen_adjust">Stift anpassen</string>
+    <string name="editor_shape_hold_short">Formen</string>
     <string name="editor_all_off">Alles aus</string>
     <string name="editor_highlighter_straighten">Gerade ziehen</string>
     <string name="editor_highlighter_straighten_hint">In PDFs genau auf der Zeile</string>
@@ -53,7 +54,6 @@
     <string name="editor_shape_ellipse">Ellipse</string>
     <string name="editor_shape_triangle">Dreieck</string>
     <string name="editor_shape_hold">Halten für Form</string>
-    <string name="editor_shape_hold_short">Formen</string>
     <string name="editor_shape_hold_hint">Stift am Ende ruhig halten, um den Strich zu begradigen</string>
     <string name="editor_shape_snap">Einrasten</string>
     <string name="editor_shape_snap_hint">Formen rasten sanft an Kästchen und aneinander ein</string>

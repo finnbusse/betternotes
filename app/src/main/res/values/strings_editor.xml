@@ -35,6 +35,7 @@
     <string name="editor_adapt_short">Always readable</string>
     <string name="editor_adapt_off_everywhere">Switched off in the settings</string>
     <string name="editor_pen_adjust">Adjust pen</string>
+    <string name="editor_shape_hold_short">Shapes</string>
     <string name="editor_all_off">All off</string>
     <string name="editor_highlighter_straighten">Draw straight</string>
     <string name="editor_highlighter_straighten_hint">In PDFs, exactly on the line</string>
@@ -53,7 +54,6 @@
     <string name="editor_shape_ellipse">Ellipse</string>
     <string name="editor_shape_triangle">Triangle</string>
     <string name="editor_shape_hold">Hold to shape</string>
-    <string name="editor_shape_hold_short">Shapes</string>
     <string name="editor_shape_hold_hint">Rest the pen at the end of a stroke to tidy it up</string>
     <string name="editor_shape_snap">Snap</string>
     <string name="editor_shape_snap_hint">Shapes catch gently on the squares and on each other</string>
