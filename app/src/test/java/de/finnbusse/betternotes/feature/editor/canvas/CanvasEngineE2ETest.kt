@@ -322,6 +322,28 @@ class CanvasEngineE2ETest {
         assertTrue("snapped to a straight line (${b.toList()})", b[3] - b[1] < 6f)
     }
 
+    @Test
+    fun undoGivesBackTheLineBeforeTheShape() {
+        val wobbly = (0..60).map { k -> Pt(100f + k * 5f, 300f + if (k % 10 < 5) 5f else -5f) }
+        h.stroke(wobbly, holdMs = 600)
+        val b = FloatArray(4)
+        fun height(): Float {
+            NativeEngine.pageContentBounds(h.handle, b)
+            return b[3] - b[1]
+        }
+        h.controller.undo()
+        assertEquals("the line as the hand drew it", 1, h.count(NativeEngine.KIND_STROKE))
+        assertTrue("${height()} pt high", height() > 9f)
+        h.controller.undo()
+        assertEquals(0, h.count(NativeEngine.KIND_STROKE))
+        assertFalse(h.controller.canUndo.value)
+        h.controller.redo()
+        assertTrue(height() > 9f)
+        h.controller.redo()
+        assertTrue(height() < 6f)
+        assertFalse(h.controller.canRedo.value)
+    }
+
     // ------------------------------------------------------------------ boxes
 
     @Test

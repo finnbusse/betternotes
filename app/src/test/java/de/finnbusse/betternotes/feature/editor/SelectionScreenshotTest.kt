@@ -51,7 +51,7 @@ internal class SelectionScreenshotTest : SplitPictures() {
     private fun shape(page: Long, kind: Int, argb: Int, vararg corners: Float): Long {
         val d = FloatArray(4)
         val stroke = NativeEngine.strokeBegin(page, NativeEngine.BRUSH_SHAPE, argb, 1.6f, 0f, 0, System.currentTimeMillis())
-        NativeEngine.strokeSetShape(stroke, kind)
+        NativeEngine.strokeSetShape(stroke, kind, 0.35f, null, NativeEngine.SNAP_CATCHES)
         NativeEngine.strokeAdd(stroke, floatArrayOf(corners[0], corners[1], 0.5f, 0f, 0f, corners[0] + 60f, corners[1] + 40f, 0.5f, 0f, 50f), 2, null, 0)
         return NativeEngine.strokeEnd(stroke, d).also { NativeEngine.shapeSetPoints(page, it, corners, d) }
     }

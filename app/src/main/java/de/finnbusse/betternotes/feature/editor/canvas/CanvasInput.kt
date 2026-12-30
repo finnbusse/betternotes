@@ -541,7 +541,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
             val slop = classifier.touchSlop / 2 / c.viewport.scale
             if ((1 until p.n).any { hypot(s[it * 5] - s[0], s[it * 5 + 1] - s[1]) > slop }) {
                 shapeSet = true
-                if (!c.assists.isGuided) c.engineCall { NativeEngine.strokeSetShape(stroke, shapeFixed) }
+                if (!c.assists.isGuided) spanShape()
             }
         }
         var i = 1
@@ -711,7 +711,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
                 if (shapeFixed != 0 && !shapeSet && hypot(x - startX, y - startY) > classifier.touchSlop / 2) {
                     shapeSet = true
                     if (!c.assists.isGuided) {
-                        c.engineCall { NativeEngine.strokeSetShape(stroke, shapeFixed) }
+                        spanShape()
                         repeatLast()
                     }
                 }
@@ -862,6 +862,28 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         c.engineCall { NativeEngine.strokeMorph(stroke, 1f - left * left * left) }?.let(w::apply)
     }
 
+    /**
+     * The stroke becomes the shape it was meant to be, if it is one: its `SHAPE_*`. [isAsked]: the shape tool wants one,
+     * so nobody has to look out for handwriting. A scribble that takes ink away stays one.
+     */
+    fun recognise(isAsked: Boolean): Int {
+        val s = c.assists.stroke
+        val options = NativeEngine.SNAP_CATCHES or when {
+            isAsked -> NativeEngine.SNAP_ALWAYS
+            c.tools.scratchToErase && s.penStyle != PenStyle.PENCIL -> NativeEngine.SNAP_SCRATCHES
+            else -> 0
+        }
+        return c.engineCall {
+            NativeEngine.strokeSnapShape(stroke, NativeEngine.SHAPE_MASK_ALL, s.glassMmPerPt, s.ps.printedLines.forEngine(), options)
+        } ?: NativeEngine.SHAPE_NONE
+    }
+
+    /** The stroke is a shape of the fixed kind from now on, spanned from where it began to where the pen is. */
+    private fun spanShape() {
+        val s = c.assists.stroke
+        c.engineCall { NativeEngine.strokeSetShape(stroke, shapeFixed, s.glassMmPerPt, s.ps.printedLines.forEngine(), NativeEngine.SNAP_CATCHES) }
+    }
+
     /** Feeds the last sample again: a shape the stroke has just become follows the pen from there. */
     private fun repeatLast() {
         pts[0] = lastPx; pts[1] = lastPy; pts[2] = lastPressure; pts[3] = lastTilt; pts[4] = lastDt
@@ -962,7 +984,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         glides = false
         if (c.assists.lifted()) wetBehind = true
         if (autoShape && !c.assists.isGuided) {
-            c.engineCall { NativeEngine.strokeSnapShape(stroke, NativeEngine.SHAPE_MASK_ALL) }
+            recognise(isAsked = true)
             repeatLast()
         }
         // What stays on screen until the tiles are there is what was drawn: all of it, and no tip ahead of the pen.
@@ -979,6 +1001,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
 
     /** The stroke [handle], which looks like [w], is ink from now on: its id, 0 when there is nothing of it. */
     private fun commit(handle: Long, w: WetStroke): Long {
+        val steps = c.engineCall { NativeEngine.strokeSteps(handle) } ?: 1
         val id = c.engineCall { NativeEngine.strokeEnd(handle, d) } ?: 0L
         val ep = w.slot.engine
         if (id == 0L || ep == null) return 0L
@@ -987,7 +1010,8 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         d.copyInto(w.dirty)
         w.level = c.renderLevel
         committed += w
-        c.applied(w.slot, d, 1, layer = w.layer)
+        // a line that has become a shape: undo gives the line back first
+        c.applied(w.slot, d, steps, layer = w.layer, apart = true)
         return id
     }
 

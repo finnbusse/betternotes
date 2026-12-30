@@ -13,7 +13,7 @@ use crate::render_tests::{viewport, write_png};
 use crate::shapes::shape_samples;
 use crate::storage::{decode, encode, FORMAT_VERSION};
 use crate::stroke::{polyline_contours, CapStyle};
-use crate::testutil::{open_page, stored, Rng};
+use crate::testutil::{bent, figure_data, open_page, smooth, stored, Rng};
 
 /// Two printed squares of 5 mm.
 pub(super) const CM: f32 = 28.34;
@@ -618,6 +618,36 @@ fn axes_are_read_after_moving_stretching_and_storing() {
         page.selection_transform(&Affine::from_array([s, 0.0, 0.0, s, 3.3, 1.7])).expect("transform");
     }
     assert_eq!(read_axes(&page.view()).map(|a| (a.unit_x, a.unit_y)), Some(one));
+}
+
+/// What the hand draws into a coordinate system is no part of it, however much it looks like that at its beginning.
+#[test]
+fn figures_in_the_axes_are_no_axes_no_ticks_and_no_graphs() {
+    let page = usual_axes("plot-figures");
+    let one = (Some(1.0), Some(1.0));
+    let assert_same = |what: &str| {
+        page.select_all(kind::ALL);
+        assert_axes(&page, vec2(7.0 * CM, 5.0 * CM), vec2(CM, CM), one, USUAL_AREA);
+        assert_eq!(read_axes(&page.view()).map(|axes| axes.functions), Some(1), "{what}");
+    };
+    assert_same("alone");
+    let at = |x: f32, y: f32| vec2((7.0 + x) * CM, (5.0 - y) * CM);
+    let figures = [
+        ("an arrow along an axis and up", bent(&[at(-2.0, 0.5), at(3.0, 0.5), at(3.0, 2.0)], true)),
+        ("a line along a tick and on", bent(&[at(0.5, -0.1), at(0.5, 0.1), at(1.5, 1.0)], false)),
+        ("a curve", smooth(&[at(-3.0, -2.0), at(0.0, 2.5), at(3.0, -1.0)], false)),
+        ("a closed curve", smooth(&[at(1.0, 1.0), at(2.0, 2.5), at(3.0, 1.0)], true)),
+    ];
+    for (what, figure) in figures {
+        page.add_stroke(|id| Stroke::new(figure_data(id, &figure)));
+        assert_same(what);
+    }
+    // Without the graph of the app there is none.
+    let page = open_page("plot-figures-only");
+    page.add_plot(&(usual() + AXES), 1).expect("plot");
+    page.add_stroke(|id| Stroke::new(figure_data(id, &smooth(&[at(-3.0, -2.0), at(0.0, 2.5), at(3.0, -1.0)], false))));
+    page.select_all(kind::ALL);
+    assert_eq!(read_axes(&page.view()).map(|axes| axes.functions), Some(0));
 }
 
 #[test]

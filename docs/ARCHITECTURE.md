@@ -161,7 +161,7 @@ database, so changing it follows fixed rules (`docs/DATA-SAFETY.md` has the reas
 The contract is the KDoc of `core/engine/NativeEngine.kt` and `NativePdf.kt`; the Rust side must
 implement every `external fun` there exactly (JNI class
 `de.finnbusse.betternotes.core.engine.NativeEngine` / `NativePdf`). `bn-jni/src/contract_tests.rs`
-compares names, parameter types, results and the ABI number (17) of both sides.
+compares names, parameter types, results and the ABI number (18) of both sides.
 
 Principles:
 - **Snapshots, not locks**: a page is an immutable snapshot (`Arc`) of a persistent element list;
@@ -228,6 +228,13 @@ Rules of single features:
   (`t = 0`) and the committed shape (`t = 1`), bit for bit the same geometry at both ends. Every
   vertex of either curve has a partner on the other one, corners first. It is a picture only: the
   stroke is the shape from the moment of recognition on.
+- **A figure is one thing, however it is stored** (`bn-core/src/shapes/figure.rs`): a path of nodes, open or
+  closed, with corners or smooth, or an ellipse. `Figure::of` reads it from a stroke and `Figure::store` writes
+  it; nobody else looks at the kinds and flags of a page file (`SHAPES.md`). A straight line is asked for with
+  `ShapeMeta::ends`, because a `Line` may have bends.
+- **A line that becomes a figure is two steps**: `strokeEnd` puts the line on the page as the hand drew it and
+  then the figure in its place, with the same id. `strokeSteps` says so before, and the canvas records as
+  many steps (`CanvasInput.commit`). Both are in the page log, so it is no matter where a process ends.
 - **In doubt it stays ink**: `scratchPlan` (`bn-core/src/scratch.rs`) names ink that is removed
   though nobody touched it with an eraser, so it has to be sure twice. The *shape* of the stroke keeps writing out
   (the runs of a scratch lie far closer together than the strokes of any "m"), the *ink below*
@@ -314,11 +321,14 @@ letters in terms with their values in front (`a=1.5|a*x^(2)`), `plotLetters`, an
 added pictures of what goes (`renderTaken`) and the line of a shape (`strokeShapeLine`). ABI 17 added
 what a pulled corner is drawn with (`shapeBrush`, `shapeColor`), the right angles it keeps at the
 corners next to it (`CORNER_RIGHT_BEFORE`, `CORNER_RIGHT_AFTER`) and `pageSaveOpenText` (see the page
-log below):
+log below). ABI 18 added figures: `strokeSnapShape` and `strokeSetShape` know the glass, the paper and `SNAP_*`,
+and `figureState` to `figureCancel` take hold of any figure, where `shapePoints` to `shapeSetPoints` knew corners only:
 
 | Functions | `bn-jni/src/` | Behaviour |
 |---|---|---|
 | `strokeMorph`, `strokeShapeLine` | `ext_gestures.rs` | `bn-core/src/shapes/morph.rs` (called by `StrokeSession::morph`) |
+| `strokeSnapShape`, `strokeSetShape`, `strokeFigure`, `strokeSteps` | `ext_figures.rs` | `bn-core/src/session.rs`, on `shapes/recognize.rs` and `pull.rs` |
+| `figureState`, `figureLine`, `figureAt`, `figureBegin`, `figureMove`, `figureOutline`, `figureEnd`, `figureCancel` | `ext_figures.rs` | `bn-core/src/shapes/grip.rs`, on `pull.rs` |
 | `scratchNear`, `scratchPlan`, `scratchErase` | `ext_gestures.rs` | `bn-core/src/scratch.rs` (`scratch/`: the runs, contours, print, dots) |
 | `renderTaken` | `ext_gestures.rs` | the strokes the latest step has removed (`Page::taken_away`), drawn like a selection |
 | `spreadPlan`, `spreadApply` | `ext_room.rs` | `bn-core/src/spread.rs` (`spread/`: lines, signs, drawings, order of writing, columns) |
@@ -520,7 +530,8 @@ engine but drawn by Kotlin; payload formats are in `core/model/ElementPayloads.k
   stroke that one of them has led is neither a scribble nor a shape nor a loop. While the pen writes it keeps the
   way of the pen and nothing else (30 ns and no allocation per sample). `HoldDetector` tells it about two
   rests: after 450 ms the stroke becomes a shape, or a loop that is none selects; 600 ms later, the pen still
-  resting, a shape with something older inside selects that. `CanvasInput.encircle` then takes the stroke
+  resting, a shape with something older inside selects that. A scribble that takes ink away becomes no shape
+  (`SNAP_SCRATCHES`). `CanvasInput.encircle` then takes the stroke
   away, so there is no ink and no step, and the same pen pulls the selection until it is lifted. The tool never
   changes: the next stroke beside the selection closes it and is written from its first point on.
   `PenGesturesE2ETest`, `WiredGesturesE2ETest`; pulled among everything else that can be on a page

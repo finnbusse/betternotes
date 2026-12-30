@@ -91,7 +91,7 @@ class NativeEngine13Test {
 
     @Test
     fun theLibraryIsTheOneOfThisVersion() {
-        assertEquals(17, NativeEngine.ABI)
+        assertEquals(18, NativeEngine.ABI)
         assertEquals(NativeEngine.ABI, NativeEngine.abiVersion())
     }
 
@@ -164,7 +164,7 @@ class NativeEngine13Test {
         val stroke = begin(open())
         add(stroke, samples(20f, 20f, 120f, 22f, 121f, 80f, 19f, 79f, 20f, 21f))
         assertEquals("no shape, nothing to show", 0, NativeEngine.strokeMorph(stroke, 0f).size)
-        assertEquals(NativeEngine.SHAPE_RECTANGLE, NativeEngine.strokeSnapShape(stroke, NativeEngine.SHAPE_MASK_ALL))
+        assertEquals(NativeEngine.SHAPE_RECTANGLE, NativeEngine.strokeSnapShape(stroke, NativeEngine.SHAPE_MASK_ALL, 0.35f, null, NativeEngine.SNAP_CATCHES))
         val steps = listOf(0f, 0.5f, 1f).map { NativeEngine.strokeMorph(stroke, it) }
         steps.forEach(::assertPicture)
         assertFalse(steps[0].contentEquals(steps[1]) || steps[1].contentEquals(steps[2]))
@@ -227,7 +227,7 @@ class NativeEngine13Test {
         val page = open()
         val stroke = begin(page, brush = NativeEngine.BRUSH_SHAPE)
         add(stroke, samples(100f, 100f))
-        NativeEngine.strokeSetShape(stroke, NativeEngine.SHAPE_LINE)
+        NativeEngine.strokeSetShape(stroke, NativeEngine.SHAPE_LINE, 0.35f, null, NativeEngine.SNAP_CATCHES)
         add(stroke, floatArrayOf(180f, 160f, 0.5f, 0f, 4f))
         val line = NativeEngine.strokeEnd(stroke, dirty)
         val freehand = draw(page, samples(10f, 10f, 40f, 14f), timeMs = 2_000)

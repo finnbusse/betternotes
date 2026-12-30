@@ -858,6 +858,30 @@ impl Page {
         })
     }
 
+    /// Adds a stroke that has become a figure as two undo steps with one id: `line`, as the hand drew it, and
+    /// `figure` in its place. Nobody ever sees the page between the two. Returns the id and the dirty area as
+    /// [`Page::add_stroke`] does.
+    pub fn add_figure(&self, line: impl FnOnce(u64) -> Stroke, figure: impl FnOnce(u64) -> Stroke) -> (u64, Rect) {
+        self.mutate(|state| {
+            if state.read_only {
+                return (0, Rect::EMPTY);
+            }
+            let id = state.alloc_id();
+            let (line, figure) = (line(id), figure(id));
+            let dirty = line.bounds().union(&figure.bounds()).inflate(DIRTY_MARGIN);
+            let mut elements = state.elements.clone();
+            elements.push_back(Arc::new(Element::Stroke(line)));
+            state.commit(elements.clone());
+            // The line has not gone, it has another form: that is no state to keep a file of.
+            state.grown = false;
+            elements.set(elements.len() - 1, Arc::new(Element::Stroke(figure)));
+            state.commit(elements);
+            state.grown = true;
+            state.only_ink = true;
+            (id, dirty)
+        })
+    }
+
     /// Adds an image or text box on top of the page and returns its id (0 on a read-only page,
     /// where nothing is added).
     pub fn add_box(&self, kind_bit: u32, matrix: Affine, w: f32, h: f32, payload: String, created_ms: i64) -> Result<u64> {

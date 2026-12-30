@@ -333,9 +333,10 @@ class CanvasEditorController internal constructor(
     /**
      * Bookkeeping after an engine mutation of [ps]: invalidates tiles in [d], refreshes box
      * elements, records [steps] undo steps and schedules the save. [layer] is given for a stroke
-     * that has just been finished: the only layer of tiles it can have changed.
+     * that has just been finished: the only layer of tiles it can have changed. Undo takes the steps back all at
+     * once, or [apart] one by one.
      */
-    internal fun applied(ps: PageSlot, d: FloatArray, steps: Int, groupWithLast: Boolean = false, record: Boolean = true, layer: Int? = null) {
+    internal fun applied(ps: PageSlot, d: FloatArray, steps: Int, groupWithLast: Boolean = false, record: Boolean = true, layer: Int? = null, apart: Boolean = false) {
         // the engine has it behind what an eraser has done by now, and gives what that does next a step of its own
         if (steps > 0) SharedPages.partErase(docId, ps.id)
         if (isDirty(d)) invalidateInk(ps, d, layer)
@@ -343,7 +344,11 @@ class CanvasEditorController internal constructor(
         if (steps > 0) {
             // page text records its steps itself (one undo step for all pages of an editing session)
             if (record) {
-                if (groupWithLast) history.extendLast(ps.id, steps) else history.push(ps.id, steps)
+                when {
+                    groupWithLast -> history.extendLast(ps.id, steps)
+                    apart -> repeat(steps) { history.push(ps.id, 1) }
+                    else -> history.push(ps.id, steps)
+                }
             }
             ps.engine?.let { app.pageStore.markChanged(it) }
         }

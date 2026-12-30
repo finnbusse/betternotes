@@ -4,13 +4,14 @@
 use std::sync::Arc;
 
 use crate::geom::{closest_on_segment, vec2, Rect, Vec2};
-use crate::model::{quantum, Brush, Element, Sample, ShapeKind, WIDTH_RANGE};
+use crate::model::{quantum, Brush, Element, Sample, ShapeKind, Stroke, WIDTH_RANGE};
 use crate::page::Page;
 use crate::render_tests::{fixture, parse_wire};
 use crate::session::{EdgeGuide, StrokeSession, STROKE_EXACT, STROKE_STRAIGHTEN};
+use crate::shapes::{Figure, SHAPE_MASK_ALL};
 use crate::storage;
 use crate::stroke::{build_contours, Contours};
-use crate::testutil::{draw, handwriting, line_samples, open_page, stored, Rng};
+use crate::testutil::{draw, hand, handwriting, line_samples, open_page, stored, stroke_data, Rng};
 
 const FREEHAND: [Brush; 5] = [Brush::Fountain, Brush::Ballpoint, Brush::Felt, Brush::Highlighter, Brush::Pencil];
 /// How far the storage lattice may move a point off its edge.
@@ -333,7 +334,7 @@ fn straightening_and_shapes_respect_the_guide() {
 
     // Shape mode keeps its shape; the guided pen spans it.
     let mut pen = Pen::down("guide-shape", Brush::Shape, 2.0, 0);
-    pen.session.set_shape(ShapeKind::Line as i32).expect("shape");
+    pen.session.set_shape(ShapeKind::Line as i32, hand()).expect("shape");
     pen.guide(Some(EdgeGuide { width: Some(5.0), ..edge }));
     pen.add(&input, &[]);
     assert!(pen.reset);
@@ -347,7 +348,7 @@ fn straightening_and_shapes_respect_the_guide() {
     let mut pen = Pen::down("guide-snap", Brush::Ballpoint, 2.0, 0);
     pen.guide(Some(edge));
     pen.add(&input, &[]);
-    assert_eq!(pen.session.snap_shape(0x7E), ShapeKind::Line as i32);
+    assert_eq!(pen.session.snap_shape(SHAPE_MASK_ALL, hand(), 0), ShapeKind::Line as i32);
     pen.guide(None);
     pen.add(&input[input.len() - 1..], &[]);
     pen.up("snapped");
@@ -449,4 +450,85 @@ fn bench_guided_stroke() {
     }
     println!("strokeSetGuide on {} samples: {:.1} us", input.len(), start.elapsed().as_secs_f64() * 1e6 / 200.0);
     assert!(calls > 0);
+}
+
+/// Draws a rectangle by hand and holds the pen until it is one.
+fn held(name: &'static str, brush: Brush, flags: u32) -> (Pen, Contours) {
+    let corners = [vec2(20.0, 20.0), vec2(120.0, 22.0), vec2(121.0, 80.0), vec2(19.0, 79.0), vec2(20.0, 21.0)];
+    let path: Vec<Vec2> = corners.windows(2).flat_map(|w| (0..40).map(|i| w[0].lerp(w[1], i as f32 / 40.0)).collect::<Vec<_>>()).collect();
+    let mut pen = Pen::down(name, brush, 1.7, flags);
+    pen.add(&draw(&path, 300.0, &mut Rng(4)), &[]);
+    let ink = pen.wet();
+    assert_eq!(pen.session.steps(), 1);
+    assert_eq!(pen.session.snap_shape(SHAPE_MASK_ALL, hand(), 0), ShapeKind::Rectangle as i32);
+    (pen, ink)
+}
+
+#[test]
+fn undo_gives_back_the_line_as_it_was_drawn_and_then_nothing() {
+    for brush in FREEHAND.into_iter().chain([Brush::Highlighter]) {
+        let (mut pen, ink) = held("held-steps", brush, STROKE_STRAIGHTEN | STROKE_EXACT);
+        // The pen pulls the figure and trembles; that is not part of the line.
+        let color = pen.session.color();
+        pen.add(&line_samples(vec2(22.0, 21.0), vec2(5.0, 5.0), 1.0), &[]);
+        assert_eq!(pen.session.steps(), 2, "{brush:?}");
+        let page = pen.page.clone();
+        let (id, dirty) = pen.session.end();
+        let element = || page.view().elements.iter().find(|e| e.id() == id).cloned();
+
+        let done = element().expect("figure");
+        let figure = done.as_stroke().expect("stroke");
+        assert_eq!(figure.shape.as_ref().map(|shape| shape.kind), Some(ShapeKind::Rectangle), "{brush:?}");
+        assert!(figure.bounds().l < 10.0 && dirty.contains(figure.bounds().center()));
+        assert_eq!(page.undo_depth_for_tests(), 2);
+
+        page.undo().expect("undo");
+        let first = element().expect("line");
+        let line = first.as_stroke().expect("stroke");
+        assert_eq!((line.brush, line.argb, line.has_exact_color(), line.shape.is_none()), (brush, color, true, true), "{brush:?}");
+        assert_eq!((line.width, line.created_ms), (figure.width, figure.created_ms));
+        assert_eq!(line.outline().contours, ink, "{brush:?}: the ink that was wet");
+        assert_eq!(crate::stroke::build_contours(line.data()), ink, "{brush:?}: and that a page file gives back");
+        assert_eq!(Figure::of(line), None);
+        page.undo().expect("undo");
+        assert!(element().is_none() && !page.can_undo());
+
+        page.redo().expect("redo");
+        assert!(Arc::ptr_eq(&element().expect("line"), &first));
+        page.redo().expect("redo");
+        assert!(Arc::ptr_eq(&element().expect("figure"), &done));
+    }
+}
+
+#[test]
+fn a_line_that_became_a_figure_has_not_gone() {
+    // More than the page keeps earlier states for ([`Page::save_erased`]).
+    let (mut pen, _) = held("held-erased", Brush::Fountain, 0);
+    let page = pen.page.clone();
+    page.add_stroke(|id| Stroke::new(stroke_data(id, Brush::Ballpoint, 1.0, line_samples(vec2(0.0, 0.0), vec2(9.0, 0.0), 1.0))));
+    page.save().expect("save");
+    pen.session.end();
+    page.log_changes(true).expect("log");
+    assert!(!page.save_erased_beyond(0, u64::MAX).expect("nothing to keep"));
+}
+
+#[test]
+fn steps_are_those_that_come() {
+    let mut pen = Pen::down("steps", Brush::Shape, 2.0, 0);
+    assert_eq!(pen.session.steps(), 0, "no sample");
+    pen.session.set_shape(ShapeKind::Rectangle as i32, hand()).expect("shape");
+    assert_eq!((pen.session.steps(), pen.session.figure_state().len()), (0, 0));
+    pen.add(&line_samples(vec2(10.0, 10.0), vec2(10.1, 10.0), 1.0), &[]);
+    assert_eq!(pen.session.steps(), 0, "a tap with the shape tool");
+    pen.add(&line_samples(vec2(10.0, 10.0), vec2(60.0, 40.0), 1.0), &[]);
+    assert_eq!(pen.session.steps(), 1);
+    // The edge of the set square takes its beginning along.
+    pen.guide(Some(guide(vec2(0.0, 20.0), vec2(100.0, 70.0))));
+    let state = pen.session.figure_state();
+    assert_eq!(state[..4], [ShapeKind::Rectangle as i32 as f32, 1.0, 0.0, 4.0]);
+    let first = vec2(state[4], state[5]);
+    assert!(first.distance(vec2(4.0, 22.0)) < 0.01, "{first:?}");
+    let page = pen.page.clone();
+    pen.session.end();
+    assert_eq!(page.undo_depth_for_tests(), 1);
 }
