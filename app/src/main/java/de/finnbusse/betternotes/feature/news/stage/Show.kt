@@ -3,10 +3,7 @@ package de.finnbusse.betternotes.feature.news.stage
 import android.graphics.BitmapShader
 import android.graphics.Bitmap
 import android.graphics.Canvas
-import android.graphics.LinearGradient
-import android.graphics.Matrix
 import android.graphics.Paint
-import android.graphics.RadialGradient
 import android.graphics.Shader
 import de.finnbusse.betternotes.feature.news.Scene
 import kotlin.math.cos
@@ -24,8 +21,7 @@ import kotlin.random.Random
 internal class Show(private val pictures: Pictures, private val width: Float, private val height: Float, private val density: Float) {
     private val unit = unitOf(width / density, height / density) * density
     private val scope = StageScope(pictures)
-    private val air = arrayOfNulls<Air>(Mood.entries.size)
-    private val backdrop = Paint(Paint.DITHER_FLAG)
+    private val cloth = Cloth(pictures.colors.light)
     private val grain = Paint()
 
     /** The film that is shown, and its time (s). */
@@ -56,7 +52,7 @@ internal class Show(private val pictures: Pictures, private val width: Float, pr
         var at = 0f
         while (at <= scene.seconds) {
             rehearsal.open(nowhere, width, height, unit, 0f)
-            rehearsal.play(scene.mood, scene.draw, at)
+            rehearsal.play(scene.draw, at)
             at += STEP
         }
     }
@@ -86,7 +82,7 @@ internal class Show(private val pictures: Pictures, private val width: Float, pr
         next = null
     }
 
-    private fun gather(scene: Scene, t: Float, into: Frame) = scope.play(scene.mood, scene.draw, t, into = into)
+    private fun gather(scene: Scene, t: Float, into: Frame) = scope.play(scene.draw, t, into = into)
 
     /** Time goes on by [dt] s. */
     fun advance(dt: Float) {
@@ -116,17 +112,16 @@ internal class Show(private val pictures: Pictures, private val width: Float, pr
             gather(scene, now, after)
             canvas.save()
             scope.hiddenBySheet(after)?.let(canvas::clipOutPath)
-            ground(canvas, scene.mood, 1f)
+            ground(canvas, after.view)
             canvas.restore()
-            return scope.play(scene.mood, scene.draw, now)
+            return scope.play(scene.draw, now)
         }
         val u = ease(turning)
         val fade = part(turning, .04f, FADED)
-        ground(canvas, from.mood, 1f)
-        if (scene.mood != from.mood) ground(canvas, scene.mood, u)
         scope.open(canvas, width, height, unit, life)
         gather(scene, t, after)
         look.setMixed(before.view, after.view, u)
+        ground(canvas, look)
         // From the lowest layer to the highest; where two lie at one height the old one is below.
         var count = 0
         for (i in 0 until before.count) count = sortIn(i, heightOf(before, i, after, u, true), count)
@@ -162,13 +157,13 @@ internal class Show(private val pictures: Pictures, private val width: Float, pr
         if (partner >= 0) {
             pose.setMixed(before.poses[i], after.poses[partner], u)
             if (same(before, i, after, partner)) return
-            scope.play(from.mood, from.draw, fromT, i, pose, look, underNew(), 1f - fade)
+            scope.play(from.draw, fromT, i, pose, look, underNew(), 1f - fade)
         } else {
             pose.set(before.poses[i])
             pose.z += RISE * u
             pose.y -= RISE * .6f * u
             val left = 1f - part(turning, 0f, .5f)
-            if (left > 0f) scope.play(from.mood, from.draw, fromT, i, pose, look, left, left)
+            if (left > 0f) scope.play(from.draw, fromT, i, pose, look, left, left)
         }
     }
 
@@ -181,18 +176,17 @@ internal class Show(private val pictures: Pictures, private val width: Float, pr
             pose.setMixed(before.poses[partner], after.poses[i], u)
             if (same(before, partner, after, i)) {
                 // it stays: only what is drawn on it goes over, and the light of the lamp over that
-                val other = from.mood != scene.mood
-                scope.play(scene.mood, scene.draw, t, i, pose, look, 1f, 0f, lampFade = 0f)
-                scope.play(from.mood, from.draw, fromT, partner, pose, look, 0f, 1f - fade, lampFade = if (other) 1f - fade else 0f)
-                scope.play(scene.mood, scene.draw, t, i, pose, look, 0f, fade, lampFade = if (other) fade else 1f)
+                scope.play(scene.draw, t, i, pose, look, 1f, 0f, lampFade = 0f)
+                scope.play(from.draw, fromT, partner, pose, look, 0f, 1f - fade, lampFade = 0f)
+                scope.play(scene.draw, t, i, pose, look, 0f, fade, lampFade = 1f)
             } else {
-                scope.play(scene.mood, scene.draw, t, i, pose, look, fade, fade)
+                scope.play(scene.draw, t, i, pose, look, fade, fade)
             }
         } else {
             pose.set(after.poses[i])
             pose.z += RISE * (1f - u)
             val come = part(turning, .3f, .85f)
-            if (come > 0f) scope.play(scene.mood, scene.draw, t, i, pose, look, come, come)
+            if (come > 0f) scope.play(scene.draw, t, i, pose, look, come, come)
         }
     }
 
@@ -202,31 +196,11 @@ internal class Show(private val pictures: Pictures, private val width: Float, pr
 
     // ------------------------------------------------------------------ the air
 
-    private inner class Air(mood: Mood) {
-        private val tones = mood.air(pictures.colors.dark)
-        val high = LinearGradient(0f, 0f, width * .06f, height * HORIZON, tones, floatArrayOf(0f, .55f, 1f), Shader.TileMode.CLAMP)
-        val light = RadialGradient(0f, 0f, 1f, intArrayOf(tones[2] and 0xFFFFFF or (0xA0 shl 24), tones[2] and 0xFFFFFF or (0x40 shl 24), tones[2] and 0xFFFFFF), floatArrayOf(0f, .45f, 1f), Shader.TileMode.CLAMP)
-    }
-
-    private val place = Matrix()
-
-    /** What lies behind the layers: a deep colour, and low in it a light that wanders. */
-    private fun ground(canvas: Canvas, mood: Mood, alpha: Float) {
-        val air = air[mood.ordinal] ?: Air(mood).also { air[mood.ordinal] = it }
-        val a = (255 * alpha + .5f).toInt()
-        backdrop.shader = air.high
-        backdrop.alpha = a
-        canvas.drawRect(0f, 0f, width, height, backdrop)
-        val r = max(width, height)
-        place.setScale(r * .85f, r * .42f)
-        place.postRotate(-10f)
-        place.postTranslate(width * (.60f + .07f * sin(life * .21f)), height * (.34f + .03f * cos(life * .17f)))
-        air.light.setLocalMatrix(place)
-        backdrop.shader = air.light
-        canvas.drawRect(0f, 0f, width, height, backdrop)
+    /** What lies behind the layers for the camera at [view]. */
+    private fun ground(canvas: Canvas, view: View) {
+        cloth.draw(canvas, width, height, view.x / FAR, view.y / FAR, life)
         // a grain so fine that one feels it rather than sees it; it also hides the steps of dark gradients
         if (grain.shader == null) grain.shader = grainShader()
-        grain.alpha = a
         canvas.drawRect(0f, 0f, width, height, grain)
     }
 
@@ -254,8 +228,8 @@ internal class Show(private val pictures: Pictures, private val width: Float, pr
         private const val HURRY = 2.2f
         private const val RISE = 90f
 
-        /** Where in the height of the stage the air is brightest. */
-        private const val HORIZON = .46f
+        /** So far the camera goes until the ground has moved as far as it can. */
+        private const val FAR = 420f
         private const val STEP = .2f
         private const val GRAIN = 128
 
