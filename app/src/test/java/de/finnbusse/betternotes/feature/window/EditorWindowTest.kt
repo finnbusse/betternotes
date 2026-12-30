@@ -291,6 +291,8 @@ internal class EditorWindowTest : WindowWalk() {
     private fun sheets() {
         part("the paper", { open() }) {
             tap(R.string.action_more)
+            tap(R.string.editor_pages_adjust)
+            letPass(500)
             tap(R.string.editor_paper_title)
             keep(525, "paper")
         }
@@ -697,6 +699,8 @@ internal class EditorWindowTest : WindowWalk() {
             open(WidgetTestLibrary.IDEAS)
         }) {
             tap(R.string.action_more)
+            tap(R.string.editor_whiteboard_adjust)
+            letPass(500)
             tap(R.string.undo_states)
             await(anEarlierState)
             keep(638, "whiteboard_earlier_states")
