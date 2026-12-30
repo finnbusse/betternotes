@@ -27,17 +27,17 @@ internal data class Version(val major: Int, val minor: Int, val patch: Int = 0) 
 /** Something new that one notices: its [name], one short [line], and a [text] that says what it does and where it is. By its [id] the stage knows the film that shows it. */
 internal class Feature(
     val id: String,
-    StringRes val name: Int,
-    StringRes val line: Int,
-    StringRes val text: Int,
-    DrawableRes val icon: Int,
+    @StringRes val name: Int,
+    @StringRes val line: Int,
+    @StringRes val text: Int,
+    @DrawableRes val icon: Int,
 )
 
 /** What one [version] brought: its [features], the most important ones first, and in one quiet line what there was [also]. */
 internal class Release(
     val version: Version,
     val month: YearMonth,
-    StringRes val also: Int,
+    @StringRes val also: Int? = null,
     val features: List<Feature> = emptyList(),
 )
 

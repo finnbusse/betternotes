@@ -303,11 +303,9 @@ private fun NewsWords(walk: NewsWalk, onAll: (() -> Unit)?, onClose: () -> Unit,
             Text(stringResource(if (isLast) R.string.action_done else R.string.news_next), style = MaterialTheme.typography.titleSmall)
         }
     }
-    val second: (@Composable (Modifier) -> Unit)? = onAll?.let { all ->
-        { button ->
-            FilledTonalButton({ if (isLast) all() else onClose() }, ButtonDefaults.shapes(), button) {
-                Text(stringResource(if (isLast) R.string.news_all else R.string.news_skip), style = MaterialTheme.typography.titleSmall)
-            }
+    val second = if (onAll == null) null else @Composable { button: Modifier ->
+        FilledTonalButton({ if (isLast) onAll() else onClose() }, ButtonDefaults.shapes(), button) {
+            Text(stringResource(if (isLast) R.string.news_all else R.string.news_skip), style = MaterialTheme.typography.titleSmall)
         }
     }
     if (stacked) {

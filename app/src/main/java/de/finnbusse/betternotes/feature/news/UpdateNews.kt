@@ -99,13 +99,13 @@ class UpdateNews internal constructor(
      */
     suspend fun onLibraryFrom(version: String) {
         val from = Version.of(version) ?: return
-        val changed = locked {
+        locked {
             val noted = note ?: read()
-            if (from >= now || (noted != null && !noted.isNew)) return@locked false
-            write(Note(if (from < FIRST_TO_SHOW) NOTHING else from, isNew = true))
-            true
+            if (from < now && noted?.isNew != false) {
+                write(Note(if (from < FIRST_TO_SHOW) NOTHING else from, isNew = true))
+                turn++
+            }
         }
-        if (changed) withContext(Dispatchers.Main) { turn++ }
     }
 
     private suspend fun <T> locked(block: () -> T): T = withContext(Dispatchers.IO) { access.withLock { block() } }
