@@ -228,8 +228,8 @@ Rules of single features:
   arcs or one ellipse, each number of it at a price, against how far the drawn line is off it in units of what a
   hand usually is (`recognize/hand.rs`, the only place with measured constants). There is no rule for any one
   shape; what is missing in the mask is refused, never replaced by the second best. Writing stays ink by its size
-  on the glass, by what was written near by last (`handwriting::written_near`) and by how much simpler the figure
-  is than the line (`recognize/writing.rs`).
+  on the glass, by what was written near by last (`handwriting::written_near`) and by how many numbers it takes to say
+  what the figure is (`recognize/writing.rs`).
 - **Shapes glide, they do not jump**: `strokeMorph` shows a recognised stroke between the wet ink
   (`t = 0`) and the committed shape (`t = 1`), bit for bit the same geometry at both ends. Every
   vertex of either curve has a partner on the other one, corners first. It is a picture only: the

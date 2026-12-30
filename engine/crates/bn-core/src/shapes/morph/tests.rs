@@ -220,11 +220,13 @@ fn the_way_is_as_short_as_the_shape_allows() {
         // No pairing can do better than the largest distance between the two curves ...
         let least = away(&line, &shape).max(away(&shape, &line));
         let largest = line.iter().zip(&shape).map(|(a, b)| a.distance(*b)).fold(0.0, f32::max);
-        // ... except that ends drawn past each other go back half of the way, and a head
-        // drawn from barb to barb has to be folded into the tip.
+        // ... except that ends drawn past each other go back half of the way, that a head
+        // drawn from barb to barb has to be folded into the tip, and that a barb goes to a barb,
+        // however much longer the one drawn is.
         let detour = match drawing.name {
             "circle past its start" => 24.0,
             "arrow in one go" => 12.0,
+            name if name.starts_with("arrow") => 3.0,
             _ => 0.0,
         };
         assert!(largest <= 1.2 * least + 1.5 + detour, "{}: {largest} pt for {least} pt", drawing.name);
@@ -379,7 +381,9 @@ fn strokes_that_were_not_recognised_have_no_way_to_a_shape() {
     let page = open_page("morph-none");
     let mut session = StrokeSession::new(page, Brush::Fountain, 0xFF00_0000, 2.0, 1.0, 0, 0).expect("begin");
     assert!(session.morph(0.5).is_empty(), "no sample yet");
-    feed(&mut session, &draw(&curve(|t| vec2(20.0 + 90.0 * t, 60.0 + 20.0 * (9.0 * t).sin()), 1.0), 200.0, &mut Rng(1)));
+    // Rubbed to and fro over the same place: more turns than any figure has.
+    let rubbed = curve(|t| vec2(70.0 + 45.0 * (110.0 * t).sin(), 60.0 + 20.0 * (71.0 * t).sin()), 1.0);
+    feed(&mut session, &draw(&rubbed, 200.0, &mut Rng(1)));
     assert_eq!(session.snap_shape(SHAPE_MASK_ALL, hand(), 0), 0);
     assert!(session.morph(0.0).is_empty() && session.morph(1.0).is_empty(), "freehand");
     assert!(session.shape_line().is_empty(), "freehand");

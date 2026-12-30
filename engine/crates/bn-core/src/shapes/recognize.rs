@@ -81,11 +81,8 @@ struct Guess {
     figure: Figure,
     /// The points of the drawn line that are its own, without what was drawn beyond it.
     of: Range<usize>,
-    /// How many numbers it takes, and how many it would take if none followed from the others.
+    /// How many numbers it takes.
     price: f64,
-    free: f64,
-    /// How many pieces it is made of.
-    pieces: usize,
     /// How far the drawn line is off it, in units of what a hand usually is, squared and added up.
     off: f64,
     /// How many times on the way a hand is off in another direction.
@@ -131,8 +128,6 @@ impl Search<'_> {
             figure: Figure::Ellipse { center, u: (round.u * size).rounded(), v: (round.v * size).rounded() },
             of,
             price: numbers::of_ellipse(round.u, round.v) + more,
-            free: numbers::FREE_OF_ELLIPSE + more,
-            pieces: 1,
             off: round.off + beyond,
             parts: round.parts,
         });
@@ -173,7 +168,6 @@ impl Search<'_> {
         let stretches = joined.stretches();
         let closed = pieces.closed;
         let own = |stretches: &[Stretch]| first + stretches[0].from..first + stretches[stretches.len() - 1].to + 1;
-        let corners = joined.joints().len() - usize::from(closed);
         let more = if closed { HAND.closed } else { 0.0 } + if arrow { HAND.head } else { 0.0 };
         let bends = stretches.iter().filter(|s| s.is_arc()).count() as f64 + pieces.bends(stretches) - joined.goes_on();
         self.take(Guess {
@@ -184,8 +178,6 @@ impl Search<'_> {
             },
             of: if closed { first..first + pieces.count() } else { own(stretches) },
             price: numbers::of_path(joined.joints(), closed) + bends + more,
-            free: (2.0 + HAND.piece) * corners as f64 + bends + more,
-            pieces: stretches.len(),
             off: pieces.off(stretches) + joined.corners() + beyond,
             parts: pieces.turns(stretches),
         });
@@ -252,12 +244,9 @@ pub fn recognize(points: &[Vec2], asked: &Asked) -> Option<Found> {
         size,
         height: f64::from(Rect::from_points(line.iter().copied()).height()) * glass_mm,
         near,
-        pieces: guess.pieces as f64,
+        price: guess.price,
         off: guess.off / guess.parts,
-        saved: guess.free - guess.price,
-        closed: guess.figure.is_closed(),
         round: matches!(guess.figure, Figure::Ellipse { .. }),
-        arrow: matches!(guess.figure, Figure::Path { arrow: true, .. }),
     };
     let is_wanted = asked.mask & (1 << guess.figure.code()) != 0;
     if !is_wanted || evidence.off > HAND.unlike || !asked.always && evidence.is_writing() {

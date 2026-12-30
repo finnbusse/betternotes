@@ -49,7 +49,6 @@ pub(super) fn of_path(joints: &[DVec2], closed: bool) -> f64 {
 }
 
 /// The numbers of an ellipse that is not round and does not lie straight.
-pub(super) const FREE_OF_ELLIPSE: f64 = 5.0;
 
 /// The numbers of an ellipse with these half axes.
 pub(super) fn of_ellipse(u: DVec2, v: DVec2) -> f64 {
