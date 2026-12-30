@@ -82,7 +82,8 @@ class SettingsRepository(
     suspend fun update(transform: (AppSettings) -> AppSettings) {
         store.edit { prefs ->
             val current = decode(prefs[KEY_SETTINGS]) { AppSettings() }
-            // With the paper also in the fields that an earlier version of the app reads.
+            // With a chosen paper also in the fields that an earlier version of the app reads. Without
+            // one these fields are the truth themselves, and what is stored is exactly what was asked.
             prefs[KEY_SETTINGS] = json.encodeToString(transform(current).let { s -> s.storedPaper?.let(s::withPaper) ?: s })
         }
     }

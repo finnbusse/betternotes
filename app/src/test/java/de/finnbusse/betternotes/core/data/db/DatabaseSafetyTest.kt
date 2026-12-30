@@ -9,6 +9,9 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.core.data.SettingsRepository
 import de.finnbusse.betternotes.core.data.settingsCorruptionHandler
 import de.finnbusse.betternotes.core.model.AppSettings
+import de.finnbusse.betternotes.core.model.PageSpec
+import de.finnbusse.betternotes.core.model.PaperColors
+import de.finnbusse.betternotes.core.model.PaperTemplate
 import de.finnbusse.betternotes.core.model.ThemeMode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -257,5 +260,21 @@ class DatabaseSafetyTest {
         assertEquals(AppSettings(), settings.loaded())
         settings.update { it.copy(themeMode = ThemeMode.DARK) }
         assertEquals("and can be written again", ThemeMode.DARK, settings.loaded().themeMode)
+    }
+
+    /** Only a chosen paper is written into the fields of earlier versions; without one nothing may change by itself. */
+    @Test
+    fun whatIsStoredIsWhatWasAsked() = runBlocking {
+        val store = PreferenceDataStoreFactory.create(scope = scope) { File(context.filesDir, "datastore/asked.preferences_pb") }
+        val settings = SettingsRepository(store, scope)
+
+        settings.update { it.copy(themeMode = ThemeMode.DARK) }
+        assertEquals(AppSettings(themeMode = ThemeMode.DARK), settings.loaded())
+
+        settings.update { it.copy(storedPaper = it.paper.with(PageSpec(595f, 842f, PaperTemplate.GRID, PaperColors.IVORY))) }
+        val chosen = settings.loaded()
+        assertEquals(PaperTemplate.GRID to PaperColors.IVORY, chosen.defaultTemplate to chosen.defaultPaperColor)
+        settings.update { it.copy(themeMode = ThemeMode.LIGHT) }
+        assertEquals(chosen.copy(themeMode = ThemeMode.LIGHT), settings.loaded())
     }
 }
