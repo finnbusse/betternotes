@@ -1,0 +1,1081 @@
+{
+    "appVersion": "1.4.2",
+    "folders": [
+        {
+            "id": "8057d62d-f9bd-4ce2-8c32-90eb98c71c42",
+            "name": "Mathe",
+            "parent": "Uni",
+            "colorIndex": 1
+        },
+        {
+            "id": "2faab02c-863d-4676-874b-b0fbcca09e11",
+            "name": "Uni",
+            "parent": null,
+            "colorIndex": 3
+        }
+    ],
+    "tags": [
+        {
+            "id": "fc387e46-0186-41ec-afbc-8dd5a0ff3cd5",
+            "name": "Klausur",
+            "colorIndex": 2
+        },
+        {
+            "id": "ce69349b-eae0-4c07-bbd2-76c2fbdbb297",
+            "name": "Wichtig",
+            "colorIndex": 5
+        }
+    ],
+    "documents": [
+        {
+            "id": "0f882b3e-0f44-4cec-91d3-250434e9387f",
+            "title": "Analysis II",
+            "type": "NOTEBOOK",
+            "folder": "Mathe",
+            "favorite": true,
+            "trashed": false,
+            "coverColor": 5,
+            "pageCount": 2,
+            "scrollMode": "VERTICAL",
+            "lastPageIndex": 1,
+            "createdAt": 1798658548797,
+            "tags": [
+                "Klausur",
+                "Wichtig"
+            ],
+            "pages": [
+                {
+                    "id": "b47920ca-5c60-4ef5-bc0c-ab94659f911e",
+                    "position": 0,
+                    "width": 595.0,
+                    "height": 842.0,
+                    "template": "RULED",
+                    "paperColor": -1,
+                    "spacing": 25.5,
+                    "pdfAsset": null,
+                    "pdfPageIndex": 0,
+                    "bookmarked": false,
+                    "strokes": 7,
+                    "highlights": 1,
+                    "images": 1,
+                    "textBoxes": 2,
+                    "bounds": [
+                        51.4,
+                        34.0,
+                        531.1,
+                        590.0
+                    ],
+                    "texts": [
+                        "Thermodynamik Vorlesung 4",
+                        "Erster Hauptsatz: ΔU = Q − W"
+                    ],
+                    "textPayloads": [
+                        "{\"text\":\"Thermodynamik Vorlesung 4\",\"fontSize\":22.0}",
+                        "{\"text\":\"Erster Hauptsatz: ΔU = Q − W\",\"fontSize\":16.0}"
+                    ],
+                    "inkAdaption": 1,
+                    "fileSha256": "159eab1fb2b5e7a2657ff3ee5374eb338de13d0300914e05bba2297a81924b24",
+                    "searchText": "Thermodynamik Vorlesung 4\nErster Hauptsatz: ΔU = Q − W",
+                    "searchInk": "Die Ableitung von Sinus ist Kosinus",
+                    "searchPdf": null
+                },
+                {
+                    "id": "d8cf4ca2-4979-4e0d-ae15-8f5a8d70772b",
+                    "position": 1,
+                    "width": 595.0,
+                    "height": 842.0,
+                    "template": "RULED",
+                    "paperColor": -1,
+                    "spacing": 25.5,
+                    "pdfAsset": null,
+                    "pdfPageIndex": 0,
+                    "bookmarked": true,
+                    "strokes": 6,
+                    "highlights": 0,
+                    "images": 0,
+                    "textBoxes": 1,
+                    "bounds": [
+                        59.06,
+                        60.0,
+                        419.44,
+                        348.26813
+                    ],
+                    "texts": [
+                        "Zweite Seite mit Entropie"
+                    ],
+                    "textPayloads": [
+                        "{\"text\":\"Zweite Seite mit Entropie\",\"fontSize\":16.0}"
+                    ],
+                    "inkAdaption": 0,
+                    "fileSha256": "b5ace8ef49c2ab901e4b60b0266ae77a7b52ece7886a64f7ebc14a4139c578f5",
+                    "searchText": "Zweite Seite mit Entropie",
+                    "searchInk": null,
+                    "searchPdf": null
+                }
+            ],
+            "recordings": [
+                {
+                    "id": "rec-golden",
+                    "pageId": "b47920ca-5c60-4ef5-bc0c-ab94659f911e",
+                    "title": "Vorlesung 4",
+                    "fileName": "rec-golden.m4a",
+                    "startedAt": 1760000000000,
+                    "durationMs": 61000,
+                    "sizeBytes": 1536
+                },
+                {
+                    "id": "6f2eaace-4711-487d-81fa-3c4a6c613686",
+                    "pageId": "d8cf4ca2-4979-4e0d-ae15-8f5a8d70772b",
+                    "title": "Recording 2 · 7:22 PM",
+                    "fileName": "6f2eaace-4711-487d-81fa-3c4a6c613686.aac",
+                    "startedAt": 1798658550107,
+                    "durationMs": 4992,
+                    "sizeBytes": 5160
+                }
+            ]
+        },
+        {
+            "id": "a5b8e66d-71fe-4ddf-aab7-b9db20a050cb",
+            "title": "Ideen",
+            "type": "WHITEBOARD",
+            "folder": null,
+            "favorite": false,
+            "trashed": false,
+            "coverColor": 0,
+            "pageCount": 1,
+            "scrollMode": "VERTICAL",
+            "lastPageIndex": 0,
+            "createdAt": 1798658549117,
+            "tags": [
+                "Wichtig"
+            ],
+            "pages": [
+                {
+                    "id": "0a5865a8-3bbf-4255-a8d1-56565c54624f",
+                    "position": 0,
+                    "width": 0.0,
+                    "height": 0.0,
+                    "template": "RULED",
+                    "paperColor": -1,
+                    "spacing": 25.5,
+                    "pdfAsset": null,
+                    "pdfPageIndex": 0,
+                    "bookmarked": false,
+                    "strokes": 3,
+                    "highlights": 0,
+                    "images": 0,
+                    "textBoxes": 1,
+                    "bounds": [
+                        -902.275,
+                        -311.6539,
+                        2899.99,
+                        1809.529
+                    ],
+                    "texts": [
+                        "Projektidee Wetterstation"
+                    ],
+                    "textPayloads": [
+                        "{\"text\":\"Projektidee Wetterstation\",\"fontSize\":18.0,\"background\":-3152,\"cornerRadius\":8.0}"
+                    ],
+                    "inkAdaption": 1,
+                    "fileSha256": "651362978f219ac5c39a2d0d58fd939ee9c32d792473e56c5f9d547e24fd9cbc",
+                    "searchText": "Projektidee Wetterstation",
+                    "searchInk": null,
+                    "searchPdf": null
+                }
+            ],
+            "recordings": []
+        },
+        {
+            "id": "b692d693-e89c-44de-a488-f52c6212382c",
+            "title": "Skript Mathe",
+            "type": "PDF",
+            "folder": "Uni",
+            "favorite": false,
+            "trashed": false,
+            "coverColor": 0,
+            "pageCount": 4,
+            "scrollMode": "VERTICAL",
+            "lastPageIndex": 0,
+            "createdAt": 1798658549204,
+            "tags": [],
+            "pages": [
+                {
+                    "id": "ddc9a346-66a1-4c4a-aabb-907469115cf0",
+                    "position": 0,
+                    "width": 600.0,
+                    "height": 800.0,
+                    "template": "BLANK",
+                    "paperColor": -1,
+                    "spacing": 0.0,
+                    "pdfAsset": "pdf-e8069c9d-36ee-4729-9d01-5f6d27a26919.pdf",
+                    "pdfPageIndex": 0,
+                    "bookmarked": false,
+                    "strokes": 1,
+                    "highlights": 1,
+                    "images": 0,
+                    "textBoxes": 0,
+                    "bounds": [
+                        67.9,
+                        107.9,
+                        392.1,
+                        228.41985
+                    ],
+                    "texts": [],
+                    "textPayloads": [],
+                    "inkAdaption": 0,
+                    "fileSha256": "b3519a3a72ea440475fa9555ea328e3d9f6b62707cc81b0f45c7432d42f38c23",
+                    "searchText": null,
+                    "searchInk": null,
+                    "searchPdf": "Hello World Kerning Two Words"
+                },
+                {
+                    "id": "011bc427-8646-43fc-81a5-5d6ef9ebb51e",
+                    "position": 1,
+                    "width": 600.0,
+                    "height": 500.0,
+                    "template": "BLANK",
+                    "paperColor": -1,
+                    "spacing": 0.0,
+                    "pdfAsset": "pdf-e8069c9d-36ee-4729-9d01-5f6d27a26919.pdf",
+                    "pdfPageIndex": 1,
+                    "bookmarked": false,
+                    "strokes": 0,
+                    "highlights": 0,
+                    "images": 0,
+                    "textBoxes": 0,
+                    "bounds": [],
+                    "texts": [],
+                    "textPayloads": [],
+                    "inkAdaption": 0,
+                    "fileSha256": null,
+                    "searchText": null,
+                    "searchInk": null,
+                    "searchPdf": "Rotated page"
+                },
+                {
+                    "id": "ea61a2a7-88e8-4e0a-b218-90bce1e79e0c",
+                    "position": 2,
+                    "width": 300.0,
+                    "height": 400.0,
+                    "template": "BLANK",
+                    "paperColor": -1,
+                    "spacing": 0.0,
+                    "pdfAsset": "pdf-e8069c9d-36ee-4729-9d01-5f6d27a26919.pdf",
+                    "pdfPageIndex": 2,
+                    "bookmarked": false,
+                    "strokes": 0,
+                    "highlights": 0,
+                    "images": 0,
+                    "textBoxes": 1,
+                    "bounds": [
+                        30.0,
+                        40.0,
+                        230.0,
+                        70.0
+                    ],
+                    "texts": [
+                        "Randnotiz zur Kurve"
+                    ],
+                    "textPayloads": [
+                        "{\"text\":\"Randnotiz zur Kurve\",\"fontSize\":12.0}"
+                    ],
+                    "inkAdaption": 0,
+                    "fileSha256": "bd645f7c6666eda579bf708bc15d1634577f1afc6801ff518f6c3e9ec1ca0099",
+                    "searchText": "Randnotiz zur Kurve",
+                    "searchInk": null,
+                    "searchPdf": "Upside down"
+                },
+                {
+                    "id": "a0acfe13-8b6d-41f5-9f79-a5b9fdc27b41",
+                    "position": 3,
+                    "width": 800.0,
+                    "height": 600.0,
+                    "template": "BLANK",
+                    "paperColor": -1,
+                    "spacing": 0.0,
+                    "pdfAsset": "pdf-e8069c9d-36ee-4729-9d01-5f6d27a26919.pdf",
+                    "pdfPageIndex": 3,
+                    "bookmarked": false,
+                    "strokes": 0,
+                    "highlights": 0,
+                    "images": 0,
+                    "textBoxes": 0,
+                    "bounds": [],
+                    "texts": [],
+                    "textPayloads": [],
+                    "inkAdaption": 0,
+                    "fileSha256": null,
+                    "searchText": null,
+                    "searchInk": null,
+                    "searchPdf": "Inside form"
+                }
+            ],
+            "recordings": []
+        },
+        {
+            "id": "a83c8050-ffc6-4cd2-827c-517c2d500f2a",
+            "title": "Alte Mitschrift",
+            "type": "NOTEBOOK",
+            "folder": "Uni",
+            "favorite": false,
+            "trashed": true,
+            "coverColor": 2,
+            "pageCount": 1,
+            "scrollMode": "VERTICAL",
+            "lastPageIndex": 0,
+            "createdAt": 1798658549283,
+            "tags": [],
+            "pages": [
+                {
+                    "id": "8212fd13-d27a-42b0-b235-898a0233ff28",
+                    "position": 0,
+                    "width": 595.0,
+                    "height": 842.0,
+                    "template": "RULED",
+                    "paperColor": -1,
+                    "spacing": 25.5,
+                    "pdfAsset": null,
+                    "pdfPageIndex": 0,
+                    "bookmarked": false,
+                    "strokes": 1,
+                    "highlights": 0,
+                    "images": 0,
+                    "textBoxes": 1,
+                    "bounds": [
+                        58.22,
+                        109.06766,
+                        300.28,
+                        190.0
+                    ],
+                    "texts": [
+                        "Verworfene Notiz"
+                    ],
+                    "textPayloads": [
+                        "{\"text\":\"Verworfene Notiz\"}"
+                    ],
+                    "inkAdaption": 1,
+                    "fileSha256": "5ef63f2c9940fb74a99c95c8f23ab8f86a6ffbf52f5c8e4cf4c30f18524cf767",
+                    "searchText": "Verworfene Notiz",
+                    "searchInk": null,
+                    "searchPdf": null
+                }
+            ],
+            "recordings": []
+        },
+        {
+            "id": "c25eba42-e224-4cc7-92d8-bd9f7225e54b",
+            "title": "Aufsatz",
+            "type": "NOTEBOOK",
+            "folder": "Uni",
+            "favorite": false,
+            "trashed": false,
+            "coverColor": 7,
+            "pageCount": 2,
+            "scrollMode": "VERTICAL",
+            "lastPageIndex": 0,
+            "createdAt": 1798658549595,
+            "tags": [],
+            "pages": [
+                {
+                    "id": "ccf695f0-bb55-4e1d-955a-af30e2aa48a7",
+                    "position": 0,
+                    "width": 595.0,
+                    "height": 842.0,
+                    "template": "RULED",
+                    "paperColor": -1,
+                    "spacing": 25.5,
+                    "pdfAsset": null,
+                    "pdfPageIndex": 0,
+                    "bookmarked": false,
+                    "strokes": 1,
+                    "highlights": 0,
+                    "images": 0,
+                    "textBoxes": 1,
+                    "bounds": [
+                        56.0,
+                        76.5,
+                        539.0,
+                        810.3798
+                    ],
+                    "texts": [
+                        "Der Fluss beginnt auf der ersten Seite und läuft"
+                    ],
+                    "textPayloads": [
+                        "{\"text\":\"Der Fluss beginnt auf der ersten Seite und läuft\",\"fontSize\":15.0,\"padding\":0.0,\"flow\":{\"story\":\"story-golden\",\"pitch\":25.5}}"
+                    ],
+                    "inkAdaption": 1,
+                    "fileSha256": "472da9ebf4e067b8096a60a05f35b7152e5a7f123572b7071dbe1c52397193a0",
+                    "searchText": "Der Fluss beginnt auf der ersten Seite und läuft",
+                    "searchInk": null,
+                    "searchPdf": null
+                },
+                {
+                    "id": "0ed4f10d-6011-40e7-a597-aadc170696e7",
+                    "position": 1,
+                    "width": 595.0,
+                    "height": 842.0,
+                    "template": "RULED",
+                    "paperColor": -1,
+                    "spacing": 25.5,
+                    "pdfAsset": null,
+                    "pdfPageIndex": 0,
+                    "bookmarked": false,
+                    "strokes": 0,
+                    "highlights": 0,
+                    "images": 0,
+                    "textBoxes": 1,
+                    "bounds": [
+                        56.0,
+                        76.5,
+                        539.0,
+                        790.5
+                    ],
+                    "texts": [
+                        "auf der zweiten Seite weiter bis zum Schluss."
+                    ],
+                    "textPayloads": [
+                        "{\"text\":\"auf der zweiten Seite weiter bis zum Schluss.\",\"fontSize\":15.0,\"padding\":0.0,\"flow\":{\"story\":\"story-golden\",\"pitch\":25.5,\"joined\":true,\"ownsPage\":true}}"
+                    ],
+                    "inkAdaption": 0,
+                    "fileSha256": "01a1bb249fdb644285740d633718c515001dc627e1b828761d8bea9b670be96e",
+                    "searchText": "auf der zweiten Seite weiter bis zum Schluss.",
+                    "searchInk": null,
+                    "searchPdf": null
+                }
+            ],
+            "recordings": []
+        },
+        {
+            "id": "9678452f-23d4-4233-a886-927582972f6e",
+            "title": "Quelle",
+            "type": "NOTEBOOK",
+            "folder": "Uni",
+            "favorite": false,
+            "trashed": false,
+            "coverColor": 4,
+            "pageCount": 1,
+            "scrollMode": "VERTICAL",
+            "lastPageIndex": 0,
+            "createdAt": 1798658549707,
+            "tags": [],
+            "pages": [
+                {
+                    "id": "33821730-8c6e-4995-9da3-69491dca2895",
+                    "position": 0,
+                    "width": 595.0,
+                    "height": 842.0,
+                    "template": "RULED",
+                    "paperColor": -1,
+                    "spacing": 25.5,
+                    "pdfAsset": null,
+                    "pdfPageIndex": 0,
+                    "bookmarked": false,
+                    "strokes": 1,
+                    "highlights": 0,
+                    "images": 1,
+                    "textBoxes": 1,
+                    "bounds": [
+                        59.06,
+                        60.0,
+                        419.44,
+                        290.0
+                    ],
+                    "texts": [
+                        "Kopierte Seite Magnetfeld"
+                    ],
+                    "textPayloads": [
+                        "{\"text\":\"Kopierte Seite Magnetfeld\",\"fontSize\":16.0}"
+                    ],
+                    "inkAdaption": 0,
+                    "fileSha256": "813e6480f22543c3a048637e0460fb84ea08dfea48afdfca87112eedbf91a533",
+                    "searchText": "Kopierte Seite Magnetfeld",
+                    "searchInk": null,
+                    "searchPdf": null
+                }
+            ],
+            "recordings": []
+        },
+        {
+            "id": "580d5958-57a6-4741-9907-cc039819bf4a",
+            "title": "Chemie",
+            "type": "NOTEBOOK",
+            "folder": "Uni",
+            "favorite": false,
+            "trashed": false,
+            "coverColor": 6,
+            "pageCount": 3,
+            "scrollMode": "VERTICAL",
+            "lastPageIndex": 0,
+            "createdAt": 1798658550846,
+            "tags": [],
+            "pages": [
+                {
+                    "id": "5d1abf72-d5a5-4583-9727-2a034e71abc9",
+                    "position": 0,
+                    "width": 595.0,
+                    "height": 842.0,
+                    "template": "RULED",
+                    "paperColor": -1,
+                    "spacing": 25.5,
+                    "pdfAsset": null,
+                    "pdfPageIndex": 0,
+                    "bookmarked": false,
+                    "strokes": 1,
+                    "highlights": 0,
+                    "images": 0,
+                    "textBoxes": 1,
+                    "bounds": [
+                        58.92,
+                        60.0,
+                        360.0,
+                        128.36906
+                    ],
+                    "texts": [
+                        "Titration und Puffer"
+                    ],
+                    "textPayloads": [
+                        "{\"text\":\"Titration und Puffer\",\"fontSize\":16.0}"
+                    ],
+                    "inkAdaption": 1,
+                    "fileSha256": "52ede0daa8da45d7dc25a93ac3e81840781b7e4d8ea49586eebd0dbb71b2b0db",
+                    "searchText": "Titration und Puffer",
+                    "searchInk": null,
+                    "searchPdf": null
+                },
+                {
+                    "id": "ad439dd7-9768-44e6-a612-14ee4607c1c3",
+                    "position": 1,
+                    "width": 595.0,
+                    "height": 842.0,
+                    "template": "RULED",
+                    "paperColor": -1,
+                    "spacing": 25.5,
+                    "pdfAsset": null,
+                    "pdfPageIndex": 0,
+                    "bookmarked": false,
+                    "strokes": 6,
+                    "highlights": 0,
+                    "images": 0,
+                    "textBoxes": 1,
+                    "bounds": [
+                        58.92,
+                        60.0,
+                        360.0,
+                        388.41983
+                    ],
+                    "texts": [
+                        "Orbitalmodell"
+                    ],
+                    "textPayloads": [
+                        "{\"text\":\"Orbitalmodell\",\"fontSize\":16.0}"
+                    ],
+                    "inkAdaption": 1,
+                    "fileSha256": "7a06c221732a35b2637811d9efa30e5a6d5e9320ada5896e5df278edf2e4075d",
+                    "searchText": "Orbitalmodell",
+                    "searchInk": null,
+                    "searchPdf": null
+                },
+                {
+                    "id": "fb8f6610-8fb7-46ff-8422-a6f2be33bf37",
+                    "position": 2,
+                    "width": 595.0,
+                    "height": 842.0,
+                    "template": "RULED",
+                    "paperColor": -1,
+                    "spacing": 25.5,
+                    "pdfAsset": null,
+                    "pdfPageIndex": 0,
+                    "bookmarked": false,
+                    "strokes": 4,
+                    "highlights": 0,
+                    "images": 0,
+                    "textBoxes": 1,
+                    "bounds": [
+                        58.92,
+                        60.0,
+                        360.0,
+                        268.3417
+                    ],
+                    "texts": [
+                        "Messwerte vom Freitag"
+                    ],
+                    "textPayloads": [
+                        "{\"text\":\"Messwerte vom Freitag\",\"fontSize\":16.0}"
+                    ],
+                    "inkAdaption": 1,
+                    "fileSha256": "d1439a8726bd15c6fec2519ffaf6270b46a7c226e83d59dc7fc32b6500a9321e",
+                    "searchText": "Messwerte",
+                    "searchInk": null,
+                    "searchPdf": null
+                }
+            ],
+            "recordings": []
+        },
+        {
+            "id": "2a93ab38-ac16-40e6-9f2a-e7521cdd2f76",
+            "title": "Nachtheft",
+            "type": "NOTEBOOK",
+            "folder": "Mathe",
+            "favorite": false,
+            "trashed": false,
+            "coverColor": 1,
+            "pageCount": 3,
+            "scrollMode": "VERTICAL",
+            "lastPageIndex": 0,
+            "createdAt": 1798658549649,
+            "tags": [],
+            "pages": [
+                {
+                    "id": "5404bfa7-1c4f-4910-8b27-68c1c9a1aeae",
+                    "position": 0,
+                    "width": 595.0,
+                    "height": 842.0,
+                    "template": "GRID",
+                    "paperColor": -14803166,
+                    "spacing": 14.17,
+                    "pdfAsset": null,
+                    "pdfPageIndex": 0,
+                    "bookmarked": false,
+                    "strokes": 6,
+                    "highlights": 0,
+                    "images": 1,
+                    "textBoxes": 2,
+                    "bounds": [
+                        38.01,
+                        89.767654,
+                        402.275,
+                        530.0
+                    ],
+                    "texts": [
+                        "Passt sich dem Papier an",
+                        "Bleibt immer Schwarz"
+                    ],
+                    "textPayloads": [
+                        "{\"text\":\"Passt sich dem Papier an\"}",
+                        "{\"text\":\"Bleibt immer Schwarz\",\"exactColor\":true}"
+                    ],
+                    "inkAdaption": 3,
+                    "fileSha256": "66619c4e0f57de22a359c2fbb8f1023e4c5869117cbee10e4c6d4950ee8004da",
+                    "searchText": "Passt sich dem Papier an\nBleibt immer Schwarz",
+                    "searchInk": null,
+                    "searchPdf": null
+                },
+                {
+                    "id": "c7dd887d-36b0-4a28-b4a5-35d010e51cd8",
+                    "position": 1,
+                    "width": 595.0,
+                    "height": 842.0,
+                    "template": "RULED",
+                    "paperColor": -1,
+                    "spacing": 25.5,
+                    "pdfAsset": null,
+                    "pdfPageIndex": 0,
+                    "bookmarked": false,
+                    "strokes": 1,
+                    "highlights": 0,
+                    "images": 1,
+                    "textBoxes": 1,
+                    "bounds": [
+                        59.06,
+                        60.0,
+                        419.44,
+                        290.0
+                    ],
+                    "texts": [
+                        "Kopierte Seite Magnetfeld"
+                    ],
+                    "textPayloads": [
+                        "{\"text\":\"Kopierte Seite Magnetfeld\",\"fontSize\":16.0}"
+                    ],
+                    "inkAdaption": 0,
+                    "fileSha256": "813e6480f22543c3a048637e0460fb84ea08dfea48afdfca87112eedbf91a533",
+                    "searchText": "Kopierte Seite Magnetfeld",
+                    "searchInk": null,
+                    "searchPdf": null
+                },
+                {
+                    "id": "6cb93d39-4eca-4520-b933-1617dfa4d89d",
+                    "position": 2,
+                    "width": 595.0,
+                    "height": 842.0,
+                    "template": "RULED",
+                    "paperColor": -1,
+                    "spacing": 25.5,
+                    "pdfAsset": null,
+                    "pdfPageIndex": 0,
+                    "bookmarked": false,
+                    "strokes": 1,
+                    "highlights": 0,
+                    "images": 1,
+                    "textBoxes": 1,
+                    "bounds": [
+                        59.06,
+                        60.0,
+                        419.44,
+                        290.0
+                    ],
+                    "texts": [
+                        "Verschobene Seite Kondensator"
+                    ],
+                    "textPayloads": [
+                        "{\"text\":\"Verschobene Seite Kondensator\",\"fontSize\":16.0}"
+                    ],
+                    "inkAdaption": 0,
+                    "fileSha256": "32316a656db4e423803d6f88bfef10a4a6d7c87b2a726491972c2ef1d3423fe6",
+                    "searchText": "Verschobene Seite Kondensator",
+                    "searchInk": null,
+                    "searchPdf": null
+                }
+            ],
+            "recordings": []
+        },
+        {
+            "id": "c1041d47-3904-4aab-a841-56bd76b08ecf",
+            "title": "Funktionen",
+            "type": "NOTEBOOK",
+            "folder": "Mathe",
+            "favorite": false,
+            "trashed": false,
+            "coverColor": 3,
+            "pageCount": 1,
+            "scrollMode": "VERTICAL",
+            "lastPageIndex": 0,
+            "createdAt": 1798658549938,
+            "tags": [],
+            "pages": [
+                {
+                    "id": "c64efa3d-cf51-4ea6-80ce-8c59c00ea2d8",
+                    "position": 0,
+                    "width": 595.0,
+                    "height": 842.0,
+                    "template": "RULED",
+                    "paperColor": -1,
+                    "spacing": 25.5,
+                    "pdfAsset": null,
+                    "pdfPageIndex": 0,
+                    "bookmarked": false,
+                    "strokes": 161,
+                    "highlights": 0,
+                    "images": 0,
+                    "textBoxes": 1,
+                    "bounds": [
+                        60.0,
+                        60.0,
+                        507.7172,
+                        660.6039
+                    ],
+                    "texts": [
+                        "Parabel und Gerade"
+                    ],
+                    "textPayloads": [
+                        "{\"text\":\"Parabel und Gerade\",\"fontSize\":16.0}"
+                    ],
+                    "inkAdaption": 1,
+                    "fileSha256": "01aa416d63d82ac7e5ed5f8f13d4513af35f56e37e928be62e12636fbaf564d5",
+                    "searchText": "Parabel und Gerade",
+                    "searchInk": null,
+                    "searchPdf": null
+                }
+            ],
+            "recordings": []
+        }
+    ],
+    "tabs": [
+        "0f882b3e-0f44-4cec-91d3-250434e9387f"
+    ],
+    "search": [
+        {
+            "query": "Analysis",
+            "hits": [
+                "0f882b3e-0f44-4cec-91d3-250434e9387f||title"
+            ]
+        },
+        {
+            "query": "Hauptsatz",
+            "hits": [
+                "0f882b3e-0f44-4cec-91d3-250434e9387f|b47920ca-5c60-4ef5-bc0c-ab94659f911e|text"
+            ]
+        },
+        {
+            "query": "Entropie",
+            "hits": [
+                "0f882b3e-0f44-4cec-91d3-250434e9387f|d8cf4ca2-4979-4e0d-ae15-8f5a8d70772b|text"
+            ]
+        },
+        {
+            "query": "Ableitung",
+            "hits": [
+                "0f882b3e-0f44-4cec-91d3-250434e9387f|b47920ca-5c60-4ef5-bc0c-ab94659f911e|ink"
+            ]
+        },
+        {
+            "query": "Kerning",
+            "hits": [
+                "b692d693-e89c-44de-a488-f52c6212382c|ddc9a346-66a1-4c4a-aabb-907469115cf0|pdf"
+            ]
+        },
+        {
+            "query": "Wetterstation",
+            "hits": [
+                "a5b8e66d-71fe-4ddf-aab7-b9db20a050cb|0a5865a8-3bbf-4255-a8d1-56565c54624f|text"
+            ]
+        },
+        {
+            "query": "Randnotiz",
+            "hits": [
+                "b692d693-e89c-44de-a488-f52c6212382c|ea61a2a7-88e8-4e0a-b218-90bce1e79e0c|text"
+            ]
+        },
+        {
+            "query": "Verworfene",
+            "hits": []
+        },
+        {
+            "query": "Fluss",
+            "hits": [
+                "c25eba42-e224-4cc7-92d8-bd9f7225e54b|ccf695f0-bb55-4e1d-955a-af30e2aa48a7|text"
+            ]
+        },
+        {
+            "query": "Schluss",
+            "hits": [
+                "c25eba42-e224-4cc7-92d8-bd9f7225e54b|0ed4f10d-6011-40e7-a597-aadc170696e7|text"
+            ]
+        },
+        {
+            "query": "Magnetfeld",
+            "hits": [
+                "2a93ab38-ac16-40e6-9f2a-e7521cdd2f76|c7dd887d-36b0-4a28-b4a5-35d010e51cd8|text",
+                "9678452f-23d4-4233-a886-927582972f6e|33821730-8c6e-4995-9da3-69491dca2895|text"
+            ]
+        },
+        {
+            "query": "Kondensator",
+            "hits": [
+                "2a93ab38-ac16-40e6-9f2a-e7521cdd2f76|6cb93d39-4eca-4520-b933-1617dfa4d89d|text"
+            ]
+        },
+        {
+            "query": "Titration",
+            "hits": [
+                "580d5958-57a6-4741-9907-cc039819bf4a|5d1abf72-d5a5-4583-9727-2a034e71abc9|text"
+            ]
+        },
+        {
+            "query": "Redoxreaktion",
+            "hits": []
+        },
+        {
+            "query": "nirgendwo",
+            "hits": []
+        }
+    ],
+    "settings": {
+        "themeMode": "DARK",
+        "displayName": "Golden",
+        "handwritingLanguage": "en-US",
+        "keepScreenOn": true,
+        "onboardingDone": true,
+        "pressureSensitivity": 0.4,
+        "fingerDrawing": true,
+        "stylusSeen": true,
+        "adaptInk": false
+    },
+    "toolState": "{\"active\":\"HIGHLIGHTER\",\"penStyle\":\"BALLPOINT\",\"pens\":{\"FOUNTAIN\":{\"color\":-14987304,\"width\":1.4},\"BALLPOINT\":{\"color\":-14737633,\"width\":1.4},\"FELT\":{\"color\":-2537413,\"width\":2.6},\"PENCIL\":{\"color\":-14737633,\"width\":1.4}},\"penPalette\":[-14737633,-14987304,-2537413,-14774694,-7712813],\"penWidths\":[0.8,1.4,2.6],\"highlighterColor\":-7859,\"highlighterWidth\":14.0,\"highlighterPalette\":[-7859,-6557531,-7351297,-22320,-16264],\"highlighterStraighten\":true,\"eraserMode\":\"STROKE\",\"eraserRadius\":9.0,\"eraserHighlighterOnly\":false,\"scratchToErase\":true,\"lassoMode\":\"FREEFORM\",\"shapeKind\":\"AUTO\",\"holdToShape\":true,\"laserColor\":-50384,\"laserMode\":\"TRAIL\",\"recentColors\":[],\"adaptInk\":false}",
+    "files": {
+        "docs/0f882b3e-0f44-4cec-91d3-250434e9387f/assets/scan.png": "4ff6ab670a58c14270e034e2090d9a432caa263a14e0a25785386b0c12f880b5",
+        "docs/0f882b3e-0f44-4cec-91d3-250434e9387f/audio/6f2eaace-4711-487d-81fa-3c4a6c613686.aac": "d854d20c406ee3d0b585350faba22c6dcd1aa6e4c03055f48c91e5ec96fccf15",
+        "docs/0f882b3e-0f44-4cec-91d3-250434e9387f/audio/rec-golden.m4a": "155b89ed0f780417bb5c927c55837f02a6dd3eb668cebdeb7fd012524e291789",
+        "docs/2a93ab38-ac16-40e6-9f2a-e7521cdd2f76/assets/skizze.png": "4ff6ab670a58c14270e034e2090d9a432caa263a14e0a25785386b0c12f880b5",
+        "docs/2a93ab38-ac16-40e6-9f2a-e7521cdd2f76/assets/weiss.png": "4ff6ab670a58c14270e034e2090d9a432caa263a14e0a25785386b0c12f880b5",
+        "docs/580d5958-57a6-4741-9907-cc039819bf4a/assets/apparatur.png": "4ff6ab670a58c14270e034e2090d9a432caa263a14e0a25785386b0c12f880b5",
+        "docs/9678452f-23d4-4233-a886-927582972f6e/assets/skizze.png": "4ff6ab670a58c14270e034e2090d9a432caa263a14e0a25785386b0c12f880b5",
+        "docs/b692d693-e89c-44de-a488-f52c6212382c/assets/pdf-e8069c9d-36ee-4729-9d01-5f6d27a26919.pdf": "da9eaf6fc382e8833af9273e1fc02bb86291110192414223f3a4bec583c97a6e",
+        "stickers/stern.png": "4ff6ab670a58c14270e034e2090d9a432caa263a14e0a25785386b0c12f880b5",
+        "trash/580d5958-57a6-4741-9907-cc039819bf4a/95834246-0e2b-4050-a783-a218398267ad/95834246-0e2b-4050-a783-a218398267ad.aac": "4059dfd8e28902f4762e7386631324e1ee410296abd67b384a447ca359a7ce2d",
+        "trash/580d5958-57a6-4741-9907-cc039819bf4a/95834246-0e2b-4050-a783-a218398267ad/about.json": "702f77dfb6cce58cd023b2333f3ebdac8db5bc8760dcb11c6ed77d1d91d0b6fa",
+        "trash/580d5958-57a6-4741-9907-cc039819bf4a/95834246-0e2b-4050-a783-a218398267ad/search.json": "c537316a141844b69d3338fdf7e170a306f82676c8193a97431f4ded6af13dea",
+        "trash/580d5958-57a6-4741-9907-cc039819bf4a/c2b5c9ca-7927-43a8-87d2-31e52553b477/about.json": "c91ac4e1bd2e4677f91bfa0cedb66369b2b8fe428199dde80d287b5039c19e88",
+        "trash/580d5958-57a6-4741-9907-cc039819bf4a/c2b5c9ca-7927-43a8-87d2-31e52553b477/search.json": "f9d6b589fbbf8799d9c5d5bdfb4c397263e1a208a53036e01184de1f5a21a9a1"
+    },
+    "trash": [
+        {
+            "docId": "580d5958-57a6-4741-9907-cc039819bf4a",
+            "page": {
+                "id": "c2b5c9ca-7927-43a8-87d2-31e52553b477",
+                "position": 1,
+                "width": 595.0,
+                "height": 842.0,
+                "template": "RULED",
+                "paperColor": -1,
+                "spacing": 25.5,
+                "pdfAsset": null,
+                "pdfPageIndex": 0,
+                "bookmarked": true,
+                "strokes": 3,
+                "highlights": 1,
+                "images": 1,
+                "textBoxes": 1,
+                "bounds": [
+                    51.4,
+                    60.0,
+                    500.0,
+                    210.0
+                ],
+                "texts": [
+                    "Gelöschte Seite Redoxreaktion"
+                ],
+                "textPayloads": [
+                    "{\"text\":\"Gelöschte Seite Redoxreaktion\",\"fontSize\":16.0}"
+                ],
+                "inkAdaption": 1,
+                "fileSha256": "8485bf1cd864fc61013bfaa08880cf8ecf3e41cfccc162246e0c44a5cf99302c",
+                "searchText": "Gelöschte Seite Redoxreaktion",
+                "searchInk": null,
+                "searchPdf": null
+            },
+            "order": [
+                "5d1abf72-d5a5-4583-9727-2a034e71abc9",
+                "c2b5c9ca-7927-43a8-87d2-31e52553b477",
+                "ad439dd7-9768-44e6-a612-14ee4607c1c3",
+                "fb8f6610-8fb7-46ff-8422-a6f2be33bf37"
+            ]
+        },
+        {
+            "docId": "580d5958-57a6-4741-9907-cc039819bf4a",
+            "recording": {
+                "id": "95834246-0e2b-4050-a783-a218398267ad",
+                "pageId": "5d1abf72-d5a5-4583-9727-2a034e71abc9",
+                "title": "Recording 1 · 7:22 PM",
+                "fileName": "95834246-0e2b-4050-a783-a218398267ad.aac",
+                "startedAt": 1798658551335,
+                "durationMs": 3018,
+                "sizeBytes": 3120
+            }
+        }
+    ],
+    "earlierStates": [
+        {
+            "docId": "580d5958-57a6-4741-9907-cc039819bf4a",
+            "pageId": "ad439dd7-9768-44e6-a612-14ee4607c1c3",
+            "states": [
+                {
+                    "savedAt": 1798572151003,
+                    "keptAt": 1798658551007,
+                    "fileSha256": "f983a38960435d738ed80b59daf05876f9c7d38dd2057fbcc407a973886b5373",
+                    "strokes": 3,
+                    "texts": [
+                        "Orbitalmodell"
+                    ]
+                },
+                {
+                    "savedAt": 1798399350966,
+                    "keptAt": 1798658550970,
+                    "fileSha256": "8deaad009552d03ccc71ca0fb7bafc0a5dc96fc09ff4f899d896bca52f74ff0d",
+                    "strokes": 1,
+                    "texts": [
+                        "Orbitalmodell"
+                    ]
+                }
+            ]
+        }
+    ],
+    "graphs": {
+        "docId": "c1041d47-3904-4aab-a841-56bd76b08ecf",
+        "pageId": "c64efa3d-cf51-4ea6-80ce-8c59c00ea2d8",
+        "sliders": [
+            {
+                "knob": [
+                    "97.0",
+                    "1.5",
+                    "462.51968",
+                    "200.0",
+                    "5.0",
+                    "28.346457",
+                    "334.41098",
+                    "181.3016",
+                    "364.35864",
+                    "192.01878",
+                    "1.0"
+                ],
+                "graph": "origin 200 260\nticks 28.3465 28.3465\nunits 1 1\narea 109.96 160.96 299.04 350.04\naxes ff1f1f1f 0.95\ndecimal ,\nlet a 1.5\nlet b -1\ngraph ff1b4fd8 1.9 solid a*x^(2)-2\ngraph ffc62828 1.9 solid b*x\nname ff1b4fd8 f a*x^(2)-2\nname ffc62828 g b*x\nslider ff1f1f1f 1.9 a -3 3 1 420 200\nslider ff1f1f1f 1.9 b -3 3 1 420 244\n"
+            },
+            {
+                "knob": [
+                    "98.0",
+                    "-1.0",
+                    "391.65353",
+                    "244.0",
+                    "5.0",
+                    "28.346457",
+                    "334.41098",
+                    "225.30156",
+                    "360.28442",
+                    "234.55",
+                    "1.0"
+                ],
+                "graph": "origin 200 260\nticks 28.3465 28.3465\nunits 1 1\narea 109.96 160.96 299.04 350.04\naxes ff1f1f1f 0.95\ndecimal ,\nlet a 1.5\nlet b -1\ngraph ff1b4fd8 1.9 solid a*x^(2)-2\ngraph ffc62828 1.9 solid b*x\nname ff1b4fd8 f a*x^(2)-2\nname ffc62828 g b*x\nslider ff1f1f1f 1.9 a -3 3 1 420 200\nslider ff1f1f1f 1.9 b -3 3 1 420 244\n"
+            },
+            {
+                "knob": [
+                    "97.0",
+                    "-2.0",
+                    "363.3071",
+                    "500.0",
+                    "5.0",
+                    "28.346457",
+                    "334.41098",
+                    "481.3055",
+                    "362.4055",
+                    "490.55002",
+                    "1.0"
+                ],
+                "graph": "origin 200 560\nticks 28.3465 28.3465\nunits 1 1\narea 109.96 460.96 299.04 650.04\naxes ff1f1f1f 0.95\ndecimal ,\nlet a -2\nlet b -1\ngraph ff1b4fd8 1.9 solid a*x^(2)-2\ngraph ffc62828 1.9 solid b*x\nname ff1b4fd8 f a*x^(2)-2\nname ffc62828 g b*x\nslider ff1f1f1f 1.9 a -3 3 1 420 500\nslider ff1f1f1f 1.9 b -3 3 1 420 544\n"
+            },
+            {
+                "knob": [
+                    "98.0",
+                    "-1.0",
+                    "391.65353",
+                    "544.0",
+                    "5.0",
+                    "28.346457",
+                    "334.41098",
+                    "525.3016",
+                    "360.28442",
+                    "534.55",
+                    "1.0"
+                ],
+                "graph": "origin 200 560\nticks 28.3465 28.3465\nunits 1 1\narea 109.96 460.96 299.04 650.04\naxes ff1f1f1f 0.95\ndecimal ,\nlet a -2\nlet b -1\ngraph ff1b4fd8 1.9 solid a*x^(2)-2\ngraph ffc62828 1.9 solid b*x\nname ff1b4fd8 f a*x^(2)-2\nname ffc62828 g b*x\nslider ff1f1f1f 1.9 a -3 3 1 420 500\nslider ff1f1f1f 1.9 b -3 3 1 420 544\n"
+            }
+        ]
+    },
+    "widgets": [
+        {
+            "id": 41,
+            "notebook": "580d5958-57a6-4741-9907-cc039819bf4a"
+        },
+        {
+            "id": 42,
+            "shows": "recent"
+        },
+        {
+            "id": 43,
+            "shows": "pinned"
+        },
+        {
+            "id": 44,
+            "folder": "8057d62d-f9bd-4ce2-8c32-90eb98c71c42"
+        }
+    ],
+    "journal": {
+        "docId": "580d5958-57a6-4741-9907-cc039819bf4a",
+        "pageId": "fb8f6610-8fb7-46ff-8422-a6f2be33bf37",
+        "fileSha256": "34e5a6c74cca88c833bbff0afa4ac86f8974fe06c074f829d55b21acc944e102",
+        "strokes": 2,
+        "texts": [
+            "Messwerte"
+        ]
+    }
+}

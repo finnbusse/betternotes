@@ -612,8 +612,11 @@ badge, no dot, no banner, no notification says that there is something new.
   the app itself. Repairs and small things go into the one quiet line, `also`.
 - The film of a feature is found by its id (`Scenes.of`). Without one the stage shows the icon of the
   feature on a sheet of paper, so a release never waits for a film.
+- A film is decoration and must never end the app: whatever fails while it is painted or drawn, the
+  icon takes its place, then a bare sheet, then the ground (`Show`). The stage is never empty either:
+  from the first frame on there is a sheet, from which the film sets off once it is painted.
 - The window follows from the room (`NewsForm`): narrow, it is a sheet almost as high as the screen
-  with the stage in the upper two fifths; wide, a window in the middle with the stage beside the
+  with the stage in the upper half or a little less; wide, a window in the middle with the stage beside the
   words, or above them where the room is higher than wide. It does not change its size from step to
   step. One step says one thing: the version as a chip, the name in the serif, the text.
 - After an update the steps come once, by themselves (`UpdateNews`, `NewsAfterUpdate`): what has not

@@ -6,6 +6,7 @@ import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
 import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Shader
 import androidx.annotation.DrawableRes
@@ -30,21 +31,27 @@ internal class StageColors(
     val quiet: Int,
     val accent: Int,
     val onAccent: Int,
-)
+) {
+    /** The colour of the films. */
+    val light = Light(accent)
+}
 
 /**
  * A flat thing that does not change while a film runs (a bar, a card, a word): painted once, then only moved. The origin is its
  * middle. [corner] is the radius of its corners, for its shadow; ink without a ground of its own has none ([shadow]). [near] says how
- * much larger than at a zoom of 1 it is still sharp.
+ * much larger than at a zoom of 1 it is still sharp. What is no rectangle has an [outline] for its shadow.
  */
-internal class Picture(val width: Float, val height: Float, val corner: Float = 0f, val near: Float = 1.5f, val shadow: Boolean = true, val paint: Painter.() -> Unit)
+internal class Picture(
+    val width: Float, val height: Float, val corner: Float = 0f, val near: Float = 1.5f, val shadow: Boolean = true,
+    val outline: Path? = null, val paint: Painter.() -> Unit,
+)
 
 /** Something a film needs that depends on the language or the theme: made once, when it is first used. */
 internal class Prop<T>(val make: Painter.() -> T)
 
 /** What a [Picture] is painted with. */
 internal class Painter(val canvas: Canvas, val colors: StageColors, val context: Context) {
-    val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG or Paint.SUBPIXEL_TEXT_FLAG)
     private val box = RectF()
 
     fun string(@StringRes id: Int): String = context.getString(id)
@@ -76,22 +83,25 @@ internal class Painter(val canvas: Canvas, val colors: StageColors, val context:
     }
 
     /** Words of the interface. [y] is the middle of their small letters. Returns their width. */
-    fun text(words: String, x: Float, y: Float, size: Float, color: Int = colors.text, weight: Int = 500, align: Paint.Align = Paint.Align.LEFT): Float {
+    fun text(
+        words: String, x: Float, y: Float, size: Float, color: Int = colors.text, weight: Int = 500, align: Paint.Align = Paint.Align.LEFT,
+        font: TextFont = TextFont.SANS,
+    ): Float {
         fill(color, 1f)
-        type(size, weight)
+        type(size, weight, font)
         paint.textAlign = align
         canvas.drawText(words, x, y + size * .35f, paint)
         return paint.measureText(words)
     }
 
     /** How wide [words] are. */
-    fun width(words: String, size: Float, weight: Int = 500): Float {
-        type(size, weight)
+    fun width(words: String, size: Float, weight: Int = 500, font: TextFont = TextFont.SANS): Float {
+        type(size, weight, font)
         return paint.measureText(words)
     }
 
-    private fun type(size: Float, weight: Int) {
-        paint.typeface = TextFonts.typeface(TextFont.SANS)
+    private fun type(size: Float, weight: Int, font: TextFont) {
+        paint.typeface = TextFonts.typeface(font)
         paint.fontVariationSettings = "'wght' $weight"
         paint.textSize = size
     }
@@ -126,6 +136,11 @@ internal class Pictures(val context: Context, val colors: StageColors, private v
     private val painted = IdentityHashMap<Picture, Painted>()
     private val props = IdentityHashMap<Prop<*>, Any>()
     private var round = 0
+
+    private val ground by lazy { Cloth(colors.light) }
+
+    /** What lies below the pages, the same for every film. */
+    fun cloth(): Cloth = ground
 
     init {
         TextFonts.install(context)
@@ -172,7 +187,7 @@ internal class Pictures(val context: Context, val colors: StageColors, private v
             val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { maskFilter = BlurMaskFilter(blur * 1.6f, BlurMaskFilter.Blur.NORMAL) }
             val w = picture.width / 2f
             val h = picture.height / 2f
-            canvas.drawRoundRect(-w, -h, w, h, picture.corner, picture.corner, paint)
+            if (picture.outline != null) canvas.drawPath(picture.outline, paint) else canvas.drawRoundRect(-w, -h, w, h, picture.corner, picture.corner, paint)
             of.shadowScales[step] = scale
             of.shadows[step] = bitmap
             bitmap

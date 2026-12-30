@@ -34,6 +34,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import de.finnbusse.betternotes.R
@@ -46,8 +47,9 @@ import de.finnbusse.betternotes.feature.library.components.HeaderButton
 import de.finnbusse.betternotes.feature.library.components.LocalShellChrome
 import de.finnbusse.betternotes.feature.library.components.PaneHeader
 import de.finnbusse.betternotes.feature.measure.MeasuringSheet
-import java.time.YearMonth
+import java.time.LocalDate
 import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 
 /** What every version brought, the newest first: the level behind the version in the settings. A tap on an entry shows it. */
 @Composable
@@ -74,16 +76,22 @@ internal fun NewsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                 itemsIndexed(releases, key = { _, release -> release.version.toString() }) { at, release ->
                     Column(Modifier.widthIn(max = MaxWidth)) {
                         if (at > 0) Spacer(Modifier.height(if (aside) 36.dp else 32.dp))
-                        if (at == 0 || releases[at - 1].month != release.month) Month(release.month)
                         // Seven taps on the version that is running open the measuring page.
                         val number = if (at == 0) Modifier.onSevenTaps { measures = true } else Modifier
                         if (aside) {
                             Row {
-                                Number(release.version, number.width(NumberWidth).padding(top = 12.dp))
+                                Column(Modifier.width(NumberWidth).padding(top = 12.dp)) {
+                                    Number(release.version, BnTheme.type.numeral, number)
+                                    Day(release.day)
+                                }
                                 Brought(release, Modifier.weight(1f), columns = if (room - NumberWidth >= TwoColumnsFrom) 2 else 1, firstLine = 16.dp) { openId = it }
                             }
                         } else {
-                            Number(release.version, number.padding(start = 16.dp, bottom = 10.dp))
+                            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 10.dp)) {
+                                Number(release.version, MaterialTheme.typography.titleLarge, number.alignByBaseline())
+                                Spacer(Modifier.weight(1f))
+                                Day(release.day, Modifier.alignByBaseline())
+                            }
                             Brought(release) { openId = it }
                         }
                     }
@@ -101,19 +109,20 @@ internal fun NewsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
     SheetHost(Unit.takeIf { measures }) { MeasuringSheet { measures = false } }
 }
 
+/** When a version came, as the language of the app writes it. */
 @Composable
-private fun Month(month: YearMonth) {
+private fun Day(day: LocalDate, modifier: Modifier = Modifier) {
     val locale = LocalConfiguration.current.locales[0]
     Text(
-        remember(month, locale) { DateTimeFormatter.ofPattern("LLLL yyyy", locale).format(month) },
-        Modifier.padding(start = if (LocalShellChrome.current.compact) 16.dp else 0.dp, bottom = 16.dp),
-        style = MaterialTheme.typography.titleSmall,
+        remember(day, locale) { DateTimeFormatter.ofLocalizedDate(FormatStyle.LONG).withLocale(locale).format(day) },
+        modifier,
+        style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
 }
 
 @Composable
-private fun Number(version: Version, modifier: Modifier) {
+private fun Number(version: Version, style: TextStyle, modifier: Modifier) {
     val spoken = stringResource(R.string.settings_version, version.toString())
     Text(
         version.toString(),
@@ -121,7 +130,7 @@ private fun Number(version: Version, modifier: Modifier) {
             heading()
             contentDescription = spoken
         },
-        style = BnTheme.type.numeral,
+        style = style,
         color = MaterialTheme.colorScheme.onSurface,
         maxLines = 1,
     )
@@ -179,7 +188,7 @@ private fun Modifier.onSevenTaps(act: () -> Unit): Modifier = pointerInput(Unit)
 private val AsideFrom: Dp = 560.dp
 
 /** … in a column as wide as this, … */
-private val NumberWidth: Dp = 112.dp
+private val NumberWidth: Dp = 152.dp
 
 /** … and from this width its features stand in two columns. */
 private val TwoColumnsFrom: Dp = 560.dp

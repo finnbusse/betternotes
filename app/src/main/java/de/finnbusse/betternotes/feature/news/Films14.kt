@@ -13,16 +13,18 @@ import de.finnbusse.betternotes.feature.news.stage.Prop
 import de.finnbusse.betternotes.feature.news.stage.Role
 import de.finnbusse.betternotes.feature.news.stage.Sheet
 import de.finnbusse.betternotes.feature.news.stage.Shot
+import de.finnbusse.betternotes.feature.news.stage.StageScope
 import de.finnbusse.betternotes.feature.news.stage.Words
 import de.finnbusse.betternotes.feature.news.stage.after
+import de.finnbusse.betternotes.feature.news.stage.comma
 import de.finnbusse.betternotes.feature.news.stage.hand
 import de.finnbusse.betternotes.feature.news.stage.mix
 import de.finnbusse.betternotes.feature.news.stage.part
 import de.finnbusse.betternotes.feature.news.stage.soft
 import de.finnbusse.betternotes.feature.news.stage.spring
-import java.text.DecimalFormatSymbols
 import kotlin.math.PI
-import kotlin.math.acos
+import kotlin.math.abs
+import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.sin
@@ -44,9 +46,9 @@ private fun scribble(): Scene {
     val right = after(place, R.string.film_mitochondria)
     val over = Prop { wrong.make(this).let { zigzag(it.x, it.end, Sheet.line(5) - 8f) } }
     val shots = arrayOf(
-        Shot(0f, 0f, x = -36f, y = -150f, zoom = 1.08f, tilt = 48f, turn = -10f),
-        Shot(.1f, 1.7f, x = -34f, y = -138f, zoom = 1.36f, tilt = 45f, turn = -6f),
-        Shot(2.1f, 2.8f, x = -14f, y = -146f, zoom = 1.24f, tilt = 47f, turn = 4f),
+        Shot(0f, 0f, x = -40f, y = -138f, zoom = 1.22f, tilt = 44f, turn = -10f),
+        Shot(.1f, 1.7f, x = -38f, y = -128f, zoom = 1.50f, tilt = 43f, turn = -6f),
+        Shot(2.1f, 2.8f, x = -20f, y = -128f, zoom = 1.36f, tilt = 43f, turn = 4f),
     )
     return Scene(Mood.DAWN, 5.8f, 1.72f) { t ->
         camera(t, shots)
@@ -90,14 +92,14 @@ private fun encircle(): Scene {
     val title = hand(R.string.film_forces, -11f * s, -14f * s, 42f)
     val mass = hand("m = 4 kg", -11f * s, -3f * s, 32f)
     val faster = hand("a = 3 m/s²", -11f * s, 0f, 32f)
-    val formula = hand("F = m · a", -11f * s, -8f * s, 44f, Mood.NIGHT.ink)
+    val formula = hand("F = m · a", -11f * s, -8f * s, 44f, Pencil.COLOURED)
     val loop = Prop { formula.make(this).let { round((it.x + it.end) / 2f, it.y - 13f, (it.end - it.x) / 2f + 26f, 33f) } }
     val frame = Prop { formula.make(this).let { Pencil.frame((it.x + it.end) / 2f, it.y - 13f, it.end - it.x + 26f, 56f, 3f) } }
     val closing = FloatArray(2 * 97)
     val shots = arrayOf(
-        Shot(0f, 0f, x = -50f, y = -122f, zoom = 1.1f, tilt = 46f, turn = 9f),
-        Shot(.1f, 1.9f, x = -58f, y = -112f, zoom = 1.32f, tilt = 43f, turn = 4f),
-        Shot(2.6f, 2.2f, x = 2f, y = -84f, zoom = 1.06f, tilt = 45f, turn = -6f),
+        Shot(0f, 0f, x = -54f, y = -112f, zoom = 1.24f, tilt = 43f, turn = 9f),
+        Shot(.1f, 1.9f, x = -58f, y = -104f, zoom = 1.48f, tilt = 41f, turn = 4f),
+        Shot(2.6f, 2.2f, x = 12f, y = -88f, zoom = 1.14f, tilt = 42f, turn = -6f),
     )
     return Scene(Mood.NIGHT, 5.2f, 3.3f) { t ->
         camera(t, shots)
@@ -146,27 +148,27 @@ private fun round(x: Float, y: Float, rx: Float, ry: Float): FloatArray = FloatA
 
 /** A drawing is pulled from one page onto the page beside it. */
 private fun toOtherPage(): Scene {
-    val left = hand(R.string.film_cell, -10f * Sheet.SQUARE, Sheet.line(3), 42f)
-    val leftText = hand(R.string.film_cell_wall, -10f * Sheet.SQUARE, Sheet.line(12), 32f)
-    val right = hand(R.string.film_exam, -10f * Sheet.SQUARE, Sheet.line(3), 42f)
-    val rightText = hand(R.string.film_exam_draw, -10f * Sheet.SQUARE, Sheet.line(5), 32f)
-    val cell = Picture(190f, 134f, shadow = false, near = 1.6f) { plantCell(Mood.PINE.ink, 255) }
+    val left = hand(R.string.film_cell, -10f * Sheet.SQUARE + Sheet.ASIDE, Sheet.line(3), 42f)
+    val leftText = hand(R.string.film_cell_wall, -10f * Sheet.SQUARE + Sheet.ASIDE, Sheet.line(12), 32f)
+    val right = hand(R.string.film_exam, -10f * Sheet.SQUARE - Sheet.ASIDE, Sheet.line(3), 42f)
+    val rightText = hand(R.string.film_exam_draw, -10f * Sheet.SQUARE - Sheet.ASIDE, Sheet.line(5), 32f)
+    val cell = Picture(190f, 134f, shadow = false, near = 1.6f) { plantCell(colors.light.ink, 255) }
     val under = Picture(210f, 154f, shadow = false, near = .7f) {
         paint.maskFilter = BlurMaskFilter(4f, BlurMaskFilter.Blur.NORMAL)
-        plantCell(Mood.PINE.shadow(true), 90)
+        plantCell(colors.light.shadow, 90)
     }
     val frame = Pencil.frame(0f, 0f, 178f, 126f, 3f)
     val edge = Pencil.frame(0f, 0f, Sheet.WIDTH - 3f, Sheet.HEIGHT - 3f, 1f)
     val side = Sheet.WIDTH / 2f + 5f
     val shots = arrayOf(
-        Shot(0f, 0f, x = -150f, y = -60f, zoom = .92f, tilt = 45f, turn = -9f),
-        Shot(.9f, 2.6f, x = 140f, y = -66f, zoom = .92f, tilt = 43f, turn = 7f),
+        Shot(0f, 0f, x = -160f, y = -64f, zoom = 1.10f, tilt = 43f, turn = -9f),
+        Shot(.9f, 2.6f, x = 164f, y = -72f, zoom = 1.10f, tilt = 41f, turn = 7f),
     )
     return Scene(Mood.PINE, 5f, 2.15f) { t ->
         camera(t, shots)
         val lifted = soft(t, .95f, 1.2f) - soft(t, 2.95f, 3.2f)
         val pulled = soft(t, 1.25f, 2.85f)
-        val x = mix(-side - 24f, side - 16f, pulled)
+        val x = mix(-side - 24f + Sheet.ASIDE, side - 16f - Sheet.ASIDE, pulled)
         val y = mix(-62f, -20f, pulled) - 26f * sin(PI.toFloat() * pulled)
         val framed = part(t, .35f, .6f) - part(t, 3.7f, 4f)
         val over = part(x, -30f, 50f) - part(t, 2.95f, 3.3f)
@@ -242,16 +244,13 @@ private fun Painter.plantCell(color: Int, alpha: Int) {
 /** The grains of the cell: x, y and turn of each. */
 private val GRAINS = floatArrayOf(-40f, 30f, 20f, 4f, 41f, -4f, 50f, 33f, -30f, 70f, 2f, 80f, 40f, -41f, 8f, -26f, -41f, -10f)
 
-/** A corner of a triangle is pulled: its two sides and the angle between them are said beside it, in true centimetres. */
+/** A corner of a triangle is pulled: each side says its length beside it, and the angle stands in the corner, in true measures. */
 private fun corners(): Scene {
     val s = Sheet.SQUARE
-    val pill = Picture(204f, 48f, 22f) { surface(200f, 44f, 22f) }
-    val said = Prop { Words(32) }
-    val comma = Prop { DecimalFormatSymbols.getInstance(context.resources.configuration.locales[0]).decimalSeparator }
     val shape = FloatArray(6)
     val shots = arrayOf(
-        Shot(0f, 0f, x = -14f, y = -10f, zoom = 1.02f, tilt = 44f, turn = 11f),
-        Shot(.5f, 3.2f, x = 6f, y = -26f, zoom = 1.12f, tilt = 41f, turn = -7f),
+        Shot(0f, 0f, x = -10f, y = 0f, zoom = 1.12f, tilt = 42f, turn = 11f),
+        Shot(.5f, 3.2f, x = 14f, y = -14f, zoom = 1.14f, tilt = 38f, turn = -7f),
     )
     return Scene(Mood.CLAY, 5.2f, 2.75f) { t ->
         camera(t, shots)
@@ -267,25 +266,55 @@ private fun corners(): Scene {
         shape[5] = cy
         val held = spring(t - .95f, .35f, .7f) - soft(t, 3.6f, 3.8f)
         val chosen = part(t, .1f, .35f) - part(t, 4.3f, 4.6f)
+        val told = part(t, 1f, 1.2f) - part(t, 3.9f, 4.15f)
         sheet(PaperTemplate.GRID) {
             area(shape, mood.ink, .10f)
             line(shape[0], shape[1], shape[2], shape[3], 3.2f, mood.ink)
             line(shape[2], shape[3], cx, cy, 3.2f, mood.ink)
             line(cx, cy, shape[0], shape[1], 3.2f, mood.ink)
+            angleAtTop(shape, mood.ink, told)
             handle(shape[0], shape[1], chosen, mood.ink)
             handle(shape[2], shape[3], chosen, mood.ink)
             handle(cx, cy, chosen * (1f + .5f * held), mood.ink)
         }
-        val told = part(t, 1f, 1.2f) - part(t, 3.7f, 3.95f)
-        if (told > 0f) {
-            layer(Role.CHIP, pill, cx + 6f, cy - 58f, z = 26f + 8f * told, scale = .9f + .1f * told, alpha = told) {
-                val a = hypot(cx - shape[0], cy - shape[1])
-                val b = hypot(cx - shape[2], cy - shape[3])
-                val angle = Math.toDegrees(acos(((shape[0] - cx) * (shape[2] - cx) + (shape[1] - cy) * (shape[3] - cy)) / (a * b).toDouble())).toFloat()
-                val words = said().clear().add(a / Sheet.CM, 1, comma()).add(" cm · ").add(b / Sheet.CM, 1, comma()).add(" cm · ").add(angle, 0, comma()).add('°')
-                label(words, 0f, 0f, 16f, colors.text)
-            }
-        }
+        lengths(shape, told)
         finger(cx + 5f, cy + 9f, 0f, here = spring(t - .35f, .7f) - soft(t, 3.75f, 4.35f), press = held.coerceIn(0f, 1f), since = t - .97f)
+    }
+}
+
+private val MEASURES = arrayOf(Role.CHIP, Role.CHIP_2, Role.TOOLS)
+private val measure = Picture(92f, 40f, 18f) { surface(88f, 36f, 18f) }
+private val measured = Prop { Array(4) { Words(12) } }
+
+/** The angle at the last corner of the triangle [shape], small in that corner, as far as it is [told]. */
+internal fun Pencil.angleAtTop(shape: FloatArray, color: Int, told: Float) {
+    if (told <= 0f) return
+    val cx = shape[4]
+    val cy = shape[5]
+    val to = atan2(shape[1] - cy, shape[0] - cx)
+    val open = to - atan2(shape[3] - cy, shape[2] - cx)
+    val middle = to - open / 2f
+    angle(cx, cy, 34f, to - open, open, 2.4f, color, told)
+    label(measured()[3].clear().add(Math.toDegrees(open.toDouble()).toFloat(), 0, comma()).add('°'), cx + 54f * cos(middle), cy + 54f * sin(middle), 17f, color, told)
+}
+
+/** How long each side of the triangle [shape] is, in true centimetres, beside that side. */
+internal fun StageScope.lengths(shape: FloatArray, told: Float) {
+    if (told <= 0f) return
+    for (i in 0 until 3) {
+        // the side across from corner i, its label on the side away from that corner
+        val a = 2 * ((i + 1) % 3)
+        val b = 2 * ((i + 2) % 3)
+        val dx = shape[b] - shape[a]
+        val dy = shape[b + 1] - shape[a + 1]
+        val length = hypot(dx, dy)
+        val away = if (dx * (shape[2 * i + 1] - shape[a + 1]) - dy * (shape[2 * i] - shape[a]) > 0f) 1f else -1f
+        val nx = away * dy / length
+        val ny = -away * dx / length
+        val far = 14f + 44f * abs(nx) + 18f * abs(ny)
+        val z = 14f + 8f * told
+        layer(MEASURES[i], measure, (shape[a] + shape[b]) / 2f + far * nx, (shape[a + 1] + shape[b + 1]) / 2f + far * ny + 1.2f * z, z = z, scale = .9f + .1f * told, alpha = told) {
+            label(measured()[i].clear().add(length / Sheet.CM, 1, comma()).add(" cm"), 0f, 0f, 16f, colors.text)
+        }
     }
 }

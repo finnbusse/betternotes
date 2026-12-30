@@ -5,16 +5,19 @@ import de.finnbusse.betternotes.feature.news.stage.signScene
 
 /** All films, by the name of the feature they show. Each is made when it is first asked for. */
 internal object Scenes {
-    private val films = films142 + films14 + films13 + films123 + films122 + films121 + films12 + films11 + films10
+    private val films = films15 + films142 + films14 + films13 + films123 + films122 + films121 + films12 + films11 + films10
     private val made = HashMap<String, Scene>()
     private val signs = HashMap<Int, Scene>()
 
     /** The names of all features that have a film. */
     val ids: Set<String> get() = films.keys
 
-    /** The film of the feature [id], or null when it has none. */
+    /** The film of the feature [id], or null when it has none or it cannot be made. */
     @Synchronized
-    fun of(id: String): Scene? = made[id] ?: films[id]?.invoke()?.also { made[id] = it }
+    fun of(id: String): Scene? = made[id] ?: runCatching { films[id]?.invoke() }.getOrNull()?.also { made[id] = it }
+
+    /** What shows [feature]: its film or else its icon. */
+    fun of(feature: Feature): Scene = of(feature.id) ?: sign(feature.icon)
 
     /** A calm picture for a feature without a film: its [icon], drawn on a page. */
     @Synchronized
