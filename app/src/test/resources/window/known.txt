@@ -47,7 +47,6 @@ REACH 48 Auto
 REACH 48 Dreieck
 REACH 48 Duplizieren
 REACH 48 Durchgestrichen
-REACH 48 Dünner
 REACH 48 Ellipse
 REACH 48 Farbe
 REACH 48 Farbe #

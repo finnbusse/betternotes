@@ -1665,6 +1665,9 @@ class CanvasEditorController internal constructor(
     override fun scaleSelectionStrokeWidth(factor: Float): Boolean {
         val ps = selectionState.slot ?: return false
         val ep = ps.engine ?: return false
+        // It ends where the sliders do: thinner ink is hardly seen any more, and thicker ink has no pen.
+        val next = (selection.value?.strokeWidth ?: 0f) * factor
+        if (if (factor < 1f) next < THINNEST_INK else next > THICKEST_INK) return false
         if (engineCall { NativeEngine.selectionScaleWidth(ep.handle, factor, dirty) } != true) return false
         applied(ps, dirty, 1)
         selectionState.refresh(ps)
@@ -2043,6 +2046,10 @@ class CanvasEditorController internal constructor(
         /** The pen is not coming back at once: what waited for it moves, as the chrome does. */
         const val REST_AFTER_PEN_MS = 500L
         const val DUPLICATE_OFFSET = 16f
+
+        /** Where the slider of the pen begins and that of the highlighter ends, in pt. */
+        const val THINNEST_INK = 0.3f
+        const val THICKEST_INK = 30f
 
         /** The space (pt) a whiteboard's thumbnail leaves around what is on it. */
         const val BOARD_MARGIN = 24f
