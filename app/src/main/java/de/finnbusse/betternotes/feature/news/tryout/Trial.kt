@@ -34,6 +34,9 @@ internal abstract class Trial {
     var halfHigh = 160f
         private set
 
+    /** Where the words stand that say whose turn it is: in the middle at the top, unless something is there. */
+    open val hintX: Float get() = 0f
+
     /** Said when something catches. */
     var onCatch: () -> Unit = {}
 
