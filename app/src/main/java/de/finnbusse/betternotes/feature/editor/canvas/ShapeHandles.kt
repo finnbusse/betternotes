@@ -324,7 +324,7 @@ internal class ShapeHandles(private val c: CanvasEditorController) {
     /** Puts where the corner is into [at], and says what it has caught there: nothing beside the page. */
     private fun snap(ps: PageSlot): Int {
         val ep = ps.engine
-        val now = (if (ep == null) null else c.engineCall { NativeEngine.shapeSnap(ep.handle, id, pen, held, grid, at) }) ?: 0
+        val now = (if (ep == null || !c.tools.snapFigures) null else c.engineCall { NativeEngine.shapeSnap(ep.handle, id, pen, held, grid, at) }) ?: 0
         if (now != 0 && at[0] == inside(at[0], ps.entity.width, lying[2 * held], ps) && at[1] == inside(at[1], ps.entity.height, lying[2 * held + 1], ps)) return now
         at[0] = pen[2 * held]
         at[1] = pen[2 * held + 1]

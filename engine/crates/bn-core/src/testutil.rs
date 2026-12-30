@@ -2,7 +2,8 @@
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
+use std::time::Instant;
 
 use crate::geom::{vec2, Vec2};
 use crate::model::{Brush, ElementList, Sample, StrokeData};
@@ -24,6 +25,15 @@ impl Rng {
     pub fn range(&mut self, lo: f32, hi: f32) -> f32 {
         lo + (hi - lo) * self.unit()
     }
+}
+
+/// How long (ms) this thread has been computing. What else the machine is busy with does not count, where that can be
+/// told; it is told in steps of a few ms.
+pub fn spent_ms() -> f64 {
+    static BEGIN: OnceLock<Instant> = OnceLock::new();
+    let told = std::fs::read_to_string("/proc/thread-self/schedstat").ok();
+    let nanos = told.and_then(|told| told.split(' ').next()?.parse::<f64>().ok());
+    nanos.map_or_else(|| BEGIN.get_or_init(Instant::now).elapsed().as_secs_f64() * 1e3, |nanos| nanos / 1e6)
 }
 
 /// A fresh scratch directory under `engine/target/test-tmp`.

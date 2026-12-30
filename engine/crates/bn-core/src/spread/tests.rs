@@ -12,7 +12,7 @@ use super::{parts, plan, SpreadPlan};
 use crate::geom::{vec2, Rect, Vec2};
 use crate::model::{kind, Brush, Sample, ShapeKind, Stroke};
 use crate::page::Page;
-use crate::testutil::{bent, figure_data, handwriting, line_samples, open_page, smooth, stored, stroke_data, Rng};
+use crate::testutil::{bent, figure_data, handwriting, line_samples, open_page, smooth, spent_ms, stored, stroke_data, Rng};
 
 const TEXT: [&str; 6] = [
     "Die Ableitung gibt an, wie",
@@ -1005,11 +1005,12 @@ fn full_page(name: &str, lines: usize, per_line: usize) -> Arc<Page> {
 #[test]
 fn twenty_thousand_strokes_are_planned_and_moved() {
     let page = full_page("spread-20000", 200, 100);
-    let start = Instant::now();
+    let start = spent_ms();
     let found = plan(&page.view(), 200.0, 2000.0);
     assert!(found.lines > 90 && found.below.len() > 9_000, "{} lines, {} strokes", found.lines, found.below.len());
     assert!(page.spread(&found.below, 20.0, &[]).expect("applies").is_some());
-    assert!(start.elapsed().as_secs() < 5, "{:?}", start.elapsed());
+    let time = spent_ms() - start;
+    assert!(time < 5e3, "{time} ms");
 }
 
 /// Pages full of one kind of stroke: whatever it is taken for, the work stays bounded.
@@ -1034,9 +1035,10 @@ fn scribbles_are_planned_in_time() {
             let samples = points.windows(2).flat_map(|w| line_samples(w[0], w[1], 3.0)).collect();
             page.add_stroke(|id| Stroke::new(stroke_data(id, Brush::Ballpoint, 1.2, samples)));
         }
-        let start = Instant::now();
+        let start = spent_ms();
         plan(&page.view(), 200.0, 400.0);
-        assert!(start.elapsed().as_secs() < 3, "{name}: {:?}", start.elapsed());
+        let time = spent_ms() - start;
+        assert!(time < 3e3, "{name}: {time} ms");
     }
 }
 

@@ -895,7 +895,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
      * One timer is under way at most; it finds out itself that the pen has moved on since it was set.
      */
     private fun watchHold() {
-        if (hold.isOver) return
+        if (hold.isOver || hold.isWaiting) return
         val wait = if (hold.hasFired) hold.longMs - hold.holdMs else hold.holdMs + 10
         holdDue = SystemClock.uptimeMillis() + wait
         if (!holdWatched) holdWatched = c.host?.postDelayed(holdCheck, wait) ?: false
@@ -903,14 +903,18 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
 
     private fun checkHold() {
         holdWatched = false
-        if (op != Op.STROKE || !holdEnabled || hold.isOver) return
+        if (op != Op.STROKE || !holdEnabled || hold.isOver || hold.isWaiting) return
         val now = SystemClock.uptimeMillis()
         if (now < holdDue) holdWatched = c.host?.postDelayed(holdCheck, holdDue - now) ?: false else look(now)
     }
 
     /** Whether the pen has rested long enough at [now] to mean something by it. */
     private fun look(now: Long) {
-        if (hold.check(now)) c.assists.hold(1) else if (hold.checkLonger(now)) c.assists.hold(2)
+        if (hold.check(now)) {
+            if (!c.assists.hold(1)) hold.again()
+        } else if (hold.checkLonger(now)) {
+            c.assists.hold(2)
+        }
         if (op == Op.STROKE) watchHold()
     }
 
@@ -1485,7 +1489,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
     // ------------------------------------------------------------------ overlay drawing
 
     /** True while something above the page changes with time and not only with input. */
-    fun overlayAnimating(): Boolean = c.laser.size > 0 || c.flashes.isNotEmpty() || glides
+    fun overlayAnimating(): Boolean = c.laser.size > 0 || c.flashes.isNotEmpty() || glides || c.marks.isRunning
 
     /** The next frame shows what changes with time as it is at [now] (uptime ms), and no more of what has faded out by then. */
     fun animate(now: Long) {
@@ -1495,6 +1499,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
             // the shape itself comes with the samples it was fed
             if (now - glideStart >= GLIDE_MS) glides = false
         }
+        c.marks.animate(now)
         if (c.flashes.isEmpty()) {
             c.host?.ink?.onInkChanged()
             return
@@ -1539,6 +1544,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         pending?.let { wetInk.cover(it, out) }
         if (op == Op.LASSO) opSlot?.let { lasso.cover(it, out) }
         coverLaser(out)
+        c.marks.cover(out)
         if (cursorShown) {
             val r = cursorRadius() + c.density
             out.union(hoverX - r, hoverY - r, hoverX + r, hoverY + r)
@@ -1557,7 +1563,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
 
     /**
      * Draws the ink that is not in the tiles yet, and what follows the pen without being ink: the
-     * lasso, the laser, the cursor. With [withPage] highlighters bring the page along that they lie on:
+     * lasso, the laser, the cursor, what a figure says in the hand. With [withPage] highlighters bring the page along that they lie on:
      * into a layer, where there is nothing they could mix with.
      */
     fun drawInk(canvas: Canvas, withPage: Boolean = false) {
@@ -1566,6 +1572,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         drawLasso(canvas)
         drawLaser(canvas)
         drawCursor(canvas)
+        c.marks.draw(canvas)
     }
 
     private fun drawLasso(canvas: Canvas) {

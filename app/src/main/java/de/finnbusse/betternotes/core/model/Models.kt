@@ -151,6 +151,8 @@ data class ToolState(
     val shapeKind: ShapeKind = ShapeKind.AUTO,
     /** Hold the pen still at the end of a stroke to turn it into a clean shape. */
     val holdToShape: Boolean = true,
+    /** Figures in the hand catch on the paper, on each other and on what is round, square or as long as something else. */
+    val snapFigures: Boolean = true,
     val laserColor: Int = 0xFFFF3B30.toInt(),
     val laserMode: LaserMode = LaserMode.TRAIL,
     val recentColors: List<Int> = emptyList(),
