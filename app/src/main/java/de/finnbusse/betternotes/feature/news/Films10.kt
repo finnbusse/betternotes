@@ -144,11 +144,11 @@ private fun heldStill(): Scene {
     }
     val now = FloatArray(2 * n)
     val at = FloatArray(2)
-    val name = hand(R.string.film_orbit, -6f * s, 9f * s, 34f)
+    val name = hand(R.string.film_orbit, -6f * s, 8.7f * s, 33f)
     val shots = arrayOf(
         Shot(0f, 0f, x = -10f, y = 14f, zoom = 1.26f, tilt = 42f, turn = 9f),
-        Shot(.3f, 2.2f, x = 2f, y = 10f, zoom = 1.42f, tilt = 38f, turn = -2f),
-        Shot(2.9f, 1.8f, x = 0f, y = 12f, zoom = 1.32f, tilt = 41f, turn = -8f),
+        Shot(.3f, 2.2f, x = 2f, y = 15f, zoom = 1.38f, tilt = 38f, turn = -2f),
+        Shot(2.9f, 1.8f, x = 0f, y = 17f, zoom = 1.30f, tilt = 41f, turn = -8f),
     )
     return Scene(Mood.NIGHT, 5f, 2.95f) { t ->
         camera(t, shots)
@@ -193,7 +193,7 @@ private fun intoThePrint(): Scene {
     val shots = arrayOf(
         Shot(0f, 0f, x = 14f, y = -30f, zoom = 1.22f, tilt = 41f, turn = 7f),
         Shot(.3f, 2f, x = 40f, y = -42f, zoom = 1.42f, tilt = 38f, turn = -2f),
-        Shot(2.1f, 2.4f, x = 14f, y = -6f, zoom = 1.22f, tilt = 38f, turn = -4f),
+        Shot(2.1f, 2.4f, x = 14f, y = 2f, zoom = 1.20f, tilt = 38f, turn = -4f),
     )
     return Scene(Mood.NIGHT, 5.4f, 3.55f) { t ->
         camera(t, shots)
@@ -300,7 +300,7 @@ private fun whatWasSaid(): Scene {
     val clock = Prop { Words(8) }
     val shots = arrayOf(
         Shot(0f, 0f, x = 0f, y = -46f, z = 20f, zoom = 1.20f, tilt = 40f, turn = -6f),
-        Shot(.5f, 3f, x = -2f, y = -50f, z = 16f, zoom = 1.25f, tilt = 37f, turn = 3f),
+        Shot(.5f, 3f, x = -2f, y = -46f, z = 16f, zoom = 1.25f, tilt = 37f, turn = 3f),
     )
     return Scene(Mood.NIGHT, 5.6f, 2.35f) { t ->
         camera(t, shots)
@@ -381,7 +381,7 @@ private fun noEdge(): Scene {
         Shot(0f, 0f, x = 14f, y = 4f, zoom = 1.34f, tilt = 41f, turn = -7f),
         Shot(.8f, 1.7f, x = 176f, y = -36f, zoom = 1.40f, tilt = 39f, turn = -1f),
         Shot(2.3f, 1.7f, x = 336f, y = 28f, zoom = 1.40f, tilt = 39f, turn = 5f),
-        Shot(4.1f, 1.8f, x = 98f, y = 14f, zoom = .56f, tilt = 38f, turn = -4f),
+        Shot(4.1f, 1.8f, x = 102f, y = 14f, zoom = .52f, tilt = 38f, turn = -4f),
     )
     return Scene(Mood.NIGHT, 6.6f, 5.9f) { t ->
         camera(t, shots)
@@ -472,7 +472,7 @@ private fun foundAgain(): Scene {
         sheet()
         val lit = part(t, 3.35f, 3.6f)
         if (gone < 1f) {
-            layer(Role.BAR, field, y = -98f, z = 44f, alpha = 1f - gone) { with(word()) { type(((t - .45f) * 6f).coerceAtLeast(0f), -FIELD / 2f + 54f, 0f, colors.text, mood.pale) } }
+            layer(Role.BAR, field, y = -98f, z = 44f, alpha = 1f - gone) { with(word()) { type(((t - .45f) * 6f).coerceAtLeast(0f), -FIELD / 2f + 54f, 0f, colors.text, if (colors.dark) mood.pale else mood.ink) } }
             if (there > 0f) layer(Role.CARD, card, y = 14f + 30f * (1f - there), z = 40f, alpha = part(there, 0f, .5f) * (1f - gone)) { picture(touched, alpha = press) }
         }
         if (open > 0f) {

@@ -10,6 +10,7 @@ import de.finnbusse.betternotes.core.model.PaperColors
 import de.finnbusse.betternotes.core.model.PaperTemplate
 import de.finnbusse.betternotes.core.model.TextFont
 import de.finnbusse.betternotes.feature.editor.render.PaperGeometry
+import de.finnbusse.betternotes.feature.editor.render.TextFonts
 import de.finnbusse.betternotes.feature.news.stage.Mood
 import de.finnbusse.betternotes.feature.news.stage.Painter
 import de.finnbusse.betternotes.feature.news.stage.Pencil
@@ -21,7 +22,6 @@ import de.finnbusse.betternotes.feature.news.stage.Role
 import de.finnbusse.betternotes.feature.news.stage.Sheet
 import de.finnbusse.betternotes.feature.news.stage.Shot
 import de.finnbusse.betternotes.feature.news.stage.StageScope
-import de.finnbusse.betternotes.feature.news.stage.Typed
 import de.finnbusse.betternotes.feature.news.stage.Words
 import de.finnbusse.betternotes.feature.news.stage.hand
 import de.finnbusse.betternotes.feature.news.stage.mix
@@ -31,6 +31,7 @@ import de.finnbusse.betternotes.feature.news.stage.spring
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.random.Random
@@ -179,7 +180,7 @@ private fun overThePage(): Scene {
     val small = .72f
     val apart = 34f
     val size = 18f
-    val lines = Prop { string(R.string.film_print_water).split('\n').map { Typed(it, size) } }
+    val lines = Prop { string(R.string.film_print_water).split('\n').map { Line(it, size) } }
     val before = Prop { string(R.string.film_print_water).split('\n').map(::Words) }
     val left = -Sheet.WIDTH / 2f + 56.7f
     val first = -Sheet.HEIGHT / 2f + PaperGeometry.ruledTop(apart)
@@ -202,17 +203,39 @@ private fun overThePage(): Scene {
         val caret = mood.ink
         sheet(scale = small, spacing = apart) {
             for (i in 0 until full - 1) label(before()[i], left, last - (full - 1 - i) * apart - 12f, size, PRINTED, align = Paint.Align.LEFT)
-            with(words[full - 1]) { type(a, left, last - 12f, PRINTED, caret.takeIf { b <= 0f } ?: NOTHING) }
+            with(words[full - 1]) { type(a, left, last - 12f, if (b <= 0f) caret else 0) }
         }
         sheet(y = next * small, scale = small, spacing = apart, role = Role.PAGE_2) {
-            if (b > 0f) with(words[full]) { type(b, left, first - 12f, PRINTED, caret.takeIf { c <= 0f } ?: NOTHING) }
-            if (c > 0f) with(words[full + 1]) { type(c, left, first + apart - 12f, PRINTED, caret) }
+            if (b > 0f) with(words[full]) { type(b, left, first - 12f, if (c <= 0f) caret else 0) }
+            if (c > 0f) with(words[full + 1]) { type(c, left, first + apart - 12f, caret) }
         }
     }
 }
 
-/** A colour nobody sees. */
-private const val NOTHING = 0x01FFFFFF
+/** A long line that is typed on a page: letter after letter, and the caret behind the last one. */
+private class Line(val text: String, private val size: Float) {
+    private val before = List(text.length + 1) { Words(text.take(it)) }
+    private val letters = List(text.length) { Words(text.substring(it, it + 1)) }
+
+    // measured with a brush like that of the pencil: one for pictures rounds the letters to whole points
+    private val ends = Prop {
+        val brush = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG)
+        brush.typeface = TextFonts.typeface(TextFont.SANS)
+        brush.fontVariationSettings = "'wght' 550"
+        brush.textSize = size
+        FloatArray(text.length + 1) { brush.measureText(text, 0, it) }
+    }
+
+    /** The first [count] letters from [x] on. The caret is in [mark], 0 for none. */
+    fun Pencil.type(count: Float, x: Float, y: Float, mark: Int) {
+        val n = count.toInt().coerceAtMost(text.length)
+        val coming = part(count - n, 0f, .5f)
+        val ends = ends()
+        label(before[n], x, y, size, PRINTED, align = Paint.Align.LEFT)
+        if (n < text.length) label(letters[n], x + ends[n], y, size, PRINTED, coming, Paint.Align.LEFT)
+        if (mark != 0) rect(x + mix(ends[n], ends[min(n + 1, text.length)], coming) + 2.5f, y, 2f, size * 1.3f, 1f, mark)
+    }
+}
 
 // ---------------------------------------------------------------------- contents of a PDF
 
@@ -247,8 +270,8 @@ private fun toTheChapter(): Scene {
     val planets = page(2) { saturn() }
     val away = Sheet.HEIGHT + 16f
     val shots = arrayOf(
-        Shot(0f, 0f, x = 2f, y = -8f, z = 24f, zoom = 1.22f, tilt = 38f, turn = -6f),
-        Shot(1.7f, 2.2f, x = 2f, y = -10f, z = 20f, zoom = 1.24f, tilt = 38f, turn = 3f),
+        Shot(0f, 0f, x = 2f, y = -6f, z = 24f, zoom = 1.17f, tilt = 38f, turn = -6f),
+        Shot(1.7f, 2.2f, x = 0f, y = -8f, z = 20f, zoom = 1.18f, tilt = 38f, turn = 3f),
     )
     return Scene(Mood.NIGHT, 4.8f, 2.6f) { t ->
         camera(t, shots)
@@ -379,8 +402,8 @@ private fun onlyReading(): Scene {
         if (dx > 0f) sheet(x = away - dx, y = HIGHER, scale = LEAF, spacing = VERSE, role = Role.PAGE_2) { for (line in second) write(line) }
         val sunk = soft(t, .45f, .95f)
         val here = spring(t - .8f, .55f, .82f)
-        if (sunk < 1f) layer(Role.TOOLS, tools, y = 112f + 60f * sunk, z = 40f - 24f * sunk, alpha = 1f - sunk)
-        if (here > 0f) layer(Role.BAR, pill, y = 112f + 50f * (1f - here), z = 40f, scale = .92f + .08f * here, alpha = part(here, 0f, .5f))
+        if (sunk < 1f) layer(Role.TOOLS, tools, y = 107f + 60f * sunk, z = 40f - 24f * sunk, alpha = 1f - sunk)
+        if (here > 0f) layer(Role.BAR, pill, y = 107f + 50f * (1f - here), z = 40f, scale = .92f + .08f * here, alpha = part(here, 0f, .5f))
         finger(82f - pulled, -42f, 1f, here = spring(t - 1.1f, .7f) - soft(t, 2.6f, 3.2f), press = part(t, 1.6f, 1.72f) - part(t, 2.55f, 2.7f), since = t - 1.66f)
     }
 }
