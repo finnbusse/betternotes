@@ -50,11 +50,30 @@ pub(super) struct Hand {
     pub bend: f64,
     pub flat: f64,
     pub flat_at: f64,
+    /// The price of a smooth line through some points over that of its ends, once, for every time it bends to the other
+    /// side and for each such point, and what it counts to be off it and off its direction.
+    pub curve: f64,
+    pub side: f64,
+    pub node: f64,
+    pub curve_off: f64,
+    pub curve_aimed: f64,
+    /// What is off it more than this between two of its points does not go along it.
+    pub astray: f64,
+    /// How high over its chord a hand bows a straight line, as a share of its length, how much of that to the same side
+    /// before a corner and after it speaks for a curve, and how far it stays away from the tip of a corner at a right
+    /// angle, as a share of the shorter side there.
+    pub bow: f64,
+    pub same_way: f64,
+    pub tip: f64,
+    /// What a corner without anything of that speaks for itself.
+    pub crisp: f64,
     /// What it saves when an arc goes on from another one without a corner, as a share of what the bend costs.
     pub goes_on: f64,
     /// What it costs that the pen slips where it comes down or is lifted: this, times the way of the slip
     /// and how far it leads away.
     pub slip: f64,
+    /// So far (mm on the glass) a hand draws lying still. In a larger drawing it slips no farther.
+    pub reach: f64,
     /// What it costs to go on straight over the end of a closed line, ...
     pub over: f64,
     /// ... and how much more the farther it goes, times the square.
@@ -119,8 +138,19 @@ pub(super) const HAND: Hand = Hand {
     bend: 3.0,
     flat: 27.0,
     flat_at: 0.04,
+    curve: 3.0,
+    side: 1.6,
+    node: 0.4,
+    curve_off: 0.4,
+    curve_aimed: 0.18,
+    astray: 1.3,
+    bow: 0.06,
+    same_way: 0.03,
+    tip: 0.055,
+    crisp: 0.6,
     goes_on: 0.8,
     slip: 165.0,
+    reach: 40.0,
     over: 0.057,
     over_far: 40.0,
     gap: 34.0,

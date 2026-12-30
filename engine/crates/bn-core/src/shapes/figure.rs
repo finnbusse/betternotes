@@ -42,6 +42,8 @@ const MIN_CHORDS: f64 = 24.0;
 const MAX_SPAN: f64 = 4.0;
 /// An arc that rises less than this (pt) above its chord is straight.
 const MIN_RISE: f64 = 1e-4;
+/// The arms of a cubic that is half of a sine wave, as a share of its length.
+const WAVE: f64 = 0.3642;
 /// Corners this near (pt) to those of a rectangle make one, wherever on the page they are.
 const RIGHT: f32 = 0.02;
 
@@ -249,9 +251,14 @@ fn turned(v: DVec2, angle: f64) -> DVec2 {
 fn cubic(from: Vec2, to: Vec2, out: f64, back: f64) -> Piece {
     let (a, d) = (DVec2::from(from), DVec2::from(to));
     let chord = d - a;
-    // With both angles the same this is the arc of a circle.
-    let arm = |angle: f64| 2.0 / (3.0 * (1.0 + angle.cos()));
-    let (b, c) = (a + turned(chord, -out) * arm(out), d - turned(chord, back) * arm(back));
+    // With both angles the same this is the arc of a circle. Between two bends to different sides, as from the crest of
+    // a wave to its trough, the line has to be done with the one before the other begins.
+    let arm = |here: f64, there: f64| {
+        let wave = (-there / here).clamp(0.0, 1.0);
+        let round = 2.0 / (3.0 * (1.0 + here.cos()));
+        if wave > 0.0 { round + wave * (WAVE * here.cos() - round) } else { round }
+    };
+    let (b, c) = (a + turned(chord, -out) * arm(out, back), d - turned(chord, back) * arm(back, out));
     Piece::Cubic([from, b.rounded(), c.rounded(), to])
 }
 

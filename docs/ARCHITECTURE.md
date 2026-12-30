@@ -225,7 +225,9 @@ Rules of single features:
 - **A stroke becomes the simplest figure that explains it** (`shapes/recognize.rs`): a path of straight lines,
   arcs and smooth curves or one ellipse, each number of it at a price, against how far the drawn line is off it in units of what a
   hand usually is (`recognize/hand.rs`, the only place with measured constants). There is no rule for any one
-  shape; what is missing in the mask is refused, never replaced by the second best. Writing stays ink by its size
+  shape; what is missing in the mask is refused, never replaced by the second best. A
+  corner is one because the hand has made it: before an open path is taken, the smooth lines along it are weighed
+  against its blunt corners and bowed sides (`recognize/curve.rs`). Writing stays ink by its size
   on the glass, by what was written near by last (`handwriting::written_near`) and by how many numbers it takes to say
   what the figure is (`recognize/writing.rs`).
 - **Figures and relations** (`docs/SHAPES.md`, `bn-core/src/shapes`): `Around` is what lies near a figure, `Pull` a figure

@@ -134,6 +134,62 @@ fn figures_of_every_kind_wherever_and_however_large_they_are() {
 }
 
 #[test]
+fn a_curve_stays_a_curve_and_a_bend_a_bend() {
+    // What is drawn in lessons: x from -1 to 1, y from -1 to 1, and how wide and high (pt).
+    let curves: [(&str, fn(f32) -> f32, f32, f32); 9] = [
+        ("parabola", |x| 2.0 * x * x - 1.0, 120.0, 100.0),
+        ("flat parabola", |x| 1.0 - 2.0 * x * x, 170.0, 60.0),
+        ("cubic", |x| (1.25 * x).powi(3) * 1.6 - 1.25 * x * 1.7, 110.0, 110.0),
+        ("bell", |x| 1.0 - 2.0 * (-7.0 * x * x).exp(), 190.0, 90.0),
+        ("one period of a sine", |x| (PI * x).sin(), 170.0, 80.0),
+        ("two periods", |x| (TAU * x).sin(), 220.0, 60.0),
+        ("three periods", |x| (3.0 * PI * x).sin(), 240.0, 50.0),
+        ("growth", |x| 2.0 * (2.2 * (x - 1.0)).exp() - 1.0, 120.0, 120.0),
+        ("one over x", |x| 1.0 - 0.5 / (0.5 * x + 0.75), 120.0, 120.0),
+    ];
+    let mut rng = Rng(12);
+    for (name, y, wide, high) in curves {
+        for (scale, angle) in [(1.0, 0.0), (0.7, 0.4), (1.8, 0.0), (1.2, 3.0)] {
+            let place = Affine::scale_rotate_about(vec2(20.0, 30.0), scale, angle);
+            let path = curve(|t| place.apply(vec2(0.5 * wide * (2.0 * t - 1.0), 0.5 * high * y(2.0 * t - 1.0))), 1.0);
+            let line = drawn(&path, 0.004, &mut rng);
+            let Found { figure, rough } = recognize(&line, &Asked { always: true, ..asked() }).unwrap_or_else(|| panic!("{name}: nothing"));
+            assert!(corners(&figure).len() == 2 && nodes(&figure).len() > 2 && !figure.is_closed(), "{name}, scale {scale} angle {angle}: {figure:?}");
+            assert!(rough < 0.02 * scale * wide.max(high), "{name}, scale {scale} angle {angle}: {rough} pt off");
+        }
+    }
+    // As wide and as high with corners, that a hand draws a little round.
+    let bent: [&[Vec2]; 4] = [
+        &[vec2(-45.0, 55.0), vec2(0.0, -55.0), vec2(45.0, 55.0)],
+        &[vec2(-55.0, 55.0), vec2(-25.0, -55.0), vec2(25.0, 55.0), vec2(55.0, -55.0)],
+        &[vec2(-85.0, 40.0), vec2(-40.0, -40.0), vec2(5.0, 40.0), vec2(50.0, -40.0), vec2(95.0, 40.0)],
+        &[vec2(-85.0, 0.0), vec2(0.0, 25.0), vec2(85.0, 0.0)],
+    ];
+    for path in bent {
+        for scale in [0.8, 1.0, 1.8] {
+            let path: Vec<Vec2> = path.iter().map(|p| *p * scale).collect();
+            let figure = found(&drawn(&path, 0.004, &mut rng)).figure;
+            assert_eq!(corners(&figure).len(), path.len(), "scale {scale}: {figure:?}");
+            assert_near(&corners(&figure), &path, 6.0 * scale);
+        }
+    }
+}
+
+#[test]
+fn a_long_arrow_keeps_its_head() {
+    let mut rng = Rng(13);
+    for shaft in [30.0, 60.0, 90.0, 130.0] {
+        for angle in [0.0, 0.7, 2.0] {
+            let (from, tip) = (vec2(0.0, 0.0), vec2(shaft * MM, 0.0).rotated(angle));
+            let barb = |side: f32| tip + vec2(-6.0 * MM, 0.0).rotated(angle + side * 0.5);
+            let line = drawn(&[from, tip, barb(1.0), tip, barb(-1.0)], 0.002, &mut rng);
+            let figure = found(&line).figure;
+            assert!(matches!(figure, Figure::Path { arrow: true, .. }) && corners(&figure).len() == 2, "{shaft} mm: {figure:?}");
+        }
+    }
+}
+
+#[test]
 fn corners_are_where_the_sides_cross() {
     // The hand cuts all corners: none of its points comes near them.
     let square = [vec2(0.0, 0.0), vec2(120.0, 0.0), vec2(120.0, 90.0), vec2(0.0, 90.0)];
