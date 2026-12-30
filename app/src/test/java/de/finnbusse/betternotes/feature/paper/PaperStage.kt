@@ -10,14 +10,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.ComposeTestRule
+import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.onLast
-import androidx.compose.ui.test.or
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import com.github.takahirom.roborazzi.captureScreenRoboImage
@@ -51,7 +51,7 @@ internal fun Wallpaper(blue: Boolean, dark: Boolean, content: @Composable () -> 
 }
 
 /** The library with its sheets, for everything that has to do with choosing a paper. */
-internal class PaperStage(private val rule: ComposeTestRule, val app: AppContainer) {
+internal class PaperStage(private val rule: ComposeContentTestRule, val app: AppContainer) {
     val opened = ArrayList<String>()
 
     fun library(dark: Boolean = false, blue: Boolean = false) {
