@@ -15,12 +15,12 @@ import de.finnbusse.betternotes.feature.news.stage.Sheet
 import de.finnbusse.betternotes.feature.news.stage.Shot
 import de.finnbusse.betternotes.feature.news.stage.Words
 import de.finnbusse.betternotes.feature.news.stage.after
+import de.finnbusse.betternotes.feature.news.stage.comma
 import de.finnbusse.betternotes.feature.news.stage.hand
 import de.finnbusse.betternotes.feature.news.stage.mix
 import de.finnbusse.betternotes.feature.news.stage.part
 import de.finnbusse.betternotes.feature.news.stage.soft
 import de.finnbusse.betternotes.feature.news.stage.spring
-import java.text.DecimalFormatSymbols
 import kotlin.math.PI
 import kotlin.math.acos
 import kotlin.math.cos
@@ -247,7 +247,6 @@ private fun corners(): Scene {
     val s = Sheet.SQUARE
     val pill = Picture(204f, 48f, 22f) { surface(200f, 44f, 22f) }
     val said = Prop { Words(32) }
-    val comma = Prop { DecimalFormatSymbols.getInstance(context.resources.configuration.locales[0]).decimalSeparator }
     val shape = FloatArray(6)
     val shots = arrayOf(
         Shot(0f, 0f, x = -14f, y = -10f, zoom = 1.02f, tilt = 44f, turn = 11f),

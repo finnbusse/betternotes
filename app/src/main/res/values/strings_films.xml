@@ -11,6 +11,16 @@
     <string name="film_exam">For the exam</string>
     <string name="film_exam_draw">Draw and label:</string>
     <string name="film_parabolas">Parabolas</string>
+    <string name="film_biology">Biology</string>
+    <string name="film_maths">Maths</string>
+    <string name="film_weimar">Weimar Republic</string>
+    <string name="film_weimar_1919">1919 constitution</string>
+    <string name="film_weimar_1923">1923 inflation</string>
+    <string name="film_weimar_1929">1929 market crash</string>
+    <string name="film_weimar_1933">1933 the end</string>
+    <string name="film_photosynthesis">Photosynthesis</string>
+    <string name="film_print_leaf">Structure of a leaf</string>
+    <string name="film_print_plants">Green plants make sugar out of\nwater and carbon dioxide.\nLight provides the energy.\nOxygen is given off as well.</string>
     <string name="film_news_title">What’s new</string>
     <string name="film_news_scribble">Scribbling out erases</string>
     <string name="film_news_encircle">Circling selects</string>

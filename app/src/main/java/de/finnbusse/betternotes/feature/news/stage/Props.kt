@@ -149,23 +149,48 @@ internal object Props {
         on()
     }
 
-    /**
-     * The tabs of the open notebooks. [names] from left to right, [open] the one that lies there. The bar is as wide as its words
-     * and not wider than [most].
-     */
-    fun tabs(names: List<Prop<String>>, open: Int, width: Float) = Picture(width + 4f, 52f, 25f) {
+    /** The tabs of the open notebooks in a bar [width] wide. [open] are those that lie there, [without] the one that was just taken out. */
+    fun tabs(names: List<Int>, open: Set<Int>, width: Float, without: Int = -1) = Picture(width + 4f, 52f, 25f) {
         surface(width, 50f, 25f)
         icon(R.drawable.ms_arrow_back, -width / 2f + 26f, 0f, 22f)
-        var x = -width / 2f + 50f
-        names.forEachIndexed { i, name ->
-            val said = name.make(this)
-            val wide = width(said, 15f, if (i == open) 600 else 500) + 28f + if (i == open) 20f else 0f
-            if (i == open) round(x + wide / 2f, 0f, wide, 38f, 19f, colors.chosen)
-            text(said, x + 14f, 0f, 15f, if (i == open) colors.text else colors.quiet, if (i == open) 600 else 500)
-            if (i == open) icon(R.drawable.ms_close, x + wide - 17f, 0f, 15f, colors.quiet)
-            x += wide + 4f
-        }
+        val places = tabPlaces(names, width).make(this)
+        for (i in names.indices) if (i != without) tab(string(names[i]), places[2 * i], places[2 * i + 1], i in open)
         icon(R.drawable.ms_add, width / 2f - 26f, 0f, 22f)
+    }
+
+    /** Where each tab lies in such a bar: its middle and its width, one after the other. */
+    fun tabPlaces(names: List<Int>, width: Float) = Prop {
+        var x = -width / 2f + 48f
+        FloatArray(2 * names.size).also {
+            names.forEachIndexed { i, name ->
+                val wide = tabWidth(string(name))
+                it[2 * i] = x + wide / 2f
+                it[2 * i + 1] = wide
+                x += wide + 4f
+            }
+        }
+    }
+
+    /** One tab in the hand. */
+    fun tab(@StringRes name: Int, width: Float) = Picture(width + 4f, 42f, 19f) {
+        surface(width, 38f, 19f)
+        tab(string(name), 0f, tabWidth(string(name)), true)
+    }
+
+    private fun Painter.tabWidth(name: String) = width(name, 15f, 600) + 48f
+
+    private fun Painter.tab(name: String, x: Float, width: Float, isOpen: Boolean) {
+        if (isOpen) round(x, 0f, width, 38f, 19f, colors.chosen)
+        text(name, x - width / 2f + 14f, 0f, 15f, if (isOpen) colors.text else colors.quiet, if (isOpen) 600 else 500)
+        if (isOpen) icon(R.drawable.ms_close, x + width / 2f - 17f, 0f, 15f, colors.quiet)
+    }
+
+    /** Something printed instead of written: [lines] grey lines [apart], as wide as [width] and the last one shorter. */
+    fun Painter.print(x: Float, y: Float, width: Float, lines: Int, apart: Float = 15f, color: Int = 0xFF9A9CA8.toInt()) {
+        for (i in 0 until lines) {
+            val wide = if (i == lines - 1) width * .62f else width * (1f - .05f * ((i * 7) % 3))
+            round(x + wide / 2f, y + i * apart, wide, 5.4f, 2.7f, color)
+        }
     }
 }
 

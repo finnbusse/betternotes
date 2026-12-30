@@ -20,7 +20,7 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /** What a layer is. When one film follows another, layers that are the same thing in both go from place to place. */
-internal enum class Role { PAGE, PAGE_2, PAGE_3, BAR, TOOLS, CARD, CARD_2, CARD_3, CHIP, CHIP_2, FINGER, PEN }
+internal enum class Role { PAGE, PAGE_2, PAGE_3, BAR, TOOLS, CARD, CARD_2, CARD_3, CHIP, CHIP_2, FINGER, FINGER_2, PEN }
 
 /** A sheet of paper on the stage, in pt: 14 x 20 cm, so that a line of squared paper goes through its middle both ways. */
 internal object Sheet {
@@ -224,7 +224,18 @@ internal class StageScope(private val pictures: Pictures) {
                 outline(hidden, Sheet.WIDTH - INSIDE, Sheet.HEIGHT - INSIDE, 0f)
                 canvas.clipOutPath(hidden)
             }
-            shadowAt(sheetShape, pictures[sheetShape], pose.x + 40f, pose.y + 62f, pose.z - DEEP, 3, .55f * a)
+            canvas.save()
+            for (j in 0 until groundCount) canvas.clipOutPath(grounds[j].outline)
+            deepShadow(.55f * a)
+            canvas.restore()
+            for (j in 0 until groundCount) {
+                if (grounds[j].alpha > .99f) continue
+                canvas.save()
+                canvas.clipPath(grounds[j].outline)
+                for (k in 0 until groundCount) if (k != j && grounds[k].alpha > .99f) canvas.clipOutPath(grounds[k].outline)
+                deepShadow(.55f * a * (1f - grounds[j].alpha))
+                canvas.restore()
+            }
             canvas.restore()
             if (a < 1f) canvas.saveLayerAlpha(0f, 0f, width, height, (255 * a).toInt()) else canvas.save()
             for (i in under downTo 1) {
@@ -278,6 +289,8 @@ internal class StageScope(private val pictures: Pictures) {
             .also { lamps[mood.ordinal] = it }
     }
 
+    private fun deepShadow(alpha: Float) = shadowAt(sheetShape, pictures[sheetShape], pose.x + 40f, pose.y + 62f, pose.z - DEEP, 3, alpha)
+
     /** From here on this layer catches the shadows of what comes above it. */
     private fun stand(width: Float, height: Float, corner: Float, alpha: Float) {
         if (groundCount == MOST_GROUNDS) return
@@ -329,7 +342,7 @@ internal class StageScope(private val pictures: Pictures) {
             shadows(picture, a)
             space.lying(pose, 0f, matrix)
             show(picture, matrix, a)
-            if (picture.shadow) stand(picture.width, picture.height, picture.corner, a)
+            if (picture.shadow && picture.outline == null) stand(picture.width, picture.height, picture.corner, a)
         }
         pencil.begin(canvas, pose, colors.text, alpha * blockFade)
         return pencil
@@ -355,6 +368,14 @@ internal class StageScope(private val pictures: Pictures) {
     private fun shadows(shape: Picture, alpha: Float) {
         if (!shape.shadow) return
         val painted = pictures[shape]
+        val canvas = canvas!!
+        canvas.save()
+        // what is of glass is clear: its shadow lies only beside it
+        shape.outline?.let {
+            space.lying(pose, 0f, matrix)
+            it.transform(matrix, hidden)
+            canvas.clipOutPath(hidden)
+        }
         for (i in 0 until groundCount) {
             val g = grounds[i]
             val h = pose.z - g.pose.z
@@ -373,10 +394,11 @@ internal class StageScope(private val pictures: Pictures) {
                     shadowAt(shape, painted, x, y, g.pose.z, step, strength * (1f - u) * seen)
                     shadowAt(shape, painted, x, y, g.pose.z, step + 1, strength * u * seen)
                 }
-                canvas!!.restore()
+                canvas.restore()
                 through = nextOver(i, through)
             } while (through >= 0)
         }
+        canvas.restore()
     }
 
     /**
@@ -463,12 +485,12 @@ internal class StageScope(private val pictures: Pictures) {
 
     /**
      * A fingertip at ([x], [y]), [z] above the ground. [here] as with the [pen]; [press] 0..1 how firmly it lies; [since] the seconds
-     * since it touched, for the ring that goes out from it once.
+     * since it touched, for the ring that goes out from it once. A second finger has another [role].
      */
-    fun finger(x: Float, y: Float, z: Float = 0f, here: Float = 1f, press: Float = 0f, since: Float = -1f) {
+    fun finger(x: Float, y: Float, z: Float = 0f, here: Float = 1f, press: Float = 0f, since: Float = -1f, role: Role = Role.FINGER) {
         val away = 1f - here
         val seen = part(here, 0f, .3f)
-        if (!enter(Role.FINGER, x + 60f * away, y + 70f * away, z + 3f + 130f * away, 1f - .13f * press, 0f, seen, Props.fingertip)) return
+        if (!enter(role, x + 60f * away, y + 70f * away, z + 3f + 130f * away, 1f - .13f * press, 0f, seen, Props.fingertip)) return
         val a = seen * pictureFade
         shadows(Props.fingertip, a * (1f - .45f * press))
         space.lying(pose, 0f, matrix)
