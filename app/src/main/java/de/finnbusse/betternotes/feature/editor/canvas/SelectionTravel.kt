@@ -522,6 +522,8 @@ internal class SelectionTravel(private val c: CanvasEditorController) {
         live[4] = c.toPageX(ps, x) - r * grabX
         live[5] = c.toPageY(ps, y) - r * grabY
         aim(ps, live)
+        // one figure catches on its own page as it does at a handle
+        sel.corners.slide(ps, grabX, grabY, live, x, y, isHere = over === c && target === ps && r == 1f)
     }
 
     /** The canvas the finger is over; in the gap between the halves and beside them that where it was last. */
@@ -699,8 +701,9 @@ internal class SelectionTravel(private val c: CanvasEditorController) {
             if (page?.readOnly == true) to.readOnlyPageTouched(slot)
             return sel.flyHome()
         }
-        val m = Affine.translate(to.toPageX(slot, fingerX) - grabX, to.toPageY(slot, fingerY) - grabY)
         val isHere = slot === from && to === c
+        val m = if (isHere && sel.corners.isSliding) Affine.translate(sel.live[4], sel.live[5])
+        else Affine.translate(to.toPageX(slot, fingerX) - grabX, to.toPageY(slot, fingerY) - grabY)
         settle(m, slot, stays = isHere)
         val off = FloatArray(6)
         Affine.invert(m, off)

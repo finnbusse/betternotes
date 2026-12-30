@@ -2,6 +2,7 @@ package de.finnbusse.betternotes.feature.library
 
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.app.AppContainer
+import de.finnbusse.betternotes.core.data.isImported
 import de.finnbusse.betternotes.core.model.AppSettings
 import de.finnbusse.betternotes.core.model.DocumentType
 import de.finnbusse.betternotes.core.model.PageSpec
@@ -61,7 +62,7 @@ object QuickCreate {
         // A page has a file from its first stroke on.
         val saved = app.pageStore.flushAll()
         val last = app.pages.getPageAt(docId, doc.pageCount - 1)
-        if (saved && last != null && last.pdfAsset == null && app.files.pageFiles(docId, last.id).isEmpty()) return last.id
+        if (saved && last != null && !last.isImported && app.files.pageFiles(docId, last.id).isEmpty()) return last.id
         return app.pages.addPage(docId).id
     }
 }

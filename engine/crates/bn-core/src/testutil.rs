@@ -8,6 +8,7 @@ use std::time::Instant;
 use crate::geom::{vec2, Vec2};
 use crate::model::{Brush, ElementList, Sample, StrokeData};
 use crate::page::Page;
+use crate::shapes::{Figure, Hand, Node, SNAP_CATCHES};
 use crate::storage;
 
 /// Small deterministic generator (xorshift64*), good enough for jitter.
@@ -44,6 +45,26 @@ pub fn temp_dir(name: &str) -> PathBuf {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("create scratch dir");
     dir
+}
+
+/// A hand on a page in its natural size on the glass, without a printed grid, that figures catch.
+pub fn hand() -> Hand {
+    Hand::new(0.35, None, SNAP_CATCHES)
+}
+
+/// An open line with bends at `nodes`.
+pub fn bent(nodes: &[Vec2], arrow: bool) -> Figure {
+    Figure::Path { nodes: nodes.iter().copied().map(Node::corner).collect(), closed: false, arrow }
+}
+
+/// A smooth curve through `nodes`.
+pub fn smooth(nodes: &[Vec2], closed: bool) -> Figure {
+    Figure::Path { nodes: nodes.iter().copied().map(Node::smooth).collect(), closed, arrow: false }
+}
+
+/// A figure as the hand leaves it on a page.
+pub fn figure_data(id: u64, figure: &Figure) -> StrokeData {
+    figure.store(&stroke_data(id, Brush::Shape, 1.4, Vec::new()))
 }
 
 /// A new, empty page in a directory of its own.

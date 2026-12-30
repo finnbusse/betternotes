@@ -444,12 +444,6 @@ internal abstract class WindowWalk {
         scrollUntil(2_000f) { it.value() >= it.maxValue() }
     }
 
-    /** Scrolls the list in front back to where it begins. */
-    protected fun toTheStart() {
-        way += "scroll to the start"
-        scrollUntil(-2_000f) { it.value() <= 0f }
-    }
-
     private fun scrollUntil(step: Float, arrived: (ScrollAxisRange) -> Boolean) {
         val lists = named("a list", SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange) and SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollBy))
         val at = nodes(lists).indexOfLast { list -> list.size.height > 200 }

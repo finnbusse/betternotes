@@ -82,8 +82,13 @@ class CanvasReviewItemsE2ETest {
         assertEquals(1.4f, sel.strokeWidth, 0.01f)
         h.controller.recolorSelection(0xFFD9483B.toInt())
         assertEquals(0xFFD9483B.toInt(), h.controller.selection.value!!.strokeColor)
-        h.controller.scaleSelectionStrokeWidth(2f)
+        assertTrue(h.controller.scaleSelectionStrokeWidth(2f))
         assertEquals(2.8f, h.controller.selection.value!!.strokeWidth, 0.01f)
+        val steps = generateSequence { h.controller.scaleSelectionStrokeWidth(1f / 1.25f) }.take(60).takeWhile { it }.count()
+        assertTrue("it says when ink cannot be thinner: after $steps steps", steps in 5..40)
+        val thinnest = h.controller.selection.value!!.strokeWidth
+        assertTrue(h.controller.scaleSelectionStrokeWidth(1.25f))
+        assertTrue(h.controller.selection.value!!.strokeWidth > thinnest)
         h.controller.clearSelection()
 
         val file = File(app.context.cacheDir, "blue.png")

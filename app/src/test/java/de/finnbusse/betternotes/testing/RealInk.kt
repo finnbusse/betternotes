@@ -49,7 +49,7 @@ object RealInk {
     fun shape(page: Long, shape: Int, argb: Int, width: Float, l: Float, t: Float, r: Float, b: Float) {
         val s = NativeEngine.strokeBegin(page, NativeEngine.BRUSH_SHAPE, argb, width, 0f, 0, System.currentTimeMillis())
         NativeEngine.strokeAdd(s, floatArrayOf(l, t, 0.5f, 0f, 0f), 1, null, 0)
-        NativeEngine.strokeSetShape(s, shape)
+        NativeEngine.strokeSetShape(s, shape, 0.35f, null, NativeEngine.SNAP_CATCHES)
         NativeEngine.strokeAdd(s, floatArrayOf((l + r) / 2, (t + b) / 2, 0.5f, 0f, 40f, r, b, 0.5f, 0f, 80f), 2, null, 0)
         NativeEngine.strokeEnd(s, dirty)
     }

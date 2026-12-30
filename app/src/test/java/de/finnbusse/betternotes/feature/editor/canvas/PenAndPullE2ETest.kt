@@ -7,6 +7,7 @@ import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.core.model.PenConfig
 import de.finnbusse.betternotes.core.model.Tool
 import de.finnbusse.betternotes.testing.Devices
+import de.finnbusse.betternotes.testing.Figures
 import de.finnbusse.betternotes.testing.HandLettering
 import java.io.File
 import kotlinx.coroutines.runBlocking
@@ -61,14 +62,9 @@ internal class PenAndPullE2ETest : SelectionPages() {
     }
 
     private fun triangle(): Long {
-        val d = FloatArray(4)
-        val corners = floatArrayOf(200f, 740f, 320f, 740f, 320f, 660f)
-        val stroke = NativeEngine.strokeBegin(h.handle, NativeEngine.BRUSH_SHAPE, 0xFF1F1F1F.toInt(), 3f, 0f, 0, 1_000)
-        NativeEngine.strokeSetShape(stroke, NativeEngine.SHAPE_TRIANGLE)
-        NativeEngine.strokeFeed(stroke, floatArrayOf(200f, 660f, 0.5f, 0f, 0f, 320f, 740f, 0.5f, 0f, 50f), 2)
-        val id = NativeEngine.strokeEnd(stroke, d)
-        assertTrue(NativeEngine.shapeSetPoints(h.handle, id, corners, d))
-        c.applied(h.slot(), floatArrayOf(0f, 0f, 595f, 842f), 2)
+        val before = NativeEngine.pageRevision(h.handle)
+        val id = Figures.put(h.handle, NativeEngine.SHAPE_TRIANGLE, 0xFF1F1F1F.toInt(), 200f, 740f, 320f, 740f, 320f, 660f, width = 3f, time = 1_000)
+        c.applied(h.slot(), floatArrayOf(0f, 0f, 595f, 842f), (NativeEngine.pageRevision(h.handle) - before).toInt())
         screen()
         return id
     }
@@ -185,7 +181,7 @@ internal class PenAndPullE2ETest : SelectionPages() {
     fun aCornerIsPulledWithThePenThatHasEncircledTheShape() {
         start()
         val id = triangle()
-        val before = NativeEngine.shapePoints(h.handle, id)!!
+        val before = Figures.handles(h.handle, id)
         encircle(150f, 620f, 370f, 780f)
         h.lift()
         h.advance(20_000)
@@ -196,13 +192,13 @@ internal class PenAndPullE2ETest : SelectionPages() {
         pull(h.sx(170f), h.sy(740f))
         h.lift()
         rest()
-        val after = NativeEngine.shapePoints(h.handle, id)!!
+        val after = Figures.handles(h.handle, id)
         assertTrue("the corner went: ${after.toList()}", after[0] < 185f)
         assertArrayEquals("and nothing else", before.copyOfRange(2, 6), after.copyOfRange(2, 6), 0.01f)
         assertEquals("the pen has not written", 1, h.count())
         assertFalse(c.input.holdsLoop)
         undo()
-        assertArrayEquals("the corner is back", before, NativeEngine.shapePoints(h.handle, id)!!, 0.01f)
+        assertArrayEquals("the corner is back", before, Figures.handles(h.handle, id), 0.01f)
         assertEquals("and no line", 1, h.count())
     }
 

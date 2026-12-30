@@ -5,6 +5,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.core.model.Tool
 import de.finnbusse.betternotes.feature.editor.canvas.CanvasEditorController
+import de.finnbusse.betternotes.testing.Figures
 import java.time.Duration
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -29,11 +30,7 @@ internal class WiredCornerE2ETest : WiredEditorBase() {
         tool(c, Tool.PEN)
         val page = page(c).handle
         val d = FloatArray(4)
-        val stroke = NativeEngine.strokeBegin(page, NativeEngine.BRUSH_SHAPE, 0xFF1F1F1F.toInt(), 1.6f, 0f, 0, System.currentTimeMillis())
-        NativeEngine.strokeSetShape(stroke, NativeEngine.SHAPE_TRIANGLE)
-        NativeEngine.strokeAdd(stroke, floatArrayOf(CORNERS[0], CORNERS[1], 0.5f, 0f, 0f, CORNERS[2], CORNERS[3], 0.5f, 0f, 50f), 2, null, 0)
-        val id = NativeEngine.strokeEnd(stroke, d)
-        assertTrue(NativeEngine.shapeSetPoints(page, id, CORNERS, d))
+        val id = Figures.put(page, NativeEngine.SHAPE_TRIANGLE, 0xFF1F1F1F.toInt(), *CORNERS)
         compose.runOnUiThread {
             c.applied(c.slots[0], floatArrayOf(0f, 0f, 595f, 842f), 1)
             NativeEngine.selectIds(page, longArrayOf(id), d)

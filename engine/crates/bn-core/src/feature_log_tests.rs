@@ -16,11 +16,11 @@ use crate::model::{kind, Brush, Sample, ShapeKind, Stroke, StrokeData};
 use crate::page::Page;
 use crate::render::{render_tile, update_tile, Layer, Paper, Viewport, RENDER_SKIP_LIFTED, RENDER_SKIP_SELECTED};
 use crate::session::{EdgeGuide, StrokeSession};
-use crate::shapes::{shape_samples, spanned_shape};
+use crate::shapes::{shape_samples, spanned_shape, Grip};
 use crate::sim_disk::SimDisk;
 use crate::spread;
 use crate::storage::{encode, Health};
-use crate::testutil::{line_samples, stored, stroke_data, Rng};
+use crate::testutil::{hand, line_samples, stored, stroke_data, Rng};
 
 /// Millimetres on the glass per pt of a page in its true size.
 const TRUE_SIZE: f32 = 25.4 / 72.0;
@@ -145,42 +145,60 @@ struct Change {
     name: &'static str,
     /// It never touches a box, so the app need not read them again.
     ink_alone: bool,
+    /// How many undo steps it is.
+    steps: usize,
     /// Does it and returns the dirty area.
     run: fn(&Sheet) -> Rect,
 }
 
-const CHANGES: [Change; 13] = [
+const CHANGES: [Change; 14] = [
     Change {
         name: "copies from another page",
         ink_alone: false,
+        steps: 1,
         run: |s| s.page.copy_elements(&s.other, &all_ids(&s.other), &Affine::translation(3.0, 120.0)).expect("copy").1,
     },
     Change {
         name: "copies on the same page",
         ink_alone: false,
+        steps: 1,
         run: |s| s.page.copy_elements(&s.page, &s.below(), &Affine::scale_rotate_about(vec2(40.0, 60.0), 0.5, 0.0)).expect("copy").1,
     },
-    Change { name: "a scratch", ink_alone: true, run: |s| s.page.scratch_out(s.scratch, TRUE_SIZE).1 },
+    Change { name: "a scratch", ink_alone: true, steps: 1, run: |s| s.page.scratch_out(s.scratch, TRUE_SIZE).1 },
     Change {
         name: "room between two lines",
         ink_alone: false,
+        steps: 1,
         run: |s| s.page.spread(&s.below(), 33.3, &[]).expect("spread").unwrap_or(Rect::EMPTY),
     },
     Change {
         name: "a line that goes and the rest that moves up",
         ink_alone: false,
+        steps: 1,
         run: |s| s.page.spread(&[s.triangle, s.image], -40.0, &[&s.lines[1][..], &[s.text]].concat()).expect("spread").unwrap_or(Rect::EMPTY),
     },
-    Change { name: "ink that goes", ink_alone: false, run: |s| s.page.spread(&[], 0.0, &s.lines[0]).expect("spread").unwrap_or(Rect::EMPTY) },
+    Change { name: "ink that goes", ink_alone: false, steps: 1, run: |s| s.page.spread(&[], 0.0, &s.lines[0]).expect("spread").unwrap_or(Rect::EMPTY) },
     Change {
         name: "the corners of a shape",
         ink_alone: true,
+        steps: 1,
         run: |s| s.page.shape_set_points(s.triangle, &[160.0, 200.0, 230.0, 150.0, 170.5, 120.25]),
     },
-    Change { name: "a plot", ink_alone: false, run: |s| s.page.add_plot(PLOT, THEN + 80_000).expect("plot").1 },
+    Change {
+        name: "a figure that is pulled",
+        ink_alone: true,
+        steps: 1,
+        run: |s| {
+            let Some(mut grip) = Grip::new(s.page.clone(), s.triangle, 1, vec2(200.0, 170.0), hand()) else { return Rect::EMPTY };
+            grip.to(vec2(238.0, 163.0), f32::NAN);
+            grip.end()
+        },
+    },
+    Change { name: "a plot", ink_alone: false, steps: 1, run: |s| s.page.add_plot(PLOT, THEN + 80_000).expect("plot").1 },
     Change {
         name: "a plot that is changed",
         ink_alone: false,
+        steps: 1,
         run: |s| {
             let low = vec2(400.0, 640.0);
             let Some(lifted) = s.page.lift_plot(Some(low), 8.0) else { return Rect::EMPTY };
@@ -193,10 +211,11 @@ const CHANGES: [Change; 13] = [
             dirty
         },
     },
-    Change { name: "a plot with sliders", ink_alone: false, run: |s| s.page.add_plot(&SLIDING.replace("180", "500").replace("120 460 240", "440 460 560").replace("400 3", "600 6"), THEN + 80_000).expect("plot").1 },
+    Change { name: "a plot with sliders", ink_alone: false, steps: 1, run: |s| s.page.add_plot(&SLIDING.replace("180", "500").replace("120 460 240", "440 460 560").replace("400 3", "600 6"), THEN + 80_000).expect("plot").1 },
     Change {
         name: "a slider that is pulled",
         ink_alone: false,
+        steps: 1,
         run: |s| {
             let Some([letter, value, x, y, ..]) = s.page.view().plot_knobs().first_chunk::<11>().copied() else { return Rect::EMPTY };
             let place = Some(vec2(x, y));
@@ -212,6 +231,7 @@ const CHANGES: [Change; 13] = [
     Change {
         name: "a stroke along an edge",
         ink_alone: true,
+        steps: 1,
         run: |s| {
             let mut session = s.pen(&line_samples(vec2(30.0, 150.0), vec2(200.0, 158.0), 3.0));
             session.set_guide(Some(EdgeGuide { a: vec2(20.0, 150.0), b: vec2(190.0, 150.0), width: Some(2.0), start: None })).expect("guide");
@@ -221,10 +241,11 @@ const CHANGES: [Change; 13] = [
     Change {
         name: "a stroke that became a shape",
         ink_alone: true,
+        steps: 2,
         run: |s| {
             let corners = [vec2(60.0, 250.0), vec2(160.0, 252.0), vec2(161.0, 310.0), vec2(59.0, 309.0), vec2(60.0, 251.0)];
             let mut session = s.pen(&along(&corners));
-            assert_eq!(session.snap_shape(u32::MAX), ShapeKind::Rectangle as i32);
+            assert_eq!(session.snap_shape(u32::MAX, hand(), 0), ShapeKind::Rectangle as i32);
             assert!(!session.morph(0.5).is_empty());
             session.end().1
         },
@@ -234,6 +255,14 @@ const CHANGES: [Change; 13] = [
 // ---------------------------------------------------------------------------------------------
 // One step, and what is announced
 // ---------------------------------------------------------------------------------------------
+
+/// The page after every one of the latest `steps`, oldest first.
+fn stages(page: &Page, steps: usize) -> Vec<Vec<u8>> {
+    let mut stages: Vec<Vec<u8>> = (0..steps).map(|_| (elements(page), page.undo()).0).collect();
+    (0..steps).for_each(|_| assert!(page.redo().is_some()));
+    stages.reverse();
+    stages
+}
 
 /// The tile and whether anything is drawn on it.
 fn tile(page: &Page, layer: Layer, viewport: &Viewport, flags: u32) -> Vec<u8> {
@@ -259,8 +288,8 @@ fn tiles() -> Vec<(Layer, u32, Viewport)> {
 }
 
 #[test]
-fn every_change_is_one_step_with_its_dirty_area() {
-    for Change { name, ink_alone, run } in &CHANGES {
+fn every_change_is_as_many_steps_as_it_says_with_its_dirty_area() {
+    for Change { name, ink_alone, steps, run } in &CHANGES {
         let sheet = Sheet::new(&SimDisk::default());
         let page = &sheet.page;
         let (before, had, old) = (elements(page), seen(page), page.view());
@@ -270,7 +299,7 @@ fn every_change_is_one_step_with_its_dirty_area() {
         let dirty = run(&sheet);
         let (after, new) = (elements(page), page.view());
         assert!(before != after && !dirty.is_empty(), "{name}: nothing happened");
-        assert_eq!((page.revision(), page.undo_depth_for_tests()), (revision + 1, depth + 1), "{name}: one revision, one step");
+        assert_eq!((page.revision(), page.undo_depth_for_tests()), (revision + *steps as u64, depth + steps), "{name}: a revision for each step");
         assert_eq!(new.boxes == old.boxes, *ink_alone, "{name}: the boxes");
         if *ink_alone {
             let boxes = |view: &crate::page::PageView| view.elements.iter().filter_map(|e| e.as_box().cloned()).collect::<Vec<_>>();
@@ -288,18 +317,18 @@ fn every_change_is_one_step_with_its_dirty_area() {
             assert!(pixels == fresh, "{name}: the completed tile of {layer:?} is another one than the new tile");
         }
 
-        assert!(page.undo().is_some());
+        (0..*steps).for_each(|_| assert!(page.undo().is_some()));
         assert!(seen(page) == had, "{name}: undone, the user has what he had");
         // The text of a box that went is no longer being typed.
         assert!(elements(page) == before || page.content_for_tests().drafts.is_empty(), "{name}: undone");
-        assert!(page.redo().is_some());
+        (0..*steps).for_each(|_| assert!(page.redo().is_some()));
         assert!(elements(page) == after, "{name}: done again");
     }
 }
 
 #[test]
 fn a_gesture_of_the_eraser_does_not_swallow_another_change() {
-    for Change { name, run, .. } in &CHANGES {
+    for Change { name, steps, run, .. } in &CHANGES {
         let sheet = Sheet::new(&SimDisk::default());
         let page = &sheet.page;
         for y in [330.0, 340.0] {
@@ -312,7 +341,7 @@ fn a_gesture_of_the_eraser_does_not_swallow_another_change() {
         assert!(!eraser.move_to(&[50.0, 330.0], 1).expect("erase").is_empty());
         states.push(elements(page));
         run(&sheet);
-        states.push(elements(page));
+        states.extend(stages(page, *steps));
         assert!(!eraser.move_to(&[50.0, 340.0], 1).expect("erase").is_empty());
         for state in states.iter().rev() {
             assert!(page.undo().is_some());
@@ -373,7 +402,7 @@ impl Story {
 #[test]
 fn a_crash_leaves_the_page_before_or_after_a_change() {
     let mut rng = Rng(0x00DD_BA11);
-    for Change { name, run, .. } in &CHANGES {
+    for Change { name, steps, run, .. } in &CHANGES {
         for way in 0..4 {
             for saved in [false, true] {
                 let disk = SimDisk::default();
@@ -386,10 +415,14 @@ fn a_crash_leaves_the_page_before_or_after_a_change() {
                 run(&sheet);
                 story.go_on(&disk, &sheet.page, way);
                 // Undo and redo are changes like any other, and so is what follows them.
-                sheet.page.undo().expect("undo");
-                story.go_on(&disk, &sheet.page, way);
-                sheet.page.redo().expect("redo");
-                story.go_on(&disk, &sheet.page, way);
+                for _ in 0..*steps {
+                    sheet.page.undo().expect("undo");
+                    story.go_on(&disk, &sheet.page, way);
+                }
+                for _ in 0..*steps {
+                    sheet.page.redo().expect("redo");
+                    story.go_on(&disk, &sheet.page, way);
+                }
                 add(&sheet.page, Brush::Ballpoint, THEN, line_samples(vec2(5.0, 5.0), vec2(60.0, 9.0), 4.0));
                 story.go_on(&disk, &sheet.page, 2);
                 story.check(&disk, &mut rng, &format!("{name}, way {way}, saved: {saved}"));

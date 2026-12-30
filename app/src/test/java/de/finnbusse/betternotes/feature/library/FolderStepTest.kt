@@ -64,7 +64,7 @@ class FolderStepTest {
         // At the top level it narrows the list that is there.
         first("Wichtig").performClick()
         frame()
-        assertEquals("one list", 1, count("PDFs"))
+        assertEquals("one list", 1, count("Analysis II – Vorlesung"))
         settle()
         assertTrue(has("Skript Experimentalphysik") && !has("Lineare Algebra – Zusammenfassung"))
     }
@@ -134,7 +134,7 @@ class FolderStepTest {
         show { fill(60) }
         scrollDown()
         val before = inSight()
-        assertFalse("scrolled away from the top", has("Alle"))
+        assertNull("scrolled away from the top", at("Ideen"))
         compose.runOnUiThread { nav.openFolder(ids.uni) }
         settle()
         assertTrue(has("Projektplan Bachelorarbeit"))

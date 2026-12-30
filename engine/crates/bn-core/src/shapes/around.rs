@@ -15,6 +15,8 @@ use crate::snapping::{PaperGrid, MM};
 pub const SNAP_ALWAYS: u32 = 1;
 /// Figures catch what is around them and the paper (`NativeEngine.SNAP_CATCHES`).
 pub const SNAP_CATCHES: u32 = 2;
+/// Scribbling takes ink away: a scribble that would do so becomes no figure (`NativeEngine.SNAP_SCRATCHES`).
+pub const SNAP_SCRATCHES: u32 = 4;
 
 /// What is farther away than this (mm on the glass) is not looked at while drawing here.
 const FIELD: f64 = 90.0;
@@ -84,7 +86,7 @@ impl Around {
 
     /// Nothing but the paper, and not even that when nothing catches.
     pub fn nothing(hand: Hand) -> Around {
-        let grid = hand.grid.as_ref().filter(|_| hand.catches).and_then(Grid::of);
+        let grid = hand.grid.as_ref().filter(|_| hand.catches).and_then(|grid| Grid::of(grid, f64::from(hand.glass_mm_per_pt)));
         Around { hand, all: Near { grid, ..Near::default() } }
     }
 

@@ -15,8 +15,10 @@ import de.finnbusse.betternotes.core.data.db.PageIndexStateEntity
 import de.finnbusse.betternotes.core.data.db.RecordingEntity
 import de.finnbusse.betternotes.core.data.db.SearchKind
 import de.finnbusse.betternotes.core.data.db.TagEntity
+import de.finnbusse.betternotes.core.data.isImported
 import de.finnbusse.betternotes.core.data.newId
 import de.finnbusse.betternotes.core.model.DocumentType
+import de.finnbusse.betternotes.core.model.OwnPaper
 import de.finnbusse.betternotes.core.model.PaperTemplate
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -216,7 +218,7 @@ internal class LibraryRebuild(
                 if (state.indexedModifiedAt >= (byId[state.pageId]?.modifiedAt ?: Long.MAX_VALUE)) db.searchDao().upsertIndexState(state)
             }
         }
-        val pdf = pages.filter { it.pdfAsset != null }
+        val pdf = pages.filter { it.isImported }
         return pdf.isEmpty() || withText.isNotEmpty()
     }
 
@@ -291,7 +293,8 @@ internal class LibraryRebuild(
         val trash = TrashIndex.of(files, id)
         val ink = PageFiles.of(files, id)?.pageIds.orEmpty().filterNot { trash.holds(it, files.peekPageFile(id, it)) }.mapNotNull { FoundPage.of(files, id, it) }.sortedWith(compareBy({ it.time }, { it.id }))
         val dir = files.peekDocDir(id)
-        val pdfs = File(dir, "assets").listFiles { file -> file.name.endsWith(".pdf", ignoreCase = true) && file.length() > 0 }.orEmpty().sortedBy { it.lastModified() }
+        // An own paper is no document: nobody knows any more which pages were written on it.
+        val pdfs = File(dir, "assets").listFiles { file -> file.name.endsWith(".pdf", ignoreCase = true) && file.length() > 0 && OwnPaper.of(file.name) == null }.orEmpty().sortedBy { it.lastModified() }
         val sounds = File(dir, "audio").listFiles { file -> file.isFile && !file.name.startsWith(".") && file.length() > 0 && !trash.namesSound(file) }.orEmpty().sortedBy { it.lastModified() }
         if (ink.isEmpty() && pdfs.isEmpty() && sounds.isEmpty()) return null
 

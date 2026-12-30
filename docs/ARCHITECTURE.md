@@ -147,7 +147,12 @@ A paper is a `PageSpec`: a size, a `PaperTemplate`, a colour and a distance, eve
   PDF (`PageEntity.isImported`, not `pdfAsset != null`): it can get another paper, and new pages follow
   it. The database needs nothing new for it. The PDF is copied into the notebook and is on disk
   before a row names it (`DocumentFiles.ensurePaper`), so a notebook does not need the collection.
-  Where that is not possible nothing changes and an `IOException` says so.
+  Where that is not possible nothing changes and an `IOException` says so. What is printed on it is
+  neither indexed nor a table of contents, and a page with nothing else on it counts as empty.
+- **The collection** (`PaperCollection`) is the folder `DocumentFiles.papersDir`: `<id>.pdf`, named
+  by the hash of its content, and `<id>.json` with its name, the page to begin with and the sizes of
+  the pages. The PDFs are the truth. It lies below the stickers and so is in every kind of backup,
+  also in those that an earlier version makes after it restored one.
 - **Standards.** `AppSettings.paper` (`PaperStandards`) is what everything begins with that is made
   without a question: pattern, margin, a distance for every pattern, a tone for light and one for
   dark paper, the size, an own paper, and what whiteboards have instead. `spec` and `board` give the
@@ -196,7 +201,7 @@ database, so changing it follows fixed rules (`docs/DATA-SAFETY.md` has the reas
 The contract is the KDoc of `core/engine/NativeEngine.kt` and `NativePdf.kt`; the Rust side must
 implement every `external fun` there exactly (JNI class
 `de.finnbusse.betternotes.core.engine.NativeEngine` / `NativePdf`). `bn-jni/src/contract_tests.rs`
-compares names, parameter types, results and the ABI number (17) of both sides.
+compares names, parameter types, results and the ABI number (18) of both sides.
 
 Principles:
 - **Snapshots, not locks**: a page is an immutable snapshot (`Arc`) of a persistent element list;
@@ -249,16 +254,19 @@ Rules of single features:
   from the start. A guide with a place to begin at makes a mark: it goes from there to one side
   only, so that it starts with the word and has clean ends however the pen is lifted. Only
   projected samples are stored, an ordinary stroke for every version.
-- **Catching without state**: `setSquareSnap` and `shapeSnap` let go later than they catch, so
-  nothing flickers at a threshold. The engine remembers nothing for that: both read from their
-  `out` array what they returned last. Keep one array per gesture, separate from the input, and
-  always pass the raw pose or position of the fingers or pen, not the caught one (`ShapeHandles`
-  does, for the corners of a selected shape). The rules are in `bn-core/src/snapping.rs`. A corner is asked twice
-  (`shapes/edit.rs`): what would catch it afresh, and what still holds it where it was shown. What holds gives way
-  only to a place that keeps it and has more, or to one clearly nearer. On paper with lines in one direction, both
-  come true where the way on which the angle is kept crosses the printed line, never beside it. What is constructed
-  is computed in `f64` (`geom::DVec2`) from directions that are exact at quarter turns, so horizontal is horizontal
-  to the last bit.
+- **Catching without drift**: what catches lets go later than it catches, so nothing flickers at a threshold, and it is
+  always asked for the raw place of the fingers or pen, not for the caught one. `setSquareSnap` remembers nothing: it reads
+  from its `out` array what it returned last. Keep one array per gesture, separate from the input. A figure in the
+  hand is remembered by the engine (`figureBegin` to `figureEnd` or `figureCancel`, `shapes/pull.rs`): the app says where
+  the hand is and when, and gets back the figure and what holds it. The rules are in `bn-core/src/snapping.rs`, what
+  there is to catch on in `shapes/relate.rs` and `shapes/around.rs`. What is constructed is computed in `f64` (`geom::DVec2`)
+  from directions that are exact at quarter turns, so horizontal is horizontal to the last bit.
+- **A stroke becomes the simplest figure that explains it** (`shapes/recognize.rs`): a path of straight lines,
+  arcs and smooth curves or one ellipse, each number of it at a price, against how far the drawn line is off it in units of what a
+  hand usually is (`recognize/hand.rs`, the only place with measured constants). There is no rule for any one
+  shape; what is missing in the mask is refused, never replaced by the second best. Writing stays ink by its size
+  on the glass, by what was written near by last (`handwriting::written_near`) and by how many numbers it takes to say
+  what the figure is (`recognize/writing.rs`).
 - **Figures and relations** (`docs/SHAPES.md`, `bn-core/src/shapes`): `Around` is what lies near a figure, `Pull` a figure
   that follows a hand, and `relate` what holds it. A figure is a few numbers, `Form` its points, lines and rounds as
   functions of them. `collect` finds the relations it nearly has, `choose` weighs them, `solve` makes the chosen ones true
@@ -270,6 +278,18 @@ Rules of single features:
   (`t = 0`) and the committed shape (`t = 1`), bit for bit the same geometry at both ends. Every
   vertex of either curve has a partner on the other one, corners first. It is a picture only: the
   stroke is the shape from the moment of recognition on.
+- **A figure is one thing, however it is stored** (`bn-core/src/shapes/figure.rs`): a path of nodes, open or
+  closed, with corners or smooth, or an ellipse. `Figure::of` reads it from a stroke and `Figure::store` writes
+  it; nobody else looks at the kinds and flags of a page file (`SHAPES.md`). A straight line is asked for with
+  `ShapeMeta::ends`, because a `Line` may have bends.
+- **A line that becomes a figure is two steps**: `strokeEnd` puts the line on the page as the hand drew it and
+  then the figure in its place, with the same id. `strokeSteps` says so before, and the canvas records as
+  many steps (`CanvasInput.commit`). Both are in the page log, so it is no matter where a process ends.
+- **While the pen is down nothing is final** (`shapes/onward.rs`): a rest on the way makes a figure as the one at the
+  end does. The session keeps every sample, and when the hand goes on as briskly as it has drawn this line, to where the
+  figure that follows it does not explain it, the stroke glides back to its line within 100 ms and is ink again;
+  `CanvasInput.drawOn` lets the next rest count, which is about the whole line. Pulling is slow,
+  near or to and fro, and a line that only becomes longer is the figure still. No place in it asks for a kind of shape.
 - **In doubt it stays ink**: `scratchPlan` (`bn-core/src/scratch.rs`) names ink that is removed
   though nobody touched it with an eraser, so it has to be sure twice. The *shape* of the stroke keeps writing out
   (the runs of a scratch lie far closer together than the strokes of any "m"), the *ink below*
@@ -354,17 +374,20 @@ can be changed independently. ABI 14 added what a finger on a curve needs (`plot
 letters in terms with their values in front (`a=1.5|a*x^(2)`), `plotLetters`, and sliders with
 `plotKnobs`. ABI 16 split scratching out into `scratchNear`, `scratchPlan` and `scratchErase` and
 added pictures of what goes (`renderTaken`) and the line of a shape (`strokeShapeLine`). ABI 17 added
-what a pulled corner is drawn with (`shapeBrush`, `shapeColor`), the right angles it keeps at the
-corners next to it (`CORNER_RIGHT_BEFORE`, `CORNER_RIGHT_AFTER`) and `pageSaveOpenText` (see the page
-log below):
+what a pulled corner is drawn with (`shapeBrush`, `shapeColor`) and `pageSaveOpenText` (see the page
+log below). ABI 18 added figures: `strokeSnapShape` and `strokeSetShape` know the glass, the paper and `SNAP_*`,
+and `figureState` to `figureCancel` take hold of any figure; what 1.3 had for the corners of lines and triangles is gone
+(`shapePoints` to `shapeSetPoints`, `CORNER_*`):
 
 | Functions | `bn-jni/src/` | Behaviour |
 |---|---|---|
 | `strokeMorph`, `strokeShapeLine` | `ext_gestures.rs` | `bn-core/src/shapes/morph.rs` (called by `StrokeSession::morph`) |
+| `strokeSnapShape`, `strokeSetShape`, `strokeFigure`, `strokeSteps` | `ext_figures.rs` | `bn-core/src/session.rs`, on `shapes/recognize.rs` and `pull.rs` |
+| `figureState`, `figureLine`, `figureAt`, `figureBegin`, `figureMove`, `figureOutline`, `figureEnd`, `figureCancel` | `ext_figures.rs` | `bn-core/src/shapes/grip.rs`, on `pull.rs` |
 | `scratchNear`, `scratchPlan`, `scratchErase` | `ext_gestures.rs` | `bn-core/src/scratch.rs` (`scratch/`: the runs, contours, print, dots) |
 | `renderTaken` | `ext_gestures.rs` | the strokes the latest step has removed (`Page::taken_away`), drawn like a selection |
 | `spreadPlan`, `spreadApply` | `ext_room.rs` | `bn-core/src/spread.rs` (`spread/`: lines, signs, drawings, order of writing, columns) |
-| `shapePoints`, `shapeSnap`, `shapeOutline`, `shapeSetPoints` | `ext_shapes.rs` | `bn-core/src/shapes/edit.rs` (catching: `snapping.rs`) |
+| `shapeBrush`, `shapeColor` | `ext_figures.rs` | `Page::stroke_ink` |
 | `setSquareCatch`, `setSquareSnap` | `ext_setsquare.rs` | `bn-core/src/setsquare.rs` (catching: `snapping.rs`) |
 | `plotCheck`, `plotTangent`, `plotDerivative`, `plotReach`, `plotIsEverywhere`, `plotPreview`, `plotCommit`, `plotReadAxes` | `ext_plot.rs` | `bn-core/src/plot/` |
 | `plotPlaces`, `plotRunning`, `plotNearest`, `plotFit` | `ext_plot.rs` | `plot/special.rs`, `words.rs`, `nearest.rs`, `fit.rs`, on `near.rs` |
@@ -478,12 +501,19 @@ engine but drawn by Kotlin; payload formats are in `core/model/ElementPayloads.k
   that canvas (`CanvasHostView.invalidateOverlay`); it takes no touches. What asks for a frame there is seen
   only in what the display shows: tests of the split window take their pictures with `PixelCopy` (`photo()`),
   which draws again what was told to, and not everything.
-- **The corners of a shape** (`canvas/ShapeHandles.kt`): `shapePoints` says of the one selected element whether it
-  has any, however old it is; what was cut has none and keeps the frame. While a corner is pulled the page does not
-  change. `shapeOutline` gives the shape as wet ink, in the brush and tone `shapeBrush` and `shapeColor` name,
-  and it takes the place of the picture in the same `LiftedInk`; `shapeSetPoints` is the one undo step when it
-  is let go. Hits, angles and the place of the pill are pure (`ShapeCorners`, `PlaceOutside`, `ShapeCornersTest`).
-  While the pill is seen there the bar of the selection waits (`isSelectionMeasured`, `WiredCornerE2ETest`).
+- **The handles of a figure** (`canvas/ShapeHandles.kt`): `figureState` says of the one selected element whether it
+  is a figure and where its handles are, however old it is; what was cut has none and keeps the frame. The app knows no kinds
+  of figures, only handles and their roles (`FigureRead`). While one is pulled the page does not
+  change. `figureOutline` gives the figure as wet ink, in the brush and tone `shapeBrush` and `shapeColor` name,
+  and it takes the place of the picture in the same `LiftedInk`; `figureEnd` is the one undo step when it
+  is let go. Moved as a whole it stays with `SelectionTravel`, which asks the figure where it catches as long as it is over
+  its own page. A hand that rests sends no events; `HandRest` repeats its last place once, because what is
+  slow catches and what is fast does not.
+- **What a figure says** (`canvas/FigureMarks.kt`), written or pulled: `FigureMeasures` reads from the handles what there is
+  to measure and rounds it so that it fits together, `MeasureLayout` finds places for it, and `FigureMarks` draws that and
+  the hints of the engine with the ink that follows the pen. The first two are pure (`FigureMeasuresTest`, `MeasureLayoutTest`); no
+  frame allocates while a figure is pulled, and with nothing in the hand nothing runs. While it says something the bar of the
+  selection waits (`isSelectionMeasured`, `WiredCornerE2ETest`). `FigureScreenshotTest` makes pictures of it.
 - **Samples per event, geometry per frame**: a pen sends several events per frame. Each gives its
   samples to the engine at once (`strokeFeed`), so nothing drawn waits for a frame; outline, tone
   and the predicted tip are worked out once per frame (`CanvasInput.updateWetInk`, before wet ink
@@ -561,8 +591,13 @@ engine but drawn by Kotlin; payload formats are in `core/model/ElementPayloads.k
 - **What the pen does by itself** is one `StrokeAssist`, `canvas/PenGestures.kt`, behind the others: a
   stroke that one of them has led is neither a scribble nor a shape nor a loop. While the pen writes it keeps the
   way of the pen and nothing else (30 ns and no allocation per sample). `HoldDetector` tells it about two
-  rests: after 450 ms the stroke becomes a shape, or a loop that is none selects; 600 ms later, the pen still
-  resting, a shape with something older inside selects that. `CanvasInput.encircle` then takes the stroke
+  rests: after 450 ms the stroke becomes the clean figure it stands for, whatever that is; 600 ms later, the pen still
+  resting, a closed line selects what it goes around (`CanvasInput.goesAround`). A rest that meant nothing does not end it, and
+  neither does a figure the pen draws on from (`strokeFigure` is empty again then): the next rest is
+  looked at again. A figure and the line it was made from are two steps of undo (`strokeSteps`). A pen that comes down on the
+  line of a figure and rests there without drawing is offered it first (`FigureSign`), and takes hold of it after the longer rest
+  (`CanvasInput.takeFigure`). A scribble that takes ink away becomes no shape
+  (`SNAP_SCRATCHES`). `CanvasInput.encircle` then takes the stroke
   away, so there is no ink and no step, and the same pen pulls the selection until it is lifted. The tool never
   changes: the next stroke beside the selection closes it and is written from its first point on.
   `PenGesturesE2ETest`, `WiredGesturesE2ETest`; pulled among everything else that can be on a page
@@ -1172,5 +1207,7 @@ constructor argument.
   compact where layout differs); engine features get Rust unit tests.
 - Git: work on your own branch/worktree, commit early and often with clear messages, never push.
 
-The reusable `PaperPicker` composable (`feature/editor/chrome/PaperPicker.kt`, chrome agent) is
-also used by the library's "new notebook" flow.
+Paper is chosen in one place, `feature/paper`: `PaperSettings` (the sheet itself and all its qualities) in
+the new notebook, the new whiteboard, the settings and the page sheets, and `PaperRow` with the papers one
+mostly wants in front of it. Both work on `PaperStandards`, not on a single `PageSpec`: so they know what
+this user has on another pattern or on the other side. `chosen()` makes the paper out of it.

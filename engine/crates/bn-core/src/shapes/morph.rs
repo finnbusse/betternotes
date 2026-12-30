@@ -1,30 +1,33 @@
-//! The way of a recognised stroke from the drawn line to its exact shape
+//! The way of a recognised stroke from the drawn line to its exact figure
 //! (`NativeEngine.strokeMorph`).
 //!
-//! Every point of the drawn line is paired with a point of the shape and moves there in a
-//! straight line, while its radius grows into the uniform half width of the shape. All of the
+//! Every point of the drawn line is paired with a point of the figure and moves there in a
+//! straight line, while its radius grows into the uniform half width of the figure. All of the
 //! work is in the pairing:
 //!
-//! - The shape is walked in the direction the hand took, and a closed one from where the hand
-//!   started, so nothing turns over or runs around the shape.
-//! - Every corner of the shape grows out of the point of the line that is nearest to it
+//! - The figure is walked in the direction the hand took, and a closed one from where the hand
+//!   started, so nothing turns over or runs around the figure.
+//! - Every anchor of the figure, a node or a place where its line has turned by a twelfth of a
+//!   circle since the one before, grows out of the point of the line that is nearest to it
 //!   (nearest in total, in order), so corners sharpen in place instead of wandering along a
-//!   side. Between two corners points are paired by arc length.
+//!   side. Between two anchors points are paired by arc length.
 //! - The vertices of both curves are paired, not a fixed number of points between them. The
-//!   line is therefore complete at the start and the shape at the end, with no corner cut off.
+//!   line is therefore complete at the start and the figure at the end, with no corner cut off.
 
-use super::construct::shape_polyline;
+use std::f32::consts::TAU;
+
+use super::figure::Figure;
 use crate::geom::{closest_on_segment, Vec2};
-use crate::model::{Sample, ShapeKind, ShapeMeta};
+use crate::model::Sample;
 use crate::stroke::brush::{BrushModel, WidthState};
 use crate::stroke::centerline::{CenterPoint, Centerline};
 use crate::stroke::outliner::Outliner;
 use crate::stroke::{CapStyle, Contours, StrokeStyle};
 
-/// Number of points around an ellipse that are paired like corners.
-const ELLIPSE_ANCHORS: usize = 12;
+/// A curve has an anchor wherever it has turned by this much since the last one.
+const TURN: f32 = TAU / 12.0;
 
-/// A point of the drawn line and its place on the shape.
+/// A point of the drawn line and its place on the figure.
 #[derive(Clone, Copy, Debug)]
 struct Station {
     from: Vec2,
@@ -33,24 +36,34 @@ struct Station {
     to: Vec2,
 }
 
-/// A stroke on its way to its shape.
+/// A stroke on its way to its figure.
 #[derive(Clone, Debug)]
 pub struct Morph {
     stations: Vec<Station>,
-    /// Radius of the finished shape.
+    /// Radius of the finished figure.
     radius: f32,
     cap: CapStyle,
 }
 
-/// One way to walk along a shape, with the vertices that are paired as corners.
+/// One way to walk along a figure.
 struct Route {
     vertices: Vec<Vec2>,
-    /// Indices of the corners between the two ends, ascending.
-    corners: Vec<usize>,
+    /// Indices of the anchors between the two ends, ascending.
+    anchors: Vec<usize>,
 }
 
-/// A vertex of a curve at the common parameter `u` of line and shape: whole numbers are the
-/// ends and corners, between them `u` runs with the arc length.
+impl Route {
+    fn backwards(&self) -> Route {
+        let last = self.vertices.len() - 1;
+        Route {
+            vertices: self.vertices.iter().rev().copied().collect(),
+            anchors: self.anchors.iter().rev().map(|anchor| last - anchor).collect(),
+        }
+    }
+}
+
+/// A vertex of a curve at the common parameter `u` of line and figure: whole numbers are the
+/// ends and anchors, between them `u` runs with the arc length.
 #[derive(Clone, Copy)]
 struct Knot {
     u: f32,
@@ -59,28 +72,29 @@ struct Knot {
 }
 
 impl Morph {
-    /// Pairs the line drawn through `samples` with `shape`. `None` when one of them is empty.
-    pub fn new(samples: &[Sample], style: &StrokeStyle, shape: &ShapeMeta) -> Option<Morph> {
+    /// Pairs the line drawn through `samples` with `figure`. `None` when one of them is empty.
+    pub fn new(samples: &[Sample], style: &StrokeStyle, figure: &Figure) -> Option<Morph> {
         let line = drawn_line(samples, style);
-        let (first, last) = (line.first()?, line.last()?);
-        let (route, corners) = routes(shape, first.p.mid(last.p))
+        let (first, last) = (line.first()?.p, line.last()?.p);
+        let far = |route: &Route| (first - route.vertices[0]).length_sq() + (last - route.vertices[route.vertices.len() - 1]).length_sq();
+        let (route, places) = routes(figure, first.mid(last))
             .into_iter()
-            .filter(|route| !route.vertices.is_empty())
             .map(|route| {
-                let (corners, cost) = match_corners(&line, &route);
-                (route, corners, cost)
+                let (places, cost) = match_anchors(&line, &route);
+                let cost = cost + far(&route);
+                (route, places, cost)
             })
             .min_by(|a, b| a.2.total_cmp(&b.2))
-            .map(|(route, corners, _)| (route, corners))?;
-        let from = knots(line.iter().map(|c| (c.p, c.r)).collect(), &corners);
-        let to = knots(route.vertices.iter().map(|&p| (p, 0.0)).collect(), &route.corners);
-        // An open highlighter line keeps its chisel ends. The ends of a closed shape vanish in
+            .map(|(route, places, _)| (route, places))?;
+        let from = knots(line.iter().map(|c| (c.p, c.r)).collect(), &places);
+        let to = knots(route.vertices.iter().map(|&p| (p, 0.0)).collect(), &route.anchors);
+        // An open highlighter line keeps its chisel ends. The ends of a closed figure vanish in
         // the outline, where a chisel would stick out of the corner until the very end.
-        let cap = if is_closed(shape) { CapStyle::Round } else { BrushModel::new(style.brush, style.width, style.flags).cap };
+        let cap = if figure.is_closed() { CapStyle::Round } else { BrushModel::new(style.brush, style.width, style.flags).cap };
         Some(Morph { stations: pair(&from, &to), radius: style.width * 0.5, cap })
     }
 
-    /// The ink at `t` between 0 (the drawn line) and 1 (the shape).
+    /// The ink at `t` between 0 (the drawn line) and 1 (the figure).
     pub fn contours(&self, t: f32) -> Contours {
         let mut out = Contours::new();
         let mut outliner = Outliner::new(self.cap);
@@ -90,10 +104,6 @@ impl Morph {
         outliner.finish(&mut out);
         out
     }
-}
-
-fn is_closed(shape: &ShapeMeta) -> bool {
-    !matches!(shape.kind, ShapeKind::Line | ShapeKind::Arrow) && shape.points.len() >= 3
 }
 
 /// The centreline of the line as it was drawn, with the radii of its ink. It is what
@@ -119,25 +129,51 @@ fn drawn_line(samples: &[Sample], style: &StrokeStyle) -> Vec<CenterPoint> {
     points
 }
 
-/// The ways to walk along `shape`. `seam` is where the ends of the drawn line meet; a closed
-/// shape is walked from the point nearest to it.
-fn routes(shape: &ShapeMeta, seam: Vec2) -> Vec<Route> {
-    let mut outline = shape_polyline(shape);
-    if !is_closed(shape) {
-        let corners: Vec<usize> = (1..outline.len().saturating_sub(1)).collect();
-        let mut routes = Vec::with_capacity(2);
-        if shape.kind == ShapeKind::Arrow && outline.len() == 5 {
-            // The hand may have begun the head with either barb.
-            let [start, tip, first, _, second] = [0, 1, 2, 3, 4].map(|i| outline[i]);
-            routes.push(Route { vertices: vec![start, tip, second, tip, first], corners: corners.clone() });
+/// The numbers of the points of `line` that are anchors, between its ends: those in `nodes`, and wherever the line has
+/// turned by [`TURN`] since the anchor before.
+fn anchors(line: &[Vec2], nodes: &[usize]) -> Vec<usize> {
+    let mut found = Vec::new();
+    let mut nodes = nodes.iter().copied().peekable();
+    let mut turned = 0.0;
+    for i in 1..line.len().saturating_sub(1) {
+        while nodes.next_if(|node| *node < i).is_some() {}
+        let (come, go) = (line[i] - line[i - 1], line[i + 1] - line[i]);
+        turned += come.cross(go).atan2(come.dot(go));
+        // The last bit of a sum of many turns must not decide.
+        if nodes.peek() == Some(&i) || turned.abs() > 0.999 * TURN {
+            found.push(i);
+            turned = 0.0;
         }
-        routes.push(Route { vertices: outline, corners });
-        return routes;
+    }
+    found
+}
+
+/// The ways to walk along `figure`. `seam` is where the ends of the drawn line meet; a closed
+/// figure is walked from the point nearest to it.
+fn routes(figure: &Figure, seam: Vec2) -> Vec<Route> {
+    let (mut line, mut nodes) = figure.line();
+    if line.is_empty() {
+        return Vec::new();
+    }
+    if !figure.is_closed() || line.len() < 3 {
+        let shaft = line.len();
+        let vertices = figure.polyline();
+        nodes.extend(shaft..vertices.len());
+        let anchors = anchors(&vertices, &nodes);
+        let route = Route { vertices, anchors };
+        let mut other = Route { vertices: route.vertices.clone(), anchors: route.anchors.clone() };
+        if route.vertices.len() > shaft {
+            // The hand may have begun the head with either barb.
+            other.vertices.swap(shaft, shaft + 2);
+        } else {
+            other = other.backwards();
+        }
+        return vec![route, other];
     }
 
-    outline.pop(); // the closing duplicate of the first vertex
-    let n = outline.len();
-    let edge = |i: usize| (outline[i], outline[(i + 1) % n]);
+    line.pop(); // the closing duplicate of the first vertex
+    let n = line.len();
+    let edge = |i: usize| (line[i], line[(i + 1) % n]);
     let distance = |i: usize| closest_on_segment(seam, edge(i).0, edge(i).1).0;
     let Some(cut) = (0..n).min_by(|a, b| distance(*a).total_cmp(&distance(*b))) else {
         return Vec::new();
@@ -146,28 +182,29 @@ fn routes(shape: &ShapeMeta, seam: Vec2) -> Vec<Route> {
     let start = a.lerp(b, closest_on_segment(seam, a, b).1);
     let mut vertices = Vec::with_capacity(n + 2);
     vertices.push(start);
-    vertices.extend((1..=n).map(|i| outline[(cut + i) % n]));
+    vertices.extend((1..=n).map(|i| line[(cut + i) % n]));
     vertices.push(start);
-
-    let stride = if shape.kind == ShapeKind::Ellipse { n.div_ceil(ELLIPSE_ANCHORS) } else { 1 };
-    let corners: Vec<usize> = (1..=n).step_by(stride).collect();
-    let backwards =
-        Route { vertices: vertices.iter().rev().copied().collect(), corners: corners.iter().rev().map(|corner| n + 1 - corner).collect() };
-    vec![Route { vertices, corners }, backwards]
+    // The vertex `i` of the figure is the `(i - cut - 1) mod n + 1`-th of the way.
+    nodes.iter_mut().for_each(|node| *node = (*node + n - cut - 1) % n + 1);
+    nodes.sort_unstable();
+    let anchors = anchors(&vertices, &nodes);
+    let route = Route { vertices, anchors };
+    let backwards = route.backwards();
+    vec![route, backwards]
 }
 
-/// Finds for every corner of the route a point of the line, in order, so that the sum of the
+/// Finds for every anchor of the route a point of the line, in order, so that the sum of the
 /// squared distances is smallest. Returns the indices of the points and that sum.
-fn match_corners(line: &[CenterPoint], route: &Route) -> (Vec<usize>, f32) {
+fn match_anchors(line: &[CenterPoint], route: &Route) -> (Vec<usize>, f32) {
     let n = line.len();
-    // `best[i]`: the smallest sum for the corners so far when the last of them is at most at
-    // point `i`; `choice` remembers per corner which point that is.
+    // `best[i]`: the smallest sum for the anchors so far when the last of them is at most at
+    // point `i`; `choice` remembers per anchor which point that is.
     let mut best = vec![0.0f32; n];
-    let mut choice = Vec::with_capacity(n * route.corners.len());
-    for &corner in &route.corners {
+    let mut choice = Vec::with_capacity(n * route.anchors.len());
+    for &anchor in &route.anchors {
         let (mut lowest, mut index) = (f32::INFINITY, 0);
         for (i, (sum, point)) in best.iter_mut().zip(line).enumerate() {
-            let here = *sum + (point.p - route.vertices[corner]).length_sq();
+            let here = *sum + (point.p - route.vertices[anchor]).length_sq();
             if here < lowest {
                 (lowest, index) = (here, i);
             }
@@ -176,20 +213,20 @@ fn match_corners(line: &[CenterPoint], route: &Route) -> (Vec<usize>, f32) {
         }
     }
     let mut at = n - 1;
-    let mut points = vec![0; route.corners.len()];
-    for (corner, point) in points.iter_mut().enumerate().rev() {
-        at = choice[corner * n + at];
+    let mut points = vec![0; route.anchors.len()];
+    for (anchor, point) in points.iter_mut().enumerate().rev() {
+        at = choice[anchor * n + at];
         *point = at;
     }
     (points, best[n - 1])
 }
 
-/// Gives the points of a curve their parameters. `corners` are the indices of its corners.
-fn knots(points: Vec<(Vec2, f32)>, corners: &[usize]) -> Vec<Knot> {
+/// Gives the points of a curve their parameters. `anchors` are the indices of its anchors.
+fn knots(points: Vec<(Vec2, f32)>, anchors: &[usize]) -> Vec<Knot> {
     let last = points.len() - 1;
-    let mut out = Vec::with_capacity(points.len() + corners.len() + 1);
+    let mut out = Vec::with_capacity(points.len() + anchors.len() + 1);
     let mut begin = 0;
-    for (stretch, end) in corners.iter().copied().chain([last]).enumerate() {
+    for (stretch, end) in anchors.iter().copied().chain([last]).enumerate() {
         let u = stretch as f32;
         let length: f32 = points[begin..=end].windows(2).map(|w| w[0].0.distance(w[1].0)).sum();
         let mut passed = 0.0;
@@ -201,7 +238,7 @@ fn knots(points: Vec<(Vec2, f32)>, corners: &[usize]) -> Vec<Knot> {
         }
         begin = end;
     }
-    out.push(Knot { u: corners.len() as f32 + 1.0, p: points[last].0, r: points[last].1 });
+    out.push(Knot { u: anchors.len() as f32 + 1.0, p: points[last].0, r: points[last].1 });
     out
 }
 

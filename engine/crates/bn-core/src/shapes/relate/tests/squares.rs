@@ -2,7 +2,8 @@
 
 use super::kit::*;
 use crate::geom::{vec2, Vec2};
-use crate::shapes::{Around, Figure, Motion, Pull};
+use crate::shapes::{Around, Figure, Hand, Motion, Pull, SNAP_CATCHES};
+use crate::snapping::PaperGrid;
 use crate::testutil::Rng;
 
 /// Where squared paper is shown, and how wide a square is on the glass (mm).
@@ -117,5 +118,48 @@ fn squares_reach() {
         println!("{name:34} {square:5.2} mm: pulled {} % on a crossing, {} % on a line, {:.1} ticks for ten squares", share(caught), share(lines), ticks as f32 / 12.0 / 0.82);
         assert!(share(caught + lines) >= 35, "{name}: {} % on squares", share(caught + lines));
         assert!(square < 2.0 || share(caught) <= 75, "{name}: {} % on a crossing", share(caught));
+    }
+}
+
+/// Where nothing is printed nothing catches: the head of a ruled page, the margin beside the squares.
+#[test]
+fn lines_catch_as_far_as_they_are_printed() {
+    let step = 5.0 * MM;
+    let hand_on = |numbers: &[f32]| Hand::new(1.0 / MM, Some(PaperGrid::from_slice(numbers)), SNAP_CATCHES);
+    let pulled = |hand: Hand, to: Vec2| {
+        let mut pull = Pull::new(line((20.0, 10.0), (90.0, 230.0)), Motion::Handle(1), Around::nothing(hand));
+        pull.to(to, true);
+        node(pull.figure(), 1)
+    };
+    let edge = [4.0 * step, 6.0 * step, 20.0 * step, 30.0 * step];
+    for (dx, dy) in [(step, step), (0.0, step)] {
+        let grid = [0.0, 0.0, dx, dy, edge[0], edge[1], edge[2], edge[3]];
+        let endless = hand_on(&grid[..4]);
+        // A little beside a crossing: within, on the edge, above, on the left, below, on the right.
+        for (x, y, is_printed) in [(8.0, 9.0, true), (4.0, 6.0, true), (20.0, 30.0, true), (8.0, 5.0, false), (3.0, 9.0, false), (8.0, 31.0, false), (21.0, 9.0, false)] {
+            let at = vec2(x, y) * step;
+            let to = at + vec2(if x < 10.0 { 0.5 } else { -0.5 }, if y < 10.0 { 0.6 } else { -0.6 });
+            assert!((pulled(endless, to).y - at.y).abs() < 0.02, "a grid without an end has lines at {x}, {y}");
+            let is_on = (pulled(hand_on(&grid), to).y - at.y).abs() < 0.02;
+            assert_eq!(is_on, is_printed, "at {x}, {y} with {dx}, {dy}");
+        }
+    }
+}
+
+/// Lines that lie too close together on the glass are no targets, but every second of them is, or every fourth.
+#[test]
+fn a_coarser_step_catches_where_lines_are_too_close() {
+    for (square, times) in [(0.9, 2.0), (0.5, 2.0), (0.4, 4.0), (1.0, 1.0)] {
+        let step = times * 5.0 * MM;
+        let zoom = square / 5.0;
+        for k in 0..12 {
+            let at = vec2(700.0 + 7.0 * k as f32, 900.0 + 11.0 * k as f32);
+            let mut pull = Pull::new(line((200.0, 90.0), (at.x + 90.0, at.y)), Motion::Handle(1), Around::nothing(hand(zoom, Some(5.0), Vec2::ZERO)));
+            pull.to(at, true);
+            let p = node(pull.figure(), 1);
+            let is_on = |v: f32| (v / step - (v / step).round()).abs() < 1e-3;
+            // It may stay where the hand is, but what catches is a line that can be told from the next.
+            assert!((p.x == at.x || is_on(p.x)) && (p.y == at.y || is_on(p.y)) || p.distance(at) < 1e-3, "{square} mm: {p:?} for {at:?}");
+        }
     }
 }

@@ -121,11 +121,12 @@ internal class LibraryWindowTest : WindowWalk() {
             keep(101, "start")
             tap(R.string.library_options)
             keep(102, "start_options")
+            tap(R.string.library_filter)
+            keep(108, "start_filter")
             tap(R.string.library_filter_pdfs)
             closeAll()
             keep(103, "start_only_pdfs")
-            tap(R.string.library_options)
-            tap(R.string.library_filter_all, first = false)
+            tap(R.string.library_filter_pdfs)
         }
         part("the menu of a card on start", ::home) {
             hold(card(PupilsLibrary.PHYSICS), first = true)
@@ -172,19 +173,21 @@ internal class LibraryWindowTest : WindowWalk() {
             toTheEnd()
             keep(114, "notes_scrolled")
         }
-        // The cards stand where the rows were left, and the filters are part of the list.
-        val fromTheStart = {
-            open()
-            toTheStart()
-        }
-        part("filters", fromTheStart) {
-            tap(card("Klausur"))
+        part("filters", { open() }) {
+            tap(R.string.library_options)
+            tap(R.string.library_filter)
+            keep(109, "notes_filter")
+            tap("Klausur")
             keep(115, "notes_with_a_tag")
+            tap(R.string.library_options)
+            tap(R.string.library_filter)
             tap(R.string.library_filter_whiteboards)
             keep(116, "notes_nothing_found")
             tap(R.string.library_filter_reset, first = false)
         }
-        part("tags", fromTheStart) {
+        part("tags", { open() }) {
+            tap(R.string.library_options)
+            tap(R.string.library_filter)
             tap(R.string.library_tags_manage)
             keep(117, "tags")
             tap(R.string.library_tags_edit, first = true)
@@ -200,7 +203,7 @@ internal class LibraryWindowTest : WindowWalk() {
             keep(120, "folder")
             tap(R.string.library_options)
             keep(121, "folder_options")
-            tap(R.string.library_folder_options)
+            tap(R.string.library_field_folder)
             keep(122, "folder_options_folder")
         }
         part("a folder in a folder", { open("Physik") }) {

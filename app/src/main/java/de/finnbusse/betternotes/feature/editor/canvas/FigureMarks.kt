@@ -28,7 +28,7 @@ import kotlin.math.sin
  * the hand. When the hand lets go all of it can be read for a moment more, then it is gone. It is never ink.
  *
  * There is one per canvas. Whoever has a figure in the hand calls [show] whenever that changes, and [letGo] at the end; the
- * marks are drawn with what follows the pen ([CanvasInput.drawInk]). While nothing is held there is nothing to draw and nothing to
+ * marks are drawn with what follows the pen ([CanvasInput.drawInk]). What has been caught anew is felt as well. While nothing is held there is nothing to draw and nothing to
  * compute, and while something is, no frame makes anything new. Main thread.
  */
 internal class FigureMarks(private val c: CanvasEditorController) {
@@ -66,10 +66,14 @@ internal class FigureMarks(private val c: CanvasEditorController) {
 
     private var phase = Phase.AWAY
 
-    /** Since when it is in this [phase], uptime ms. */
+    /** Since when it is in this [phase], uptime ms, and how long it stays when the hand has let go. */
     private var since = 0L
+    private var stays = STAYS_MS
     private var now = 0L
     private var moves = true
+
+    /** When it was last felt that something has been caught, uptime ms. */
+    private var ticked = 0L
 
     // ---- what a number says, and how it comes and moves
     private val texts = CharArray(LONGEST * 2 * FigureMeasures.MOST_NODES)
@@ -127,16 +131,18 @@ internal class FigureMarks(private val c: CanvasEditorController) {
 
     /**
      * The figure in the hand is [state] now, on [ps]. [handle] is what of it the hand has: a handle, [ALL] when it changes
-     * all of it, or [BODY] when it only moves it: then nothing is measured. The hand is at ([sx], [sy]) (px).
+     * all of it, or [BODY] when it only moves it: then nothing is measured. The hand is at ([sx], [sy]) (px), and the pen
+     * in it [leans] to the right (1) or to the left (-1); 0 when nobody knows.
      */
-    fun show(ps: PageSlot, state: FigureRead, handle: Int, sx: Float, sy: Float, pen: Boolean, lean: Int = 0) {
+    fun show(ps: PageSlot, state: FigureRead, handle: Int, sx: Float, sy: Float, pen: Boolean, leans: Int = 0) {
         val isNew = phase != Phase.HELD || slot !== ps || held != handle
+        if (!isNew && state.caught != figure.caught && state.caught > 0) tick()
         slot = ps
         held = handle
         handX = sx
         handY = sy
         isPen = pen
-        leans = lean
+        this.leans = leans
         figure.set(state)
         if (isNew) begin()
         if (handle != BODY) measures.read(figure, handle)
@@ -148,6 +154,14 @@ internal class FigureMarks(private val c: CanvasEditorController) {
         isWritten = measured
         isLaidOut = false
         changed()
+    }
+
+    /** Something has been caught. */
+    private fun tick() {
+        val time = SystemClock.uptimeMillis()
+        if (time - ticked < TICKS_APART_MS) return
+        ticked = time
+        c.feel(Tick.SOFT)
     }
 
     private fun begin() {
@@ -168,15 +182,26 @@ internal class FigureMarks(private val c: CanvasEditorController) {
         now = since
     }
 
-    /** The hand has let go. What is said can be read for a moment; what was caught fades. */
+    /** The hand has let go. What is said can be read for a moment, also what had no room beside the hand; what was caught fades. */
     fun letGo() {
         if (phase != Phase.HELD) return
         phase = Phase.STAYS
         since = SystemClock.uptimeMillis()
         now = since
+        handX = Float.NaN
+        handY = Float.NaN
+        isLaidOut = false
+        place()
+        stays = STAYS_MS
+        if (measured) for (i in 0 until measures.count) if (layout[i].isShown) stays += READ_MS
         if (alone) c.pill.letGo()
         alone = false
         changed()
+    }
+
+    /** The hand does something else: whoever has let go of a figure has read enough of it. */
+    fun leave() {
+        if (phase == Phase.STAYS) stays = 0L
     }
 
     /** Nothing is shown any more. */
@@ -207,7 +232,7 @@ internal class FigureMarks(private val c: CanvasEditorController) {
         if (!begins && m.value == said && rounded == degrees && c.pill.isShown) return
         said = m.value
         degrees = rounded
-        val number = "${measureNumber(m.value / 10.0, decimals = 1, always = 1)} cm"
+        val number = "${measureNumber(m.value / 100.0, decimals = 2, always = 1)} cm"
         if (isArc) c.pill.show("r $number · $rounded°", place, widest = WIDEST_ARC) else c.pill.show("$number · $rounded°", place, widest = WIDEST_LINE)
     }
 
@@ -230,7 +255,7 @@ internal class FigureMarks(private val c: CanvasEditorController) {
         now = max(now, time)
         springs = step(dt)
         when (phase) {
-            Phase.STAYS -> if (now - since >= STAYS_MS) {
+            Phase.STAYS -> if (now - since >= stays) {
                 if (moves) {
                     phase = Phase.GOES
                     since = now
@@ -287,9 +312,10 @@ internal class FigureMarks(private val c: CanvasEditorController) {
                 texts[at++] = '°'
                 units[i] = at - from
             } else {
-                at = digits(m.value / 10, at)
+                at = digits(m.value / 100, at)
                 texts[at++] = separator
-                texts[at++] = '0' + m.value % 10
+                texts[at++] = '0' + m.value / 10 % 10
+                if (m.value % 10 != 0) texts[at++] = '0' + m.value % 10
                 units[i] = at - from
                 texts[at++] = ' '
                 texts[at++] = 'c'
@@ -333,26 +359,9 @@ internal class FigureMarks(private val c: CanvasEditorController) {
         if (!measured) return
         c.clearOfChrome(layout)
         if (!handX.isNaN()) layout.hand(handX, handY, isPen, leans)
-        layout.lay(figure, measures, widths, HIGH * type.textSize, towards())
+        layout.lay(figure, measures, widths, HIGH * type.textSize, if (held in 0 until figure.count) held else -1)
         for (i in 0 until measures.count) settle(seen[i], layout[i], measures[i], isFirst)
         if (moves && springs) c.requestFrame()
-    }
-
-    /** The end of the axis that a radius is drawn to: the one in the hand, or the one the hand is nearest to. */
-    private fun towards(): Int {
-        if (!figure.isRound) return -1
-        if (held in 0 until 4) return held
-        if (handX.isNaN()) return -1
-        var best = 0
-        var nearest = Float.MAX_VALUE
-        for (i in 0 until 4) {
-            val d = (layout.x[i] - handX) * (layout.x[i] - handX) + (layout.y[i] - handY) * (layout.y[i] - handY)
-            if (d < nearest) {
-                nearest = d
-                best = i
-            }
-        }
-        return best
     }
 
     private fun settle(s: Seen, l: MeasureLayout.Label, m: Measure, animated: Boolean) {
@@ -403,7 +412,7 @@ internal class FigureMarks(private val c: CanvasEditorController) {
             if (isSpoke(measures[i])) unite(min(layout.centreX, l.endX), min(layout.centreY, l.endY), max(layout.centreX, l.endX), max(layout.centreY, l.endY))
         }
         if (hinting() > 0f) for (i in 0 until figure.hintCount) {
-            val r = RING_DP * dp
+            val r = (LARGEST_RING_DP + RING_LINE_DP) * dp
             val x0 = c.toScreenX(ps, figure.hints[4 * i])
             val y0 = c.toScreenY(ps, figure.hints[4 * i + 1])
             val x1 = c.toScreenX(ps, figure.hints[4 * i + 2])
@@ -449,6 +458,8 @@ internal class FigureMarks(private val c: CanvasEditorController) {
         line.strokeWidth = HELP_LINE_DP * dp
         line.color = PageGuide.faded(ink, a)
         if (isSpoke(m) && l.isShown) {
+            // where the number glides to another one, that comes with it
+            line.color = PageGuide.faded(ink, a * (1f - s.slide.value.coerceIn(0f, 1f)))
             canvas.drawLine(layout.centreX, layout.centreY, l.endX, l.endY, line)
             fill.color = PageGuide.faded(ink, min(1f, a * 1.5f))
             canvas.drawCircle(layout.centreX, layout.centreY, CENTRE_DP * dp, fill)
@@ -514,13 +525,21 @@ internal class FigureMarks(private val c: CanvasEditorController) {
             if (figure.hints[4 * i] == figure.hints[4 * i + 2] && figure.hints[4 * i + 1] == figure.hints[4 * i + 3]) {
                 line.strokeWidth = RING_LINE_DP * dp
                 line.color = PageGuide.faded(accent, a)
-                canvas.drawCircle(x0, y0, RING_DP * dp, line)
+                canvas.drawCircle(x0, y0, ring(x0, y0), line)
             } else {
                 line.strokeWidth = HAIR_DP * dp
                 line.color = PageGuide.faded(accent, a * HAIR_ALPHA)
                 canvas.drawLine(x0, y0, x1, y1, line)
             }
         }
+    }
+
+    /** How large the ring at the point ([x], [y]) (px) is: around the dot of a handle that lies there. */
+    private fun ring(x: Float, y: Float): Float {
+        if (c.selectionState.corners.isOn) for (i in 0 until min(figure.count, FigureMeasures.MOST_NODES)) {
+            if (abs(layout.x[i] - x) < dp && abs(layout.y[i] - y) < dp) return LARGEST_RING_DP * dp
+        }
+        return RING_DP * dp
     }
 
     companion object {
@@ -531,12 +550,14 @@ internal class FigureMarks(private val c: CanvasEditorController) {
         const val BODY = -2
         private const val NOTHING = -3
 
-        /** So long it can be read when the hand has let go, as what the pill says. */
+        /** So long it can be read when the hand has let go, as what the pill says, and so much longer for every number on the paper. */
         const val STAYS_MS = 900L
+        private const val READ_MS = 200L
         private const val GOES_MS = 180L
+        private const val TICKS_APART_MS = 80L
         private const val HINT_GOES_MS = 140L
 
-        /** The longest number: "r 1234,5 cm". */
+        /** The longest number: "r 1234,55 cm". */
         private const val LONGEST = 16
 
         private const val TYPE_DP = 13f
@@ -562,6 +583,9 @@ internal class FigureMarks(private val c: CanvasEditorController) {
 
         private const val RING_DP = 5f
         private const val RING_LINE_DP = 1.5f
+
+        /** The ring around the dot of a handle, also when that is in the hand. */
+        private val LARGEST_RING_DP = PageHandle.radius(PageHandle.REST_DP, 1f) + 3.5f
         private const val HAIR_DP = 1f
         private const val HAIR_ALPHA = 0.75f
 

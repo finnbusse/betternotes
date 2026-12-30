@@ -315,9 +315,14 @@ impl Question<'_> {
                 }
                 let share = new as f64 / relation.rank() as f64;
                 let sure = bid.evidence + bid.hold;
+                let reach = if matches!(bid.found.with, With::Around | With::Squares) { self.steadiness.reach } else { f64::INFINITY };
                 let worth = |free: &[f64]| {
                     let step: Vec<f64> = free.iter().zip(&reading.stand.free).map(|(a, b)| a - b).collect();
-                    (sure + more) * share - sure + bid.worth(self.freedom.farthest(&step).max(off))
+                    let way = self.freedom.farthest(&step);
+                    if way > reach {
+                        return 0.0;
+                    }
+                    (sure + more) * share - sure + bid.worth(way.max(off))
                 };
                 let free: Vec<f64> = with.way().iter().zip(&drawn.free).map(|(way, from)| from + way).collect();
                 if worth(&free) > 0.0 {

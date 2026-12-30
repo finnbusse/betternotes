@@ -29,14 +29,14 @@ class FigureMeasuresTest {
     @Test
     fun aLineHasItsLength() {
         read(FigureStates.path(0f, 0f, 3 * cm, 4 * cm))
-        assertEquals(listOf(50), values(MeasureKind.LENGTH))
+        assertEquals(listOf(500), values(MeasureKind.LENGTH))
         assertTrue(measures.isSingle)
     }
 
     @Test
     fun aTriangleSaysAllItsSidesAndAngles() {
         read(FigureStates.closed(0f, 0f, 4 * cm, 0f, 0f, 3 * cm))
-        assertEquals(listOf(40, 50, 30), values(MeasureKind.LENGTH))
+        assertEquals(listOf(400, 500, 300), values(MeasureKind.LENGTH))
         assertEquals(listOf(37, 53, 90), values(MeasureKind.ANGLE))
         assertEquals(listOf(false, false, true), of(MeasureKind.ANGLE).map { it.isRight })
         assertTrue(all().all { it.isSaid })
@@ -102,12 +102,12 @@ class FigureMeasuresTest {
     @Test
     fun aCircleHasOneRadiusAndAnEllipseTwoAxes() {
         read(FigureStates.ellipse(100f, 100f, 2 * cm))
-        assertEquals(listOf(20), values(MeasureKind.RADIUS))
+        assertEquals(listOf(200), values(MeasureKind.RADIUS))
         assertEquals(1, measures.count)
         assertFalse(measures.isSingle)
         read(FigureStates.ellipse(100f, 100f, 3 * cm, 2 * cm, turn = 30f))
-        assertEquals(listOf(30), values(MeasureKind.AXIS_A))
-        assertEquals(listOf(20), values(MeasureKind.AXIS_B))
+        assertEquals(listOf(300), values(MeasureKind.AXIS_A))
+        assertEquals(listOf(200), values(MeasureKind.AXIS_B))
     }
 
     @Test
@@ -117,7 +117,7 @@ class FigureMeasuresTest {
         for ((from, to) in listOf(10.0 to 100.0, 100.0 to 10.0, 0.0 to 270.0, 300.0 to 60.0)) {
             val p = at(from) + at((from + to) / 2) + at(to)
             read(FigureStates.path(*p, smooth = setOf(1)))
-            assertEquals(listOf(30), values(MeasureKind.RADIUS))
+            assertEquals(listOf(300), values(MeasureKind.RADIUS))
             assertTrue(measures.isSingle)
             assertEquals(abs(to - from).toFloat(), Arc.opening(p[0], p[1], p[2], p[3], p[4], p[5]), 0.05f)
         }
