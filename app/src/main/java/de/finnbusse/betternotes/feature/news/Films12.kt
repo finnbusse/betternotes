@@ -165,10 +165,10 @@ private fun pagesBeside(): Scene {
 
 /** An empty small page as part of a picture, its middle at ([x], [y]). */
 private fun Painter.page(paper: PaperTemplate, x: Float, y: Float, scale: Float) {
+    paper(x, y, Sheet.WIDTH * scale, Sheet.HEIGHT * scale, 5f)
     canvas.save()
     canvas.translate(x, y)
     canvas.scale(scale, scale)
-    round(0f, 0f, Sheet.WIDTH, Sheet.HEIGHT, 5f / scale, Color.WHITE)
     canvas.translate(-Sheet.WIDTH / 2f, -Sheet.HEIGHT / 2f)
     PaperPainter().draw(canvas, paper, paper.defaultSpacing, Color.WHITE, Sheet.WIDTH, Sheet.HEIGHT, 0f, 0f, Sheet.WIDTH, Sheet.HEIGHT, scale, drawPaper = false)
     canvas.restore()
@@ -239,7 +239,7 @@ private fun fromGoodNotes(): Scene {
         Shot(.7f, 2.2f, x = -14f, y = -66f, zoom = 1.0f, tilt = 38f, turn = -5f),
         Shot(3f, 2f, x = -54f, y = -84f, zoom = 1.06f, tilt = 36f, turn = 5f),
     )
-    return Scene(Mood.PLUM, 5.4f, 3.6f) { t ->
+    return Scene(Mood.PLUM, 5.4f, 1.75f) { t ->
         camera(t, shots)
         layer(Role.TOOLS, shelf, z = 0f)
         val press = part(t, .95f, 1.06f) - part(t, 1.2f, 1.32f)

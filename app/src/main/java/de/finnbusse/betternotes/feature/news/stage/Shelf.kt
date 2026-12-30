@@ -53,6 +53,7 @@ internal object Shelf {
 
     /** The card of [book] with its middle at ([x], [y]). */
     fun Painter.book(book: Book, x: Float, y: Float, named: Boolean = true) {
+        paper(x, y, WIDE, HIGH, CORNER)
         canvas.save()
         canvas.translate(x, y)
         canvas.save()

@@ -64,6 +64,12 @@ internal class FigureE2ETest : SelectionPages() {
 
     private fun stay(ms: Long) = repeat((ms / 8).toInt()) { h.advance(8) }
 
+    /** What was said after the hand let go can be read, the longer the more it is, and goes by itself. */
+    private fun assertItIsRead() {
+        repeat(200) { if (c.marks.isSeen) h.advance(16) }
+        assertFalse(c.marks.isSeen)
+    }
+
     @Test
     fun aLineThatIsHeldSaysWhatItMeasuresAndIsTwoSteps() {
         openWith(Tool.PEN)
@@ -75,7 +81,7 @@ internal class FigureE2ETest : SelectionPages() {
         h.lift()
         assertTrue("for a moment more", c.marks.isSaid)
         rest()
-        assertFalse(c.marks.isSeen)
+        assertItIsRead()
         val id = ids().single()
         assertEquals(NativeEngine.SHAPE_LINE, Figures.code(h.handle, id))
 
@@ -361,7 +367,7 @@ internal class FigureE2ETest : SelectionPages() {
         c.input.cancelActive()
         h.lift()
         rest()
-        assertFalse(c.marks.isSeen)
+        assertItIsRead()
         assertArrayEquals(before, handles(id), 0f)
     }
 
@@ -374,7 +380,7 @@ internal class FigureE2ETest : SelectionPages() {
         assertTrue("while it is spanned", c.marks.isSaid)
         h.lift()
         rest()
-        assertFalse(c.marks.isSeen)
+        assertItIsRead()
         val id = ids().single()
         assertEquals(NativeEngine.SHAPE_TRIANGLE, Figures.code(h.handle, id))
         undo()
