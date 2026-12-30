@@ -207,7 +207,9 @@ internal class FigureMarks(private val c: CanvasEditorController) {
 
     /** The hand does something else: whoever has let go of a figure has read enough of it. */
     fun leave() {
-        if (phase == Phase.STAYS) stays = 0L
+        if (phase != Phase.STAYS) return
+        stays = 0L
+        isWritten = false
     }
 
     /** Nothing is shown any more. */
@@ -583,8 +585,8 @@ internal class FigureMarks(private val c: CanvasEditorController) {
 
         private const val HELP_LINE_DP = 1.1f
         private const val CENTRE_DP = 2f
-        private const val DOT_DP = 1.3f
-        private const val DOT_AT = 0.55f
+        private const val DOT_DP = 1.6f
+        private const val DOT_AT = 0.6f
         private const val SQUARE = 0.72f
 
         private const val RING_DP = 5f
