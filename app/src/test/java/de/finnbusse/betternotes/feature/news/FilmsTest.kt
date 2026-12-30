@@ -82,7 +82,8 @@ class FilmsTest {
     private fun walk(closely: Set<String>): Map<String, Float> {
         val all = closely.isEmpty()
         val scenes = Scenes.ids.map { it to Scenes.of(it)!! } + ("sign" to Scenes.sign(R.drawable.ms_shapes))
-        val (show, px) = FilmStrips.stage(120, 103, 1f)
+        // In a small picture a line is thinner than a pixel and goes from one row to the next all at once. A close look sees it move.
+        val (show, px) = FilmStrips.stage(120, 103, if (all) 1f else CLOSE)
         val canvas = Canvas(px)
         show.begin(scenes[0].second)
         show.draw(canvas)
@@ -180,6 +181,9 @@ class FilmsTest {
 
     private companion object {
         const val FIELDS = 10
+
+        /** Px per dp for a close look. */
+        const val CLOSE = 2.5f
 
         /** Nobody sees a field change by this much of 255. */
         const val MOST = 12f
