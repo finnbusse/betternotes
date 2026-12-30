@@ -2,19 +2,19 @@ package de.finnbusse.betternotes.feature.editor.chrome
 
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.test.AndroidComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
-import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
-import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -52,7 +52,7 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(qualifiers = "de-" + Devices.TABLET)
 class InkAdaptionScreenshotTest {
-    private val label = "Automatisch anpassen"
+    private val label = "Schwarz und Weiß immer lesbar"
 
     private fun show(container: AppContainer, dark: Boolean, content: @Composable () -> Unit, block: AndroidComposeUiTest<ComponentActivity>.() -> Unit) {
         runAndroidComposeUiTest<ComponentActivity> {
@@ -88,7 +88,7 @@ class InkAdaptionScreenshotTest {
         val container = testContainer()
         setting(container, true)
         show(container, dark, { SettingsScreen() }) {
-            val row = onNodeWithText("Tinte an den Untergrund anpassen")
+            val row = onNodeWithText(label)
             row.performScrollTo()
             // and the row after it, so the switch is not at the very edge of the picture
             onNodeWithText("Strichvorhersage").performScrollTo()
@@ -115,29 +115,25 @@ class InkAdaptionScreenshotTest {
         controller.updateTools { ToolState(active = Tool.PEN).withPen(PenConfig(0xFF1F1F1F.toInt(), 1.6f)) }
         val state = EditorChromeState().apply { popover = ChromePopover.ToolOptions(Tool.PEN) }
         show(fixture.container, dark, { Editor(fixture, controller, state) }) {
+            onNode(hasText("Stift anpassen") and hasClickAction()).assert(hasText("Immer lesbar", substring = true)).performClick()
+            settle()
             val row = onNode(hasText(label) and isToggleable())
             row.assertIsOn()
-            val height = row.fetchSemanticsNode().size.height
             shot(if (dark) "adapt_pen_dark" else "adapt_pen")
             row.performClick()
             settle()
             row.assertIsOff()
             assertFalse(controller.toolState.value.adaptInk)
-            shot(if (dark) "adapt_pen_exact_dark" else "adapt_pen_exact")
-            assertEquals("nothing jumps", height, row.fetchSemanticsNode().size.height)
-            // coloured ink: the switch stays where it is, and says why it does nothing
+            // it is about black and white: with coloured ink in the pen it can be set just as well
             controller.updateTools { it.withPen(PenConfig(0xFF1B4FD8.toInt(), 1.6f)) }
             settle()
-            row.assertIsNotEnabled()
-            onNodeWithText("Farbige Tinte ändert sich nie", useUnmergedTree = true).fetchSemanticsNode()
-            assertEquals("nothing jumps", height, row.fetchSemanticsNode().size.height)
-            shot(if (dark) "adapt_pen_coloured_dark" else "adapt_pen_coloured")
-            // switched off for everything: the same place says so
+            row.assertIsEnabled().performClick()
+            settle()
+            assertTrue(controller.toolState.value.adaptInk)
+            // switched off for everything there is nothing to set
             setting(fixture.container, false)
             settle()
-            row.assertIsNotEnabled()
-            row.assertIsOff()
-            onNodeWithText("In den Einstellungen aus", useUnmergedTree = true).fetchSemanticsNode()
+            row.assertDoesNotExist()
         }
     }
 
@@ -147,51 +143,35 @@ class InkAdaptionScreenshotTest {
     @Test
     fun penOptionsDark() = pen(dark = true)
 
-    private fun selection(dark: Boolean) {
+    private fun selection(dark: Boolean, bounds: Rect = Rect(430f, 330f, 760f, 470f), name: String = "") {
         val fixture = EditorFixture()
         setting(fixture.container, true)
         for (adaption in InkAdaption.entries) {
-            val info = SelectionInfo("p", 3, NativeEngine.KIND_STROKE, Rect(430f, 330f, 760f, 470f), strokeColor = 0xFF1F1F1F.toInt(), adaption = adaption)
+            val info = SelectionInfo("p", 3, NativeEngine.KIND_STROKE, bounds, strokeColor = 0xFF1F1F1F.toInt(), adaption = adaption)
             show(fixture.container, dark, { Editor(fixture, fixture.controller(Tool.LASSO, info), EditorChromeState()) }) {
-                onNodeWithContentDescription("Farbe").performClick()
+                onAllNodesWithContentDescription("Mehr").onLast().performClick()
                 settle()
-                val toggle = onNodeWithContentDescription(label)
+                val toggle = onNode(hasText("Immer lesbar") and isToggleable())
                 when (adaption) {
-                    InkAdaption.AUTOMATIC -> toggle.assertIsEnabled().assertIsSelected()
-                    InkAdaption.EXACT -> toggle.assertIsEnabled().assertIsNotSelected()
+                    InkAdaption.AUTOMATIC -> toggle.assertIsEnabled().assertIsOn()
+                    InkAdaption.EXACT -> toggle.assertIsEnabled().assertIsOff()
                     // Coloured ink never changes: no switch that could not do anything.
                     InkAdaption.NONE -> toggle.assertDoesNotExist()
                 }
-                shot("adapt_selection_${adaption.name.lowercase()}" + if (dark) "_dark" else "")
+                shot("adapt_selection_${adaption.name.lowercase()}$name" + if (dark) "_dark" else "")
             }
         }
     }
 
     @Test
-    fun selectionRow() = selection(dark = false)
+    fun selectionMenu() = selection(dark = false)
 
     @Test
-    fun selectionRowDark() = selection(dark = true)
+    fun selectionMenuDark() = selection(dark = true)
 
     @Test
     @Config(qualifiers = "de-" + Devices.PHONE)
-    fun selectionRowOnAPhone() {
-        val fixture = EditorFixture()
-        setting(fixture.container, true)
-        for (adaption in listOf(InkAdaption.AUTOMATIC, InkAdaption.NONE)) {
-            val info = SelectionInfo("p", 3, NativeEngine.KIND_STROKE, Rect(200f, 700f, 760f, 900f), strokeColor = 0xFF1F1F1F.toInt(), adaption = adaption)
-            show(fixture.container, false, { Editor(fixture, fixture.controller(Tool.LASSO, info), EditorChromeState()) }) {
-                onNodeWithContentDescription("Farbe").performClick()
-                settle()
-                if (adaption != InkAdaption.NONE) {
-                    val toggle = onNodeWithContentDescription(label).fetchSemanticsNode()
-                    val root = onRoot().fetchSemanticsNode().boundsInRoot
-                    assertTrue("beside the colours, not off the screen: ${toggle.boundsInRoot}", toggle.boundsInRoot.right < root.right && toggle.boundsInRoot.width > 200f)
-                }
-                shot("adapt_selection_${adaption.name.lowercase()}_phone")
-            }
-        }
-    }
+    fun selectionMenuOnAPhone() = selection(dark = false, Rect(200f, 700f, 760f, 900f), "_phone")
 
     private fun text(name: String, dark: Boolean, bounds: Rect, anchor: Rect, pageText: Boolean) {
         val fixture = EditorFixture()

@@ -9,6 +9,7 @@ import de.finnbusse.betternotes.feature.editor.EditorEvent
 import de.finnbusse.betternotes.testing.Devices
 import de.finnbusse.betternotes.testing.Figures
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -215,6 +216,81 @@ internal class FigureE2ETest : SelectionPages() {
         assertEquals(3, h.count())
     }
 
+    /** What the page is on the disk. */
+    private fun stored(): ByteArray {
+        runBlocking { assertTrue(app.pageStore.flushAll()) }
+        return app.files.pageFile(docId, h.slot().id).readBytes()
+    }
+
+    /** On a phone without a pen the finger draws, and a figure is still changed by tapping it. */
+    @Test
+    fun aTapWithAFingerThatDrawsSelectsAFigureAndWritesNothing() {
+        openWith(Tool.PEN, finger = true)
+        val line = put(NativeEngine.SHAPE_LINE, 150f, 300f, 350f, 300f)
+        put(NativeEngine.SHAPE_TRIANGLE, 200f, 400f, 400f, 410f, 230f, 600f)
+        for (tool in listOf(Tool.PEN, Tool.HIGHLIGHTER, Tool.SHAPE)) {
+            tools { it.copy(active = tool) }
+            val before = stored()
+            val step = c.history.latest
+            tap(250f, 300f, beside = 8f)
+            rest()
+            assertTrue("$tool: at its line", sel.slot === h.slot() && sel.corners.isOn && sel.corners.count == 2)
+            // from one to the other in one tap
+            tap(300f, 405f)
+            rest()
+            assertTrue("$tool", sel.corners.isOn && sel.corners.count == 3)
+            // the first one beside them only lets go
+            tap(500f, 700f)
+            rest()
+            assertNull("$tool", sel.slot)
+            assertEquals("$tool: no ink", 2, h.count())
+            assertEquals("$tool: no step", step, c.history.latest)
+            assertArrayEquals("$tool: nothing is written", before, stored())
+        }
+        // what has been tapped is pulled at its handles as ever
+        tools { it.copy(active = Tool.PEN) }
+        tap(250f, 300f)
+        rest()
+        draw(350f to 300f, 350f to 400f, kind = PointerKind.FINGER)
+        h.lift()
+        rest()
+        assertEquals(2, h.count())
+        assertTrue("${handles(line)[3]}", handles(line)[3] > 380f)
+        // and the next tap beside them writes again
+        sel.clear()
+        tap(500f, 700f)
+        rest()
+        assertEquals("a dot", 3, h.count())
+        assertNull(sel.slot)
+    }
+
+    @Test
+    fun aFingerThatDrawsOverAFigureDraws() {
+        openWith(Tool.PEN, finger = true)
+        val id = put(NativeEngine.SHAPE_LINE, 150f, 300f, 350f, 300f)
+        val before = handles(id)
+        // a short stroke across it
+        draw(250f to 292f, 251f to 310f, kind = PointerKind.FINGER)
+        h.lift()
+        rest()
+        assertNull(sel.slot)
+        assertEquals("a stroke", 2, h.count())
+        // longer than a tap, and still too short to take it
+        draw(200f to 300f, kind = PointerKind.FINGER)
+        stay(400)
+        h.lift()
+        rest()
+        assertNull(sel.slot)
+        assertEquals("a dot", 3, h.count())
+        // the empty inside of a figure is the page
+        put(NativeEngine.SHAPE_TRIANGLE, 200f, 400f, 400f, 410f, 230f, 600f)
+        tap(270f, 470f)
+        rest()
+        assertNull(sel.slot)
+        assertEquals("a dot", 5, h.count())
+        assertArrayEquals(before, handles(id), 0f)
+    }
+
     @Test
     fun aSecondTapOnWhatTheFirstOneSelectedZooms() {
         openWith(Tool.PEN)
@@ -232,10 +308,13 @@ internal class FigureE2ETest : SelectionPages() {
     fun aShortTapOfThePenIsADot() {
         openWith(Tool.PEN)
         put(NativeEngine.SHAPE_LINE, 150f, 300f, 350f, 300f)
-        tap(250f, 300f, PointerKind.STYLUS)
-        rest()
-        assertNull(sel.slot)
-        assertEquals(2, h.count())
+        for ((i, finger) in listOf(false, true).withIndex()) {
+            h.configure(settings = { it.withFingersDrawing(finger) })
+            tap(200f + 50f * i, 300f, PointerKind.STYLUS)
+            rest()
+            assertNull(sel.slot)
+            assertEquals("fingers draw: $finger", 2 + i, h.count())
+        }
     }
 
     @Test

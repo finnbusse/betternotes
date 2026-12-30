@@ -96,7 +96,6 @@ REACH 48 Seiten
 REACH 48 Seitentext
 REACH 48 Spur
 REACH 48 Stift
-REACH 48 Strichstärke
 REACH 48 Strichstärke #,# pt
 REACH 48 Tags verwalten
 REACH 48 Tangente an f bei x gleich #

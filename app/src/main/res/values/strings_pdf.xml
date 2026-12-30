@@ -8,4 +8,7 @@
     <string name="pdf_export_error_generic">The export failed.</string>
     <string name="pdf_export_error_damaged">A page cannot be read, so nothing was exported. Leave that page out to export the others.</string>
     <string name="pdf_share_title">Share export</string>
+
+    <!-- Own papers: one whose name is not known (any more) -->
+    <string name="pdf_own_paper">Own paper</string>
 </resources>

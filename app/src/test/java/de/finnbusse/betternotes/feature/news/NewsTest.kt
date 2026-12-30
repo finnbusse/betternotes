@@ -30,7 +30,7 @@ class NewsTest {
     fun theNewestComesFirst() {
         News.all.zipWithNext { newer, older ->
             assertTrue("${newer.version} stands before ${older.version}", newer.version > older.version)
-            assertTrue("the month of ${newer.version}", newer.month >= older.month)
+            assertTrue("the day of ${newer.version}", newer.day >= older.day)
         }
     }
 

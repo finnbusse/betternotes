@@ -47,6 +47,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -84,13 +85,14 @@ internal fun ColorSwatch(
     editable: Boolean = false,
     onLongClick: (() -> Unit)? = null,
     enabled: Boolean = true,
+    /** The line around the dot; colours as light or as dark as what they lie on need another one. */
+    edge: Color = MaterialTheme.colorScheme.outlineVariant,
 ) {
     val ring by animateFloatAsState(
         targetValue = if (selected) 1f else 0f,
         animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
         label = "swatchRing",
     )
-    val ringColor = MaterialTheme.colorScheme.outlineVariant
     val selectedRingColor = MaterialTheme.colorScheme.outline
     Box(
         modifier
@@ -112,7 +114,7 @@ internal fun ColorSwatch(
         Canvas(Modifier.size(width, height)) {
             val radius = dotSize.toPx() / 2f
             drawCircle(if (enabled) Color(color) else Color(color).copy(alpha = DisabledAlpha), radius)
-            drawCircle(ringColor, radius - 0.5.dp.toPx(), style = Stroke(1.dp.toPx()))
+            drawCircle(edge, radius - 0.5.dp.toPx(), style = Stroke(1.dp.toPx()))
             if (ring > 0.01f) {
                 drawCircle(
                     color = selectedRingColor.copy(alpha = ring.coerceIn(0f, 1f)),
@@ -129,6 +131,14 @@ internal fun ColorSwatch(
 
 /** The room around a [dot] in a target of [width]: by so much a row of swatches begins before its label, and the first dot stands on its edge. */
 internal fun swatchInset(dot: Dp, width: Dp): Dp = (width - dot) / 2
+
+/** Widens the element by [amount] on both sides, so it runs under the parent's padding to its edges. */
+internal fun Modifier.bleed(amount: Dp): Modifier = if (amount <= 0.dp) this else layout { measurable, constraints ->
+    if (!constraints.hasBoundedWidth) return@layout measurable.measure(constraints).let { layout(it.width, it.height) { it.place(0, 0) } }
+    val extra = amount.roundToPx() * 2
+    val placeable = measurable.measure(constraints.copy(minWidth = constraints.minWidth + extra, maxWidth = constraints.maxWidth + extra))
+    layout(placeable.width - extra, placeable.height) { placeable.place(-extra / 2, 0) }
+}
 
 /**
  * HSV colour picker: saturation/value square, hue slider, hex field and recently used colours.

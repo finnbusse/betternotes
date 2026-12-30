@@ -34,7 +34,8 @@ class ListMotionTest {
         val changes = changes {
             repeat(30) {
                 val now = at("Biologie LK")!!
-                way += now.top
+                // Where it is, not what is seen of it: it lands right under the edge of the list and swings past it.
+                way += last("Biologie LK").fetchSemanticsNode().positionInRoot.y
                 opened.clear()
                 tap(now.center)
                 assertEquals("it lies on top on its way, $now", listOf("Biologie LK"), opened)

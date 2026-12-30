@@ -527,20 +527,23 @@ fun DocumentMenu(
 }
 
 @Composable
-fun FolderMenu(expanded: Boolean, onDismiss: () -> Unit, onAction: (FolderAction) -> Unit) {
-    fun pick(action: FolderAction): () -> Unit = {
+fun FolderMenu(expanded: Boolean, onDismiss: () -> Unit, onAction: (FolderAction) -> Unit) = LibraryPopover(expanded, onDismiss) {
+    FolderOptions {
         onDismiss()
-        onAction(action)
+        onAction(it)
     }
-    LibraryPopover(expanded, onDismiss) {
-        TileRow {
-            MenuTile(R.drawable.ms_edit, stringResource(R.string.action_rename), pick(FolderAction.RENAME))
-            MenuTile(R.drawable.ms_drive_file_move, stringResource(R.string.library_action_move), pick(FolderAction.MOVE))
-            MenuTile(R.drawable.ms_palette, stringResource(R.string.library_action_color), pick(FolderAction.COLOR))
-        }
-        BnListGroup {
-            if (canPinWidgets()) LibraryMenuItem(stringResource(R.string.widget_add), R.drawable.ms_add_to_home_screen, pick(FolderAction.HOME_SCREEN))
-            LibraryMenuItem(stringResource(R.string.action_delete), R.drawable.ms_delete, pick(FolderAction.DELETE), destructive = true)
-        }
+}
+
+/** What can be done with a folder: the menu of its card, and a page of the menu where one is inside of it. */
+@Composable
+fun FolderOptions(onAction: (FolderAction) -> Unit) {
+    TileRow {
+        MenuTile(R.drawable.ms_edit, stringResource(R.string.action_rename), { onAction(FolderAction.RENAME) })
+        MenuTile(R.drawable.ms_drive_file_move, stringResource(R.string.library_action_move), { onAction(FolderAction.MOVE) })
+        MenuTile(R.drawable.ms_palette, stringResource(R.string.library_action_color), { onAction(FolderAction.COLOR) })
+    }
+    BnListGroup {
+        if (canPinWidgets()) LibraryMenuItem(stringResource(R.string.widget_add), R.drawable.ms_add_to_home_screen, { onAction(FolderAction.HOME_SCREEN) })
+        LibraryMenuItem(stringResource(R.string.action_delete), R.drawable.ms_delete, { onAction(FolderAction.DELETE) }, destructive = true)
     }
 }

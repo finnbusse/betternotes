@@ -181,6 +181,7 @@ abstract class ServerBackupTestBase {
             doc.id
         }
         File(app.files.stickersDir, "star.png").writeBytes(random.nextBytes(300))
+        app.files.paperFile("ab12").apply { parentFile!!.mkdirs() }.writeBytes(random.nextBytes(3000))
         ids
     }
 

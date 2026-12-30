@@ -190,6 +190,9 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
     /** The stroke in progress began by closing something: if it ends as a tap, it leaves no ink. */
     private var closing = false
 
+    /** What it closed was a selection and nothing else: a tap of a finger may go on to the next figure. */
+    private var onlyDeselects = false
+
     /** The page a tapped link leads to. The way there begins when the pen is off the page, which stands still until then. */
     private var linked: PageSlot? = null
 
@@ -369,13 +372,17 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         opTool = tool
         startX = x
         startY = y
-        closing = downTime == classifier.takenPress || c.selectionState.slot != null || c.textEditor.isEditing
+        onlyDeselects = downTime != classifier.takenPress && !c.textEditor.isEditing
+        closing = !onlyDeselects || c.selectionState.slot != null
         c.textEditor.finish()
         val vp = c.viewport
         val docX = vp.docX(x)
         val docY = vp.docY(y)
         val ps = c.slotAt(docX, docY)
-        if (c.guests.onStrokeStarting(ps)) closing = true
+        if (c.guests.onStrokeStarting(ps)) {
+            closing = true
+            onlyDeselects = false
+        }
         if (tool == Tool.LASER) {
             op = Op.LASER
             c.laser.down = true
@@ -605,6 +612,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         val savedTool = opTool
         val savedHold = holdEnabled
         val ps = p.slot
+        var figure = 0L
         opTool = p.tool
         when (p.tool) {
             Tool.ERASER -> {
@@ -616,10 +624,13 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
                 select(ps, poly, p.n, c.toScreenX(ps, p.endX), c.toScreenY(ps, p.endY), p.tap)
             }
             else -> {
-                c.assists.stroke.replayed = true
-                resume(p)
-                if (op == Op.STROKE) endStroke(p.cutOff)
-                c.assists.stroke.replayed = false
+                if (p.tap && p.kind == PointerKind.FINGER) figure = figureTapped(ps, c.toScreenX(ps, p.endX), c.toScreenY(ps, p.endY))
+                if (figure == 0L) {
+                    c.assists.stroke.replayed = true
+                    resume(p)
+                    if (op == Op.STROKE) endStroke(p.cutOff)
+                    c.assists.stroke.replayed = false
+                }
             }
         }
         op = savedOp
@@ -628,6 +639,8 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         holdEnabled = savedHold
         if (savedOp == Op.NONE || savedOp == Op.TAP) c.setDrawing(false)
         c.host?.invalidateOverlay()
+        // whoever draws again already has left it
+        if (figure != 0L && savedOp == Op.NONE) c.selectById(ps, figure)
     }
 
     /** Queues a lasso that ended on a page still loading. */
@@ -1102,13 +1115,12 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
     override fun onDrawEnd(pointerId: Int, x: Float, y: Float, timeMs: Long, tap: Boolean) {
         stopHold()
         val ps = opSlot
+        var figure = 0L
         when (op) {
             Op.STROKE -> {
-                if (tap && (closing || handleTap(x, y))) {
-                    cancelStroke()
-                } else {
-                    endStroke()
-                }
+                val isLink = tap && !closing && handleTap(x, y)
+                if (tap && !isLink && !isPenDown && onlyDeselects && ps != null && !c.assists.isGuided) figure = figureTapped(ps, x, y)
+                if (tap && closing || isLink || figure != 0L) cancelStroke() else endStroke()
             }
             Op.ERASE -> {
                 hoverVisible = false
@@ -1139,6 +1151,8 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
             Op.NONE -> Unit
         }
         finishOp()
+        // a finger that draws selects a figure with a tap as any other does, and the dot it began is no ink
+        if (figure != 0L && ps != null) c.selectById(ps, figure)
     }
 
     /** [cutOff]: see [LiveStroke.cutOff]. */
@@ -1517,14 +1531,22 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
 
     /** A tap on the line of a figure selects it, with its handles. What lies right under the finger comes first. */
     private fun tapFigure(ps: PageSlot, x: Float, y: Float): Boolean {
-        val ep = ps.engine ?: return false
-        if (ep.readOnly || c.graphDesk.finished.isAt(ps, x, y)) return false
-        val exact = c.figureAt(ps, x, y, FINGER_ON_LINE_DP)
-        val id = if (exact != 0L) exact else c.figureAt(ps, x, y, FINGER_ON_FIGURE_DP)
+        val id = figureTapped(ps, x, y)
         if (id == 0L) return false
-        if (exact == 0L && (c.engineCall { NativeEngine.elementHit(ep.handle, c.toPageX(ps, x), c.toPageY(ps, y), 2f / c.viewport.scale, NativeEngine.KIND_IMAGE or NativeEngine.KIND_TEXT) } ?: 0L) != 0L) return false
         c.selectById(ps, id)
         return c.selectionState.slot === ps
+    }
+
+    /** The figure that is meant by a tap of a finger at ([x], [y]) (px), 0 when there is none or something else is meant. */
+    private fun figureTapped(ps: PageSlot, x: Float, y: Float): Long {
+        val ep = ps.engine ?: return 0L
+        if (ep.readOnly || c.graphDesk.finished.isAt(ps, x, y)) return 0L
+        val exact = c.figureAt(ps, x, y, FINGER_ON_LINE_DP)
+        if (exact != 0L) return exact
+        val id = c.figureAt(ps, x, y, FINGER_ON_FIGURE_DP)
+        if (id == 0L) return 0L
+        val other = c.engineCall { NativeEngine.elementHit(ep.handle, c.toPageX(ps, x), c.toPageY(ps, y), 2f / c.viewport.scale, NativeEngine.KIND_IMAGE or NativeEngine.KIND_TEXT) } ?: 0L
+        return if (other == 0L) id else 0L
     }
 
     override fun onDoubleTap(x: Float, y: Float) {

@@ -92,7 +92,7 @@ private fun changelog(): Scene {
                 val here = soft(t, 2.2f, 2.75f) - soft(t, 4.1f, 4.7f)
                 smallPen(
                     mix(line[2 * i], line[2 * i + 2], at - i) + 46f * (1f - here), mix(line[2 * i + 1], line[2 * i + 3], at - i) - 40f * (1f - here),
-                    .40f, Mood.DAWN, here,
+                    .40f, here,
                 )
             }
         }
@@ -113,12 +113,12 @@ private fun Painter.filmWindow() {
     canvas.save()
     canvas.clipPath(Path().apply { addRoundRect(-w, -h, w, h, 34f, 34f, Path.Direction.CW) })
     canvas.clipRect(-w, -h, w, 28f)
-    val air = Mood.DAWN.air(true)
+    val ground = colors.light.ground
     paint.style = Paint.Style.FILL
     paint.color = -0x1
-    paint.shader = LinearGradient(0f, -h, 10f, -90f, air, floatArrayOf(0f, .55f, 1f), Shader.TileMode.CLAMP)
+    paint.shader = LinearGradient(0f, -h, 10f, -90f, intArrayOf(ground[4], ground[14], ground[40]), floatArrayOf(0f, .55f, 1f), Shader.TileMode.CLAMP)
     canvas.drawRect(-w, -h, w, 30f, paint)
-    val shade = Mood.DAWN.shade(true)
+    val shade = colors.light.dusk
     paint.shader = RadialGradient(-20f, -66f, 210f, intArrayOf(-0x1, 0xFFF4F4F8.toInt(), shade), floatArrayOf(0f, .4f, 1f), Shader.TileMode.CLAMP)
     canvas.drawPath(Path().apply { moveTo(-w, -108f); lineTo(w, -122f); lineTo(w, 30f); lineTo(-w, 30f); close() }, paint)
     paint.shader = null

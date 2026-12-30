@@ -28,6 +28,8 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -121,9 +123,8 @@ internal fun ContextBarLayout(
 /** What the selection bar can do. */
 internal class SelectionActions(
     val onRecolor: (Int) -> Unit,
-    /** Whether the selected ink and text adapts to what lies under it. */
-    val onAdapt: (Boolean) -> Unit,
-    val onScaleWidth: (Float) -> Unit,
+    /** Makes the selected ink so many times as thick; false when it is as thin or as thick as ink can be. */
+    val onScaleWidth: (Float) -> Boolean,
     val onDuplicate: () -> Unit,
     val onCopy: () -> Unit,
     val onCut: () -> Unit,
@@ -132,11 +133,11 @@ internal class SelectionActions(
     val onMore: (anchor: Rect) -> Unit,
 )
 
-private enum class SelectionBarMode { MAIN, COLOR, WIDTH }
+private enum class SelectionBarMode { MAIN, COLOR }
 
 /**
- * The contextual pill of a selection. Ink selections get colour and stroke-width controls, text colour ones, a
- * single image gets crop; everything gets duplicate, copy, cut, delete and "more".
+ * The contextual pill of a selection. Ink and text get a colour, and behind it ink its width as well, a single image
+ * gets crop; everything gets copy, cut, duplicate, delete and "more".
  */
 @Composable
 internal fun SelectionBar(
@@ -149,7 +150,7 @@ internal fun SelectionBar(
     val hasInk = info.kinds and (NativeEngine.KIND_STROKE or NativeEngine.KIND_HIGHLIGHT) != 0
     val hasColor = hasInk || info.kinds and NativeEngine.KIND_TEXT != 0
     var mode by remember(info.pageId) { mutableStateOf(SelectionBarMode.MAIN) }
-    if (mode == SelectionBarMode.COLOR && !hasColor || mode == SelectionBarMode.WIDTH && !hasInk) mode = SelectionBarMode.MAIN
+    if (!hasColor) mode = SelectionBarMode.MAIN
     BackHandler(enabled = mode != SelectionBarMode.MAIN) { mode = SelectionBarMode.MAIN }
     var moreBounds by remember { mutableStateOf(Rect.Zero) }
     val haptics = rememberChromeHaptics()
@@ -160,9 +161,6 @@ internal fun SelectionBar(
                     SelectionBarMode.MAIN -> {
                         if (hasColor) {
                             BnIconButton(R.drawable.ms_palette, stringResource(R.string.editor_selection_color), { mode = SelectionBarMode.COLOR })
-                        }
-                        if (hasInk) {
-                            BnIconButton(R.drawable.ms_pen_size_2, stringResource(R.string.editor_selection_width), { mode = SelectionBarMode.WIDTH })
                         }
                         if (info.singleImageId != 0L) {
                             BnIconButton(R.drawable.ms_crop, stringResource(R.string.editor_selection_crop), actions.onCrop)
@@ -181,9 +179,9 @@ internal fun SelectionBar(
                     }
                     SelectionBarMode.COLOR -> {
                         BnIconButton(R.drawable.ms_arrow_back, stringResource(R.string.action_back), { mode = SelectionBarMode.MAIN })
-                        // on a phone the colours scroll beside the toggle
+                        // where a narrow window has no room for all of it, it scrolls beside the way back
                         val scroll = rememberScrollState()
-                        Row(Modifier.weight(1f, fill = false).fadingEdges(scroll).horizontalScroll(scroll)) {
+                        Row(Modifier.weight(1f, fill = false).fadingEdges(scroll).horizontalScroll(scroll), verticalAlignment = Alignment.CenterVertically) {
                             palette.forEach { color ->
                                 ColorSwatch(
                                     color = color,
@@ -195,56 +193,30 @@ internal fun SelectionBar(
                                     label = stringResource(R.string.editor_color_value, colorToHex(color)),
                                 )
                             }
+                            if (hasInk) {
+                                Hairline()
+                                WidthStepButton(thicker = false, info.strokeWidth, actions.onScaleWidth)
+                                WidthStepButton(thicker = true, info.strokeWidth, actions.onScaleWidth)
+                            }
                         }
-                        // Coloured ink never changes, and nothing does while that is off in the settings.
-                        if (inkAdaptsAtAll() && info.adaption != InkAdaption.NONE) {
-                            val automatic = info.adaption == InkAdaption.AUTOMATIC
-                            Hairline()
-                            QuietToggleButton(
-                                R.drawable.ms_contrast,
-                                stringResource(R.string.editor_adapt),
-                                selected = automatic,
-                                onClick = {
-                                    haptics.toggle(!automatic)
-                                    actions.onAdapt(!automatic)
-                                },
-                                selectedIcon = R.drawable.ms_contrast_fill,
-                                text = stringResource(R.string.editor_adapt_short),
-                            )
-                        }
-                    }
-                    SelectionBarMode.WIDTH -> {
-                        BnIconButton(R.drawable.ms_arrow_back, stringResource(R.string.action_back), { mode = SelectionBarMode.MAIN })
-                        BnIconButton(
-                            R.drawable.ms_remove,
-                            stringResource(R.string.editor_selection_thinner),
-                            {
-                                haptics.tick()
-                                actions.onScaleWidth(1f / WidthStep)
-                            },
-                        )
-                        Text(
-                            if (info.strokeWidth > 0f) {
-                                stringResource(R.string.editor_width_label, formatWidth(info.strokeWidth))
-                            } else {
-                                stringResource(R.string.editor_selection_width)
-                            },
-                            style = MaterialTheme.typography.labelLarge,
-                            modifier = Modifier.padding(horizontal = 8.dp),
-                        )
-                        BnIconButton(
-                            R.drawable.ms_add,
-                            stringResource(R.string.editor_selection_thicker),
-                            {
-                                haptics.tick()
-                                actions.onScaleWidth(WidthStep)
-                            },
-                        )
                     }
                 }
             }
         }
     }
+}
+
+/** Makes the ink a step thinner or thicker, seen at once on the page. Where it cannot go on, that is felt. */
+@Composable
+private fun WidthStepButton(thicker: Boolean, strokeWidth: Float, onScale: (Float) -> Boolean) {
+    val haptics = rememberChromeHaptics()
+    val width = if (strokeWidth > 0f) stringResource(R.string.editor_width_value, formatWidth(strokeWidth)) else null
+    BnIconButton(
+        if (thicker) R.drawable.ic_stroke_thicker else R.drawable.ic_stroke_thinner,
+        stringResource(if (thicker) R.string.editor_selection_thicker else R.string.editor_selection_thinner),
+        { if (onScale(if (thicker) WidthStep else 1f / WidthStep)) haptics.tick() else haptics.reject() },
+        Modifier.semantics { if (width != null) stateDescription = width },
+    )
 }
 
 private const val WidthStep = 1.25f
@@ -268,6 +240,8 @@ internal class SelectionMoreActions(
     val onConvertToText: () -> Unit,
     val onSaveSticker: () -> Unit,
     val onShareImage: () -> Unit,
+    /** Whether the selected ink and text adapts to what lies under it. */
+    val onAdapt: (Boolean) -> Unit,
     /** Axes are selected: further functions for them, or ([changesGraph]) all of the graph is still known and can be changed. */
     val onGraph: (() -> Unit)? = null,
     val changesGraph: Boolean = false,
@@ -281,18 +255,25 @@ internal fun SelectionMoreMenu(info: SelectionInfo, actions: SelectionMoreAction
             val text = if (actions.changesGraph) R.string.graph_change else R.string.graph_add_function
             BnListGroup { MenuRow(stringResource(text), icon = R.drawable.ic_axes_curve, onClick = actions.onGraph) }
         }
-        if (hasInk) {
-            BnListGroup {
-                MenuRow(stringResource(R.string.editor_selection_to_text), icon = R.drawable.ms_text_fields, onClick = actions.onConvertToText)
-            }
+        BnListGroup {
+            if (hasInk) MenuRow(stringResource(R.string.editor_selection_to_text), icon = R.drawable.ms_text_fields, onClick = actions.onConvertToText)
+            MenuRow(stringResource(R.string.editor_selection_share), icon = R.drawable.ms_ios_share, onClick = actions.onShareImage)
+            MenuRow(stringResource(R.string.editor_selection_sticker), icon = R.drawable.ms_add_reaction, onClick = actions.onSaveSticker)
         }
         BnListGroup {
             MenuRow(stringResource(R.string.editor_selection_front), icon = R.drawable.ms_flip_to_front, onClick = actions.onToFront)
             MenuRow(stringResource(R.string.editor_selection_back), icon = R.drawable.ms_flip_to_back, onClick = actions.onToBack)
         }
-        BnListGroup {
-            MenuRow(stringResource(R.string.editor_selection_sticker), icon = R.drawable.ms_add_reaction, onClick = actions.onSaveSticker)
-            MenuRow(stringResource(R.string.editor_selection_share), icon = R.drawable.ms_ios_share, onClick = actions.onShareImage)
+        // Coloured ink never changes, and nothing does while that is off in the settings.
+        if (info.adaption != InkAdaption.NONE && inkAdaptsAtAll()) {
+            BnListGroup {
+                MenuSwitch(
+                    stringResource(R.string.editor_adapt_short),
+                    checked = info.adaption == InkAdaption.AUTOMATIC,
+                    onCheckedChange = actions.onAdapt,
+                    icon = R.drawable.ms_contrast,
+                )
+            }
         }
     }
 }

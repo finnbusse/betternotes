@@ -7,7 +7,6 @@ import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import de.finnbusse.betternotes.core.data.SearchHit
-import de.finnbusse.betternotes.core.model.PaperTemplate
 import de.finnbusse.betternotes.core.model.ToolbarAnchor
 import de.finnbusse.betternotes.core.model.Tool
 import de.finnbusse.betternotes.core.model.ToolState
@@ -264,16 +263,6 @@ class ChromeLogicTest {
         assertEquals(listOf("p1", "p2"), exportPageIds(ExportRange.SELECTION, "p3", listOf("p1", "p2")))
         assertEquals(listOf("p2", "p4"), exportPageIds(ExportRange.TODAY, "p3", null, today = listOf("p2", "p4")))
         assertTrue(exportPageIds(ExportRange.CURRENT, null, null)!!.isEmpty())
-    }
-
-    @Test
-    fun paperSpacingPresets() {
-        assertTrue(spacingPresets(PaperTemplate.BLANK).isEmpty())
-        val ruled = spacingPresets(PaperTemplate.RULED)
-        assertEquals(listOf("7", "9", "11"), ruled.map(::spacingMillimetres))
-        // The template's default spacing is one of the presets.
-        assertTrue(ruled.any { kotlin.math.abs(it - PaperTemplate.RULED.defaultSpacing) < 0.1f })
-        assertEquals("1.6", spacingMillimetres(spacingPresets(PaperTemplate.MUSIC).first()).replace(',', '.'))
     }
 
     @Test

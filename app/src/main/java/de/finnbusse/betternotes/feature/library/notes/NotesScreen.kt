@@ -30,8 +30,6 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -46,6 +44,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableIntState
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -64,17 +63,14 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.offset
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.core.data.db.DocumentEntity
 import de.finnbusse.betternotes.core.data.db.FolderEntity
 import de.finnbusse.betternotes.core.data.db.TagEntity
-import de.finnbusse.betternotes.core.model.DocumentType
 import de.finnbusse.betternotes.core.model.LibraryLayout
 import de.finnbusse.betternotes.core.model.LibrarySort
 import de.finnbusse.betternotes.core.ui.StepContent
-import de.finnbusse.betternotes.core.ui.components.BnChip
 import de.finnbusse.betternotes.core.ui.components.BnIcon
 import de.finnbusse.betternotes.core.ui.components.BnIconButton
 import de.finnbusse.betternotes.core.ui.components.BnListGroup
@@ -84,7 +80,6 @@ import de.finnbusse.betternotes.core.ui.theme.BnPalette
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
 import de.finnbusse.betternotes.feature.editor.chrome.MenuTile
 import de.finnbusse.betternotes.feature.editor.chrome.TileRow
-import de.finnbusse.betternotes.feature.editor.chrome.FadeEdge
 import de.finnbusse.betternotes.feature.editor.chrome.fadingEdges
 import de.finnbusse.betternotes.feature.library.DocumentFilter
 import de.finnbusse.betternotes.feature.library.DragLogic
@@ -101,26 +96,31 @@ import de.finnbusse.betternotes.feature.library.components.DocumentAction
 import de.finnbusse.betternotes.feature.library.components.DocumentCard
 import de.finnbusse.betternotes.feature.library.components.DocumentMenu
 import de.finnbusse.betternotes.feature.library.components.DocumentRow
+import de.finnbusse.betternotes.feature.library.components.FilterChips
+import de.finnbusse.betternotes.feature.library.components.FilterOptions
 import de.finnbusse.betternotes.feature.library.components.FolderMenu
+import de.finnbusse.betternotes.feature.library.components.FolderOptions
 import de.finnbusse.betternotes.feature.library.components.FolderRow
 import de.finnbusse.betternotes.feature.library.components.HeaderButton
 import de.finnbusse.betternotes.feature.library.components.LibraryMenu
-import de.finnbusse.betternotes.feature.library.components.LibraryMenuChoice
 import de.finnbusse.betternotes.feature.library.components.LibraryMenuItem
-import de.finnbusse.betternotes.feature.library.components.LibraryMenuLabel
-import de.finnbusse.betternotes.feature.library.components.LibraryPopover
 import de.finnbusse.betternotes.feature.library.components.LocalShellChrome
+import de.finnbusse.betternotes.feature.library.components.OptionsMenu
+import de.finnbusse.betternotes.feature.library.components.OptionsPage
+import de.finnbusse.betternotes.feature.library.components.OptionsRow
 import de.finnbusse.betternotes.feature.library.components.PaneEmptyState
 import de.finnbusse.betternotes.feature.library.components.PaneHeaderRow
 import de.finnbusse.betternotes.feature.library.components.PaneMiddleFoot
 import de.finnbusse.betternotes.feature.library.components.PaneTitle
 import de.finnbusse.betternotes.feature.library.components.SearchAndOptions
+import de.finnbusse.betternotes.feature.library.components.SortOptions
 import de.finnbusse.betternotes.feature.library.components.atPaneEnd
-import de.finnbusse.betternotes.feature.library.components.filterLabel
 import de.finnbusse.betternotes.feature.library.components.folderCards
+import de.finnbusse.betternotes.feature.library.components.inWords
 import de.finnbusse.betternotes.feature.library.components.overhanging
 import de.finnbusse.betternotes.feature.library.components.rememberHaptics
 import de.finnbusse.betternotes.feature.library.components.rememberNameOrder
+import de.finnbusse.betternotes.feature.library.components.sortLabel
 import de.finnbusse.betternotes.feature.library.components.toPaneEnd
 import de.finnbusse.betternotes.feature.library.create.CreateFabMenu
 import de.finnbusse.betternotes.feature.library.dragScroll
@@ -130,8 +130,8 @@ import de.finnbusse.betternotes.feature.library.sheets.onFolderAction
 import de.finnbusse.betternotes.feature.library.sheets.rememberDocumentActionHandler
 
 /**
- * The notes browser: breadcrumb, type and tag filters, and folders and documents as cards of one
- * adaptive grid or rows of one list, with a context menu per item and a multi-select mode.
+ * The notes browser: breadcrumb, what the list is narrowed to, and folders and documents as cards of
+ * one adaptive grid or rows of one list, with a context menu per item and a multi-select mode.
  */
 @Composable
 fun NotesScreen(data: LibraryData, actions: LibraryActions, modifier: Modifier = Modifier) {
@@ -164,6 +164,11 @@ fun NotesScreen(data: LibraryData, actions: LibraryActions, modifier: Modifier =
         }
     }
     LaunchedEffect(folderId) { leaveSelection() }
+    // A tag that was deleted would hide everything, with nothing left to say so.
+    LaunchedEffect(data.loaded, data.tags, filter) {
+        val gone = filter.tagIds - data.tags.mapTo(HashSet()) { it.id }
+        if (data.loaded && gone.isNotEmpty()) nav.filter = filter.copy(tagIds = filter.tagIds - gone)
+    }
     BackHandler(enabled = selecting) { leaveSelection() }
 
     var fabOpen by rememberSaveable { mutableStateOf(false) }
@@ -205,7 +210,7 @@ fun NotesScreen(data: LibraryData, actions: LibraryActions, modifier: Modifier =
                         onDone = leaveSelection,
                     )
                 } else {
-                    BrowserHeader(data, actions, folderId, settings.librarySort, list, canSelect = documents.isNotEmpty()) { selecting = true }
+                    BrowserHeader(data, actions, folderId, filter, settings.librarySort, list, canSelect = documents.isNotEmpty()) { selecting = true }
                 }
             }
             if (data.loaded) {
@@ -363,12 +368,20 @@ private fun NotesGrid(
         if (other != null) {
             Snapshot.withoutReadObservation { other.firstVisibleItemIndex to other.firstVisibleItemScrollOffset }.let { (index, offset) ->
                 // What is above the notebooks looks the same in both.
-                grid.requestScrollToItem(index, if (index < ItemsAbove) offset else 0)
+                val above = if (filter.isActive) 2 else 1
+                grid.requestScrollToItem(index, if (index < above) offset else 0)
             }
         }
         grid
     }
     LaunchedEffect(grid) { stands[folderId] = Stand(list, grid) }
+    val showsFilter = nav.showsFilter && folderId == nav.folderId
+    SideEffect {
+        if (showsFilter) {
+            grid.requestScrollToItem(0)
+            nav.showsFilter = false
+        }
+    }
     val rest = remember { Rest() }
     LazyVerticalGrid(
         columns = GridCells.Adaptive(chrome.cardWidth),
@@ -378,10 +391,12 @@ private fun NotesGrid(
         horizontalArrangement = Arrangement.spacedBy(CardGap),
     ) {
         item(key = "goodnotes", span = { GridItemSpan(maxLineSpan) }, contentType = "goodnotes") {
-            GoodNotesImportRow(onOpen = actions.showImport, modifier = Modifier.then(rest.underImport).toPaneEnd(chrome).padding(bottom = 12.dp))
+            Box(rest.underImport) { GoodNotesImportRow(onOpen = actions.showImport, modifier = Modifier.toPaneEnd(chrome).padding(bottom = 12.dp)) }
         }
-        item(key = "filters", span = { GridItemSpan(maxLineSpan) }, contentType = "filters") {
-            FilterRow(filter, data.tags, { nav.filter = it }, { actions.show(Overlay.ManageTags) }, Modifier.then(rest.underFilters).toPaneEnd(chrome).padding(bottom = 16.dp))
+        if (filter.isActive) {
+            item(key = "filters", span = { GridItemSpan(maxLineSpan) }, contentType = "filters") {
+                FilterChips(filter, { nav.filter = it }, moving().then(rest.underFilters).toPaneEnd(chrome).padding(bottom = 12.dp), data.tags)
+            }
         }
         documents(pinned, 0)
         if (list) {
@@ -410,15 +425,12 @@ private fun NotesGrid(
             // It comes up in its place, and gives way to the first notebook like the rest of the list.
             val way = if (rows == 0) Modifier.animateItem(placementSpec = null) else moving()
             StepContent(if (rows == 0) filter else null, way, contentKey = { it?.isActive }) { nothingFor ->
-                // The list ends further down than the other screens, whose middle this is, and begins with the filters.
-                if (nothingFor != null) EmptyNotes(nothingFor, data, folderId, actions, rest.taken.padding(bottom = 64.dp + PaneMiddleFoot - ListFoot))
+                // The list ends further down than the other screens, whose middle this is, and may begin with the filters.
+                if (nothingFor != null) EmptyNotes(nothingFor, data, folderId, actions, rest.taken(nothingFor.isActive).padding(bottom = 64.dp + PaneMiddleFoot - ListFoot))
             }
         }
     }
 }
-
-/** The running import and the filters. */
-private const val ItemsAbove = 2
 
 /** Room for the button at the end of the list. */
 private val ListFoot = 104.dp
@@ -435,20 +447,22 @@ private class Rest {
         val placeable = measurable.measure(constraints)
         layout(placeable.width, placeable.height) { placeable.place(0, 0) }
     }
-    val underImport = under(import)
+
+    /** The first line of the list has a height even without an import: what comes in above the first notebook has to be seen. */
+    val underImport = under(import, least = 1)
     val underFilters = under(filters)
 
-    /** At least as high as what is left. */
-    val taken = Modifier.layout { measurable, constraints ->
-        val height = (list.intValue - import.intValue - filters.intValue - ListFoot.roundToPx()).coerceAtLeast(0)
+    /** At least as high as what is left; the filters are only there when it is [filtered]. */
+    fun taken(filtered: Boolean) = Modifier.layout { measurable, constraints ->
+        val height = (list.intValue - import.intValue - (if (filtered) filters.intValue else 0) - ListFoot.roundToPx()).coerceAtLeast(0)
         val placeable = measurable.measure(constraints.copy(minHeight = height))
         layout(placeable.width, placeable.height) { placeable.place(0, 0) }
     }
 
-    private fun under(height: MutableIntState) = Modifier.layout { measurable, constraints ->
+    private fun under(height: MutableIntState, least: Int = 0) = Modifier.layout { measurable, constraints ->
         val placeable = measurable.measure(constraints)
-        height.intValue = placeable.height
-        layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+        height.intValue = placeable.height.coerceAtLeast(least)
+        layout(placeable.width, height.intValue) { placeable.place(0, 0) }
     }
 }
 
@@ -468,6 +482,7 @@ private fun BrowserHeader(
     data: LibraryData,
     actions: LibraryActions,
     folderId: String?,
+    filter: DocumentFilter,
     sort: LibrarySort,
     list: Boolean,
     canSelect: Boolean,
@@ -477,19 +492,8 @@ private fun BrowserHeader(
     val path = remember(folderId, data.foldersById) { LibraryLogic.folderPath(folderId, data.foldersById) }
     val current = path.lastOrNull()
     val headerActions: @Composable () -> Unit = {
-        var folderOpen by remember { mutableStateOf(false) }
         SearchAndOptions(onSearch = { nav.open(LibrarySection.SEARCH) }) { expanded, dismiss ->
-            ListOptions(
-                expanded = expanded,
-                onDismiss = dismiss,
-                sort = sort,
-                list = list,
-                canSelect = canSelect,
-                onSelect = onSelect,
-                actions = actions,
-                onFolder = if (current != null) ({ folderOpen = true }) else null,
-            )
-            if (current != null) FolderMenu(folderOpen, { folderOpen = false }) { actions.onFolderAction(it, current) }
+            ListOptions(expanded, dismiss, data, actions, current, filter, sort, list, canSelect, onSelect)
         }
     }
     val openDrawer = LocalShellChrome.current.openDrawer
@@ -530,23 +534,40 @@ private fun BrowserHeader(
     }
 }
 
-/** What can be done with the list as a whole: select, grid or list, the folder itself, and the order. */
+/** What can be done with the list as a whole: select, grid or list, narrow it; behind rows its order and the [folder] one is in. */
 @Composable
 private fun ListOptions(
     expanded: Boolean,
     onDismiss: () -> Unit,
+    data: LibraryData,
+    actions: LibraryActions,
+    folder: FolderEntity?,
+    filter: DocumentFilter,
     sort: LibrarySort,
     list: Boolean,
     canSelect: Boolean,
     onSelect: () -> Unit,
-    actions: LibraryActions,
-    onFolder: (() -> Unit)?,
 ) {
     fun pick(action: () -> Unit): () -> Unit = {
         onDismiss()
         action()
     }
-    LibraryPopover(expanded, onDismiss) {
+    OptionsMenu(
+        expanded,
+        onDismiss,
+        page = { page ->
+            when (page) {
+                OptionsPage.FILTER -> FilterOptions(
+                    filter,
+                    onFilter = { pick { actions.nav.filter = it }() },
+                    tags = data.tags,
+                    onManageTags = pick { actions.show(Overlay.ManageTags) },
+                )
+                OptionsPage.SORT -> SortOptions(LibrarySort.entries, sort, { sortLabel(it) }) { pick { actions.vm.setSort(it) }() }
+                OptionsPage.FOLDER -> if (folder != null) FolderOptions { pick { actions.onFolderAction(it, folder) }() }
+            }
+        },
+    ) { open ->
         TileRow {
             MenuTile(R.drawable.ms_checklist, stringResource(R.string.library_action_select), pick(onSelect), enabled = canSelect)
             MenuTile(
@@ -555,20 +576,11 @@ private fun ListOptions(
                 pick { actions.vm.setLayout(if (list) LibraryLayout.GRID else LibraryLayout.LIST) },
                 description = stringResource(if (list) R.string.library_layout_grid else R.string.library_layout_list),
             )
-            if (onFolder != null) {
-                MenuTile(
-                    R.drawable.ms_folder,
-                    stringResource(R.string.library_field_folder),
-                    pick(onFolder),
-                    description = stringResource(R.string.library_folder_options),
-                )
-            }
+            MenuTile(OptionsPage.FILTER.icon, stringResource(OptionsPage.FILTER.title), { open(OptionsPage.FILTER) }, state = filter.inWords(data.tags))
         }
-        LibraryMenuLabel(stringResource(R.string.library_sort))
         BnListGroup {
-            LibraryMenuChoice(stringResource(R.string.library_sort_modified), sort == LibrarySort.MODIFIED, pick { actions.vm.setSort(LibrarySort.MODIFIED) })
-            LibraryMenuChoice(stringResource(R.string.library_sort_created), sort == LibrarySort.CREATED, pick { actions.vm.setSort(LibrarySort.CREATED) })
-            LibraryMenuChoice(stringResource(R.string.library_sort_title), sort == LibrarySort.TITLE, pick { actions.vm.setSort(LibrarySort.TITLE) })
+            OptionsRow(OptionsPage.SORT, stringResource(sortLabel(sort)), open)
+            if (folder != null) OptionsRow(OptionsPage.FOLDER, folder.name, open)
         }
     }
 }
@@ -620,68 +632,6 @@ private fun Breadcrumb(path: List<FolderEntity>, drag: LibraryDragState?, onOpen
         )
     }
 }
-
-// ---------------------------------------------------------------------------------------------
-// Filters
-// ---------------------------------------------------------------------------------------------
-
-@Composable
-private fun FilterRow(
-    filter: DocumentFilter,
-    tags: List<TagEntity>,
-    onFilterChange: (DocumentFilter) -> Unit,
-    onManageTags: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val haptics = rememberHaptics()
-    val scroll = rememberScrollState()
-    Row(
-        modifier.fadingEdges(scroll).horizontalScroll(scroll),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        BnChip(stringResource(R.string.library_filter_all), selected = !filter.isActive, onClick = { onFilterChange(DocumentFilter()) })
-        DocumentType.entries.forEach { type ->
-            BnChip(
-                stringResource(filterLabel(type)),
-                selected = filter.type == type,
-                onClick = {
-                    haptics.tick()
-                    onFilterChange(filter.copy(type = if (filter.type == type) null else type))
-                },
-            )
-        }
-        if (tags.isNotEmpty()) Spacer(Modifier.width(4.dp))
-        tags.forEach { tag ->
-            val selected = tag.id in filter.tagIds
-            // A tag opened from the menu must be in sight here, or the list below explains nothing.
-            val sight = remember { BringIntoViewRequester() }
-            LaunchedEffect(selected) { if (selected) sight.bringIntoView() }
-            TagChip(tag, selected, Modifier.bringsIntoSight(sight)) {
-                haptics.tick()
-                onFilterChange(filter.copy(tagIds = if (selected) filter.tagIds - tag.id else filter.tagIds + tag.id))
-            }
-        }
-        BnIconButton(
-            icon = if (tags.isEmpty()) R.drawable.ms_new_label else R.drawable.ms_tune,
-            label = stringResource(R.string.library_tags_manage),
-            onClick = onManageTags,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            size = 40.dp,
-            iconSize = 20.dp,
-        )
-    }
-}
-
-/** What [sight] brings into view in a row with [fadingEdges] is clear of the fade. */
-private fun Modifier.bringsIntoSight(sight: BringIntoViewRequester): Modifier = this
-    .layout { measurable, constraints ->
-        val fade = FadeEdge.roundToPx()
-        val chip = measurable.measure(constraints.offset(horizontal = 2 * fade))
-        layout(chip.width - 2 * fade, chip.height) { chip.place(-fade, 0) }
-    }
-    .bringIntoViewRequester(sight)
-    .padding(horizontal = FadeEdge)
 
 /** Chip in the kit's style whose mark is the tag's colour dot. */
 @Composable
@@ -811,7 +761,7 @@ private fun EmptyNotes(filter: DocumentFilter, data: LibraryData, folderId: Stri
     when {
         filter.isActive -> PaneEmptyState(
             modifier = modifier,
-            icon = R.drawable.ms_filter_list,
+            icon = R.drawable.ms_filter_alt,
             title = stringResource(R.string.library_empty_filter_title),
             message = stringResource(if (unused) R.string.library_empty_tag_text else R.string.library_empty_filter_text),
             action = {
