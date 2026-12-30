@@ -236,6 +236,7 @@ private fun NewDocumentSheet(
     val spec = paper.chosen(board)
     val own by app.ownPapers.papers.collectAsStateWithLifecycle()
     val onCreate = { create(spec) }
+    val saveAsUsual: () -> Unit = { app.scope.launch { app.settings.update { it.withDefaultPaper(spec) } } }
     LibrarySheet(
         stringResource(
             when (step) {
@@ -245,7 +246,7 @@ private fun NewDocumentSheet(
             },
         ),
         onDismiss,
-        onBack = { step = NewStep.entries[step.ordinal - 1] }.takeIf { step != NewStep.FORM },
+        onBack = { step = NewStep.entries[(step.ordinal - 1).coerceAtLeast(0)] }.takeIf { step != NewStep.FORM },
     ) {
         StepContent(step, Modifier.weight(1f, fill = false), depth = { it.ordinal }) { shown ->
             when (shown) {
@@ -282,7 +283,7 @@ private fun NewDocumentSheet(
                     { paper = it },
                     onOwnColour = { step = NewStep.COLOUR },
                     board = board,
-                    onSaveAsUsual = { app.scope.launch { app.settings.update { it.withDefaultPaper(spec) } }.let {} }.takeIf { settings.paper.with(spec) != settings.paper },
+                    onSaveAsUsual = saveAsUsual.takeIf { settings.paper.with(spec) != settings.paper },
                 )
                 NewStep.COLOUR -> OwnColour(paper, { paper = it }, board = board)
             }

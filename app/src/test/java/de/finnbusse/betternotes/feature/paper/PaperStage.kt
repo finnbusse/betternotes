@@ -109,7 +109,8 @@ internal class PaperStage(private val rule: ComposeTestRule, val app: AppContain
 
 /** Puts [papers] in the place of the collection of this app. */
 internal fun AppContainer.withPapers(papers: OwnPapers) {
-    javaClass.getDeclaredField("ownPapers").apply { isAccessible = true }.set(this, papers)
+    val field = javaClass.declaredFields.first { it.name.startsWith("ownPapers") }.apply { isAccessible = true }
+    field.set(this, if (field.type == Lazy::class.java) lazyOf(papers) else papers)
 }
 
 /** A collection in memory; its sheets look like letter paper. */

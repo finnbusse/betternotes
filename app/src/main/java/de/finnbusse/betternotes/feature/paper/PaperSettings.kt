@@ -185,7 +185,6 @@ private fun Appearing(visible: Boolean, content: @Composable () -> Unit) {
 }
 
 /** Scrolls and lets its content go softly at the edges behind which there is more of it. */
-@Composable
 private fun Modifier.softScroll(state: ScrollState, ground: Color): Modifier = drawWithContent {
     drawContent()
     val fade = 24.dp.toPx().coerceAtMost(size.height / 3f)
@@ -391,7 +390,7 @@ private fun Distance(pattern: PaperPattern, value: Float, limits: ClosedFloating
             val label = stringResource(pattern.distanceLabel)
             ProblemLabel(if (fits) label else stringResource(R.string.paper_in_mm, label), problem)
             ChoiceRow(
-                options = usual.map { it as Float? to say(it) } + (null to if (met == null) say(value) else stringResource(R.string.paper_own_distance)),
+                options = usual.map { Pair<Float?, String>(it, say(it)) } + Pair(null, if (met == null) say(value) else stringResource(R.string.paper_own_distance)),
                 selected = met,
                 onSelect = {
                     typing = it == null
