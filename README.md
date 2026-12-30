@@ -103,6 +103,13 @@ the APK and signs it again with the key from `keystore.properties`, and writes t
 when signature, certificate, alignment and every other entry of the APK are what they were. It
 needs Python 3, the build tools and the command line tools of the Android SDK (`ANDROID_HOME`).
 
+### Preview
+
+`./gradlew :app:assemblePreview` builds the same app as "BN Vorschau" with the application id
+`de.finnbusse.betternotes.preview`. It is installed beside the real one, with its own library and its own
+folder for the copy on the device, so new things can be tried without a risk for real notebooks. It is
+signed with the debug key.
+
 ## Licences
 
 The bundled fonts Google Sans Flex and Newsreader are licensed under the SIL Open Font License
