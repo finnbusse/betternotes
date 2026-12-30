@@ -53,6 +53,7 @@
     <string name="editor_shape_ellipse">Ellipse</string>
     <string name="editor_shape_triangle">Dreieck</string>
     <string name="editor_shape_hold">Halten für Form</string>
+    <string name="editor_shape_hold_short">Formen</string>
     <string name="editor_shape_hold_hint">Stift am Ende ruhig halten, um den Strich zu begradigen</string>
     <string name="editor_shape_snap">Einrasten</string>
     <string name="editor_shape_snap_hint">Formen rasten sanft an Kästchen und aneinander ein</string>
@@ -116,7 +117,7 @@
     <string name="editor_pages_delete_message">Was gelöscht ist, liegt noch 30\u00A0Tage im Papierkorb.</string>
     <string name="editor_pages_delete_all_message">Das Heft beginnt wieder mit einer leeren Seite. Was gelöscht ist, liegt noch 30\u00A0Tage im Papierkorb.</string>
     <string name="editor_paper_title">Papier</string>
-    <string name="editor_paper_mixed">Verschiedenes Papier</string>
+    <string name="editor_paper_mixed">Gemischt</string>
     <string name="editor_paper_template">Vorlage</string>
     <string name="editor_paper_color">Papierfarbe</string>
     <string name="editor_paper_white">Weiß</string>

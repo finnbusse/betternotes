@@ -131,6 +131,7 @@ class SelectionBarTest {
         val thinner = place(R.string.editor_selection_thinner)
         val thicker = place(R.string.editor_selection_thicker)
         assertEquals(thinner.top, thicker.top, 0f)
+        assertEquals("in one line with the way back", place(R.string.action_back).center.y, thinner.center.y, 1f)
         assertTrue(place(R.string.action_back).right < thinner.left && thinner.right <= thicker.left + 1f)
     }
 

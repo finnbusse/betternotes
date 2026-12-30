@@ -53,6 +53,7 @@
     <string name="editor_shape_ellipse">Ellipse</string>
     <string name="editor_shape_triangle">Triangle</string>
     <string name="editor_shape_hold">Hold to shape</string>
+    <string name="editor_shape_hold_short">Shapes</string>
     <string name="editor_shape_hold_hint">Rest the pen at the end of a stroke to tidy it up</string>
     <string name="editor_shape_snap">Snap</string>
     <string name="editor_shape_snap_hint">Shapes catch gently on the squares and on each other</string>
@@ -116,7 +117,7 @@
     <string name="editor_pages_delete_message">What you delete stays in the trash for 30\u00A0days.</string>
     <string name="editor_pages_delete_all_message">The notebook starts again with one blank page. What you delete stays in the trash for 30\u00A0days.</string>
     <string name="editor_paper_title">Paper</string>
-    <string name="editor_paper_mixed">Mixed paper</string>
+    <string name="editor_paper_mixed">Mixed</string>
     <string name="editor_paper_template">Template</string>
     <string name="editor_paper_color">Paper colour</string>
     <string name="editor_paper_white">White</string>

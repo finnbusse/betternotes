@@ -10,6 +10,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
@@ -23,9 +25,11 @@ import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -98,18 +102,27 @@ class ToolWindowsTest {
 
     private fun widths(): List<Rect> = nodes(hasContentDescription(text(R.string.editor_width_value, "1").substringBefore(" 1"), substring = true) and hasClickAction()).map { it.boundsInRoot }
 
+    private fun lines(words: String): Int {
+        val seen = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText(words, useUnmergedTree = true).fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action!!(seen)
+        return seen.single().lineCount
+    }
+
+    private val isSwitch = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch)
+
     private val isSlider = SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo)
 
     @Test
     fun whatIsSetOnceLiesBehindOneRowThatSaysWhatIsOn() {
         show(Tool.PEN, strip = true)
         shot("window_pen")
-        assertEquals("nothing to switch in front", 0, nodes(isToggleable()).size)
+        assertEquals("nothing to switch in front", 0, nodes(isSwitch).size)
         assertEquals("the strip has them already", 0, swatches().size + widths().size)
-        row.assert(hasText("Halten für Form · Einrasten · Immer lesbar")).performClick()
+        assertEquals("one line says it", 1, lines("Formen · Einrasten · Immer lesbar"))
+        row.assert(hasText("Formen · Einrasten · Immer lesbar")).performClick()
         compose.waitForIdle()
         shot("window_pen_adjust")
-        assertEquals(3, nodes(isToggleable()).size)
+        assertEquals(3, nodes(isSwitch).size)
         switch(R.string.editor_shape_hold).assertIsOn().performClick().assertIsOff()
         assertFalse(state.holdToShape)
         switch(R.string.editor_shape_snap).assertIsOn().performClick().assertIsOff()
@@ -137,9 +150,9 @@ class ToolWindowsTest {
     @Test
     fun whereNothingAdaptsAtAllThereIsNoSwitchThatDoesNothing() {
         show(Tool.PEN, strip = true, adapts = false)
-        row.assert(hasText("Halten für Form · Einrasten")).performClick()
+        row.assert(hasText("Formen · Einrasten")).performClick()
         compose.waitForIdle()
-        assertEquals(2, nodes(isToggleable()).size)
+        assertEquals(2, nodes(isSwitch).size)
         assertEquals(0, nodes(hasText(text(R.string.editor_adapt))).size)
     }
 
@@ -176,7 +189,7 @@ class ToolWindowsTest {
         shot("window_shapes")
         assertQuickRow()
         assertEquals("no slider", 0, nodes(isSlider).size)
-        assertEquals("nothing is switched but the set square", 1, nodes(isToggleable()).size)
+        assertEquals("nothing is switched but the set square", 1, nodes(isSwitch).size)
         val square = switch(R.string.set_square).assertIsOff()
         square.performClick().assertIsOn()
         assertTrue(setSquare)

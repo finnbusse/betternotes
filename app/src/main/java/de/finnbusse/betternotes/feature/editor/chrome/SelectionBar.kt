@@ -181,7 +181,7 @@ internal fun SelectionBar(
                         BnIconButton(R.drawable.ms_arrow_back, stringResource(R.string.action_back), { mode = SelectionBarMode.MAIN })
                         // where a narrow window has no room for all of it, it scrolls beside the way back
                         val scroll = rememberScrollState()
-                        Row(Modifier.weight(1f, fill = false).fadingEdges(scroll).horizontalScroll(scroll)) {
+                        Row(Modifier.weight(1f, fill = false).fadingEdges(scroll).horizontalScroll(scroll), verticalAlignment = Alignment.CenterVertically) {
                             palette.forEach { color ->
                                 ColorSwatch(
                                     color = color,

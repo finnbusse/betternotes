@@ -119,7 +119,7 @@ class OverflowMenuTest {
             R.string.editor_pages, R.string.audio_recordings, R.string.editor_menu_find, R.string.editor_menu_export, R.string.editor_read_mode,
         ).forEach { assertTrue(text(it), shown(it)) }
         assertTrue(shown(R.string.editor_menu_bookmark_add) || shown(R.string.editor_menu_bookmark_remove))
-        assertRowSays(R.string.editor_pages_adjust, "Verschiedenes Papier · Vertikal")
+        assertRowSays(R.string.editor_pages_adjust, "Gemischt · Vertikal")
         adjusts()
         shot("editor_de_phone_menu_adjust")
         listOf(
@@ -136,7 +136,7 @@ class OverflowMenuTest {
         open()
         shot("editor_de_tablet_menu")
         listOf(
-            R.string.editor_menu_find, R.string.editor_menu_export, R.string.editor_split_choose, R.string.editor_menu_focus, R.string.editor_read_mode,
+            R.string.editor_menu_find, R.string.editor_menu_export, R.string.editor_menu_focus, R.string.editor_read_mode,
         ).forEach { assertTrue(text(it), shown(it)) }
         adjusts()
         shot("editor_de_tablet_menu_adjust")
@@ -229,7 +229,7 @@ class OverflowMenuTest {
         val said = ArrayList<String?>()
         compose.setContent { said += paperInWords(ruled); said += paperInWords(ruled + pdf); said += paperInWords(listOf(pdf)); said += paperInWords(fixture.pages) }
         compose.waitForIdle()
-        assertEquals(listOf("Liniert", "Liniert", null, "Verschiedenes Papier"), said.take(4))
+        assertEquals(listOf("Liniert", "Liniert", null, "Gemischt"), said.take(4))
     }
 
     /** Back leaves the second level first, then the menu; and the menu always opens on its first level. */

@@ -143,11 +143,11 @@ private fun PenOptions(
     BnListGroup { AdjustRow(stringResource(R.string.editor_pen_adjust), penInWords(state), onAdjust) }
 }
 
-/** What of [PenAdjustments] is on, in a few words. */
+/** What of [PenAdjustments] is on, in words so short that all of it has room in one line. */
 @Composable
 private fun penInWords(state: ToolState): String {
     val on = buildList {
-        if (state.holdToShape) add(stringResource(R.string.editor_shape_hold))
+        if (state.holdToShape) add(stringResource(R.string.editor_shape_hold_short))
         if (state.snapFigures) add(stringResource(R.string.editor_shape_snap))
         if (state.adaptInk && inkAdaptsAtAll()) add(stringResource(R.string.editor_adapt_short))
     }
@@ -214,7 +214,7 @@ private fun QuickInk(state: ToolState, onUpdate: ((ToolState) -> ToolState) -> U
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         // As wide as they can be with the first and the last dot in line with everything above them.
         val count = state.penPalette.size + state.penWidths.size
-        val item = ((maxWidth - QuickDot - 1.dp) / (count - 1)).coerceAtMost(48.dp)
+        val item = ((maxWidth - QuickDot - QuickLine) / (count - 1)).coerceAtMost(48.dp)
         Row(
             Modifier.fillMaxWidth().bleed(swatchInset(QuickDot, item)),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -237,7 +237,7 @@ private fun QuickInk(state: ToolState, onUpdate: ((ToolState) -> ToolState) -> U
                     onLongClick = { onEdit(index) },
                 )
             }
-            Box(Modifier.size(1.dp, 24.dp).background(MaterialTheme.colorScheme.outlineVariant))
+            Box(Modifier.width(QuickLine).padding(horizontal = (QuickLine - 1.dp) / 2).height(24.dp).background(MaterialTheme.colorScheme.outlineVariant))
             state.penWidths.forEach { width ->
                 WidthDot(
                     widthPt = width,
@@ -254,6 +254,9 @@ private fun QuickInk(state: ToolState, onUpdate: ((ToolState) -> ToolState) -> U
 }
 
 private val QuickDot = 24.dp
+
+/** The line between colours and widths with the air beside it. */
+private val QuickLine = 9.dp
 
 /**
  * "Black and white always readable" under the colours of a text. Says why it has no effect when the colour is not
