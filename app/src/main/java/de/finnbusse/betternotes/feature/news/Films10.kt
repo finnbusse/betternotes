@@ -195,7 +195,7 @@ private fun intoThePrint(): Scene {
         Shot(.3f, 2f, x = 40f, y = -42f, zoom = 1.42f, tilt = 38f, turn = -2f),
         Shot(2.1f, 2.4f, x = 14f, y = 2f, zoom = 1.20f, tilt = 38f, turn = -4f),
     )
-    return Scene(Mood.NIGHT, 5.4f, 3.55f) { t ->
+    return Scene(Mood.NIGHT, 5.4f, 3.84f) { t ->
         camera(t, shots)
         val one = mix(part(t, .75f, 1.85f), soft(t, .75f, 1.85f), .4f)
         val two = mix(part(t, 2.65f, 3.95f), soft(t, 2.65f, 3.95f), .4f)
@@ -351,12 +351,16 @@ private fun at(x: Float) = x / BOARD
 
 /** One thought leads to the next, always further out, and the board goes on. */
 private fun noEdge(): Scene {
-    fun name(@StringRes text: Int, x: Float, y: Float, size: Float = 40f) = hand(text, at(x), at(y), at(size))
-    val climate = name(R.string.film_climate, -42f, 12f, 46f)
-    val air = name(R.string.film_air, -214f, -96f)
-    val forest = name(R.string.film_forest, -236f, 132f)
-    val sea = name(R.string.film_sea, 182f, -52f)
-    val ice = name(R.string.film_ice, 372f, 84f)
+    // each word in the middle of its place, however long it is
+    fun name(@StringRes text: Int, x: Float, y: Float, size: Float = 52f) = Prop {
+        val word = string(text)
+        Writing(word, at(x) - Writing(word, 0f, 0f, at(size)).end / 2f, at(y + size * .3f), at(size))
+    }
+    val climate = name(R.string.film_climate, 0f, 0f, 56f)
+    val air = name(R.string.film_air, -186f, -106f)
+    val forest = name(R.string.film_forest, -196f, 126f)
+    val sea = name(R.string.film_sea, 222f, -64f)
+    val ice = name(R.string.film_ice, 398f, 74f)
     fun loop(x: Float, y: Float, rx: Float, ry: Float) = FloatArray(2 * 73) {
         val w = 2f * PI.toFloat() * 1.02f * (it / 2) / 72f - 2.6f
         val off = 1f + .03f * sin(2f * w + 1f)
@@ -366,13 +370,13 @@ private fun noEdge(): Scene {
         val u = (it / 2) / 24f
         if (it % 2 == 0) at(mix(x1, x2, u)) else at(mix(y1, y2, u) + bend * sin(PI.toFloat() * u))
     }
-    val middle = loop(0f, 0f, 74f, 40f)
-    val toAir = way(-64f, -24f, -134f, -92f, 10f)
-    val toForest = way(-58f, 28f, -148f, 104f, -10f)
-    val toSea = way(74f, -10f, 160f, -58f, -14f)
-    val roundSea = loop(218f, -64f, 60f, 34f)
-    val toIce = way(262f, -38f, 340f, 56f, 16f)
-    val roundIce = loop(398f, 72f, 54f, 34f)
+    val middle = loop(0f, 0f, 88f, 46f)
+    val toAir = way(-68f, -30f, -134f, -92f, 10f)
+    val toForest = way(-62f, 33f, -140f, 104f, -10f)
+    val toSea = way(87f, -10f, 157f, -58f, -14f)
+    val roundSea = loop(222f, -64f, 68f, 39f)
+    val toIce = way(268f, -34f, 338f, 54f, 16f)
+    val roundIce = loop(398f, 74f, 60f, 39f)
     val steps = arrayOf(toSea, roundSea, toIce, roundIce)
     // when each of them begins and ends, and the word in it
     val times = floatArrayOf(.7f, 1.05f, 1.15f, 1.65f, 2.55f, 2.95f, 3.05f, 3.5f)
@@ -381,9 +385,9 @@ private fun noEdge(): Scene {
         Shot(0f, 0f, x = 14f, y = 4f, zoom = 1.34f, tilt = 41f, turn = -7f),
         Shot(.8f, 1.7f, x = 176f, y = -36f, zoom = 1.40f, tilt = 39f, turn = -1f),
         Shot(2.3f, 1.7f, x = 336f, y = 28f, zoom = 1.40f, tilt = 39f, turn = 5f),
-        Shot(4.1f, 1.8f, x = 102f, y = 14f, zoom = .52f, tilt = 38f, turn = -4f),
+        Shot(4.1f, 1.8f, x = 102f, y = 14f, zoom = .54f, tilt = 38f, turn = -4f),
     )
-    return Scene(Mood.NIGHT, 6.6f, 5.9f) { t ->
+    return Scene(Mood.NIGHT, 6.4f, 4.0f) { t ->
         camera(t, shots)
         val ink = 2.6f / BOARD
         val one = part(t, 1.75f, 2.4f)

@@ -393,7 +393,7 @@ private fun onlyReading(): Scene {
         Shot(0f, 0f, x = 6f, y = -10f, z = 20f, zoom = 1.20f, tilt = 40f, turn = 6f),
         Shot(.5f, 3.4f, x = -2f, y = -12f, z = 20f, zoom = 1.26f, tilt = 38f, turn = -4f),
     )
-    return Scene(Mood.NIGHT, 5.2f, 2.42f) { t ->
+    return Scene(Mood.NIGHT, 5.2f, 2.14f) { t ->
         camera(t, shots)
         // the hand pulls it on its way, then it goes by itself
         val pulled = 170f * soft(t, 1.75f, 2.65f)
