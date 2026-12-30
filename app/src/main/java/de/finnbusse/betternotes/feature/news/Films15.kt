@@ -27,6 +27,7 @@ import kotlin.math.sin
 
 /** The films of version 1.5. */
 internal val films15: Map<String, () -> Scene> = mapOf(
+    "einrasten" to ::shapesSnap,
     "aendern" to ::touchedAndPulled,
     "anpassen" to ::adjustPaper,
     "pdfpapier" to ::pdfAsPaper,
