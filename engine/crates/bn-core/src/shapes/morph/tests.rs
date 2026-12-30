@@ -7,9 +7,9 @@ use crate::page::Page;
 use crate::render::fill_contours;
 use crate::render_tests::{parse_wire, viewport, write_png};
 use crate::session::StrokeSession;
-use crate::shapes::{line_shape, recognize, spanned_shape};
+use crate::shapes::{line_shape, recognize, spanned_shape, Asked};
 use crate::stroke::StrokeBuilder;
-use crate::testutil::{curve, draw, open_page, Rng};
+use crate::testutil::{curve, draw, open_page, stroke_data, Rng};
 use std::f32::consts::TAU;
 use std::sync::Arc;
 
@@ -125,7 +125,8 @@ fn hold(drawing: &Drawing, brush: Brush, width: f32) -> Held {
     assert_eq!(session.snap_shape(ALL_SHAPES), drawing.kind as i32, "{}", drawing.name);
     let samples = builder.samples();
     let points: Vec<Vec2> = samples.iter().map(Sample::pos).collect();
-    let shape = recognize(&points, ALL_SHAPES).expect("shape");
+    let asked = Asked { mask: ALL_SHAPES, glass_mm_per_pt: 0.35, always: false, writing: None };
+    let shape = recognize(&points, &asked).expect("figure").figure.store(&stroke_data(1, brush, width, Vec::new())).shape.expect("shape");
     let morph = Morph::new(&samples, &style, &shape).expect("morph");
     Held { page, session, wet, morph }
 }

@@ -9,6 +9,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import de.finnbusse.betternotes.app.AppContainer
 import de.finnbusse.betternotes.core.model.AppSettings
 import de.finnbusse.betternotes.feature.handwriting.HwrLanguage
+import de.finnbusse.betternotes.feature.handwriting.HwrModelProblem
 import de.finnbusse.betternotes.feature.handwriting.HwrModelStatus
 import de.finnbusse.betternotes.feature.settings.backup.AutoBackupState
 import de.finnbusse.betternotes.feature.settings.backup.BackupContent
@@ -45,6 +46,7 @@ class SettingsViewModel(private val app: AppContainer) : ViewModel() {
 
     val settings: StateFlow<AppSettings> = app.settings.settings
     val modelStatus: StateFlow<HwrModelStatus> = app.handwriting.status
+    val modelProblem: StateFlow<HwrModelProblem> = app.handwriting.problem
     val languages: List<HwrLanguage> get() = app.handwriting.languages
 
     private val _storage = MutableStateFlow<Long?>(null)

@@ -514,6 +514,29 @@ Two sheets of paper on one desk, not two windows.
 - An empty widget says in one line how it fills, and does it on a tap. Someone without a notebook
   gets the button for the first one, in the widget and in the sheet that asks for one.
 
+## What is new
+
+What a version brought is told in one place, `feature/news/News.kt`: the list behind the version in
+the settings, the window that shows a feature and the steps after an update all follow from it. No
+badge, no dot, no banner, no notification says that there is something new.
+
+- A new version is one more `Release` at the top of `News.all`, with its texts in `strings_news.xml`
+  in both languages. It can be written while the version is being made: nobody sees it before the app
+  has that number. `NewsTest` fails when the version is raised without an entry.
+- A `Feature` is something one notices. It has a name, one line that says what one gets from it (a
+  row must be one glance), and two or three sentences on what to do and where it is, in the words of
+  the app itself. Repairs and small things go into the one quiet line, `also`.
+- The film of a feature is found by its id (`Scenes.of`). Without one the stage shows the icon of the
+  feature on a sheet of paper, so a release never waits for a film.
+- The window follows from the room (`NewsForm`): narrow, it is a sheet almost as high as the screen
+  with the stage in the upper two fifths; wide, a window in the middle with the stage beside the
+  words, or above them where the room is higher than wide. It does not change its size from step to
+  step. One step says one thing: the version as a chip, the name in the serif, the text.
+- After an update the steps come once, by themselves (`UpdateNews`, `NewsAfterUpdate`): what has not
+  been shown yet, the newest version first, whole versions within about six steps. They wait until the
+  library is in front and nobody has touched anything for a second, and they never come after the
+  first installation, over a notebook, or when the app was opened for something else. A tap closes them.
+
 ## Review checklist (run it on your screenshots before calling a screen done)
 
 - Put your screenshot next to the specimen. Same calm? Same weights? Same amount of colour
