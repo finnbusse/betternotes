@@ -1,20 +1,18 @@
 package de.finnbusse.betternotes.feature.library.create
 
-import androidx.compose.runtime.rememberUpdatedState
-import de.finnbusse.betternotes.core.model.DocumentType
-import de.finnbusse.betternotes.core.model.PaperPattern
-import de.finnbusse.betternotes.core.model.pattern
-import de.finnbusse.betternotes.core.ui.SheetHost
-import de.finnbusse.betternotes.feature.editor.chrome.ChromeDefaults
-import de.finnbusse.betternotes.feature.editor.chrome.PaperColorRow
-import de.finnbusse.betternotes.feature.library.components.LibrarySheetPadding
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ButtonGroupDefaults
@@ -32,6 +30,7 @@ import androidx.compose.material3.ToggleFloatingActionButton
 import androidx.compose.material3.ToggleFloatingActionButtonDefaults
 import androidx.compose.material3.ToggleFloatingActionButtonDefaults.animateIcon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -39,6 +38,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -46,14 +46,24 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import de.finnbusse.betternotes.R
+import de.finnbusse.betternotes.app.LocalAppContainer
+import de.finnbusse.betternotes.core.model.AppSettings
+import de.finnbusse.betternotes.core.model.PageSpec
+import de.finnbusse.betternotes.core.model.pattern
+import de.finnbusse.betternotes.core.ui.SheetHost
+import de.finnbusse.betternotes.core.ui.StepContent
 import de.finnbusse.betternotes.core.ui.components.BnIcon
 import de.finnbusse.betternotes.core.ui.components.BnListGroup
 import de.finnbusse.betternotes.core.ui.components.BnListRow
+import de.finnbusse.betternotes.core.ui.theme.BnPalette
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
-import de.finnbusse.betternotes.feature.editor.chrome.PaperPicker
+import de.finnbusse.betternotes.feature.editor.chrome.ChromeDefaults
 import de.finnbusse.betternotes.feature.library.LibraryActions
 import de.finnbusse.betternotes.feature.library.LibraryData
 import de.finnbusse.betternotes.feature.library.LibraryLogic
@@ -62,13 +72,23 @@ import de.finnbusse.betternotes.feature.library.PdfImportState
 import de.finnbusse.betternotes.feature.library.components.FieldLabel
 import de.finnbusse.betternotes.feature.library.components.LibrarySheet
 import de.finnbusse.betternotes.feature.library.components.NEUTRAL_COLOR
-import de.finnbusse.betternotes.feature.library.components.PaletteSwatches
 import de.finnbusse.betternotes.feature.library.components.SuggestedNameField
+import de.finnbusse.betternotes.feature.library.components.Swatch
 import de.finnbusse.betternotes.feature.library.components.rememberHaptics
 import de.finnbusse.betternotes.feature.library.components.rememberSuggestedName
 import de.finnbusse.betternotes.feature.library.components.sheetScroll
 import de.finnbusse.betternotes.feature.library.sheets.FolderPickerSheet
+import de.finnbusse.betternotes.feature.paper.DotReach
+import de.finnbusse.betternotes.feature.paper.DotRow
+import de.finnbusse.betternotes.feature.paper.OwnColour
+import de.finnbusse.betternotes.feature.paper.PaperRow
+import de.finnbusse.betternotes.feature.paper.PaperSettings
+import de.finnbusse.betternotes.feature.paper.SideChoice
+import de.finnbusse.betternotes.feature.paper.available
+import de.finnbusse.betternotes.feature.paper.chosen
+import de.finnbusse.betternotes.feature.paper.rememberPaperWords
 import de.finnbusse.betternotes.feature.pdf.ImportFailure
+import kotlinx.coroutines.launch
 
 /** Cover colour new documents start with: neutral, so nothing is colourful by default. */
 const val DEFAULT_COVER_COLOR = NEUTRAL_COLOR
@@ -173,22 +193,141 @@ private fun FolderField(data: LibraryData, actions: LibraryActions, folderId: St
     }
 }
 
-/** [action] for the first call only: what a sheet creates it creates once, however often its button is tapped. */
+/** Something that happens once, however often its button is tapped; it can be tried [again] when it did not. */
+@Stable
+private class Once {
+    private var done = false
+
+    operator fun invoke(action: () -> Unit) {
+        if (done) return
+        done = true
+        action()
+    }
+
+    fun again() {
+        done = false
+    }
+}
+
+/** What a sheet for something new shows: all of it, the settings of its paper, or the colour of that. */
+private enum class NewStep { FORM, PAPER, COLOUR }
+
+/** Less room than this for what is chosen, and the button that ends it scrolls along. */
+private val RoomForForm = 240.dp
+
+/**
+ * The sheet for a new notebook or a whiteboard ([board]): [above] its paper and [below] it is what else there is to
+ * say, [create] ends it. Everything about the paper that one does not want to choose each time lies one level deeper.
+ */
 @Composable
-private fun rememberOnce(action: () -> Unit): () -> Unit {
-    val latest by rememberUpdatedState(action)
-    return remember {
-        var done = false
-        {
-            if (!done) {
-                done = true
-                latest()
+private fun NewDocumentSheet(
+    @StringRes title: Int,
+    board: Boolean,
+    settings: AppSettings,
+    onDismiss: () -> Unit,
+    create: (PageSpec) -> Unit,
+    above: @Composable ColumnScope.(onDone: () -> Unit) -> Unit,
+    below: @Composable ColumnScope.() -> Unit,
+) {
+    val app = LocalAppContainer.current
+    val focus = LocalFocusManager.current
+    var step by remember { mutableStateOf(NewStep.FORM) }
+    var paper by remember { mutableStateOf(settings.paper.available(app.ownPapers::has)) }
+    val spec = paper.chosen(board)
+    val own by app.ownPapers.papers.collectAsStateWithLifecycle()
+    val onCreate = { create(spec) }
+    LibrarySheet(
+        stringResource(
+            when (step) {
+                NewStep.FORM -> title
+                NewStep.PAPER -> R.string.paper_adjust
+                NewStep.COLOUR -> R.string.paper_own_colour
+            },
+        ),
+        onDismiss,
+        onBack = { step = NewStep.entries[step.ordinal - 1] }.takeIf { step != NewStep.FORM },
+    ) {
+        StepContent(step, Modifier.weight(1f, fill = false), depth = { it.ordinal }) { shown ->
+            when (shown) {
+                NewStep.FORM -> BoxWithConstraints {
+                    val button: @Composable ColumnScope.() -> Unit = {
+                        Button(onClick = onCreate, shapes = ButtonDefaults.shapes(), modifier = Modifier.align(Alignment.End).padding(top = 16.dp)) {
+                            Text(stringResource(R.string.action_create))
+                        }
+                    }
+                    val stays = maxHeight >= RoomForForm + ButtonDefaults.MinHeight + 16.dp
+                    Column {
+                        Column(Modifier.weight(1f, fill = false).sheetScroll()) {
+                            above(onCreate)
+                            PaperLabel(spec, if (board) settings.paper.board(spec.template.pattern) else settings.paper.spec(spec.template.pattern))
+                            PaperRow(
+                                paper,
+                                { paper = it },
+                                onAdjust = {
+                                    focus.clearFocus()
+                                    step = NewStep.PAPER
+                                },
+                                own = own.firstOrNull { it.id == spec.own?.paper },
+                                board = board,
+                            )
+                            if (spec.own == null) SideChoice(paper, { paper = it }, Modifier.padding(top = 8.dp), board)
+                            below()
+                            if (!stays) button()
+                        }
+                        if (stays) button()
+                    }
+                }
+                NewStep.PAPER -> PaperSettings(
+                    paper,
+                    { paper = it },
+                    onOwnColour = { step = NewStep.COLOUR },
+                    board = board,
+                    onSaveAsUsual = { app.scope.launch { app.settings.update { it.withDefaultPaper(spec) } }.let {} }.takeIf { settings.paper.with(spec) != settings.paper },
+                )
+                NewStep.COLOUR -> OwnColour(paper, { paper = it }, board = board)
             }
         }
     }
 }
 
-/** "Neues Heft": title, cover colour, folder and paper; creates the notebook and opens it. */
+/** The heading of the papers; at the end of its line what the chosen one has otherwise than [usual]. */
+@Composable
+private fun PaperLabel(spec: PageSpec, usual: PageSpec) = Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    FieldLabel(stringResource(R.string.editor_paper_title), Modifier.alignByBaseline())
+    Text(
+        rememberPaperWords().differences(spec, usual),
+        Modifier.weight(1f).alignByBaseline(),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Normal),
+        textAlign = TextAlign.End,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
+}
+
+/** The colours of a notebook from edge to edge, in rows that are all full. */
+@Composable
+private fun CoverColours(selected: Int, onSelect: (Int) -> Unit) {
+    val haptics = rememberHaptics()
+    DotRow(BnPalette.size, CoverDot, least = 33.dp) { index, width ->
+        Swatch(
+            color = BnPalette.tone(index).accent,
+            selected = selected == index,
+            label = stringResource(R.string.library_color_n, index + 1),
+            onClick = {
+                haptics.tick()
+                onSelect(index)
+            },
+            width = width,
+            height = DotReach,
+        )
+    }
+}
+
+/** The dot of a [Swatch]. */
+private val CoverDot = 24.dp
+
+/** "Neues Heft": name, colour, paper and folder; creates the notebook and opens it. */
 @Composable
 fun NewNotebookSheet(
     data: LibraryData,
@@ -197,42 +336,39 @@ fun NewNotebookSheet(
     onDismiss: () -> Unit,
     onCreated: (docId: String) -> Unit,
 ) {
+    val settings by actions.vm.settings.collectAsStateWithLifecycle()
     val base = stringResource(R.string.type_notebook)
     val suggestion = remember(base) { LibraryLogic.nextTitle(base, data.documents.map { it.title } + data.trash.map { it.title }) }
     var title by rememberSuggestedName(suggestion)
     var cover by remember { mutableIntStateOf(DEFAULT_COVER_COLOR) }
     var folderId by remember { mutableStateOf(initialFolderId) }
-    var spec by remember { mutableStateOf(actions.vm.defaultSpec()) }
-    val create = rememberOnce {
-        actions.vm.createNotebook(title.text.ifBlank { suggestion }, folderId, spec, cover) {
-            onDismiss()
-            onCreated(it)
-        }
-    }
-    LibrarySheet(stringResource(R.string.library_new_notebook), onDismiss) {
-        Column(Modifier.weight(1f, fill = false).sheetScroll()) {
-            SuggestedNameField(title, { title = it }, suggestion, onDone = { create() })
+    val once = remember { Once() }
+    NewDocumentSheet(
+        R.string.library_new_notebook,
+        board = false,
+        settings = settings,
+        onDismiss = onDismiss,
+        create = { spec ->
+            once {
+                actions.vm.createNotebook(title.text.ifBlank { suggestion }, folderId, spec, cover, onFailed = once::again) {
+                    onDismiss()
+                    onCreated(it)
+                }
+            }
+        },
+        above = { onDone ->
+            SuggestedNameField(title, { title = it }, suggestion, onDone)
             FieldLabel(stringResource(R.string.library_field_color))
-            PaletteSwatches(cover, { cover = it })
+            CoverColours(cover) { cover = it }
+        },
+        below = {
             FieldLabel(stringResource(R.string.library_field_folder))
             FolderField(data, actions, folderId) { folderId = it }
-            PaperPicker(
-                spec = spec,
-                onSpecChange = { spec = it },
-                modifier = Modifier.fillMaxWidth(),
-                showSize = true,
-                contentPadding = 0.dp,
-                bleed = LibrarySheetPadding,
-            )
-        }
-        Spacer(Modifier.height(12.dp))
-        Button(onClick = { create() }, shapes = ButtonDefaults.shapes(), modifier = Modifier.align(Alignment.End)) {
-            Text(stringResource(R.string.action_create))
-        }
-    }
+        },
+    )
 }
 
-/** "Neues Whiteboard": title, background and paper colour of the infinite canvas. */
+/** "Neues Whiteboard": as a new notebook, with the ground of the infinite canvas in place of the paper. */
 @Composable
 fun NewWhiteboardSheet(
     data: LibraryData,
@@ -241,40 +377,31 @@ fun NewWhiteboardSheet(
     onDismiss: () -> Unit,
     onCreated: (docId: String) -> Unit,
 ) {
+    val settings by actions.vm.settings.collectAsStateWithLifecycle()
     val base = stringResource(R.string.type_whiteboard)
     val suggestion = remember(base) { LibraryLogic.nextTitle(base, data.documents.map { it.title } + data.trash.map { it.title }) }
     var title by rememberSuggestedName(suggestion)
-    var spec by remember { mutableStateOf(actions.vm.defaultSpec(DocumentType.WHITEBOARD)) }
     var folderId by remember { mutableStateOf(initialFolderId) }
-    val create = rememberOnce {
-        actions.vm.createWhiteboard(title.text.ifBlank { suggestion }, folderId, spec, DEFAULT_COVER_COLOR) {
-            onDismiss()
-            onCreated(it)
-        }
-    }
-    LibrarySheet(stringResource(R.string.library_new_whiteboard), onDismiss) {
-        Column(Modifier.weight(1f, fill = false).sheetScroll()) {
-            SuggestedNameField(title, { title = it }, suggestion, onDone = { create() })
+    val once = remember { Once() }
+    NewDocumentSheet(
+        R.string.library_new_whiteboard,
+        board = true,
+        settings = settings,
+        onDismiss = onDismiss,
+        create = { spec ->
+            once {
+                actions.vm.createWhiteboard(title.text.ifBlank { suggestion }, folderId, spec, DEFAULT_COVER_COLOR) {
+                    onDismiss()
+                    onCreated(it)
+                }
+            }
+        },
+        above = { onDone -> SuggestedNameField(title, { title = it }, suggestion, onDone) },
+        below = {
             FieldLabel(stringResource(R.string.library_field_folder))
             FolderField(data, actions, folderId) { folderId = it }
-            FieldLabel(stringResource(R.string.editor_paper_template))
-            ChoiceRow(
-                options = listOf(
-                    PaperPattern.BLANK to stringResource(R.string.template_blank),
-                    PaperPattern.DOTTED to stringResource(R.string.template_dotted),
-                    PaperPattern.SQUARED to stringResource(R.string.template_grid),
-                ),
-                selected = spec.template.pattern,
-                onSelect = { spec = actions.vm.settings.value.paper.board(it).copy(paperColor = spec.paperColor) },
-            )
-            FieldLabel(stringResource(R.string.library_field_paper_color))
-            PaperColorRow(spec.paperColor, { spec = spec.copy(paperColor = it) })
-        }
-        Spacer(Modifier.height(12.dp))
-        Button(onClick = { create() }, shapes = ButtonDefaults.shapes(), modifier = Modifier.align(Alignment.End)) {
-            Text(stringResource(R.string.action_create))
-        }
-    }
+        },
+    )
 }
 
 /**
@@ -289,6 +416,12 @@ fun <T> ChoiceRow(
     modifier: Modifier = Modifier,
     /** True when the row sits on a card-toned surface: the idle segments are then paper-white. */
     onCard: Boolean = false,
+    /** A tap on the one that is chosen already, where that leads somewhere. */
+    onAgain: ((T) -> Unit)? = null,
+    /** How an option is read aloud if not as it is written. */
+    spoken: (T) -> String? = { null },
+    /** Before the words of an option. */
+    leading: (@Composable (T) -> Unit)? = null,
 ) {
     val haptics = rememberHaptics()
     val scheme = MaterialTheme.colorScheme
@@ -300,9 +433,15 @@ fun <T> ChoiceRow(
                     if (value != selected) {
                         haptics.tick()
                         onSelect(value)
+                    } else if (onAgain != null) {
+                        haptics.tick()
+                        onAgain(value)
                     }
                 },
-                modifier = Modifier.weight(1f).semantics { role = Role.RadioButton },
+                modifier = Modifier.weight(1f).semantics {
+                    role = Role.RadioButton
+                    spoken(value)?.let { contentDescription = it }
+                },
                 shapes = when (index) {
                     0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
                     options.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
@@ -314,7 +453,13 @@ fun <T> ChoiceRow(
                     checkedContainerColor = ChromeDefaults.wellSelectedColor,
                     checkedContentColor = scheme.onSurface,
                 ),
+                // Several share the row: the words get the room.
+                contentPadding = PaddingValues(horizontal = if (options.size >= 3) 4.dp else 12.dp),
             ) {
+                if (leading != null) {
+                    leading(value)
+                    Spacer(Modifier.width(8.dp))
+                }
                 Text(
                     label,
                     style = if (value == selected) MaterialTheme.typography.labelLargeEmphasized else MaterialTheme.typography.labelLarge,

@@ -145,6 +145,7 @@ class PaperPainter {
      *   close fade out, and infinite boards switch to coarser levels. Off for vector output (PDF),
      *   which has no pixel grid.
      * @param density px per dp of the display the canvas is shown on (1 for off-screen bitmaps)
+     * @param strength how much stronger than on a page the rulings are: in a small picture of one they would be too pale
      */
     fun draw(
         canvas: Canvas,
@@ -161,6 +162,7 @@ class PaperPainter {
         drawPaper: Boolean = true,
         adaptive: Boolean = true,
         density: Float = 1f,
+        strength: Float = 1f,
     ) {
         val infinite = pageW <= 0f || pageH <= 0f
         val l = if (infinite) visL else max(visL, 0f)
@@ -174,9 +176,9 @@ class PaperPainter {
         }
         if (template == PaperTemplate.BLANK || spacing <= 0f) return
         val dark = PaperColors.isDark(paperColor)
-        val minor = if (dark) 0x2EFFFFFF else 0x24000000
-        val major = if (dark) 0x4DFFFFFF else 0x3D000000
-        val accent = if (dark) 0x99E8857A.toInt() else 0x80D9483B.toInt()
+        val minor = faded(if (dark) 0x2EFFFFFF else 0x24000000, strength)
+        val major = faded(if (dark) 0x4DFFFFFF else 0x3D000000, strength)
+        val accent = faded(if (dark) 0x99E8857A.toInt() else 0x80D9483B.toInt(), strength)
         val hair = max(0.45f, 0.8f / scale)
         if (infinite) {
             drawBoard(canvas, template, spacing, l, t, r, b, scale, adaptive, max(1f, density), dark, minor, major)
@@ -208,7 +210,7 @@ class PaperPainter {
             PaperTemplate.DOTTED -> if (visible) {
                 val ox = PaperGeometry.centredOrigin(pageW, spacing)
                 val oy = PaperGeometry.centredOrigin(pageH, spacing)
-                dots(canvas, ox, oy, spacing, l, t, r, b, faded(dotColor(dark), fade), dotSize(scale))
+                dots(canvas, ox, oy, spacing, l, t, r, b, faded(dotColor(dark), fade * strength), dotSize(scale))
             }
             PaperTemplate.CORNELL -> {
                 val header = PaperGeometry.cornellHeader(pageH, spacing)
@@ -221,7 +223,7 @@ class PaperPainter {
             PaperTemplate.GRAPH_MM -> {
                 val ox = PaperGeometry.centredOrigin(pageW, spacing * 10f)
                 val oy = PaperGeometry.centredOrigin(pageH, spacing * 10f)
-                if (visible) grid(canvas, ox, oy, spacing, l, t, r, b, faded(mmColor(dark), fade), hair * 0.8f)
+                if (visible) grid(canvas, ox, oy, spacing, l, t, r, b, faded(mmColor(dark), fade * strength), hair * 0.8f)
                 val fade5 = fadeFor(spacing * 5f, scale, adaptive)
                 if (fade5 > 0f) grid(canvas, ox, oy, spacing * 5f, l, t, r, b, faded(minor, fade5), hair)
                 val fade10 = fadeFor(spacing * 10f, scale, adaptive)
@@ -299,7 +301,7 @@ class PaperPainter {
 
     /** [color] with its alpha multiplied by [factor]. */
     private fun faded(color: Int, factor: Float): Int {
-        if (factor >= 1f) return color
+        if (factor == 1f) return color
         val a = ((color ushr 24) * factor + 0.5f).toInt().coerceIn(0, 255)
         return (color and 0x00FFFFFF) or (a shl 24)
     }

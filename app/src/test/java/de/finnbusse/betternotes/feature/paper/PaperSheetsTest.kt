@@ -1,0 +1,192 @@
+package de.finnbusse.betternotes.feature.paper
+
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.performTextReplacement
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import de.finnbusse.betternotes.core.model.Lengths
+import de.finnbusse.betternotes.core.model.PageSpec
+import de.finnbusse.betternotes.core.model.PaperColors
+import de.finnbusse.betternotes.core.model.PaperPattern
+import de.finnbusse.betternotes.core.model.PaperSize
+import de.finnbusse.betternotes.core.model.PaperStandards
+import de.finnbusse.betternotes.core.model.PaperTemplate
+import de.finnbusse.betternotes.core.data.paper
+import de.finnbusse.betternotes.core.model.pattern
+import de.finnbusse.betternotes.testing.testContainer
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/** What a stranger does with the paper of a new notebook or whiteboard, on the way as he goes it. */
+@RunWith(AndroidJUnit4::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(qualifiers = PHONE)
+class PaperSheetsTest {
+    @get:Rule
+    val compose = createAndroidComposeRule<ComponentActivity>()
+
+    private val app = testContainer()
+    private val stage by lazy { PaperStage(compose, app) }
+    private val standards get() = app.settings.settings.value.paper
+
+    @Before
+    fun fresh() = runBlocking { app.settings.update { it.withPaper(PaperStandards()) } }
+
+    private fun newNotebook() {
+        stage.library()
+        stage.new("Neues Heft", "Heft")
+    }
+
+    private fun create(): PageSpec {
+        stage.tap("Erstellen")
+        return runBlocking { app.pages.getPages(stage.opened.single()).single().paper() }
+    }
+
+
+    @Test
+    fun untouchedItIsTheUsualPaper() {
+        newNotebook()
+        assertTrue(stage.chosen("Liniert"))
+        assertEquals(standards.chosen(), create())
+    }
+
+    @Test
+    fun squaredAndDarkWithTwoTaps() {
+        newNotebook()
+        stage.tap("Kariert")
+        stage.tap("Dunkel")
+        val paper = create()
+        assertEquals(PaperTemplate.GRID_MARGIN, paper.template)
+        assertEquals(PaperColors.SLATE, paper.paperColor)
+    }
+
+    @Test
+    fun squaresOfSevenAndAHalfWithoutMarginOnSandAndLying() {
+        newNotebook()
+        stage.tap("Kariert")
+        stage.tap("Papier anpassen")
+        stage.tap("Rand")
+        stage.tap("Eigener")
+        stage.field("Kästchengröße in Millimetern").performTextReplacement("0,75 cm")
+        stage.settle()
+        stage.tap("Sand")
+        stage.tap("A5")
+        stage.tap("Querformat")
+        stage.tap("Zurück")
+        assertTrue("what is otherwise is said", stage.shown("Ohne Rand, 7,5\u00A0mm, A5\u00A0quer"))
+        val paper = create()
+        assertEquals(PaperTemplate.GRID, paper.template)
+        assertEquals(7.5f, Lengths.toMillimetres(paper.spacing), 0.001f)
+        assertEquals(PaperColors.SAND, paper.paperColor)
+        assertEquals(PaperSize.A5.height to PaperSize.A5.width, paper.width to paper.height)
+        assertEquals("the standards stay", PaperStandards(), standards)
+    }
+
+    @Test
+    fun aPaperBehindAdjustStandsOnTheLastTile() {
+        newNotebook()
+        stage.tap("Papier anpassen")
+        stage.tap("Cornell")
+        stage.tap("Zurück")
+        assertTrue(stage.chosen("Cornell, Papier anpassen"))
+        stage.tap("Punktiert")
+        assertTrue(stage.shown("Papier anpassen"))
+        assertFalse(stage.shown("Cornell, Papier anpassen"))
+        assertEquals(PaperTemplate.DOTTED, create().template)
+    }
+
+    @Test
+    fun whatIsSetCanBecomeTheStandard() {
+        newNotebook()
+        stage.tap("Papier anpassen")
+        assertFalse("nothing to save", stage.shown("Als Standard merken"))
+        stage.tap("Eigener")
+        stage.field("Linienabstand in Millimetern").performTextReplacement("15")
+        stage.settle()
+        stage.tap("Als Standard merken")
+        assertFalse("it is", stage.shown("Als Standard merken"))
+        assertEquals(15f, Lengths.toMillimetres(standards.distance(PaperPattern.LINED)), 0.001f)
+    }
+
+    /** What is no length on this sheet is said, and the last good one stays. */
+    @Test
+    fun aDistanceThatDoesNotFit() {
+        newNotebook()
+        stage.tap("Papier anpassen")
+        stage.tap("Eigener")
+        stage.field("Linienabstand in Millimetern").performTextReplacement("8")
+        stage.field("Linienabstand in Millimetern").performTextReplacement("800")
+        stage.settle()
+        assertTrue(stage.shown("Höchstens 70\u00A0mm"))
+        stage.tap("Zurück")
+        assertEquals(8f, Lengths.toMillimetres(create().spacing), 0.001f)
+    }
+
+    /** Back goes one level at a time, and what was typed above is still there. */
+    @Test
+    fun backGoesOneLevel() {
+        newNotebook()
+        stage.tap("Papier anpassen")
+        stage.tap("Eigene Farbe")
+        assertFalse(stage.shown("Muster"))
+        stage.tap("Zurück")
+        assertTrue(stage.shown("Muster"))
+        stage.tap("Zurück")
+        assertTrue(stage.shown("Erstellen"))
+    }
+
+    @Test
+    fun aWhiteboardHasItsGround() {
+        stage.library()
+        stage.new("Neues Whiteboard", "Whiteboard")
+        assertFalse(stage.shown("Liniert"))
+        stage.tap("Kariert")
+        stage.tap("Papier anpassen")
+        assertFalse(stage.shown("Rand"))
+        assertFalse(stage.shown("Format"))
+        stage.tap("7 mm")
+        stage.tap("Zurück")
+        val ground = create()
+        assertEquals(PaperPattern.SQUARED, ground.template.pattern)
+        assertEquals(7f, Lengths.toMillimetres(ground.spacing), 0.01f)
+        assertEquals(0f, ground.width, 0f)
+    }
+
+    @Test
+    fun anOwnPaper() {
+        app.withPapers(PapersInMemory(PapersInMemory.letter()))
+        newNotebook()
+        stage.tap("Papier anpassen")
+        stage.tap("Briefpapier")
+        assertFalse("the PDF has its colour and its size", stage.shown("Papierfarbe") || stage.shown("Format"))
+        stage.tap("Seite 2")
+        assertTrue(stage.shown("A4, Seite 2 von 2"))
+        stage.tap("Mehr")
+        stage.tap("Entfernen")
+        assertTrue(stage.shown("„Briefpapier“ entfernt"))
+        assertTrue(stage.chosen("Liniert"))
+        stage.tap("Rückgängig")
+        assertTrue(stage.shown("A4, Seite 2 von 2"))
+        stage.tap("Zurück")
+        assertTrue(stage.shown("Briefpapier, Papier anpassen"))
+        assertFalse(stage.shown("Dunkel"))
+    }
+
+    /** Nothing is offered that is not there yet. */
+    @Test
+    fun withoutACollectionThereIsNoWayIntoIt() {
+        newNotebook()
+        stage.tap("Papier anpassen")
+        if (app.ownPapers === de.finnbusse.betternotes.feature.pdf.NoOwnPapers) assertFalse(stage.shown("PDF als Papier"))
+        assertNull(standards.own)
+    }
+}

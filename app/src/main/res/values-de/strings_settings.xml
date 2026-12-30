@@ -33,16 +33,8 @@
     <string name="settings_haptics_text">Leichtes Ticken beim Umschalten und Einrasten</string>
     <string name="settings_keep_on">Bildschirm anlassen</string>
     <string name="settings_keep_on_text">Das Display bleibt an, solange ein Heft geöffnet ist</string>
-    <string name="settings_paper">Standardpapier</string>
+    <string name="settings_paper">Papier</string>
     <string name="settings_paper_default">Papier für neue Hefte</string>
-    <string name="settings_paper_portrait">Hochformat</string>
-    <string name="settings_paper_landscape">Querformat</string>
-    <string name="settings_size_a4">A4</string>
-    <string name="settings_size_a5">A5</string>
-    <string name="settings_size_a3">A3</string>
-    <string name="settings_size_letter">Letter</string>
-    <string name="settings_size_tablet">Tablet</string>
-    <string name="settings_size_square">Quadrat</string>
     <string name="settings_scroll">Blätterrichtung</string>
     <string name="settings_scroll_vertical">Vertikal</string>
     <string name="settings_scroll_horizontal">Horizontal</string>

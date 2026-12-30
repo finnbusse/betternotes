@@ -541,8 +541,8 @@ internal val SwatchInset = 10.dp
 
 /** One colour of the library in a 44dp target: the swatch of the app, a [SwatchInset] of room around its dot. */
 @Composable
-fun Swatch(color: Color, selected: Boolean, label: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) =
-    ColorSwatch(color.toArgb(), selected, onClick, label, modifier, dotSize = 24.dp, width = 44.dp, height = 44.dp, enabled = enabled)
+fun Swatch(color: Color, selected: Boolean, label: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, width: Dp = 44.dp, height: Dp = 44.dp) =
+    ColorSwatch(color.toArgb(), selected, onClick, label, modifier, dotSize = 24.dp, width = width, height = height, enabled = enabled)
 
 /** How far the mark of something [rememberChosen] is there: a ring around a colour, a tick in its disc. */
 @Stable

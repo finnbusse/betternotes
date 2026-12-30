@@ -112,8 +112,6 @@
     <string name="editor_pages_delete_message">Was gelöscht ist, liegt noch 30\u00A0Tage im Papierkorb.</string>
     <string name="editor_pages_delete_all_message">Das Heft beginnt wieder mit einer leeren Seite. Was gelöscht ist, liegt noch 30\u00A0Tage im Papierkorb.</string>
     <string name="editor_paper_title">Papier</string>
-    <string name="editor_paper_template">Vorlage</string>
-    <string name="editor_paper_color">Papierfarbe</string>
     <string name="editor_paper_white">Weiß</string>
     <string name="editor_paper_ivory">Creme</string>
     <string name="editor_paper_sand">Sand</string>
@@ -123,9 +121,6 @@
     <string name="editor_paper_mist">Grau</string>
     <string name="editor_paper_slate">Schiefer</string>
     <string name="editor_paper_ink">Schwarz</string>
-    <string name="editor_paper_spacing">Linienabstand</string>
-    <string name="editor_paper_mm">%1$s mm</string>
-    <string name="editor_paper_format">Format</string>
     <string name="editor_paper_portrait">Hochformat</string>
     <string name="editor_paper_landscape">Querformat</string>
     <string name="editor_paper_size_a4">A4</string>
@@ -135,7 +130,6 @@
     <string name="editor_paper_size_tablet">Tablet</string>
     <string name="editor_paper_size_square">Quadrat</string>
     <string name="editor_paper_apply">Anwenden</string>
-    <string name="editor_paper_all_pages">Auf alle Seiten anwenden</string>
     <string name="editor_pdf_importing">PDF-Seiten werden importiert …</string>
     <string name="editor_pdf_failed_password">Dieses PDF ist passwortgeschützt und kann nicht importiert werden.</string>
     <string name="editor_pdf_failed_unreadable">Diese Datei ist kein lesbares PDF.</string>

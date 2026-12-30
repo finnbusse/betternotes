@@ -33,16 +33,8 @@
     <string name="settings_haptics_text">Light ticks when switching and snapping</string>
     <string name="settings_keep_on">Keep screen on</string>
     <string name="settings_keep_on_text">The display stays awake while a notebook is open</string>
-    <string name="settings_paper">Default paper</string>
+    <string name="settings_paper">Paper</string>
     <string name="settings_paper_default">Paper for new notebooks</string>
-    <string name="settings_paper_portrait">Portrait</string>
-    <string name="settings_paper_landscape">Landscape</string>
-    <string name="settings_size_a4">A4</string>
-    <string name="settings_size_a5">A5</string>
-    <string name="settings_size_a3">A3</string>
-    <string name="settings_size_letter">Letter</string>
-    <string name="settings_size_tablet">Tablet</string>
-    <string name="settings_size_square">Square</string>
     <string name="settings_scroll">Page direction</string>
     <string name="settings_scroll_vertical">Vertical</string>
     <string name="settings_scroll_horizontal">Horizontal</string>
