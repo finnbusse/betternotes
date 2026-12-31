@@ -250,7 +250,9 @@ class ToolWindowsTest {
             val name = "window_family_${shown.name.lowercase()}${if (beside) "" else "_no_strip"}"
             shot(name)
             val window = compose.onNodeWithTag("window").fetchSemanticsNode().boundsInRoot
-            for (slider in nodes(isSlider)) assertEquals("$name: the slider", 20f, (slider.boundsInRoot.left - window.left) / dp, 0.6f)
+            val names = nodes(hasText(" pt", substring = true))
+            assertEquals("$name: each slider says what it sets", nodes(isSlider).size, names.size)
+            for (it in names) assertEquals("$name: the name of the slider", 20f, (it.boundsInRoot.left - window.left) / dp, 0.6f)
             val fields = nodes(hasClickAction() or isToggleable()).map { it.boundsInRoot }.filter { it.width > 250 * dp }
             for (field in fields) {
                 assertEquals("$name: $field", 8f, (field.left - window.left) / dp, 0.6f)
