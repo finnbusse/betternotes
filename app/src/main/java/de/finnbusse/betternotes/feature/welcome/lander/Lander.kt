@@ -35,6 +35,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.graphics.StrokeCap
@@ -86,7 +87,7 @@ internal class LanderForm(window: DpSize, top: Dp, bottom: Dp, fontScale: Float)
     private val unit = minOf(window.width, window.height) / 2
 
     val nameSize = if (isLow) 44.sp else if (isNarrow) 52.sp else 84.sp
-    val textSize = if (isLow) 28.sp else if (isNarrow) 34.sp else 54.sp
+    val textSize = if (isLow) 28.sp else if (isNarrow) 34.sp else 58.sp
 
     /** Letters grow with the setting of the system, but not out of the window. */
     val letters = min(fontScale, if (isNarrow || isLow) 1.2f else 1.35f) / fontScale
@@ -104,7 +105,7 @@ internal class LanderForm(window: DpSize, top: Dp, bottom: Dp, fontScale: Float)
     val dropSize get() = drop / unit
 
     /** The words stand over the ink. */
-    val wordsAbove = inkAfter + if (isLow) 8.dp else if (isNarrow) 26.dp else 34.dp
+    val wordsAbove = inkAfter + if (isLow) 8.dp else if (isNarrow) 34.dp else 46.dp
     val roomTop = top + 10.dp
 
     fun y(fromTop: Dp, window: DpSize): Float = (fromTop - window.height / 2) / unit
@@ -222,10 +223,10 @@ internal fun BoxScope.LanderPage(play: LanderPlay, ink: InkWell, colors: InkColo
         val words = if (wordsHeight > 0f) wordsHeight / unit else with(density) { 130.dp.toPx() } / unit
         val top = form.y(form.roomTop, window)
         val bottom = form.y(window.height - form.wordsAbove, window) - words
-        val dropY = top + (bottom - top) * .56f
-        ink.place(0f, dropY, form.dropSize)
+        val dropY = (top + bottom) / 2f
+        ink.place(0f, dropY, form.dropSize, ink.halfWide * .46f, (bottom - top) * .20f)
         if (isPainted) {
-            play.fountain.spread(top, bottom, 0f, dropY, form.dropSize)
+            play.fountain.spread(top, bottom)
             if (hasBegun) play.begin()
         }
     }
@@ -368,6 +369,8 @@ private fun Modifier.struck(ink: InkWell, color: () -> Color, upTo: () -> Float)
 private fun androidx.compose.ui.graphics.GraphicsLayerScope.blur(dp: Float) {
     val px = dp * density
     renderEffect = if (px > .4f) BlurEffect(px, px, TileMode.Decal) else null
+    // Letters do not lie over each other: they need no layer of their own to be paler.
+    compositingStrategy = if (px > .4f) CompositingStrategy.Auto else CompositingStrategy.ModulateAlpha
 }
 
 private fun TextStyle.scaled(size: Float): TextStyle = copy(fontSize = size.sp, lineHeight = (size * 1.14f).sp, letterSpacing = (-size * .014f).sp)
@@ -391,7 +394,7 @@ internal fun BoxScope.LanderControls(play: LanderPlay, ink: InkWell, form: Lande
                 },
             color = Color.White.copy(alpha = .92f),
             textAlign = TextAlign.Center,
-            style = MaterialTheme.typography.titleMedium,
+            style = if (form.isNarrow || form.isLow) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
         )
         return
     }
