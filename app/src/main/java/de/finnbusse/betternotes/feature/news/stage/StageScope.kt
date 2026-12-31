@@ -1,5 +1,6 @@
 package de.finnbusse.betternotes.feature.news.stage
 
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Matrix
 import android.graphics.Paint
@@ -7,11 +8,14 @@ import android.graphics.Path
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.RadialGradient
+import android.graphics.Rect
+import android.graphics.RectF
 import android.graphics.Shader
 import de.finnbusse.betternotes.core.model.PaperColors
 import de.finnbusse.betternotes.core.model.PaperTemplate
 import de.finnbusse.betternotes.feature.editor.render.PaperGeometry
 import de.finnbusse.betternotes.feature.editor.render.PaperPainter
+import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
@@ -202,6 +206,15 @@ internal class StageScope(private val pictures: Pictures) {
     private var alphaNow = 1f
     private val hidden = Path()
 
+    /** What of the present sheet is on the stage, and what [sees] works with. */
+    private val paperSeen = RectF()
+    private val seen = RectF()
+    private val cut = Rect()
+    private val back = Matrix()
+    private val place = Matrix()
+    private val corners = FloatArray(8)
+    private val nine = FloatArray(9)
+
     /** What the first sheet of [frame] hides of the air behind it, or null when that shines through. Nobody needs to paint there. */
     internal fun hiddenBySheet(frame: Frame): Path? {
         for (i in 0 until frame.count) {
@@ -224,6 +237,11 @@ internal class StageScope(private val pictures: Pictures) {
         val a = alpha * pictureFade
         val w = Sheet.WIDTH / 2f
         val h = Sheet.HEIGHT / 2f
+        // beside the stage, with all its shadow
+        space.lying(pose, 0f, matrix)
+        if (!sees(matrix, Sheet.WIDTH, Sheet.HEIGHT, SHADOW)) return null
+        if (sees(matrix, Sheet.WIDTH, Sheet.HEIGHT)) paperSeen.set(seen) else paperSeen.setEmpty()
+        val part = paperSeen
         if (a > 0f) {
             shadows(sheetShape, a * 1.25f)
             // the deep ground far below, only where it is seen
@@ -251,26 +269,26 @@ internal class StageScope(private val pictures: Pictures) {
                 space.plane(pose.x + 1.5f * i, pose.y + 2.4f * i, pose.z - 3.6f * i, cosOf(pose) * pose.scale, sinOf(pose) * pose.scale, 0f, -sinOf(pose) * pose.scale, cosOf(pose) * pose.scale, 0f, matrix)
                 canvas.concat(matrix)
                 fill.color = between(tone, mood.dusk, .20f + .12f * i)
-                canvas.drawRect(-w, -h, w, h, fill)
+                canvas.drawRect(part, fill)
                 canvas.restore()
             }
             canvas.save()
             space.lying(pose, 0f, matrix)
             canvas.concat(matrix)
-            canvas.translate(-w, -h)
             fill.color = tone
-            canvas.drawRect(0f, 0f, 2 * w, 2 * h, fill)
+            canvas.drawRect(part, fill)
+            canvas.translate(-w, -h)
             val dark = PaperColors.isDark(tone)
             if (!dark) {
                 placeLamp()
                 lampPlace.postTranslate(w, h)
                 ruled.setLocalMatrix(lampPlace)
             }
-            if (!rulings.draw(canvas, paper, spacing, if (dark) -0x1 else mood.ruling, if (dark) null else ruled)) {
-                painter.draw(canvas, paper, spacing, tone, 2 * w, 2 * h, 0f, 0f, 2 * w, 2 * h, unit * view.zoom * pose.scale, drawPaper = false, adaptive = false)
+            if (!rulings.draw(canvas, paper, spacing, part, if (dark) -0x1 else mood.ruling, if (dark) null else ruled)) {
+                painter.draw(canvas, paper, spacing, tone, 2 * w, 2 * h, part.left + w, part.top + h, part.right + w, part.bottom + h, unit * view.zoom * pose.scale, drawPaper = false, adaptive = false)
             }
             edge.color = between(tone, -0x1, .7f)
-            canvas.drawRect(.6f, .6f, 2 * w - .6f, 2 * h - .6f, edge)
+            canvas.drawRect(part.left + w + .6f, part.top + h + .6f, part.right + w - .6f, part.bottom + h - .6f, edge)
             canvas.restore()
             canvas.restore()
         }
@@ -286,7 +304,7 @@ internal class StageScope(private val pictures: Pictures) {
         canvas.save()
         canvas.clipRect(-Sheet.WIDTH / 2f, top, Sheet.WIDTH / 2f, bottom)
         canvas.translate(-Sheet.WIDTH / 2f, -Sheet.HEIGHT / 2f)
-        rulings.draw(canvas, paper, paper.defaultSpacing, mood.ruling, ruled, alphaNow * blockFade)
+        rulings.draw(canvas, paper, paper.defaultSpacing, paperSeen, mood.ruling, ruled, alphaNow * blockFade)
         canvas.restore()
     }
 
@@ -304,7 +322,7 @@ internal class StageScope(private val pictures: Pictures) {
         lamp.shader = evening
         lamp.alpha = (255 * a).toInt()
         // a little over the edge, or the smooth edge of the paper shines through
-        canvas.drawRect(-Sheet.WIDTH / 2f - .5f, -Sheet.HEIGHT / 2f - .5f, Sheet.WIDTH / 2f + .5f, Sheet.HEIGHT / 2f + .5f, lamp)
+        canvas.drawRect(paperSeen.left - .5f, paperSeen.top - .5f, paperSeen.right + .5f, paperSeen.bottom + .5f, lamp)
         canvas.restore()
     }
 
@@ -328,10 +346,19 @@ internal class StageScope(private val pictures: Pictures) {
 
     /** The edge of the present layer as it is seen on the stage. */
     private fun outline(path: Path, width: Float, height: Float, corner: Float) {
+        path.rewind()
+        if (corner == 0f) {
+            space.lying(pose, 0f, place)
+            if (!sees(place, width, height)) return
+            corner(path, seen.left, seen.top, true)
+            corner(path, seen.right, seen.top)
+            corner(path, seen.right, seen.bottom)
+            corner(path, seen.left, seen.bottom)
+            return path.close()
+        }
         val w = width / 2f
         val h = height / 2f
         val r = min(corner, min(w, h))
-        path.rewind()
         onStage(-w + r, -h)
         path.moveTo(space.px, space.py)
         side(path, w - r, -h, w, -h, w, -h + r)
@@ -339,6 +366,37 @@ internal class StageScope(private val pictures: Pictures) {
         side(path, -w + r, h, -w, h, -w, h - r)
         side(path, -w, -h + r, -w, -h, -w + r, -h)
         path.close()
+    }
+
+    private fun corner(path: Path, x: Float, y: Float, first: Boolean = false) {
+        onStage(x, y)
+        if (first) path.moveTo(space.px, space.py) else path.lineTo(space.px, space.py)
+    }
+
+    /**
+     * Which part of something [width] x [height] round the middle of [plane] is on the stage, with [spare] round it, into [seen]; false when
+     * nothing is. What lies far beside the stage may come so near the camera that it would be endless; it is not drawn.
+     */
+    private fun sees(plane: Matrix, width: Float, height: Float, spare: Float = SPARE): Boolean {
+        seen.set(-width / 2f, -height / 2f, width / 2f, height / 2f)
+        if (!plane.invert(back)) return true
+        val at = corners
+        // the horizon is on the stage: there is no end to what is seen
+        back.getValues(nine)
+        val right = nine[Matrix.MPERSP_0] * this.width
+        val down = nine[Matrix.MPERSP_1] * this.height
+        val near = nine[Matrix.MPERSP_2]
+        if (near * (near + right) <= 0f || near * (near + down) <= 0f || near * (near + right + down) <= 0f) return true
+        at.fill(0f)
+        at[2] = this.width
+        at[4] = this.width
+        at[5] = this.height
+        at[7] = this.height
+        back.mapPoints(at)
+        return seen.intersect(
+            min(min(at[0], at[2]), min(at[4], at[6])) - spare, min(min(at[1], at[3]), min(at[5], at[7])) - spare,
+            max(max(at[0], at[2]), max(at[4], at[6])) + spare, max(max(at[1], at[3]), max(at[5], at[7])) + spare,
+        )
     }
 
     /** One side of a layer to ([x], [y]), and round the corner ([cx], [cy]) to ([x2], [y2]). */
@@ -379,13 +437,8 @@ internal class StageScope(private val pictures: Pictures) {
     private fun show(picture: Picture, plane: Matrix, alpha: Float) {
         val canvas = canvas!!
         val painted = pictures[picture]
-        val bitmap = painted.bitmap ?: return
-        canvas.save()
-        canvas.concat(plane)
-        canvas.scale(1f / painted.scale, 1f / painted.scale)
         image.alpha = (255 * alpha.coerceIn(0f, 1f)).toInt()
-        canvas.drawBitmap(bitmap, -bitmap.width / 2f, -bitmap.height / 2f, image)
-        canvas.restore()
+        lay(painted.bitmap ?: return, painted.scale, plane, image)
     }
 
     // ------------------------------------------------------------------ shadows
@@ -413,55 +466,78 @@ internal class StageScope(private val pictures: Pictures) {
             val strength = alpha * g.alpha * (.36f + .12f * part(h, 0f, 20f)) / (1f + h * .004f)
             val x = pose.x + h * LIGHT_X
             val y = pose.y + h * LIGHT_Y
-            var through = -1
+            val places = 1 shl veils(i)
+            var under = 0
             do {
-                val seen = clipTo(i, through)
+                val seen = clipTo(i, under)
                 if (seen > 0f) {
                     shadowAt(shape, painted, x, y, g.pose.z, step, strength * (1f - u) * seen)
                     shadowAt(shape, painted, x, y, g.pose.z, step + 1, strength * u * seen)
                 }
                 canvas.restore()
-                through = nextOver(i, through)
-            } while (through >= 0)
+            } while (++under < places)
         }
         canvas.restore()
     }
 
     /**
-     * Only where ground number [i] is seen: beside all that lies over it or, with [through], where it shines through that one, which is
-     * just coming or going. Says how much of it is seen there, below that one and all between them.
+     * Only where ground number [i] is seen: beside all that hides it and under those of its [veils] whose bit is set in [under]. Says how
+     * much of it is seen there; 0 where there is no such place.
      */
-    private fun clipTo(i: Int, through: Int): Float {
+    private fun clipTo(i: Int, under: Int): Float {
         val canvas = canvas!!
         canvas.save()
-        canvas.clipPath(grounds[i].outline)
-        if (through >= 0) canvas.clipPath(grounds[through].outline)
-        for (j in i + 1 until groundCount) if (isOver(j, i) && (through < 0 || j > through)) canvas.clipOutPath(grounds[j].outline)
+        var isAny = canvas.clipPath(grounds[i].outline)
         var seen = 1f
-        for (j in i + 1..through) if (isOver(j, i)) seen *= 1f - grounds[j].alpha
-        return seen
+        var bit = 1
+        for (j in i + 1 until groundCount) {
+            if (!isAny) return 0f
+            if (!isOver(j, i)) continue
+            if (isVeil(j) && under and bit != 0) {
+                isAny = canvas.clipPath(grounds[j].outline)
+                seen *= 1f - grounds[j].alpha
+            } else {
+                isAny = canvas.clipOutPath(grounds[j].outline)
+            }
+            if (isVeil(j)) bit = bit shl 1
+        }
+        return if (isAny) seen else 0f
     }
 
-    /** The next one after [last] that lies over ground [i] and lets it shine through. */
-    private fun nextOver(i: Int, last: Int): Int {
-        for (j in max(last, i) + 1 until groundCount) if (isOver(j, i) && grounds[j].alpha < .99f) return j
-        return -1
+    /** How many lie over ground [i] and let it shine through, for they are just coming or going. */
+    private fun veils(i: Int): Int {
+        var n = 0
+        for (j in i + 1 until groundCount) if (isOver(j, i) && isVeil(j)) n++
+        return n
     }
+
+    private fun isVeil(j: Int) = grounds[j].alpha < .99f
 
     private fun isOver(j: Int, i: Int) = grounds[j].alpha > .01f && grounds[j].pose.z >= grounds[i].pose.z
 
     private fun shadowAt(shape: Picture, painted: Pictures.Painted, x: Float, y: Float, z: Float, step: Int, alpha: Float) {
         if (alpha < .01f) return
-        val canvas = canvas!!
         val bitmap = pictures.shadow(shape, painted, step)
         val scale = painted.shadowScales[step]
-        canvas.save()
         space.plane(x, y, z, cosOf(pose) * pose.scale, sinOf(pose) * pose.scale, 0f, -sinOf(pose) * pose.scale, cosOf(pose) * pose.scale, 0f, matrix)
-        canvas.concat(matrix)
-        canvas.scale(1f / scale, 1f / scale)
         soft.color = mood.shadow
         soft.alpha = (255 * min(1f, alpha)).toInt()
-        canvas.drawBitmap(bitmap, -bitmap.width / 2f, -bitmap.height / 2f, soft)
+        lay(bitmap, scale, matrix, soft)
+    }
+
+    /** Draws what of [bitmap], painted [scale] px large for a point, is on the stage when its middle lies in the middle of [plane]. */
+    private fun lay(bitmap: Bitmap, scale: Float, plane: Matrix, brush: Paint) {
+        val canvas = canvas!!
+        val w = bitmap.width / 2f
+        val h = bitmap.height / 2f
+        if (!sees(plane, 2 * w / scale, 2 * h / scale)) return
+        cut.set((seen.left * scale + w).toInt(), (seen.top * scale + h).toInt(), ceil(seen.right * scale + w).toInt(), ceil(seen.bottom * scale + h).toInt())
+        if (!cut.intersect(0, 0, bitmap.width, bitmap.height)) return
+        seen.set(cut.left - w, cut.top - h, cut.right - w, cut.bottom - h)
+        canvas.save()
+        canvas.concat(plane)
+        canvas.scale(1f / scale, 1f / scale)
+        canvas.drawBitmap(bitmap, cut, seen, brush)
         canvas.restore()
     }
 
@@ -499,16 +575,16 @@ internal class StageScope(private val pictures: Pictures) {
             val s = 1f / streak.scale
             val strength = 255 * a * grounds[i].alpha * .62f / (1f + max(0f, h) * .02f)
             val bitmap = streak.bitmap!!
-            var through = -1
+            val places = 1 shl veils(i)
+            var under = 0
             do {
-                image.alpha = (strength * clipTo(i, through)).toInt()
+                image.alpha = (strength * clipTo(i, under)).toInt()
                 canvas.concat(matrix)
                 canvas.translate(Props.PEN / 2f, 0f)
                 canvas.scale(s, s)
                 canvas.drawBitmap(bitmap, -bitmap.width / 2f, -bitmap.height / 2f, image)
                 canvas.restore()
-                through = nextOver(i, through)
-            } while (through >= 0)
+            } while (++under < places)
         }
         space.leaning(pose.x, pose.y, pose.z, ax, ay, az, matrix)
         matrix.preTranslate(Props.PEN / 2f, 0f)
@@ -551,6 +627,12 @@ internal class StageScope(private val pictures: Pictures) {
 
         /** Where in the height of the stage the place lies that the camera looks at. */
         private const val MIDDLE = .55f
+
+        /** So much round the stage is drawn as well, … */
+        private const val SPARE = 24f
+
+        /** … and so far from a sheet its shadow is seen. */
+        private const val SHADOW = 150f
         private const val LAMP = 330f
         private const val DEEP = 120f
 

@@ -2,11 +2,13 @@ package de.finnbusse.betternotes.feature.news
 
 import android.animation.ValueAnimator
 import android.os.Looper
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
@@ -16,6 +18,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.feature.news.stage.Mood
+import de.finnbusse.betternotes.feature.news.stage.Shot
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import org.junit.After
@@ -108,26 +111,38 @@ class StageTest {
         assertTrue("${colors.size} colours, $white white", colors.size > 50 && white > 50)
     }
 
-    private fun notEmptyBeforeTheFilmIsPainted() {
+    /** Until the film is painted one sees what is below the stage, not something darker or lighter that then jumps to the film. */
+    private fun nothingBeforeTheFilmIsPainted() {
         val mayPaint = CountDownLatch(1)
+        val film = Scene(Mood.SEA, 4f, 1f) {
+            if (!isOnTheScreen()) mayPaint.await(20, TimeUnit.SECONDS)
+            camera(Shot(0f, 0f))
+            sheet()
+        }
+        fun colours() = compose.onRoot().captureToImage().toPixelMap().let { px ->
+            (8 until 300 step 20).flatMap { y -> (8 until 360 step 20).map { x -> px[x, y].toArgb() } }.toSet()
+        }
         try {
             compose.mainClock.autoAdvance = false
-            compose.setContent {
-                Stage(Scene(Mood.SEA, 4f, 1f) { if (!isOnTheScreen()) mayPaint.await(20, TimeUnit.SECONDS) }, Modifier.size(384.dp, 330.dp))
-            }
-            assertThereIsPaper()
+            compose.setContent { Stage(film, Modifier.size(384.dp, 330.dp).background(Color.Magenta)) }
+            repeat(5) { compose.mainClock.advanceTimeBy(100) }
+            assertEquals(setOf(Color.Magenta.toArgb()), colours())
         } finally {
             mayPaint.countDown()
         }
+        val end = System.nanoTime() + 20_000_000_000
+        while (colours().size < 50 && System.nanoTime() < end) compose.mainClock.advanceTimeBy(100)
+        compose.mainClock.advanceTimeBy(COMES.toLong())
+        assertThereIsPaper()
     }
 
     @Test
-    fun theStageIsNeverEmpty() = notEmptyBeforeTheFilmIsPainted()
+    fun nothingIsSeenBeforeTheFilmIsPainted() = nothingBeforeTheFilmIsPainted()
 
     @Test
     fun norWithoutAnimations() {
         moveBy(0f)
-        notEmptyBeforeTheFilmIsPainted()
+        nothingBeforeTheFilmIsPainted()
     }
 
     /** What a film does wrong must not end the app: the calm picture is there instead of it. */
