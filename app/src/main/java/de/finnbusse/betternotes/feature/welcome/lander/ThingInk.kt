@@ -12,9 +12,9 @@ import kotlin.math.sin
 /** What is nothing but ink. */
 internal object ThingInk {
     /** The word one says when one has understood something. */
-    val aha = Thing("aha", 120f, 76f, -7f) {
+    val aha = Thing("aha", 120f, 76f, -8f) {
         val word = string(R.string.welcome_thing_aha)
-        large(word, -2f, 14f, min(61f, 98f / wide(word, 1f)), freeInk, 1.02f)
+        large(word, -3.4f, 14f, min(59f, 95f / wide(word, 1f)), freeInk, 1.02f)
         draw(-54f, 29.5f, -24f, 24.4f, 12f, 22.6f, 52f, 24.6f, width = 3.2f, color = freeInk, ends = .22f, run = .4f)
         draw(-14f, 33.4f, 8f, 30.6f, 34f, 31.4f, width = 2.6f, color = freeInk, ends = .22f, run = .4f)
     }

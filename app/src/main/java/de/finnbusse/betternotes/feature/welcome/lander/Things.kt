@@ -16,17 +16,17 @@ internal class Thing(val name: String, val width: Float, val height: Float, val 
  */
 internal object Things {
     val all: List<Thing> = listOf(
+        ThingPaper.photo,
+        ThingGear.pencil,
+        ThingPaper.test,
         ThingPaper.notebook,
         ThingInk.aha,
         ThingPaper.sheet,
-        ThingGear.pencil,
-        ThingPaper.note,
         ThingGear.square,
-        ThingPaper.photo,
-        ThingInk.circle,
-        ThingPaper.test,
-        ThingGear.pen,
+        ThingPaper.note,
         ThingInk.star,
+        ThingGear.pen,
         ThingPaper.plane,
+        ThingInk.circle,
     )
 }

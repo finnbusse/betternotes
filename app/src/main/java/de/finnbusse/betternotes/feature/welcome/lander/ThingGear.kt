@@ -21,7 +21,7 @@ internal object ThingGear {
     private fun across(r: Float, colors: IntArray, at: FloatArray): Shader = LinearGradient(0f, -r, 0f, r, colors, at, Shader.TileMode.CLAMP)
 
     /** A pencil with six sides and clear lacquer over its wood; its tip is at the left. */
-    val pencil = Thing("pencil", 178f, 14f, -33f) {
+    val pencil = Thing("pencil", 178f, 14f, 41f) {
         val r = 6f
         val from = -61f
         val to = 68f
@@ -72,7 +72,7 @@ internal object ThingGear {
     }
 
     /** A fountain pen of blue resin with its cap put on behind; its nib is at the left. */
-    val pen = Thing("pen", 184f, 20f, 52f) {
+    val pen = Thing("pen", 184f, 20f, -38f) {
         val steel = intArrayOf(0xFF8E95A0.toInt(), 0xFFFDFEFF.toInt(), 0xFFC3C9D2.toInt(), 0xFF6E7580.toInt(), 0xFFA9B0BA.toInt())
         val steelAt = floatArrayOf(0f, .22f, .48f, .86f, 1f)
         val resin = intArrayOf(blue(40.0, 42.0), blue(28.0, 80.0), blue(52.0, 35.0), blue(48.0, 22.0), blue(36.0, 12.0), blue(46.0, 36.0))
@@ -118,7 +118,7 @@ internal object ThingGear {
     }
 
     /** A set square of clear plastic, one dp to the millimetre: its long side with a scale, its short ones with the degrees. */
-    val square = Thing("square", 166f, 88f, 11f) {
+    val square = Thing("square", 166f, 88f, -13f) {
         val half = 80f
         val base = 40f
         val top = base - half

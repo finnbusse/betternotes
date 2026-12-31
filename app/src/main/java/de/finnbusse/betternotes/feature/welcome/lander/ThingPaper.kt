@@ -150,7 +150,7 @@ internal object ThingPaper {
     }
 
     /** A yellow note that has stuck somewhere: its lower corner has come loose. */
-    val note = Thing("note", 90f, 90f, 5f) {
+    val note = Thing("note", 90f, 90f, -11f) {
         val r = 43f
         val shape = path {
             moveTo(-r, -r); lineTo(r, -r)
@@ -192,7 +192,7 @@ internal object ThingPaper {
     }
 
     /** An instant photograph of a lake, painted with thinned ink. */
-    val photo = Thing("photo", 96f, 114f, 8f) {
+    val photo = Thing("photo", 96f, 114f, 5f) {
         val w = 46f
         val h = 55f
         paper(path { addRoundRect(-w, -h, w, h, 1.6f, 1.6f, Path.Direction.CW) }, 2 * h, white, 5)
@@ -271,7 +271,7 @@ internal object ThingPaper {
     }
 
     /** A test that went well, held by a paper clip. */
-    val test = Thing("test", 110f, 148f, -6f) {
+    val test = Thing("test", 110f, 148f, -5f) {
         val w = 53f
         val h = 69f
         canvas.translate(0f, 3f)
@@ -332,7 +332,7 @@ internal object ThingPaper {
     }
 
     /** A paper aeroplane folded from a page of a writing pad; one still reads what was on it. */
-    val plane = Thing("plane", 136f, 74f, -6f) {
+    val plane = Thing("plane", 136f, 74f, 11f) {
         // the way it is looked at: from behind, from above and a little from its side
         val turn = .42f
         val lift = .82f
