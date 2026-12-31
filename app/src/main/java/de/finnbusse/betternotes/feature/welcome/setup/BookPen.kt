@@ -84,7 +84,7 @@ private class BookWriter(private val play: BookPlay, private val state: WelcomeS
         isPen = pen
         began = change.uptimeMillis
         n = 0
-        play.begin(penWidthOf(state.thickness))
+        play.begin(signatureWidthOf(state.thickness))
         if (pen) state.usesPen = true
     }
 

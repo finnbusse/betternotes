@@ -11,20 +11,20 @@ internal object BookSize {
     const val PAGE_HEIGHT = 842f
 
     /** So far the cover stands out over the pages at the three open sides. */
-    const val OVER = 9f
+    const val OVER = 8f
     const val WIDTH = PAGE_WIDTH + OVER
     const val HEIGHT = PAGE_HEIGHT + 2 * OVER
 
     /** How thick a cover board is, and all the pages. */
     const val BOARD = 6f
-    const val PAGES = 24f
+    const val PAGES = 40f
     const val THICK = PAGES + 2 * BOARD
 
     /** The label on the cover. */
     const val LABEL_LEFT = 104f
     const val LABEL_TOP = 128f
     const val LABEL_WIDTH = 400f
-    const val LABEL_HEIGHT = 176f
+    const val LABEL_HEIGHT = 184f
 
     /** The line one signs on: a ruled line of the usual paper, so that both lie on each other. */
     const val SIGN_LINE = 357.2f
@@ -46,8 +46,8 @@ internal class BookPose(var x: Float = 0f, var y: Float = 0f, var scale: Float =
 }
 
 /**
- * Where the parts of one notebook are on the screen. It is looked at from above through a lens that is a little more than twice as
- * far away as the notebook is high, so near things are larger: that is what makes a cover that opens look like one.
+ * Where the parts of one notebook are on the screen. It is looked at from above, from four times as far away as it is high, so near
+ * things are larger: that is what makes a cover that opens look like one.
  */
 internal class BookSpace {
     private var x = 0f
@@ -90,10 +90,10 @@ internal class BookSpace {
         py = y + (down * cosTilt - dw * sinTilt) * near
     }
 
-    /** The desk or a sheet that lies [w] above it: takes pt of the notebook to px. [moved] pt to the right and down. */
-    fun lying(w: Float, out: Matrix, moved: Float = 0f): Matrix {
+    /** The desk or a sheet that lies [w] above it: takes pt of the notebook to px. [aside] pt to the right. */
+    fun lying(w: Float, out: Matrix, aside: Float = 0f): Matrix {
         corners()
-        for (i in 0 until 4) put(i, from[i * 2] + moved, from[i * 2 + 1] + moved, w)
+        for (i in 0 until 4) put(i, from[i * 2] + aside, from[i * 2 + 1], w)
         out.setPolyToPoly(from, 0, to, 0, 4)
         return out
     }
@@ -133,6 +133,6 @@ internal class BookSpace {
         private const val RAD = PI.toFloat() / 180f
 
         /** How far away the eye is (pt). */
-        private const val LENS = 2.3f * BookSize.HEIGHT
+        private const val LENS = 4f * BookSize.HEIGHT
     }
 }

@@ -15,6 +15,7 @@ import de.finnbusse.betternotes.core.ui.theme.BnPalette
 import de.finnbusse.betternotes.feature.editor.canvas.SpringAxis
 import de.finnbusse.betternotes.feature.welcome.FirstNotebook
 import de.finnbusse.betternotes.feature.welcome.SignedLine
+import de.finnbusse.betternotes.feature.welcome.Subject
 import de.finnbusse.betternotes.feature.welcome.WelcomePlace
 import kotlin.math.abs
 import kotlin.math.hypot
@@ -47,12 +48,17 @@ internal class BookOne(val id: String) {
     private val scale = SpringAxis(MOVES, .86f)
     private val turn = SpringAxis(MOVES, .7f)
     private val tilt = SpringAxis(MOVES, 1f)
-    private val coming = SpringAxis(320f, 1f)
+    private val coming = SpringAxis(320f, 1f).apply { snapTo(1f) }
     val hand = BookHand(BookSize.LABEL_WIDTH - 2 * BookLook.LABEL_SIDE)
     val pose = BookPose()
     var cover = 0
     var isGoing = false
     var isNew = false
+
+    /** What lies on what: one with a higher number lies over one with a lower. It takes its new place when it goes there. */
+    var layer = 0
+        private set
+    private var nextLayer = 0
 
     /** How much of it is to be seen while it comes or goes. */
     val here: Float get() = coming.value.coerceIn(0f, 1f)
@@ -61,14 +67,16 @@ internal class BookOne(val id: String) {
     private val next = BookPose()
     private var waits = 0f
 
-    /** It belongs [to] there from now on, or after [waits] s; null: as soon as it was to go anyway. */
-    fun aim(to: BookPose, waits: Float?) {
+    /** It belongs [to] there from now on, in this [layer], or after [waits] s; null: as soon as it was to go anyway. */
+    fun aim(to: BookPose, layer: Int, waits: Float?) {
         next.set(to)
+        nextLayer = layer
         if (waits != null) this.waits = waits
         if (this.waits <= 0f) go()
     }
 
     private fun go() {
+        layer = nextLayer
         x.target = next.x
         y.target = next.y
         scale.target = next.scale
@@ -171,6 +179,16 @@ internal class BookPlay(private val onLaid: (Boolean) -> Unit) {
 
     /** The others, the first chosen first; those that leave are among them until they are gone. */
     val others = ArrayList<BookOne>()
+
+    /** All of them, the lowest first. */
+    val pile = ArrayList<BookOne>()
+        get() {
+            field.clear()
+            field += others
+            field += own
+            field.sortBy { it.layer }
+            return field
+        }
 
     /** How far the cover of one's own is open (degrees). */
     private val cover = SpringAxis(COVER, .86f)
@@ -300,10 +318,14 @@ internal class BookPlay(private val onLaid: (Boolean) -> Unit) {
             pose.x += left
             pose.y += top
             val one = if (i == 0) own else here[i - 1]
-            one.aim(pose, if (isInTurn) FIRST + i * pause else if (one.isNew) COMES * new++ else if (isNewPlace) 0f else null)
+            // Among the others one's own lies in front, and the first chosen before the later ones; in rows each lies over those before it.
+            val layer = if (wish.place == WelcomePlace.READY) ROWS + i else if (i == 0) FRONT else -i
+            one.aim(pose, layer, if (isInTurn) FIRST + i * pause else if (one.isNew) COMES * new++ else if (isNewPlace) 0f else null)
             one.isNew = false
         }
-        for (one in others) if (one.isGoing) one.aim(BookPose(one.pose.x + width * .2f, one.pose.y + height * .5f, one.pose.scale * .9f, 18f, 12f), 0f)
+        for (one in others) if (one.isGoing) {
+            one.aim(BookPose(one.pose.x + width * .2f, one.pose.y + height * .5f, one.pose.scale * .9f, 18f, 12f), one.layer, 0f)
+        }
         below.target = if (form.isCutBelow) 1f else 0f
         above.target = if (form.isCutAbove) 1f else 0f
     }
@@ -457,6 +479,10 @@ internal class BookPlay(private val onLaid: (Boolean) -> Unit) {
         const val PAUSE = .13f
         const val IN_ALL = 1.3f
         const val COMES = .05f
+
+        /** The layers of the rows are over those of the group, and one's own is in front of that. */
+        const val ROWS = 100
+        const val FRONT = 1000
         const val DRIES = .5f
 
         /** Where drops fall on the cover, one after the other (pt). */
@@ -466,14 +492,15 @@ internal class BookPlay(private val onLaid: (Boolean) -> Unit) {
 
 /**
  * The colours of the notebooks one has chosen, as an index into [BnPalette], in their order: that of the subject, and for one's own
- * titles one that none of the notebooks before it has.
+ * titles one that none of the notebooks before it has, first of all those that hardly any subject has: they are least likely to come
+ * again beside it.
  */
 internal fun coverColors(notebooks: List<FirstNotebook>): List<Int> {
     val used = ArrayList<Int>()
     for (notebook in notebooks) {
         used += notebook.subject?.color ?: run {
             val from = Math.floorMod(notebook.id.hashCode(), BnPalette.size)
-            val free = (0 until BnPalette.size).map { (from + it * 3) % BnPalette.size }
+            val free = (0 until BnPalette.size).map { (from + it * 3) % BnPalette.size }.sortedBy { tone -> Subject.entries.count { it.color == tone } }
             free.firstOrNull { it !in used } ?: free.first { it != used.lastOrNull() }
         }
     }

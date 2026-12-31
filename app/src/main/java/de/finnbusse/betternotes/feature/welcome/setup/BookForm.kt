@@ -29,11 +29,11 @@ internal class BookForm(val width: Float, val height: Float, private val density
 
     private fun closed(own: BookPose, part: Float = 1f) {
         own.turn = -5f
-        own.tilt = 15f
-        val whole = min(width * .84f / (BookSize.WIDTH * 1.12f), height * .9f / (BookSize.HEIGHT * 1.03f))
+        own.tilt = 26f
+        val whole = min(width * .84f / (BookSize.WIDTH * 1.12f), height * .9f / (BookSize.HEIGHT * .97f))
         val scale = min(max(whole, min(LEAST_BOOK * density, width * .7f) / BookSize.WIDTH), MOST * density) * part
         // what one writes on is the label: that is what stays in sight in a low room
-        place(own, scale, width / 2f, BookSize.LABEL_TOP + BookSize.LABEL_HEIGHT / 2f, 1.02f)
+        place(own, scale, width / 2f, BookSize.LABEL_TOP + BookSize.LABEL_HEIGHT / 2f, .97f)
     }
 
     private fun open(own: BookPose) {
@@ -100,17 +100,18 @@ internal class BookForm(val width: Float, val height: Float, private val density
         }
     }
 
-    /** Beside and below each other, as large as the room allows. */
+    /** Beside and below each other, as large as the room allows; rather beside each other when that is as large. */
     private fun rows(all: List<BookPose>) {
-        val free = Best(0, 0f, 0f)
+        val free = Best(0, 0f, 0f, 0f)
         fun look(pitch: Float, atLeast: Float) {
             for (across in 1..all.size) {
                 val rows = ceil(all.size / across.toFloat())
                 val wide = width * .94f / (across + (across - 1) * GAP)
                 val high = height * .94f / (1f + (rows - 1f) * pitch)
                 val book = min(min(wide, high * RATIO), 236f * density)
-                if (book > max(free.book, atLeast) + .5f) {
+                if (book > max(free.book + .5f, atLeast) || book > max(free.book * .985f, atLeast) && rows < free.rows) {
                     free.across = across
+                    free.rows = rows
                     free.book = book
                     free.pitch = pitch
                 }
@@ -132,7 +133,7 @@ internal class BookForm(val width: Float, val height: Float, private val density
         }
     }
 
-    private class Best(var across: Int, var book: Float, var pitch: Float)
+    private class Best(var across: Int, var rows: Float, var book: Float, var pitch: Float)
 
     private companion object {
         const val RATIO = BookSize.WIDTH / BookSize.HEIGHT
@@ -144,11 +145,11 @@ internal class BookForm(val width: Float, val height: Float, private val density
         const val MARGIN = 10f
         const val SMALL_BOOK = 104f
 
-        const val LYING = 12f
-        const val NEAT = 9f
+        const val LYING = 22f
+        const val NEAT = 18f
 
         /** How close they lie beside each other at least, and how much of one is seen above the row before it. */
-        const val APART = .84f
+        const val APART = .92f
         const val STRIP = .5f
         const val GAP = .12f
 

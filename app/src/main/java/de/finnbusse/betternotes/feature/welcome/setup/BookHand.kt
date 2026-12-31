@@ -12,12 +12,14 @@ import kotlin.math.min
 
 /**
  * What stands on a label, written by hand, letter by letter as it is typed: the pen is as fast as whoever types. What is deleted goes
- * the way it came. Letters are [SIZE] pt high, and all of them get smaller when there are too many for [width].
+ * the way it came. Letters are [SIZE] pt high, and all of them get smaller when there are too many for [width]; before they get too
+ * small to read, the words go on two lines.
  */
 internal class BookHand(private val width: Float) {
     /** One letter, or a whole word in a script that joins its letters. [there] of it is written. */
     private class Letter(val text: String, val writing: Writing?, val print: Path?, val advance: Float) {
         val x = SpringAxis(500f, .9f)
+        val y = SpringAxis(500f, .9f)
         var there = 0f
         var isGoing = false
     }
@@ -49,16 +51,42 @@ internal class BookHand(private val width: Float) {
             for (i in same until old.size - end) old[i].isGoing = true
             val at = if (same == 0) 0 else letters.indexOf(old[same - 1]) + 1
             letters.addAll(at, parts.subList(same, parts.size - end).map(::letter))
-            var x = 0f
-            for (letter in letters) {
-                if (letter.isGoing) continue
-                letter.x.target = x
-                if (letter.there == 0f) letter.x.snapTo(x)
-                x += letter.advance
-            }
-            shrink.target = min(1f, width / max(x, 1f))
+            lay(letters.filter { !it.isGoing })
         }
         if (atOnce) settle()
+    }
+
+    /** Every letter has its place after the one before it, and what is just coming is written there. */
+    private fun lay(letters: List<Letter>) {
+        val all = letters.sumOf { it.advance.toDouble() }.toFloat()
+        shrink.target = min(1f, width / max(all, 1f))
+        var second = letters.size
+        if (shrink.target < SMALL) {
+            // The first line is as full as it can be, so that no word changes its line while one goes on writing.
+            var longest = all
+            var x = 0f
+            letters.forEachIndexed { i, letter ->
+                val here = max(if (letter.text == " ") x else x + letter.advance, all - x - letter.advance)
+                x += letter.advance
+                if ((letter.text == " " || letter.text == "-") && i < letters.size - 1 && (here < longest || here * FULL <= width)) {
+                    longest = here
+                    second = i + 1
+                }
+            }
+            val scale = min(TWO_LINES, width / longest)
+            if (scale > shrink.target * 1.2f) shrink.target = scale else second = letters.size
+        }
+        var x = 0f
+        letters.forEachIndexed { i, letter ->
+            if (i == second) x = 0f
+            letter.x.target = x
+            letter.y.target = if (second < letters.size && i < second) -LINE else 0f
+            if (letter.there == 0f) {
+                letter.x.snapTo(letter.x.target)
+                letter.y.snapTo(letter.y.target)
+            }
+            x += letter.advance
+        }
     }
 
     fun settle() {
@@ -66,6 +94,7 @@ internal class BookHand(private val width: Float) {
         letters.forEach {
             it.there = 1f
             it.x.snapTo(it.x.target)
+            it.y.snapTo(it.y.target)
         }
         shrink.snapTo(shrink.target)
         finish()
@@ -88,6 +117,7 @@ internal class BookHand(private val width: Float) {
                 continue
             }
             if (letter.x.step(dt, .1f, 1f)) moves = true
+            if (letter.y.step(dt, .1f, 1f)) moves = true
             if (letter.there < 1f && written > 0f) {
                 val more = min(1f - letter.there, written)
                 letter.there += more
@@ -102,8 +132,8 @@ internal class BookHand(private val width: Float) {
     private fun finish() {
         whole.rewind()
         for (letter in letters) {
-            letter.writing?.strokes?.forEach { whole.addPath(it.whole, letter.x.value, 0f) }
-            letter.print?.let { whole.addPath(it, letter.x.value, 0f) }
+            letter.writing?.strokes?.forEach { whole.addPath(it.whole, letter.x.value, letter.y.value) }
+            letter.print?.let { whole.addPath(it, letter.x.value, letter.y.value) }
         }
         isWhole = true
     }
@@ -116,7 +146,7 @@ internal class BookHand(private val width: Float) {
         if (isWhole) canvas.drawPath(whole, paint) else for (letter in letters) {
             if (letter.there <= 0f) continue
             canvas.save()
-            canvas.translate(letter.x.value, 0f)
+            canvas.translate(letter.x.value, letter.y.value)
             letter.print?.let {
                 val solid = paint.alpha
                 paint.alpha = (solid * letter.there).toInt()
@@ -137,8 +167,14 @@ internal class BookHand(private val width: Float) {
     }
 
     private companion object {
-        const val SIZE = 118f
+        const val SIZE = 134f
         const val MOST = 40
+
+        /** Smaller than so much of [SIZE] nothing is written on one line if it can be two, and those are at most so large, are full at that size, and so far apart. */
+        const val SMALL = .46f
+        const val TWO_LINES = .54f
+        const val FULL = .47f
+        const val LINE = 112f
 
         /** Letters a second at least; and how much of what is left to write in a second. */
         const val SPEED = 9f

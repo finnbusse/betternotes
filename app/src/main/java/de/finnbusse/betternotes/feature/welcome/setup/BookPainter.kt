@@ -60,14 +60,12 @@ internal class BookPainter {
     private val falling = LinearGradient(0f, 0f, 1f, 0f, intArrayOf(-0x1000000, 0x66000000, 0x00000000), null, Shader.TileMode.CLAMP)
     private val shift = Matrix()
 
-    /** Everything on the desk, the notebooks at the back first. [width] is that of the pen of the signature, [owner] what is printed on the page. */
+    /** Everything on the desk, what lies lowest first. [width] is that of the pen of the signature, [owner] what is printed on the page. */
     fun draw(canvas: Canvas, play: BookPlay, width: Float, owner: String) {
-        for (i in play.others.indices.reversed()) {
-            val one = play.others[i]
-            if (one.here <= .01f) continue
-            faded(canvas, play, one) { book(canvas, play, one, 0f, one.cover, play.tint.light, emptyList(), width, owner) }
+        for (one in play.pile) {
+            if (one === play.own) book(canvas, play, one, play.open, play.tint.at(play.night), play.tint.light, play.spills, width, owner)
+            else if (one.here > .01f) faded(canvas, play, one) { book(canvas, play, one, 0f, one.cover, play.tint.light, emptyList(), width, owner) }
         }
-        book(canvas, play, play.own, play.open, play.tint.at(play.night), play.tint.light, play.spills, width, owner)
     }
 
     /** One that comes or goes is seen through, all of it at once. */
@@ -108,7 +106,7 @@ internal class BookPainter {
         }
         if (open > 0f) {
             // Sheets lie never quite on each other.
-            for (i in 3 downTo 1) lying(canvas, space, BookSize.BOARD + BookSize.PAGES, i * 1.5f) {
+            for (i in 3 downTo 1) lying(canvas, space, BookSize.BOARD + BookSize.PAGES, i * 1.6f) {
                 fill.color = if (i % 2 == 0) SHEET_LIGHT else SHEET_DARK
                 canvas.drawPath(BookLook.page, fill)
             }
@@ -117,9 +115,9 @@ internal class BookPainter {
         cover(canvas, space, one, open, cover, edge, ink, spills, play.night, rise)
     }
 
-    private inline fun lying(canvas: Canvas, space: BookSpace, high: Float, moved: Float = 0f, draw: () -> Unit) {
+    private inline fun lying(canvas: Canvas, space: BookSpace, high: Float, aside: Float = 0f, draw: () -> Unit) {
         canvas.save()
-        canvas.concat(space.lying(high, at, moved))
+        canvas.concat(space.lying(high, at, aside))
         draw()
         canvas.restore()
     }
@@ -146,7 +144,7 @@ internal class BookPainter {
         canvas.concat(space.cover(open, if (isFront) 0f else -BookSize.BOARD, at))
         if (isFront) front(canvas, one, open, color, ink, spills, night) else inside(canvas, color)
         // It turns out of the light, and into it again.
-        val shade = (if (isFront) .5f else .42f) * leaning
+        val shade = (if (isFront) .38f else .42f) * leaning
         if (shade > .004f) {
             fill.color = ColorUtils.setAlphaComponent(BLACK, (shade * 255).toInt())
             canvas.drawPath(BookLook.cover, fill)
@@ -194,8 +192,8 @@ internal class BookPainter {
         canvas.drawRect(x - 2f, -BookSize.OVER, x + 19f, BookSize.PAGE_HEIGHT + BookSize.OVER, fill)
         fill.color = ColorUtils.setAlphaComponent(ColorUtils.blendARGB(now, BLACK, .42f), alpha)
         canvas.drawRect(x, -BookSize.OVER - 1f, x + 15f, BookSize.PAGE_HEIGHT + BookSize.OVER + 1f, fill)
-        fill.color = ColorUtils.setAlphaComponent(WHITE, alpha / 14)
-        canvas.drawRect(x + 3f, -BookSize.OVER - 1f, x + 6f, BookSize.PAGE_HEIGHT + BookSize.OVER + 1f, fill)
+        fill.color = ColorUtils.setAlphaComponent(WHITE, alpha / 22)
+        canvas.drawRect(x + 2f, -BookSize.OVER - 1f, x + 5f, BookSize.PAGE_HEIGHT + BookSize.OVER + 1f, fill)
     }
 
     private fun label(canvas: Canvas, hand: BookHand, ink: Int) {
@@ -209,7 +207,7 @@ internal class BookPainter {
         canvas.drawRoundRect(l, t, r, b, 14f, 14f, fill)
         line.color = 0x2E000000
         line.strokeWidth = 1.6f
-        val base = b - 52f
+        val base = b - 54f
         canvas.drawLine(l + BookLook.LABEL_SIDE, base, r - BookLook.LABEL_SIDE, base, line)
         if (hand.isEmpty) return
         fill.color = ink

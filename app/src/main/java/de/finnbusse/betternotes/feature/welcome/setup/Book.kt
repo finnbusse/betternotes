@@ -1,10 +1,11 @@
 package de.finnbusse.betternotes.feature.welcome.setup
 
+import android.graphics.Canvas
 import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Shader
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Canvas as Drawing
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
@@ -46,6 +47,8 @@ import de.finnbusse.betternotes.feature.welcome.ink.InkColors
 import de.finnbusse.betternotes.feature.welcome.ink.accentOfInk
 import de.finnbusse.betternotes.feature.welcome.ink.inkOf
 import de.finnbusse.betternotes.feature.welcome.ink.moves
+import kotlin.math.max
+import kotlin.math.min
 
 /**
  * The notebook that stays on the page while the questions go by, and answers everything one does. It fills the room it is given, and
@@ -85,7 +88,7 @@ internal fun WelcomeBook(state: WelcomeState, colors: InkColors, modifier: Modif
     SideEffect { play.show(wish, atOnce = !moves) }
 
     LaunchedEffect(play) {
-        snapshotFlow { state.signed.toList() }.collect { play.signed(it, penWidthOf(state.thickness), atOnce = !moves()) }
+        snapshotFlow { state.signed.toList() }.collect { play.signed(it, signatureWidthOf(state.thickness), atOnce = !moves()) }
     }
     val lifecycle = LocalLifecycleOwner.current
     LaunchedEffect(play, lifecycle) {
@@ -124,21 +127,16 @@ internal fun WelcomeBook(state: WelcomeState, colors: InkColors, modifier: Modif
                 role = Role.Image
             },
     ) {
-        Canvas(Modifier.fillMaxSize()) {
-            if (play.frame < 0) return@Canvas
+        Drawing(Modifier.fillMaxSize()) {
+            if (play.frame < 0) return@Drawing
             drawIntoCanvas {
-                val canvas = it.nativeCanvas
-                val below = play.cutBelow
-                canvas.save()
-                // what stands over the lower edge is under the answers: it is cut there, and gone before that
-                if (below > .01f) canvas.clipRect(-FAR, -FAR, FAR, size.height + size.height * 4f * (1f - below))
-                painter.draw(canvas, play, penWidthOf(state.thickness), owner)
-                edge.draw(canvas, size.width, size.height, EDGE.toPx(), below, play.cutAbove, colors.paperColor.toArgb())
-                canvas.restore()
+                edge.draw(it.nativeCanvas, size.width, size.height, EDGE.toPx(), play, colors.paperColor.toArgb()) { canvas ->
+                    painter.draw(canvas, play, signatureWidthOf(state.thickness), owner)
+                }
             }
         }
         if (isOpen) {
-            Canvas(
+            Drawing(
                 Modifier.fillMaxSize().then(if (place == WelcomePlace.PEN) Modifier.signs(play, state).semantics { contentDescription = signing } else Modifier),
             ) {
                 if (play.wet >= 0) drawIntoCanvas { painter.wet(it.nativeCanvas, play) }
@@ -148,34 +146,39 @@ internal fun WelcomeBook(state: WelcomeState, colors: InkColors, modifier: Modif
     }
 }
 
-/** The page round the notebook comes over what has no room any more. */
+/** The edge of the room, where a notebook that is too large for it runs out softly into the page round it. */
 private class BookEdge {
     private val paint = Paint()
     private val at = Matrix()
     private var color = 0
     private var shader: Shader? = null
 
-    fun draw(canvas: android.graphics.Canvas, width: Float, height: Float, soft: Float, below: Float, above: Float, paper: Int) {
-        if (below <= .01f && above <= .01f) return
+    /** [content] and the edges over it. While they come or go they glide in from outside. */
+    fun draw(canvas: Canvas, width: Float, height: Float, soft: Float, play: BookPlay, paper: Int, content: (Canvas) -> Unit) {
+        val below = height + height * 1.2f * (1f - play.cutBelow)
+        val above = -height * 1.2f * (1f - play.cutAbove)
+        val isBelow = play.cutBelow > .005f
+        val isAbove = play.cutAbove > .005f
+        canvas.save()
+        if (isBelow) canvas.clipRect(-FAR, -FAR, FAR, below)
+        if (isAbove) canvas.clipRect(-FAR, above, FAR, FAR)
+        content(canvas)
+        if (isBelow) fade(canvas, width, below, -soft, paper)
+        if (isAbove) fade(canvas, width, above, soft, paper)
+        canvas.restore()
+    }
+
+    /** From nothing, [soft] px inside, to the colour of the page at [edge]. */
+    private fun fade(canvas: Canvas, width: Float, edge: Float, soft: Float, paper: Int) {
         if (shader == null || color != paper) {
             color = paper
-            shader = LinearGradient(0f, 0f, 0f, 1f, ColorUtils.setAlphaComponent(paper, 0), paper, Shader.TileMode.CLAMP)
+            shader = LinearGradient(0f, 0f, 0f, 1f, paper, ColorUtils.setAlphaComponent(paper, 0), Shader.TileMode.CLAMP)
         }
+        at.setScale(1f, soft)
+        at.postTranslate(0f, edge)
+        shader?.setLocalMatrix(at)
         paint.shader = shader
-        if (below > .01f) {
-            at.setScale(1f, soft)
-            at.postTranslate(0f, height - soft)
-            shader?.setLocalMatrix(at)
-            paint.alpha = (below * 255).toInt()
-            canvas.drawRect(-width, height - soft, width * 2f, height + 1f, paint)
-        }
-        if (above > .01f) {
-            at.setScale(1f, -soft)
-            at.postTranslate(0f, soft)
-            shader?.setLocalMatrix(at)
-            paint.alpha = (above * 255).toInt()
-            canvas.drawRect(-width, -height, width * 2f, soft, paint)
-        }
+        canvas.drawRect(-width, min(edge, edge + soft), width * 2f, max(edge, edge + soft), paint)
     }
 }
 

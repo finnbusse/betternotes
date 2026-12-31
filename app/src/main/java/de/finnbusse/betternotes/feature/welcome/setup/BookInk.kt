@@ -18,6 +18,9 @@ import kotlin.math.sin
 /** The width in pt of the pen of somebody who writes so boldly (0 fine … 1 bold); in the middle it is the usual one of the app. */
 internal fun penWidthOf(thickness: Float): Float = 1.4f * 2f.pow(2f * thickness.coerceIn(0f, 1f) - 1f)
 
+/** The width in pt of the signature: one signs large, and looks at the page from farther away than when one writes on it. */
+internal fun signatureWidthOf(thickness: Float): Float = penWidthOf(thickness) * 1.5f
+
 /**
  * A line of the signature as the fountain pen of the app draws it: broader where one presses, finer where one is fast, with ends that
  * run out. The engine does that to ink on a page (`bn-core/src/stroke`); these are its numbers, so that the signature looks the same
