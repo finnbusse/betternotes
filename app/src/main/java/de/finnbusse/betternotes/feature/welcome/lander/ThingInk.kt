@@ -1,7 +1,6 @@
 package de.finnbusse.betternotes.feature.welcome.lander
 
 import de.finnbusse.betternotes.R
-import de.finnbusse.betternotes.feature.news.stage.Painter
 import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -12,9 +11,9 @@ import kotlin.math.sin
 /** What is nothing but ink. */
 internal object ThingInk {
     /** The word one says when one has understood something. */
-    val aha = Thing("aha", 120f, 76f, -7f) {
+    val aha = Thing("aha", 120f, 76f, -8f) {
         val word = string(R.string.welcome_thing_aha)
-        large(word, -2f, 14f, min(61f, 98f / wide(word, 1f)), freeInk, 1.02f)
+        large(word, -3.4f, 14f, min(59f, 95f / wide(word, 1f)), freeInk, 1.02f)
         draw(-54f, 29.5f, -24f, 24.4f, 12f, 22.6f, 52f, 24.6f, width = 3.2f, color = freeInk, ends = .22f, run = .4f)
         draw(-14f, 33.4f, 8f, 30.6f, 34f, 31.4f, width = 2.6f, color = freeInk, ends = .22f, run = .4f)
     }
@@ -28,7 +27,8 @@ internal object ThingInk {
         val cx = r * cos(c)
         val cy = y + r * sin(c)
         // the compasses begin and end at the same place, and go a little too far
-        draw(*FloatArray(2 * 65) { val a = -2.2f + (2f * PI.toFloat() + .16f) * (it / 2) / 64f; if (it % 2 == 0) r * cos(a) else y + r * sin(a) }, width = 1.2f, color = ink, lively = .5f, ends = .4f, run = .05f)
+        val round = points(65) { u -> (-2.2f + (2f * PI.toFloat() + .16f) * u).let { r * cos(it) to y + r * sin(it) } }
+        draw(*round, width = 1.2f, color = ink, lively = .5f, ends = .4f, run = .05f)
         fun side(x1: Float, y1: Float, x2: Float, y2: Float) {
             val dx = (x2 - x1) * .035f
             val dy = (y2 - y1) * .035f
@@ -45,18 +45,21 @@ internal object ThingInk {
         round(0f, y, 3.6f, 3.6f, 1.8f, ink)
         fun angle(x: Float, y: Float, radius: Float, ax: Float, ay: Float, bx: Float, by: Float) {
             val from = atan2(ay - y, ax - x)
-            var by2 = atan2(by - y, bx - x) - from
-            if (by2 > PI) by2 -= 2f * PI.toFloat()
-            if (by2 < -PI) by2 += 2f * PI.toFloat()
-            draw(*FloatArray(2 * 9) { val a = from + by2 * (it / 2) / 8f; if (it % 2 == 0) x + radius * cos(a) else y + radius * sin(a) }, width = 1.2f, color = ink, lively = .5f, ends = .8f)
+            var turn = atan2(by - y, bx - x) - from
+            if (turn > PI) turn -= 2f * PI.toFloat()
+            if (turn < -PI) turn += 2f * PI.toFloat()
+            val bow = points(9) { u -> (from + turn * u).let { x + radius * cos(it) to y + radius * sin(it) } }
+            draw(*bow, width = 1.2f, color = ink, lively = .5f, ends = .8f)
         }
         angle(-r, y, 17f, r, y, cx, cy)
         angle(r, y, 12f, -r, y, cx, cy)
         angle(r, y, 14.6f, -r, y, cx, cy)
         angle(cx, cy, 12f, -r, y, r, y)
         // the right angle has a dot
-        val mx = (-r - cx) / hypot(-r - cx, y - cy) + (r - cx) / hypot(r - cx, y - cy)
-        val my = (y - cy) / hypot(-r - cx, y - cy) + (y - cy) / hypot(r - cx, y - cy)
+        val toA = hypot(-r - cx, y - cy)
+        val toB = hypot(r - cx, y - cy)
+        val mx = (-r - cx) / toA + (r - cx) / toB
+        val my = (y - cy) / toA + (y - cy) / toB
         round(cx + mx * 4.6f, cy + my * 4.6f, 2.4f, 2.4f, 1.2f, ink)
         words("A", -r - 13f, y + 5f, 15f, ink, 1.2f)
         words("B", r + 5f, y + 5f, 15f, ink, 1.2f)
