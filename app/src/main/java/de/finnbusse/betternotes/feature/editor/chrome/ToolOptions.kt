@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -105,11 +106,14 @@ internal fun ToolOptions(
 }
 
 /**
- * For what stands in the window without a field of its own: its edges are 20 dp from those of the window, above and
- * below as well where it is the [first] or the [last].
+ * For what stands in the window without a field of its own: its edges are 20 dp from those of the window,
+ * below as well where it is the [last].
  */
-private fun Modifier.bare(first: Boolean = false, last: Boolean = false): Modifier =
-    padding(start = 12.dp, top = if (first) 12.dp else 4.dp, end = 12.dp, bottom = if (last) 12.dp else 4.dp)
+private fun Modifier.bare(last: Boolean = false): Modifier =
+    padding(start = 12.dp, top = 4.dp, end = 12.dp, bottom = if (last) 12.dp else 4.dp)
+
+/** For a [ConnectedChoice]: to touch it is 48 dp high, but its room is that of the 40 dp one sees. */
+private fun Modifier.choice(): Modifier = fillMaxWidth().bleed(0.dp, vertical = 4.dp)
 
 /** What lies behind the options of a tool. */
 private sealed interface OptionsPage {
@@ -140,7 +144,7 @@ private fun PenOptions(
         ),
         selected = state.penStyle,
         onSelect = { style -> onUpdate { it.copy(penStyle = style) } },
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.choice(),
     )
     StrokePreview(
         brush = state.penStyle.previewBrush(),
@@ -410,9 +414,9 @@ private fun EraserOptions(state: ToolState, onUpdate: ((ToolState) -> ToolState)
         ),
         selected = state.eraserMode,
         onSelect = { mode -> onUpdate { it.copy(eraserMode = mode) } },
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.choice(),
     )
-    Column(Modifier.bare(first = stripShown)) {
+    Column(Modifier.bare()) {
         val outline = MaterialTheme.colorScheme.onSurface
         SectionLabel(stringResource(R.string.editor_eraser_size, formatWidth(state.eraserRadius * 2f))) {
             Canvas(Modifier.size(40.dp)) {
@@ -457,7 +461,7 @@ private fun LassoOptions(state: ToolState, onUpdate: ((ToolState) -> ToolState) 
             ),
             selected = state.lassoMode,
             onSelect = { mode -> onUpdate { it.copy(lassoMode = mode) } },
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.choice(),
         )
         Text(
             stringResource(R.string.editor_lasso_hint),
@@ -532,7 +536,9 @@ private fun ShapeGrid(state: ToolState, onUpdate: ((ToolState) -> ToolState) -> 
                                 haptics.tick()
                                 onUpdate { it.copy(shapeKind = kind) }
                             }
-                            .padding(vertical = 12.dp, horizontal = 4.dp),
+                            .heightIn(min = 76.dp) // as high as a MenuTile
+                            .padding(vertical = 8.dp, horizontal = 4.dp),
+                        verticalArrangement = Arrangement.Center,
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         BnIcon(
@@ -568,7 +574,7 @@ private fun LaserOptions(state: ToolState, onUpdate: ((ToolState) -> ToolState) 
         ),
         selected = state.laserMode,
         onSelect = { mode -> onUpdate { it.copy(laserMode = mode) } },
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.choice(),
     )
     Column(Modifier.bare()) {
         SectionLabel(stringResource(R.string.editor_color_label))
