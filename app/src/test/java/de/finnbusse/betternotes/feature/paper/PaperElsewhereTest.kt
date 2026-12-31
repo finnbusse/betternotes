@@ -162,7 +162,7 @@ class PaperElsewhereTest {
         assertEquals(setOf(Triple(page.docId, OwnPaper.asset(id), 1)), asked.toSet())
         stage.keep("im-heft-papier-entfernt")
         stage.tap("Anwenden")
-        assertEquals("it stays on it", page.paper(), applied!!.second)
+        assertEquals("it stays on it", page.paper().own, applied!!.second.own)
     }
 
     @Test

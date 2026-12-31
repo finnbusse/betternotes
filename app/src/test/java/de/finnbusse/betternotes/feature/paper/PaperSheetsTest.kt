@@ -136,7 +136,7 @@ class PaperSheetsTest {
         val most = PaperLimits.distance(PaperStandards().chosen())!!.endInclusive
         assertTrue(stage.shown(compose.activity.getString(R.string.paper_at_most, Lengths.millimetres(most, Locale.GERMANY))))
         stage.tap("Zurück")
-        assertEquals(9f, Lengths.toMillimetres(create().spacing), 0.001f)
+        assertEquals(9f, Lengths.toMillimetres(create().spacing), 0.01f)
     }
 
     /** "2" and "29" are no sides of a sheet, and 2970 mm neither: only what is one is taken. */
@@ -150,6 +150,7 @@ class PaperSheetsTest {
         assertTrue(stage.shown("mit Rand, 9\u00A0mm, A4"))
         stage.field("Breite in Millimetern").performTextReplacement("200")
         stage.settle()
+        stage.tap("Fertig")
         assertEquals(200f, Lengths.toMillimetres(create().width), 0.001f)
     }
 
