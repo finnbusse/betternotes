@@ -11,11 +11,11 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import de.finnbusse.betternotes.BuildConfig
 import de.finnbusse.betternotes.feature.library.LibraryNavigator
 import de.finnbusse.betternotes.feature.library.LibrarySection
 import de.finnbusse.betternotes.feature.library.LibraryStage
 import de.finnbusse.betternotes.feature.library.SettingsPage
+import de.finnbusse.betternotes.feature.news.Version
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -36,7 +36,7 @@ class DebuggingTest {
 
     private val stage = LibraryStage(compose)
     private val nav = LibraryNavigator(LibrarySection.SETTINGS)
-    private val version = "Version ${BuildConfig.VERSION_NAME}"
+    private val version = "Version ${Version.now}"
 
     private fun show(page: SettingsPage? = null) {
         nav.openSettings(page)
