@@ -27,6 +27,9 @@ import kotlin.math.sin
 internal object BookLook {
     const val LABEL_SIDE = 26f
 
+    /** What is written on the label may be so wide: slanted letters reach a little farther than their line. */
+    const val LABEL_ROOM = BookSize.LABEL_WIDTH - 2 * LABEL_SIDE - 24f
+
     /** Round at the open side, nearly square at the spine. */
     val cover = sheet(0f, -BookSize.OVER, BookSize.WIDTH, BookSize.PAGE_HEIGHT + BookSize.OVER, 8f, 30f)
     val page = sheet(0f, 0f, BookSize.PAGE_WIDTH, BookSize.PAGE_HEIGHT, 2f, 20f)

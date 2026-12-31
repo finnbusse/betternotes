@@ -49,7 +49,7 @@ internal class BookOne(val id: String) {
     private val turn = SpringAxis(MOVES, .7f)
     private val tilt = SpringAxis(MOVES, 1f)
     private val coming = SpringAxis(320f, 1f).apply { snapTo(1f) }
-    val hand = BookHand(BookSize.LABEL_WIDTH - 2 * BookLook.LABEL_SIDE)
+    val hand = BookHand(BookLook.LABEL_ROOM)
     val pose = BookPose()
     var cover = 0
     var isGoing = false
