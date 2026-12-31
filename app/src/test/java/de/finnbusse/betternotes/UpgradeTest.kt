@@ -103,6 +103,7 @@ class UpgradeTest {
     @Test fun theLibraryOfVersion140IsCompleteInTheCurrentApp() = upgradeInPlace("1.4.0")
     @Test fun theLibraryOfVersion141IsCompleteInTheCurrentApp() = upgradeInPlace("1.4.1")
     @Test fun theLibraryOfVersion142IsCompleteInTheCurrentApp() = upgradeInPlace("1.4.2")
+    @Test fun theLibraryOfVersion150IsCompleteInTheCurrentApp() = upgradeInPlace("1.5.0")
     @Test fun theBackupOfVersion10RestoresTheSameLibrary() = restoreBackup("1.0")
     @Test fun theBackupOfVersion11RestoresTheSameLibrary() = restoreBackup("1.1")
     @Test fun theBackupOfVersion12RestoresTheSameLibrary() = restoreBackup("1.2")
@@ -113,6 +114,7 @@ class UpgradeTest {
     @Test fun theBackupOfVersion140RestoresTheSameLibrary() = restoreBackup("1.4.0")
     @Test fun theBackupOfVersion141RestoresTheSameLibrary() = restoreBackup("1.4.1")
     @Test fun theBackupOfVersion142RestoresTheSameLibrary() = restoreBackup("1.4.2")
+    @Test fun theBackupOfVersion150RestoresTheSameLibrary() = restoreBackup("1.5.0")
 
     /** The widgets on the home screen do not ask again what they should show after an update. */
     @Test
@@ -237,6 +239,8 @@ class UpgradeTest {
 
         assertEveryPageRenders(app, expected)
         assertGraphsAreAlive(app, expected)
+        assertFiguresAreFigures(app, expected)
+        assertPapersAreThere(app, settings.loaded(), expected)
         assertPagesCanBeWrittenAndReopened(app, expected, loggedPage)
         assertEarlierStatesAreThere(app, expected)
         assertTrashComesBack(app, expected)
@@ -257,6 +261,8 @@ class UpgradeTest {
             assertFalse(app.libraryCheck.run().hasProblems)
             assertEveryPageRenders(app, expected)
             assertGraphsAreAlive(app, expected)
+            assertFiguresAreFigures(app, expected)
+            assertPapersAreThere(app, app.settings.loaded(), expected)
             // A backup holds the trash, and the strokes of a page log in the page file. It does not hold
             // the earlier states of the pages (docs/DATA-SAFETY.md, section 16), so nothing is asked of them.
             assertTrashComesBack(app, expected)
@@ -317,7 +323,7 @@ class UpgradeTest {
             put("onboardingDone", settings.onboardingDone); put("pressureSensitivity", settings.pressureSensitivity)
             put("fingerDrawing", settings.fingerDrawing); put("stylusSeen", settings.stylusSeen); put("adaptInk", settings.adaptInk)
         }, wantSettings, "settings")
-        // No version before 1.5 has a golden library with a paper of its own: all begin with the standards of today.
+        // No version before 1.5 has a paper of its own: all begin with the standards of today.
         if (settings.storedPaper == null) check("the paper of new notebooks", PaperStandards(), settings.paper)
         // The tool state may have gained fields since; everything the old version stored must still be there.
         val haveTools = toolJson.encodeToJsonElement(ToolState.serializer(), tools)
@@ -511,6 +517,36 @@ class UpgradeTest {
         }
     }
 
+    /** A figure is still one, with every node where it was, and can be taken by its corners (recorded since 1.5). */
+    private suspend fun assertFiguresAreFigures(app: AppContainer, expected: JsonObject) {
+        val figures = expected["figures"]?.jsonObject ?: return
+        val states = figures["states"]!!.jsonArray
+        assertTrue(states.size >= 3)
+        app.pageStore.withPage(figures.text("docId"), figures.text("pageId")) { ep ->
+            NativeEngine.selectAll(ep.handle, NativeEngine.KIND_STROKE, FloatArray(4))
+            val ids = NativeEngine.selectionIds(ep.handle).sorted()
+            NativeEngine.selectionClear(ep.handle, FloatArray(4))
+            val have = ids.mapNotNull { id -> NativeEngine.figureState(ep.handle, id)?.let { id to it } }
+            assertEquals(states.toList(), have.map { (_, state) -> JsonArray(state.map { JsonPrimitive(it.toString()) }) })
+            for ((id, state) in have) {
+                val pull = NativeEngine.figureBegin(ep.handle, id, 0, state[4], state[5], 0.35f, null, 0)
+                assertTrue("the figure can be taken by its first corner", pull != 0L)
+                NativeEngine.figureCancel(pull)
+            }
+        }
+    }
+
+    /** The user's own papers with their names and the sheet they chose, and the paper of new notebooks (recorded since 1.5). */
+    private suspend fun assertPapersAreThere(app: AppContainer, settings: AppSettings, expected: JsonObject) {
+        val paper = expected["paper"]?.jsonObject ?: return
+        assertEquals(Json.decodeFromJsonElement(PaperStandards.serializer(), paper["standards"]!!), settings.storedPaper)
+        val want = paper["own"]!!.jsonObject
+        val own = withTimeout(10_000) { app.ownPapers.papers.first { it.isNotEmpty() } }.single()
+        assertEquals(want, buildJsonObject { put("id", own.id); put("name", own.name); put("chosen", own.chosen); put("sheets", own.sheets.size); put("addedAt", own.addedAt) })
+        assertEquals("new notebooks begin with it", settings.paper.own, own.sheet)
+        assertTrue(app.ownPapers.has(own.id))
+    }
+
     /** The earlier states of a page outlive the start of the app, are listed, can be read, and the page goes back to the oldest. */
     private suspend fun assertEarlierStatesAreThere(app: AppContainer, expected: JsonObject) {
         val pages = expected["earlierStates"]?.jsonArray?.map { it.jsonObject } ?: return
@@ -625,7 +661,7 @@ class UpgradeTest {
 
     private companion object {
         /** The versions with a golden library; each has its two tests above. */
-        val TESTED_VERSIONS = listOf("1.0", "1.1", "1.2", "1.2.1", "1.2.2", "1.2.3", "1.3.0", "1.4.0", "1.4.1", "1.4.2")
+        val TESTED_VERSIONS = listOf("1.0", "1.1", "1.2", "1.2.1", "1.2.2", "1.2.3", "1.3.0", "1.4.0", "1.4.1", "1.4.2", "1.5.0")
 
         /** The versions without a page trash, earlier states, page logs and `.aac` recordings. */
         val BEFORE_THE_WAYS_BACK = setOf("1.0", "1.1", "1.2")

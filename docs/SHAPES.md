@@ -1,8 +1,8 @@
 # BetterNotes – Shapes
 
 How drawn lines become clean figures, how figures catch each other and the paper, and how they are changed
-afterwards. This is the design for version 1.5; until that is released it describes what is being built, not
-what the app does. What is in the app is described in `ARCHITECTURE.md`.
+afterwards. This is the design of the shapes since version 1.5. How they sit in the app is described in
+`ARCHITECTURE.md`.
 
 ## Principle
 

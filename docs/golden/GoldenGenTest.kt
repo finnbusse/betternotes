@@ -8,11 +8,15 @@ import de.finnbusse.betternotes.app.AppContainer
 import de.finnbusse.betternotes.core.data.db.PageEntity
 import de.finnbusse.betternotes.core.data.db.RecordingEntity
 import de.finnbusse.betternotes.core.data.db.SearchKind
+import de.finnbusse.betternotes.core.data.paper
 import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.core.model.BoxElement
 import de.finnbusse.betternotes.core.model.DocumentType
 import de.finnbusse.betternotes.core.model.ElementJson
 import de.finnbusse.betternotes.core.model.ImagePayload
+import de.finnbusse.betternotes.core.model.OwnPaper
+import de.finnbusse.betternotes.core.model.PaperPattern
+import de.finnbusse.betternotes.core.model.PaperStandards
 import de.finnbusse.betternotes.core.model.PaperTemplate
 import de.finnbusse.betternotes.core.model.TextPayload
 import de.finnbusse.betternotes.core.model.ThemeMode
@@ -26,6 +30,7 @@ import de.finnbusse.betternotes.feature.audio.RecorderEngine
 import de.finnbusse.betternotes.feature.audio.recordingTitle
 import de.finnbusse.betternotes.feature.pdf.DefaultPdfImporter
 import de.finnbusse.betternotes.feature.pdf.ImportResult
+import de.finnbusse.betternotes.feature.pdf.PaperResult
 import de.finnbusse.betternotes.feature.settings.backup.BackupFiles
 import de.finnbusse.betternotes.feature.settings.backup.BackupManager
 import de.finnbusse.betternotes.feature.widget.WidgetSource
@@ -61,7 +66,8 @@ import kotlin.coroutines.coroutineContext
  * `expected.json` are written by that release's own repositories, engine, importer and backup.
  * Output: `app/build/golden/` of that worktree.
  *
- * This is the generator as it ran for 1.3.0 and 1.4.0 (for 1.2.2 and 1.2.3 the notebook "Funktionen" with a
+ * This is the generator as it ran for 1.5.0 (for 1.3.0 to 1.4.2 without the own paper and the
+ * notebook "Geometrie", for 1.2.2 and 1.2.3 the notebook "Funktionen" with a
  * graph and its sliders was left out, for 1.2.1 also the widgets, for 1.2 also the
  * notebook "Chemie" with the ways back and
  * the `.aac` recordings were left out, for 1.1 also the dark notebook, the ink and text that keep
@@ -117,6 +123,69 @@ class GoldenGenTest {
                 put("graph", NativeEngine.plotAt(ep.handle, knob[2], knob[3], 0f, FloatArray(11)))
             }
         })
+    }
+
+    /** A pen stroke along [corners], held still at its end: it becomes a figure, or the check fails. Returns its id. */
+    private fun figure(page: Long, argb: Int, vararg corners: Float): Long {
+        val points = corners.toList().chunked(2).zipWithNext().flatMap { (a, b) ->
+            val n = (kotlin.math.hypot(b[0] - a[0], b[1] - a[1]) / 2).toInt()
+            (0..n).map { floatArrayOf(a[0] + (b[0] - a[0]) * it / n, a[1] + (b[1] - a[1]) * it / n) }
+        }
+        val stroke = NativeEngine.strokeBegin(page, NativeEngine.BRUSH_BALLPOINT, argb, 1.6f, 1f, 0, System.currentTimeMillis())
+        NativeEngine.strokeFeed(stroke, FloatArray(points.size * 5) { i -> when (i % 5) { 0 -> points[i / 5][0]; 1 -> points[i / 5][1]; 2 -> 0.5f; 3 -> 0f; else -> i / 5 * 4f } }, points.size)
+        val shape = NativeEngine.strokeSnapShape(stroke, NativeEngine.SHAPE_MASK_ALL, 0.35f, null, NativeEngine.SNAP_CATCHES or NativeEngine.SNAP_ALWAYS)
+        check(shape != NativeEngine.SHAPE_NONE) { "no figure" }
+        return NativeEngine.strokeEnd(stroke, FloatArray(4))
+    }
+
+    /** A notebook with a line with bends, a triangle with a corner pulled afterwards, and an ellipse (since 1.5). Returns its only page. */
+    private suspend fun geometry(app: AppContainer, folder: String): PageEntity {
+        val notebook = app.library.createDocument(DocumentType.NOTEBOOK, "Geometrie", folder, coverColor = 2)
+        val first = app.pages.getFirstPage(notebook.id)!!
+        RealInk.fill(app, notebook.id, first.id) { page ->
+            figure(page, 0xFF1F1F1F.toInt(), 80f, 120f, 180f, 200f, 300f, 130f, 420f, 220f)
+            val triangle = figure(page, 0xFF1B4FD8.toInt(), 100f, 420f, 300f, 420f, 220f, 290f, 100f, 419f)
+            val corners = NativeEngine.figureState(page, triangle)!!
+            check(corners[3] == 3f) { corners.toList().toString() }
+            val pull = NativeEngine.figureBegin(page, triangle, 1, corners[7], corners[8], 0.35f, null, NativeEngine.SNAP_CATCHES)
+            NativeEngine.figureMove(pull, corners[7] + 57f, corners[8] + 23f, Float.NaN)
+            check(NativeEngine.figureEnd(pull, FloatArray(4)))
+            RealInk.shape(page, NativeEngine.SHAPE_ELLIPSE, 0xFFC62828.toInt(), 1.6f, 120f, 500f, 360f, 640f)
+        }
+        return first
+    }
+
+    /** Every figure on [page] as geometry, in the order of its ink: `UpgradeTest.describeFigures`. */
+    private suspend fun describeFigures(app: AppContainer, page: PageEntity): JsonObject = app.pageStore.withPage(page.docId, page.id) { ep ->
+        NativeEngine.selectAll(ep.handle, NativeEngine.KIND_STROKE, FloatArray(4))
+        val states = NativeEngine.selectionIds(ep.handle).sorted().mapNotNull { NativeEngine.figureState(ep.handle, it) }
+        NativeEngine.selectionClear(ep.handle, FloatArray(4))
+        check(states.size == 3) { "${states.size} figures" }
+        buildJsonObject {
+            put("docId", page.docId); put("pageId", page.id)
+            put("states", JsonArray(states.map { state -> JsonArray(state.map { JsonPrimitive(it.toString()) }) }))
+        }
+    }
+
+    /** [pdf] in the collection under a name and with a sheet the user chose, kept for new notebooks, and a notebook written on it (since 1.5). */
+    private suspend fun ownPaper(app: AppContainer, pdf: File, folder: String): OwnPaper {
+        val letter = File(pdf.parentFile, "Papier.pdf").also { pdf.copyTo(it, overwrite = true) }
+        val paper = (app.ownPapers.add(Uri.fromFile(letter)) as PaperResult.Added).paper
+        app.ownPapers.rename(paper.id, "Briefpapier")
+        app.ownPapers.choose(paper.id, 1)
+        val sheet = paper.sheets[1]
+        app.settings.update {
+            it.withPaper(PaperStandards(PaperPattern.SQUARED, margin = false, distances = mapOf(PaperPattern.SQUARED.name to 20f), dark = true, own = sheet))
+        }
+        val notebook = app.library.createDocument(DocumentType.NOTEBOOK, "Auf eigenem Papier", folder, spec = sheet.spec(), coverColor = 7)
+        app.pages.addPage(notebook.id)
+        RealInk.fill(app, notebook.id, app.pages.getFirstPage(notebook.id)!!.id) { page -> for (i in 0 until 3) pen(page, 120f + 30f * i, seed = 17f * i) }
+        return app.ownPapers.papers.value.single()
+    }
+
+    private suspend fun describePaper(app: AppContainer, own: OwnPaper): JsonObject = buildJsonObject {
+        put("standards", Json { encodeDefaults = true }.encodeToJsonElement(PaperStandards.serializer(), app.settings.loaded().paper))
+        put("own", buildJsonObject { put("id", own.id); put("name", own.name); put("chosen", own.chosen); put("sheets", own.sheets.size); put("addedAt", own.addedAt) })
     }
 
     private fun image(page: Long, asset: String, x: Float, y: Float) = NativeEngine.elementAdd(
@@ -342,7 +411,7 @@ class GoldenGenTest {
         // ---- dark paper: ink that adapts, ink and text that keep their colour, a stroke cut by the eraser
         val night = app.library.createDocument(DocumentType.NOTEBOOK, "Nachtheft", mathe.id, coverColor = 1)
         val n1 = app.pages.getFirstPage(night.id)!!
-        app.pages.updatePaper(listOf(n1.id), template = PaperTemplate.GRID, paperColor = 0xFF1E1F22.toInt(), docId = night.id)
+        app.pages.updatePaper(listOf(n1.id), night.id) { it.paper().copy(template = PaperTemplate.GRID, paperColor = 0xFF1E1F22.toInt()) }
         app.files.assetFile(night.id, "weiss.png").writeBytes(png)
         RealInk.fill(app, night.id, n1.id) { page ->
             RealInk.scribble(page, NativeEngine.BRUSH_BALLPOINT, 0xFF1F1F1F.toInt(), 1.4f, 60f, 400f, 100f)
@@ -394,6 +463,10 @@ class GoldenGenTest {
             val pulled = text.lines().joinToString("\n") { if (it.startsWith("let a ")) "let a -2" else it }
             check(NativeEngine.plotReplace(page, pulled, System.currentTimeMillis(), FloatArray(4)) > 0)
         }
+
+        // ---- figures, and a PDF of one's own as paper (since 1.5)
+        val figures = geometry(app, mathe.id)
+        val own = ownPaper(app, pdf, uni.id)
 
         // ---- a sticker
         File(app.files.stickersDir, "stern.png").writeBytes(png)
@@ -582,6 +655,8 @@ class GoldenGenTest {
                 })
             })
             put("graphs", buildJsonObject { put("docId", graphs.id); put("pageId", g1.id); put("sliders", describeGraphs(next, graphs.id, g1.id)) })
+            put("figures", describeFigures(next, figures))
+            put("paper", describePaper(next, own))
             put("widgets", buildJsonArray {
                 add(buildJsonObject { put("id", 41); put("notebook", chemie.id) })
                 add(buildJsonObject { put("id", 42); put("shows", "recent") })
