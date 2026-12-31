@@ -120,8 +120,9 @@ class ToolWindowsTest {
         shot("window_pen")
         assertEquals("nothing to switch in front", 0, nodes(isSwitch).size)
         assertEquals("the strip has them already", 0, swatches().size + widths().size)
-        assertEquals("one line says it", 1, lines("Formen · Einrasten · Immer lesbar"))
-        row.assert(hasText("Formen · Einrasten · Immer lesbar")).performClick()
+        val all = "${text(R.string.editor_shape_hold_short)} · Einrasten · Immer lesbar"
+        assertEquals("one line says it", 1, lines(all))
+        row.assert(hasText(all)).performClick()
         compose.waitForIdle()
         shot("window_pen_adjust")
         assertEquals(3, nodes(isSwitch).size)
@@ -152,7 +153,7 @@ class ToolWindowsTest {
     @Test
     fun whereNothingAdaptsAtAllThereIsNoSwitchThatDoesNothing() {
         show(Tool.PEN, strip = true, adapts = false)
-        row.assert(hasText("Formen · Einrasten")).performClick()
+        row.assert(hasText("${text(R.string.editor_shape_hold_short)} · Einrasten")).performClick()
         compose.waitForIdle()
         assertEquals(2, nodes(isSwitch).size)
         assertEquals(0, nodes(hasText(text(R.string.editor_adapt))).size)
@@ -225,6 +226,38 @@ class ToolWindowsTest {
         val dp = compose.activity.resources.displayMetrics.density
         val dots = swatches() + widths()
         assertEquals("beside the first dot and below it", dots.minOf { it.center.x } - window.left, window.bottom - dots.maxOf { it.center.y }, 5 * dp)
+    }
+
+    /** What has a field of its own is 8 dp from the edge, so its corners of 20 run along with those of 28; what has none is 20 dp from it. */
+    @Test
+    fun allWindowsOfToolsKeepTheSameDistances() {
+        var tool by mutableStateOf(Tool.PEN)
+        var strip by mutableStateOf(true)
+        compose.setContent {
+            TestApp(app, dark = true) {
+                Box(Modifier.padding(16.dp)) {
+                    BnFloatingSurface(Modifier.width(344.dp).testTag("window"), shape = RoundedCornerShape(28.dp)) {
+                        ToolOptions(tool, state, onUpdate = { state = it(state) }, stripShown = strip, onSetSquare = {}, onAxes = {}, onRoom = {})
+                    }
+                }
+            }
+        }
+        val dp = compose.density.density
+        for (shown in listOf(Tool.PEN, Tool.HIGHLIGHTER, Tool.ERASER, Tool.LASSO, Tool.SHAPE, Tool.LASER)) for (beside in listOf(true, false)) {
+            tool = shown
+            strip = beside
+            compose.waitForIdle()
+            val name = "window_family_${shown.name.lowercase()}${if (beside) "" else "_no_strip"}"
+            shot(name)
+            val window = compose.onNodeWithTag("window").fetchSemanticsNode().boundsInRoot
+            for (slider in nodes(isSlider)) assertEquals("$name: the slider", 20f, (slider.boundsInRoot.left - window.left) / dp, 0.6f)
+            val fields = nodes(hasClickAction() or isToggleable()).map { it.boundsInRoot }.filter { it.width > 250 * dp }
+            for (field in fields) {
+                assertEquals("$name: $field", 8f, (field.left - window.left) / dp, 0.6f)
+                assertEquals("$name: $field", 8f, (window.right - field.right) / dp, 0.6f)
+            }
+            fields.maxOfOrNull { it.bottom }?.let { last -> if (shown != Tool.SHAPE) assertEquals("$name: below", 8f, (window.bottom - last) / dp, 0.6f) }
+        }
     }
 
     @Test

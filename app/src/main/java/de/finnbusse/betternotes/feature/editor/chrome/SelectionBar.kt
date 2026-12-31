@@ -27,6 +27,7 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -181,6 +182,8 @@ internal fun SelectionBar(
                         BnIconButton(R.drawable.ms_arrow_back, stringResource(R.string.action_back), { mode = SelectionBarMode.MAIN })
                         // where a narrow window has no room for all of it, it scrolls beside the way back
                         val scroll = rememberScrollState()
+                        val window = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }
+                        val tight = hasInk && window < RoomyWindow
                         Row(Modifier.weight(1f, fill = false).fadingEdges(scroll).horizontalScroll(scroll), verticalAlignment = Alignment.CenterVertically) {
                             palette.forEach { color ->
                                 ColorSwatch(
@@ -191,11 +194,13 @@ internal fun SelectionBar(
                                         actions.onRecolor(color)
                                     },
                                     label = stringResource(R.string.editor_color_value, colorToHex(color)),
+                                    width = if (tight) 37.dp else 40.dp,
                                 )
                             }
                             if (hasInk) {
                                 Hairline()
                                 WidthStepButton(thicker = false, info.strokeWidth, actions.onScaleWidth)
+                                if (!tight) Spacer(Modifier.width(WidthStepGap))
                                 WidthStepButton(thicker = true, info.strokeWidth, actions.onScaleWidth)
                             }
                         }
@@ -220,6 +225,12 @@ private fun WidthStepButton(thicker: Boolean, strokeWidth: Float, onScale: (Floa
 }
 
 private const val WidthStep = 1.25f
+
+/** So that a finger has 48 dp for each of the two. */
+private val WidthStepGap = 4.dp
+
+/** From here on the colours and the widths have room beside each other at their full size. */
+private val RoomyWindow = 377.dp
 
 /** Apply / cancel while an image shows crop handles. */
 @Composable

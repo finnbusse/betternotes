@@ -381,12 +381,15 @@ Pressed states morph their shape (comes with the `shapes` parameters of the Mate
 - **The window of the pen** has the kinds of pen, the sample line and the width; what one sets once lies behind
   "Stift anpassen". **The window of the shapes** has two tiles, set square and coordinate system, and the colours and
   widths of the pen in one row, because shapes draw with the pen. That row (`QuickInk`) is the one of the strip,
-  and the pen has it in its window where the strip is missing: its first and last dot stand on the edges of what is above.
+  and the pen has it in its window where the strip is missing: its first and last dot are 20dp from the edge.
 - **"Schwarz und Weiß immer lesbar"** has this one name for the pen, a text and in the settings, in short "Immer
   lesbar". It is a rule about black and white, so it can be set with a coloured pen in the hand. Switched off for everything,
   the pen and a selection do not offer it.
 - Selection shows a contextual pill right above/below the selection bounds. A bar that does not fit
   fades out where it goes on, on both sides.
+- **The windows of the tools** are one family with the menus: what has a field of its own (tiles, rows, the choice, the
+  sample) is 8dp from the edge and from the next, so its corners of 20dp run along with those of 28dp; what has none
+  (slider, label, dots, hint) is 20dp from the edge. One row alone is a pill of 56dp like the bars beside it.
 - **The bar of a selection** is one level deep: behind the colour stand the five colours and, for ink, a step thinner
   and a step thicker. Steps and not widths, because what is selected may have many; each is seen at once on the page,
   and where ink cannot go on that is felt and nothing else happens. "More" has the graph first, then what one makes of
@@ -467,10 +470,10 @@ Pressed states morph their shape (comes with the `shapes` parameters of the Mate
   the angle in its corner under a small arc, a right angle as the mark that is taught for it and without a number, `r` on the
   radius of a circle, both half axes of an ellipse. The numbers are written on the paper in the ink of its lines (13 dp, in the type of the app), quiet,
   and stronger where the hand changes them. They fit together: the angles of a triangle add up to 180°, sides that are the same say the
-  same. A length is said to the millimetre, one that stands still on half of one as it is ("1,25 cm"): what catches between the squares can
+  same, and parallel ones of the same length share one number: a rectangle has two, at the upper and the right side as long as those are free. A length is said to the millimetre, one that stands still on half of one as it is ("1,25 cm"): what catches between the squares can
   be read. What has no room is left out, never made smaller, the angle in the hand last of all; nothing overlaps, nothing is below the hand, and a number keeps its
   place while that is any good. A line and a single arc have one measure, that is in the pill beside the hand ("6,3 cm · 37°").
-  Let go, all of it can still be read for a moment, also what the hand had covered, and the bar of the selection comes after it, not over it.
+  Let go, all of it can still be read for a moment, also what the hand had covered, and the bar of the selection and the turning handle come after it, not over it.
 - **It catches without a word.** What holds a figure is shown by a thin ring at a point or a hairline along a line, in the
   accent colour, three at the most. There is no text for it and no colour of its own.
 - A sheet or a dialog that shows a list or groups keeps its height while one types or changes the group

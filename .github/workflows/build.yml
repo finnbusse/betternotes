@@ -280,8 +280,11 @@ jobs:
 
       - name: Start the emulator
         env:
-          IMAGE: system-images;${{ matrix.image }};x86_64
-        run: bash .github/device/emulator.sh "$IMAGE"
+          IMAGE: ${{ matrix.image }}
+        # "android-35;google_apis", or with another way to draw "android-35;google_apis@swangle_indirect"
+        run: |
+          gpu=; case $IMAGE in *@*) gpu=@${IMAGE##*@};; esac
+          bash .github/device/emulator.sh "system-images;${IMAGE%@*};x86_64$gpu"
 
       # The run they come from may still be building them.
       - name: Get the APKs

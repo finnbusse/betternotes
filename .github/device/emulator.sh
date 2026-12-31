@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-# emulator.sh <system image>   makes a tablet of 2560x1600 at 240 dpi, starts it without a window and waits until it is up, in German.
+# emulator.sh <system image>[@<graphics>]   makes a tablet of 2560x1600 at 240 dpi, starts it without a window and waits until it is up, in German.
 set -eu
-image=$1
+image=${1%@*}
+gpu=swiftshader_indirect
+case $1 in *@*) gpu=${1##*@};; esac
 bin="$ANDROID_HOME/cmdline-tools/latest/bin"
 yes | "$bin/sdkmanager" --licenses > /dev/null || true
 "$bin/sdkmanager" "platform-tools" "emulator" "$image" | tail -2
@@ -20,11 +22,10 @@ hw.ramSize=4096
 hw.cpu.ncore=4
 hw.keyboard=yes
 hw.gpu.enabled=yes
-hw.gpu.mode=swiftshader_indirect
 disk.dataPartition.size=4G
 vm.heapSize=512
 C
-nohup emulator -avd tablet -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel on -no-metrics > emulator.log 2>&1 &
+nohup emulator -avd tablet -no-window -no-audio -no-boot-anim -no-snapshot -gpu $gpu -accel on -no-metrics > emulator.log 2>&1 &
 up() { for _ in $(seq 1 150); do [ "$(adb shell getprop sys.boot_completed 2> /dev/null | tr -d '\r')" = 1 ] && return; sleep 2; done; tail -40 emulator.log; exit 1; }
 timeout 300 adb wait-for-device
 up
