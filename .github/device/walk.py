@@ -6,6 +6,8 @@ tour     the places of the new version, a line that becomes a shape
 paper    a PDF as paper
 start    only the new version: start, a notebook, ink (for other versions of Android)
 opens    both versions installed afresh: does the library open
+films    films of the news, each on its own, with the memory they need; with the word released those of the released version
+dots     dotted paper
 
 Things are found by what is written on them, never by fixed places. The log ends with one line per check.
 """
@@ -57,6 +59,19 @@ def shot(name):
     except subprocess.TimeoutExpired:
         say("no shot", name)
     return f"{OUT}/{name}.png"
+
+
+def keep_log():
+    """Writes the log of the system and the memory that is used while the walk goes on: an emulator that ends takes both along."""
+    subprocess.Popen(["adb", "logcat", "-v", "threadtime"], stdout=open(f"{OUT}/log-live.txt", "wb"), stderr=subprocess.DEVNULL)
+    subprocess.Popen(["bash", "-c", "while sleep 3; do echo \"$(date +%T) $(free -m | awk '/Mem/{print $3,$7}') "
+                      "$(ps -eo rss,comm | awk '/qemu/{print int($1/1024)}' | tr '\\n' ' ')\"; done"], stdout=open(f"{OUT}/memory.txt", "wb"))
+
+
+def memory(where):
+    """What the app uses and how it draws, for places that are heavy."""
+    said = sh(f"dumpsys meminfo {APP} | grep -E 'TOTAL|Graphics|Native Heap|GL mtrack|EGL'; dumpsys gfxinfo {APP} | grep -E 'Total frames|Janky|percentile|Total GPU|MB'")
+    open(f"{OUT}/memory-{where}.txt", "w").write(said)
 
 
 class Node:
@@ -185,6 +200,8 @@ def write(word, x, y, size=12):
 
 
 def name_it(name):
+    if SDK == 28:
+        return say("the suggested name stays: on this Android no window is read while a cursor blinks")
     field = next((n for n in dump() if n.kind.endswith("EditText")), None)
     if field is None:
         return say("no field for a name")
@@ -199,6 +216,7 @@ def name_it(name):
 
 
 def new_notebook(name, before_create=None):
+    find("Neues Heft|Neu erstellen", 40)
     nodes = dump()
     if any(matches(n, "Neues Heft") for n in nodes):
         tap("Neues Heft")
@@ -226,6 +244,10 @@ def data(name):
 
 
 # -- the walks -----------------------------------------------------------------------------------
+
+
+# Whether the update goes through the news to their end; otherwise it leaves them at the third step.
+THROUGH = "through" in sys.argv
 
 
 def update():
@@ -265,6 +287,9 @@ def update():
         shot(f"news-{step + 1}-b")
         nodes = dump(f"news-{step + 1}")
         done = next((n for n in nodes if matches(n, "Fertig")), None)
+        # The last steps are films, which this emulator does not survive (see films): away before them.
+        away = next((n for n in nodes if matches(n, "Überspringen")), None) if step == 2 and not THROUGH else None
+        done = done or away
         go = done or next((n for n in nodes if matches(n, "Weiter")), None)
         if go is None:
             break
@@ -392,7 +417,7 @@ def tour_settings():
     shot("news-list")
     dump("news-list")
     # Three that one tries and two films: a picture while the hand shows it, and one after trying.
-    for name in ("Formen, die einrasten", "Formen antippen und ändern", "Papier anpassen", "PDF als Papier", "Aufgeräumte Menüs"):
+    for name in ("Formen, die einrasten", "Formen antippen und ändern", "Papier anpassen", "Aufgeräumte Menüs", "PDF als Papier"):
         tap(re.escape(name) + "(?s:.*)", settle=1.5)
         key = re.sub(r"\W+", "-", name.lower())
         shot(f"film-{key}-1")
@@ -400,6 +425,7 @@ def tour_settings():
         shot(f"film-{key}-2")
         time.sleep(3)
         shot(f"film-{key}-3")
+        memory(f"film-{key}")
         if name == "Formen, die einrasten":
             stage(key)
         dump(f"film-{key}")
@@ -522,7 +548,7 @@ def begin():
     sh(f"am force-stop {APP}")
     start(6)
     shot("library-restart")
-    tap(".*Physik.*", settle=4)
+    tap(r"Physik|Heft( \d+)?", settle=4)
     shot("ink-restart")
     alive("after a restart")
 
@@ -535,6 +561,53 @@ def opens():
         start(8)
         shot(f"opens-{name}")
         check(f"{name}: the library opens", find("Neues Heft|Neu erstellen", 8) is not None, "Android API " + str(SDK))
+
+
+def films():
+    """Films of the news on their own, the old ones first: how much memory does the machine need for each?"""
+    old = "released" in sys.argv
+    say(adb("install", "-r", "old.apk" if old else "new.apk", timeout=300).strip())
+    for name in ("Auswahl auf andere Seiten", "Formen an den Ecken ziehen", "Einkreisen wählt aus") if old else ("PDF als Papier", "Aufgeräumte Menüs", "Auswahl auf andere Seiten"):
+        sh(f"am force-stop {APP}")
+        start(5)
+        in_library()
+        tap("Einstellungen", settle=2)
+        for _ in range(8):
+            if find(r"(?s).*Neuerungen.*", 1):
+                break
+            sh("input swipe 1600 1200 1600 500 400")
+            time.sleep(1)
+        tap(r"(?s).*Neuerungen.*", settle=2)
+        say("film", name)
+        tap(re.escape(name) + "(?s:.*)", settle=1)
+        key = re.sub(r"\W+", "-", name.lower())
+        for n in range(12):
+            time.sleep(2)
+            shot(f"only-{key}-{n + 1:02d}")
+            if n in (2, 8):
+                memory(f"only-{key}-{n + 1}")
+        alive(f"film {name}")
+        if "device" not in adb("get-state"):
+            break
+
+
+def dots():
+    """Dotted paper: the tile, the page near and far, the panel of the pages."""
+    if "versionName=1.5" not in sh(f"dumpsys package {APP}"):
+        say(adb("install", "-r", "new.apk", timeout=300).strip())
+    sh(f"am force-stop {APP}")
+    start(6)
+
+    def look():
+        tap("Punktiert", settle=1.5)
+        shot("dots-sheet")
+
+    new_notebook("Punkte", look)
+    shot("dots-page")
+    write("Ha", 1000, 560)
+    tap("Seiten", settle=3)
+    shot("dots-panel")
+    alive("dotted paper")
 
 
 def part(*steps):
@@ -550,8 +623,16 @@ def part(*steps):
             start(6)
 
 
+keep_log()
 sh("settings put secure immersive_mode_confirmations confirmed; settings put secure stylus_handwriting_enabled 0; cmd notification set_dnd on")
-part(*[{"update": update, "tour": tour, "paper": paper, "start": begin, "opens": opens}[w] for w in (sys.argv[1:] or ["update", "tour"])])
+for _ in range(24):
+    load = float((sh("cat /proc/loadavg").split() or ["9"])[0])
+    if load < 4:
+        break
+    time.sleep(5)
+say("load", load)
+watch()
+part(*[{"update": update, "tour": tour, "paper": paper, "start": begin, "opens": opens, "films": films, "dots": dots}[w] for w in (sys.argv[1:] or ["update", "tour"]) if w not in ("through", "released")])
 
 log = sh("logcat -d", timeout=120)
 found = [l for l in log.splitlines() if re.search(r"FATAL|ANR in|AndroidRuntime.*(Exception|Error)|betternotes_engine|panicked", l) and not re.search(r"nativeloader.*: ok$", l)]

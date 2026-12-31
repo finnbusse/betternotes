@@ -249,7 +249,7 @@ class PaperPainter {
     ) {
         val limit = PaperGeometry.lodSpacing(density)
         val hair = max(0.45f, max(0.8f, 0.4f * density) / scale)
-        val dot = max(1.1f, max(1.6f, 0.9f * density) / scale)
+        val dot = max(DOT, max(1.6f, 0.9f * density) / scale)
         when (template) {
             PaperTemplate.BLANK -> Unit
             PaperTemplate.RULED, PaperTemplate.RULED_MARGIN, PaperTemplate.CORNELL ->
@@ -290,14 +290,18 @@ class PaperPainter {
     private fun fadeFor(step: Float, scale: Float, adaptive: Boolean): Float =
         if (adaptive) PaperGeometry.densityAlpha(step * scale) else 1f
 
-    private companion object {
+    companion object {
         /** Strongest tone of a merged staff, relative to its lines (hairlines have a minimum width, a band must not add up to a bar). */
-        const val BAND_TONE = 0.3f
+        private const val BAND_TONE = 0.3f
+
+        /** Across, in pt. */
+        internal const val DOT = 1.1f
+
+        internal fun dotColor(dark: Boolean): Int = if (dark) 0x66FFFFFF else 0x5C000000
     }
 
-    private fun dotColor(dark: Boolean): Int = if (dark) 0x66FFFFFF else 0x5C000000
     private fun mmColor(dark: Boolean): Int = if (dark) 0x1AFFFFFF else 0x14000000
-    private fun dotSize(scale: Float): Float = max(1.1f, 1.6f / scale)
+    private fun dotSize(scale: Float): Float = max(DOT, 1.6f / scale)
 
     /** [color] with its alpha multiplied by [factor]. */
     private fun faded(color: Int, factor: Float): Int {

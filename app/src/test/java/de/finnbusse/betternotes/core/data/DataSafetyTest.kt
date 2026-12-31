@@ -317,6 +317,18 @@ class DataSafetyTest {
 
     // -------------------------------------------------------------------------------- trash
 
+    /** Read a moment ago for its picture or an export: such a page is being closed, nobody has it open. */
+    @Test
+    fun aPageLetGoOfJustNowDoesNotKeepItsDocumentInTheTrash() = runBlocking {
+        repeat(20) {
+            val (doc, page) = notebook("Gone")
+            app.library.trashDocuments(listOf(doc))
+            app.pageStore.release(app.pageStore.acquire(doc, page))
+            assertEquals(listOf(doc), app.library.deleteTrashedDocuments(listOf(doc)))
+            assertFalse(app.files.peekDocDir(doc).exists())
+        }
+    }
+
     @Test
     fun theTrashKeepsEverythingAndDeletingFromItNeverHitsARestoredOrOpenDocument() = runBlocking {
         val (gone, gonePage) = notebook("Gone")

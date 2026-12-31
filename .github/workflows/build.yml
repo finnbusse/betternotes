@@ -19,7 +19,7 @@ on:
         type: string
         default: ubuntu-latest
       apks:
-        description: "device: the number of an earlier device run whose APKs are taken in place of new ones."
+        description: "device: the number of an earlier device run whose APKs are taken in place of new ones. A second number: the new APK comes from that run, which may be a suite."
         default: ""
       api:
         description: "device: the system images, as a JSON list."
@@ -280,25 +280,31 @@ jobs:
 
       - name: Start the emulator
         env:
-          IMAGE: system-images;${{ matrix.image }};x86_64
-        run: bash .github/device/emulator.sh "$IMAGE"
+          IMAGE: ${{ matrix.image }}
+        # "android-35;google_apis", or with another way to draw "android-35;google_apis@swangle_indirect"
+        run: |
+          gpu=; case $IMAGE in *@*) gpu=@${IMAGE##*@};; esac
+          bash .github/device/emulator.sh "system-images;${IMAGE%@*};x86_64$gpu"
 
       # The run they come from may still be building them.
       - name: Get the APKs
         env:
           GH_TOKEN: ${{ github.token }}
-          RUN: ${{ inputs.apks || github.run_id }}
+          RUNS: ${{ inputs.apks || github.run_id }}
         run: |
-          for name in old new; do
-            for _ in $(seq 1 90); do
-              id=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/artifacts?per_page=50" --jq "[.artifacts[]|select(.name==\"device-apk-$name\")][0].id // empty")
+          get() {
+            for _ in $(seq 1 120); do
+              id=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$2/artifacts?per_page=50" --jq "[.artifacts[]|select(.name|test(\"^($3)$\"))][0].id // empty")
               [ -n "$id" ] && break
               sleep 10
             done
-            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$name.zip"
-            mkdir -p "apk/device-apk-$name"
-            unzip -o -d "apk/device-apk-$name" "$name.zip"
-          done
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$1.zip"
+            mkdir -p "apk/$1"
+            unzip -o -d "apk/$1" "$1.zip"
+          }
+          set -- $RUNS
+          get old "$1" device-apk-old
+          get new "${2:-$1}" 'device-apk-new|BetterNotes-release-apk'
 
       - name: Sign both with one key that lives only here
         run: |
@@ -306,7 +312,7 @@ jobs:
           keytool -genkeypair -keystore "$RUNNER_TEMP/device.jks" -storepass "$pass" -keypass "$pass" -alias device -keyalg RSA -keysize 2048 -validity 30 -dname "CN=device" 2> /dev/null
           tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
           for name in old new; do
-            KEY_PASS=$pass "$tools/apksigner" sign --ks "$RUNNER_TEMP/device.jks" --ks-pass env:KEY_PASS --out "$name.apk" $(ls apk/device-apk-$name/*.apk | head -1)
+            KEY_PASS=$pass "$tools/apksigner" sign --ks "$RUNNER_TEMP/device.jks" --ks-pass env:KEY_PASS --out "$name.apk" $(find apk/$name -name '*.apk' | head -1)
             "$tools/aapt2" dump badging "$name.apk" | head -1
           done
 
@@ -319,6 +325,7 @@ jobs:
         if: always()
         run: |
           mkdir -p out
+          sudo dmesg | tail -60 > out/machine.txt || true
           timeout 60 adb logcat -d > out/logcat.txt || true
           timeout 60 adb logcat -b crash -d > out/crash.txt || true
           cp emulator.log out/ || true

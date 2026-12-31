@@ -299,6 +299,7 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         handSince = event?.eventTime ?: SystemClock.uptimeMillis()
         isPenDown = stylus
         noteLean()
+        c.marks.leave()
         sel.beginDrag(h, x, y)
         return true
     }

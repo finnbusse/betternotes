@@ -79,6 +79,23 @@ class FigureMeasuresTest {
         assertEquals(List(7) { 129 }, values(MeasureKind.ANGLE))
     }
 
+    /** Turned in any way, as the page file has it: in steps of a hundredth of a pt. */
+    @Test
+    fun whatIsParallelAndAsLongIsOneNumber() {
+        val random = Random(9)
+        repeat(3000) {
+            val w = random.nextDouble() * 2 * PI
+            val lean = 0.3 + random.nextDouble() * 2.5
+            val a = 20 + 400 * random.nextDouble()
+            val b = 20 + 400 * random.nextDouble()
+            fun at(along: Double, up: Double) = listOf(300 + along * cos(w) + up * cos(w + lean), 300 + along * sin(w) + up * sin(w + lean)).map { v -> (Math.round(v * 100) / 100.0).toFloat() }
+            read(FigureStates.closed(*(at(0.0, 0.0) + at(a, 0.0) + at(a, b) + at(0.0, b)).toFloatArray()))
+            assertEquals("$a, $b, turned by $w, $lean", listOf(0, 1, 0, 1), of(MeasureKind.LENGTH).map { it.twin })
+        }
+        read(FigureStates.closed(0f, 0f, 200f, 300f, 400f, 0f))
+        assertEquals("the legs of a triangle are not parallel", listOf(0, 1, 2), of(MeasureKind.LENGTH).map { it.twin })
+    }
+
     @Test
     fun anAngleThatGoesInwardsIsMeasuredInside() {
         read(FigureStates.closed(0f, 0f, 100f, 0f, 50f, 20f, 50f, 100f))

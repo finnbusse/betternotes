@@ -205,18 +205,22 @@ Rules:
   and for paper (30dp, `ToneSwatch`, with a line of `onSurface` 26 % instead of `outlineVariant`): the
   chosen one with a ring of 2dp in `outline`. The first dot, not the room around it, stands under its
   label (`swatchInset`). Paper has names a screen reader can say, ink has its number.
-- A choice of colours that fills a sheet goes from edge to edge in rows that are all full (`DotRow`): one
-  row where the dots have room, else two. Here the ring stays inside of both margins, and the touch area
+- A choice of colours that fills a sheet goes from edge to edge (`DotRow`): one row, two only where a finger
+  could not tell the dots apart. Here the ring stays inside of both margins, and the touch area
   reaches half way to the neighbour.
+- Choices in a sheet have one height, 40dp, whether joined (`ChoiceRow`), single (`BnChip` for the formats) or
+  round (the colour of one's own), and 8dp between them in both directions.
 - **Paper is shown, not named by a symbol** (`PaperPicture`): the painter of the pages draws it, with
   the distance, tone and margin this user has. What is too fine to be seen in small is looked at from
   closer by; tiles beside each other have one scale, so that wide lines look wider than small squares.
   At least four lines are seen all the same (`lineScale`), else lined looks like blank. The paper on the
   last tile has a scale of its own: choosing it changes nothing about the others.
   A small tile is full of its pattern; what a margin does is seen on the sheet. The lines are 1.6
-  times as strong as on a page (1.25 times on the large sheet).
+  times as strong as on a page (1.25 times on the large sheet). Dots are copies of one that is drawn once,
+  whole pixels apart and 1.2dp across, or a third of the way to the next (`PaperDots`): a renderer that places each for itself makes
+  one heavier than the next.
 - **The last place of a row leads on**: "Anpassen" after the papers, "Eigener" or "Eigene" after the distances, the
-  palette after the colours, "Eigenes" after the formats, "PDF als Papier" under the patterns. What lies
+  palette after light and dark, "Eigenes" after the formats, "PDF als Papier" under the patterns. What lies
   behind it is only there once it is chosen.
 - `PaperSettings` are the same everywhere. Under 480dp the sheet with its words stands above them and
   stays while they scroll; from there on it stands beside them. It is only so large that one sees the
@@ -466,10 +470,10 @@ Pressed states morph their shape (comes with the `shapes` parameters of the Mate
   the angle in its corner under a small arc, a right angle as the mark that is taught for it and without a number, `r` on the
   radius of a circle, both half axes of an ellipse. The numbers are written on the paper in the ink of its lines (13 dp, in the type of the app), quiet,
   and stronger where the hand changes them. They fit together: the angles of a triangle add up to 180°, sides that are the same say the
-  same. A length is said to the millimetre, one that stands still on half of one as it is ("1,25 cm"): what catches between the squares can
+  same, and parallel ones of the same length share one number: a rectangle has two, at the upper and the right side as long as those are free. A length is said to the millimetre, one that stands still on half of one as it is ("1,25 cm"): what catches between the squares can
   be read. What has no room is left out, never made smaller, the angle in the hand last of all; nothing overlaps, nothing is below the hand, and a number keeps its
   place while that is any good. A line and a single arc have one measure, that is in the pill beside the hand ("6,3 cm · 37°").
-  Let go, all of it can still be read for a moment, also what the hand had covered, and the bar of the selection comes after it, not over it.
+  Let go, all of it can still be read for a moment, also what the hand had covered, and the bar of the selection and the turning handle come after it, not over it.
 - **It catches without a word.** What holds a figure is shown by a thin ring at a point or a hairline along a line, in the
   accent colour, three at the most. There is no text for it and no colour of its own.
 - A sheet or a dialog that shows a list or groups keeps its height while one types or changes the group

@@ -1,9 +1,13 @@
 package de.finnbusse.betternotes.feature.paper
 
 import android.graphics.Bitmap
+import android.graphics.BitmapShader
+import android.graphics.Canvas
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.RectF
+import android.graphics.Shader
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.foundation.border
@@ -113,6 +117,48 @@ internal fun headOf(width: Int, height: Int, size: Size): IntSize {
     return if (high <= height) IntSize(width, high.coerceAtLeast(1)) else IntSize((height * size.width / size.height).roundToInt().coerceIn(1, width), height)
 }
 
+/**
+ * The dots of a small picture. All of them are copies of one that is drawn once, in a square of whole pixels:
+ * so every dot has the same pixels, whatever draws the picture. As points of their own they come out of the
+ * hardware renderer light in one place and heavy in the next.
+ */
+internal class PaperDots {
+    private data class Dot(val step: Int, val size: Float, val color: Int)
+
+    private var dot: Dot? = null
+    private val at = Matrix()
+    private val paint = Paint().apply { isFilterBitmap = false }
+
+    /** Fills [width] x [height] px with dots [step] px apart, as far from one edge as from the other; [density] is px per dp. */
+    fun draw(canvas: Canvas, width: Float, height: Float, step: Float, size: Float, dark: Boolean, density: Float) {
+        val alpha = PaperGeometry.densityAlpha(step)
+        val apart = step.roundToInt()
+        val across = if (apart > 0) (width / apart).toInt() else 0
+        val down = if (apart > 0) (height / apart).toInt() else 0
+        if (alpha <= 0f || across == 0 || down == 0) return
+        val new = Dot(apart, max(size, min(SMALLEST_DOT * density, step * CLOSEST_DOT)), PaperPainter.dotColor(dark))
+        if (new != dot) {
+            paint.shader = BitmapShader(one(new), Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
+            dot = new
+        }
+        val left = ((width - across * apart) / 2).toInt().toFloat()
+        val top = ((height - down * apart) / 2).toInt().toFloat()
+        at.setTranslate(left, top)
+        paint.shader.setLocalMatrix(at)
+        paint.alpha = (alpha * 255).roundToInt()
+        canvas.drawRect(left, top, left + across * apart, top + down * apart, paint)
+    }
+
+    private fun one(dot: Dot): Bitmap = Bitmap.createBitmap(dot.step, dot.step, Bitmap.Config.ARGB_8888).also {
+        val middle = dot.step / 2f
+        Canvas(it).drawCircle(middle, middle, dot.size / 2, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = dot.color })
+    }
+}
+
+/** Across, in dp: smaller ones are only a haze. But so are those that take more than this part of the distance between them. */
+private const val SMALLEST_DOT = 1.2f
+private const val CLOSEST_DOT = 0.3f
+
 /** What a picture shows: [scale] dp per pt, or the whole sheet; a [piece] is cut out of it that is full of its pattern. */
 private data class PaperLook(val spec: PageSpec, val scale: Float?, val strength: Float, val piece: Boolean, val picture: ImageBitmap?)
 
@@ -123,6 +169,7 @@ private class Turning(first: PaperLook) {
     private var now by mutableStateOf(first)
     private val share = Animatable(1f)
     private val painter = PaperPainter()
+    private val dots = PaperDots()
     private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
 
     suspend fun to(look: PaperLook, spec: FiniteAnimationSpec<Float>) {
@@ -153,6 +200,10 @@ private class Turning(first: PaperLook) {
                 canvas.drawBitmap(picture, Rect(0, 0, head.width, head.height), RectF(0f, 0f, size.width, size.height), paint)
             }
             spec.own != null -> canvas.drawColor(spec.paperColor)
+            spec.template.pattern == PaperPattern.DOTTED -> {
+                canvas.drawColor(spec.paperColor)
+                dots.draw(canvas, size.width, size.height, spec.spacing * scale, PaperPainter.DOT * scale, PaperColors.isDark(spec.paperColor), density)
+            }
             else -> {
                 val at = if (look.piece) pieceOf(spec) else Piece()
                 canvas.scale(scale, scale)

@@ -232,6 +232,27 @@ internal class ShapeHandlesE2ETest : SelectionPages() {
         assertTrue(abs(turned[0] - at[0]) > 50f)
     }
 
+    /** The stem of the turning handle goes through the place of a number: it comes when that has been read. */
+    @Test
+    fun theTurningHandleComesAfterTheMeasures() {
+        openAt()
+        select(shape(NativeEngine.SHAPE_TRIANGLE, 200f, 200f, 400f, 210f, 230f, 400f))
+        fun top() = sel.frame[1] - 30f * c.density / c.viewport.scale
+        fun middle() = (sel.frame[0] + sel.frame[2]) / 2
+        fun isSeen() = near(shot(), middle(), top() + 14f * c.density / c.viewport.scale) { Color.alpha(it) > 200 && Color.green(it) < 120 }
+        fun turns() = sel.hit(h.sx(middle()), h.sy(top()), pen = true) == SelectionGeometry.ROTATE
+        assertTrue("it is there", isSeen() && turns())
+        pullFrom(230f, 400f, 244f, 430f)
+        h.lift()
+        h.advance(100)
+        assertTrue("its measures can be read", c.marks.isSaid)
+        assertFalse("not with a line through them", isSeen())
+        assertFalse("what is not seen is not taken hold of", turns())
+        rest()
+        assertFalse(c.marks.isSaid)
+        assertTrue("and there it is again", isSeen() && turns())
+    }
+
     /** The tip of a right triangle is pulled up by a hand that does not go straight: the angle at its foot stays right. */
     @Test
     fun theRightAngleAtTheFootStaysWhenTheTipIsPulled() {
