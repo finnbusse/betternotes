@@ -12,7 +12,8 @@ welcome  the welcome of somebody new, with a finger: the opening, every page of 
 wpen     the same with a pen, in the dark, and the page of the tour pulled up
 wbreak   the welcome is ended in the middle by the system and by force, and once without animations
 wagain   the welcome from the page for debugging, over an app that is in use
-half     a word beside them: the same tablet with a quarter of the pixels; phone: a phone that stands
+look     a word beside update: the news lead into the welcome, and back leads out of it
+half     a word beside them: a quarter of the pixels, for ink that moves slowly here; phone: a phone that stands
 
 Things are found by what is written on them, never by fixed places. The log ends with one line per check.
 """
@@ -91,8 +92,8 @@ class Node:
         return f"{self.text!r}/{self.desc!r} [{self.l},{self.t} {self.r},{self.b}]"
 
 
-def dump(keep=None):
-    for _ in range(4):
+def dump(keep=None, tries=4):
+    for _ in range(tries):
         said = sh("rm -f /sdcard/ui.xml; uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; cat /sdcard/ui.xml", timeout=40)
         at = said.find("<?xml")
         if at >= 0:
@@ -181,10 +182,9 @@ D = 1.5
 def window():
     """The size of the screen, or another one for this run."""
     global W, H, D
-    if "half" in sys.argv:
-        sh("wm size 1280x800; wm density 120")
-    if "phone" in sys.argv:
-        sh("wm size 1080x2340; wm density 420")
+    size = {(True, False): "1280x800; wm density 120", (False, True): "1080x2340; wm density 420", (True, True): "540x1170; wm density 210"}.get(("half" in sys.argv, "phone" in sys.argv))
+    if size:
+        sh(f"wm size {size}")
     time.sleep(3)
     W, H = map(int, re.findall(r"(\d+)x(\d+)", sh("wm size"))[-1])
     D = int(re.findall(r"\d+", sh("wm density"))[-1]) / 160
@@ -328,34 +328,95 @@ RED = "Farbe #D9483B"
 PULL = "Zieh die Tinte nach oben"
 
 
+def raw():
+    """The colours of the screen: asks for the pixel at x, y. While the ink of the opening moves there is no window dump, so its places are looked for."""
+    got = subprocess.run(["adb", "exec-out", "screencap"], capture_output=True, timeout=60).stdout
+    if len(got) < 16:
+        return lambda x, y: (0, 0, 0)
+    w, h = int.from_bytes(got[:4], "little"), int.from_bytes(got[4:8], "little")
+    first = len(got) - w * h * 4
+
+    def at(x, y):
+        o = first + (min(max(round(y), 0), h - 1) * w + min(max(round(x), 0), w - 1)) * 4
+        return tuple(got[o:o + 3])
+
+    return at
+
+
+def is_ink(c):
+    return c[2] - c[0] > 25 and c[0] < 110
+
+
+def opening_there(wait):
+    """The ink lies at the bottom and says that one should pull it."""
+    end = time.time() + wait
+    while True:
+        at = raw()
+        if is_ink(at(W / 2, H * .955)) and not is_ink(at(W / 2, H * .1)):
+            if any(min(at(W / 2 + x * 2, y)) > 190 for y in range(round(H * .82), round(H * .95), 3) for x in range(round(-50 * D), round(50 * D), 2)):
+                return True
+        if time.time() > end:
+            return False
+        time.sleep(1)
+
+
+def button_there(wait):
+    """The middle of the light button on the ink of the opening, how far down it is; None when there is none."""
+    end = time.time() + wait
+    while True:
+        at = raw()
+        y, run = round(H * .98), 0
+        while y > H * .7:
+            if min(at(W / 2 - 80 * D, y)) > 215:
+                run += 1
+            elif run:
+                break
+            y -= 1
+        if 40 * D < run < 75 * D:
+            time.sleep(1.5)
+            return round(y + run / 2)
+        if time.time() > end:
+            return None
+        time.sleep(1)
+
+
+def press_button(y, below=0, settle=1.0):
+    say("tap the button of the opening at", y + below)
+    sh(f"input tap {W // 2} {round(y + below)}")
+    time.sleep(settle)
+
+
 def install_new():
     say(adb("install", "-r", "new.apk", timeout=300).strip())
 
 
 def pull_ink(tries=3):
-    """Pulls the ink up until the drop is free: the finger stays up there, for a machine that draws slowly."""
+    """Pulls the ink up until the drop is free: the finger stays up there, for a machine that draws slowly. Says where the button is then."""
+    y = round(H * .93)
     for n in range(tries):
-        node = find(PULL, 60)
-        if node is None:
-            break
         if SDK >= 31:
-            pen(line(W // 2, node.y, W // 2, round(H * .3), 12), hold=2 + 3 * n, tool="touchscreen")
+            pen(line(W // 2, y, W // 2, round(H * .3), 12), hold=3 + 4 * n, tool="touchscreen")
         else:
-            sh(f"input touchscreen swipe {W // 2} {node.y} {W // 2} {round(H * .3)} {4000 + 3000 * n}")
-        if find("Los geht.s", 60):
-            return True
-    return find("Los geht.s", 5) is not None
+            sh(f"input touchscreen swipe {W // 2} {y} {W // 2} {round(H * .3)} {5000 + 4000 * n}")
+        button = button_there(100)
+        if button:
+            return button
+    return None
 
 
 def greeted():
     """Somebody new meets the welcome first. The shortest way past it is the one of whoever has notebooks already."""
-    node = find(PULL + "|Neues Heft|Neu erstellen|Einstellungen|Navigation öffnen", 90)
-    if node is None or not matches(node, PULL):
-        return
+    for _ in range(12):
+        if opening_there(4):
+            break
+        if any(matches(n, "Neues Heft|Neu erstellen|Einstellungen|Navigation öffnen") for n in dump(tries=1)):
+            return
     shot("welcome")
-    if not pull_ink():
-        check("past the welcome", False, "the ink could not be pulled up")
-    tap("Ich habe schon Hefte", 60, settle=4)
+    button = pull_ink()
+    shot("welcome-pulled")
+    if not check("the ink of the welcome can be pulled up", button):
+        raise LookupError("not past the welcome")
+    press_button(button, 56 * D, settle=4)
     check("past the welcome: the settings where notebooks are brought back", find(r"Backup & Daten(?s:.*)", 60))
     shot("welcome-past")
     tap("Start", settle=3)
@@ -364,7 +425,7 @@ def greeted():
 def no_welcome(where):
     nodes = dump()
     seen = [n for n in nodes if matches(n, PULL + "|Los geht.s|Ich habe schon Hefte|Wie heißt du.*")]
-    check(f"no welcome {where}", nodes and not seen, str(seen or ""))
+    check(f"no welcome {where}", nodes and not seen and not opening_there(0), str(seen or ""))
 # Whether the update goes through the news to their end; otherwise it leaves them at the first step.
 THROUGH = "through" in sys.argv
 
@@ -423,7 +484,13 @@ def update():
         # The last steps are films, which this emulator does not survive (see films): away before them.
         away = next((n for n in nodes if matches(n, "Überspringen")), None) if not THROUGH else None
         done = done or away
+        # Some have one picture only, and a way into what they show.
         go = done or next((n for n in nodes if matches(n, "Weiter")), None)
+        if go is None and "look" in sys.argv:
+            look_at_it()
+            break
+        if go is None:
+            go = done = next((n for n in nodes if matches(n, "Schließen")), None)
         if go is None:
             break
         sh(f"input tap {go.x} {go.y}")
@@ -465,6 +532,27 @@ def update():
     check("Dunkel is still on", chosen(dump("new-settings-look"), "Dunkel"))
     settings_page("Stift & Eingabe")
     check("Lasso is still on", chosen(dump("new-settings-pen"), "Lasso"))
+
+
+def look_at_it():
+    """The news of 1.6 lead into the welcome, over an app that is in use; back leads out of it."""
+    film = record("look")
+    tap("Ansehen", settle=0)
+    several("look", 5)
+    check("the news lead into the welcome", opening_there(100))
+    time.sleep(2)
+    shot("look-opening")
+    button = pull_ink()
+    check("the welcome from the news: the ink is pulled", button)
+    shot("look-claim")
+    if button:
+        press_button(button)
+        page("look-name", "Wie heißt du.*")
+        tap("Ohne Namen weiter", settle=1)
+        page("look-look", "Hell oder dunkel.*")
+        tap(said("Hell"), settle=2)
+    back_out("look")
+    recorded(film)
 
 
 def tour():
@@ -858,34 +946,36 @@ def opening(name, film=True):
     film = record(f"{name}-opening") if film else None
     start(0)
     several(f"{name}-opening", 3)
-    node = find(PULL, 90)
-    check(f"{name}: the opening asks to pull the ink", node is not None)
-    time.sleep(1)
+    there = opening_there(100)
+    check(f"{name}: the opening asks to pull the ink", there)
+    time.sleep(2)
     shot(f"{name}-opening-rests")
-    dump(f"{name}-opening-rests")
-    if node is None:
+    if not there:
         raise LookupError("no opening")
     frames()
-    x, half, top = W // 2, round(node.y - 170 * D), round(H * .3)
-    pen(line(x, node.y, x + round(10 * D), half, 14), tool="touchscreen", lift=False)
-    several(f"{name}-pulled", 2)
+    x, y, top = W // 2, round(H * .93), round(H * .3)
+    # The ink stands 210 dp high and the drop tears off 150 dp above that.
+    half = round(H - 330 * D)
+    pen(line(x, y, x + round(10 * D), half, 14), tool="touchscreen", lift=False)
+    several(f"{name}-pulled", 3)
     sh("; ".join(f"input touchscreen motionevent MOVE {a} {b}" for a, b in line(x, half, x - round(20 * D), top, 10)))
-    several(f"{name}-pulled-further", 2)
+    several(f"{name}-pulled-further", 3)
     sh(f"input touchscreen motionevent UP {x - round(20 * D)} {top}")
     several(f"{name}-torn", 6, .4)
-    button = find("Los geht.s", 90)
+    button = button_there(120)
     if button is None:
         check(f"{name}: one pull with a finger is enough", False)
-        pull_ink(2)
-        button = find("Los geht.s", 60)
+        button = pull_ink(2)
     check(f"{name}: after the ink there is a button", button is not None)
     frames(f"{name}-opening")
     time.sleep(3)
-    shot(f"{name}-claim")
-    dump(f"{name}-claim")
+    several(f"{name}-claim", 3, 1)
     alive(f"{name}: the opening")
     if film:
         recorded(film)
+    if button is None:
+        raise LookupError("no button")
+    press_button(button, settle=0)
 
 
 def page(name, title):
@@ -940,7 +1030,6 @@ def sign(name, tool, tries=2):
 
 def setup(name, who, tool, dark, last):
     """Every page of the setup, one answer on each, up to the last one."""
-    tap("Los geht.s", 30, settle=0)
     several(f"{name}-to-name", 3)
     page(f"{name}-name", "Wie heißt du.*")
     type_name(name, who)
@@ -1081,6 +1170,18 @@ def tour_of_the_welcome(name, tool, to_the_end=True):
     alive(f"{name}: the tour")
 
 
+def back_out(name):
+    """Back from page to page, and from the opening into the app that lies below."""
+    for n in range(8):
+        sh("input keyevent BACK")
+        time.sleep(4)
+        shot(f"{name}-back-{n + 1}")
+        if opening_there(0) or button_there(0):
+            continue
+        if any(matches(m, r"Einrichtung starten(?s:.*)|Neues Heft|Neu erstellen") for m in dump(tries=2)):
+            break
+
+
 def library_of(name, who, *notebooks):
     """What the welcome has made is in the library, now and after a start, and nobody is asked again."""
     in_library(30)
@@ -1103,8 +1204,8 @@ def welcome():
     film = setup("finger", "Mia", "touchscreen", False, "Zeig mir, wie es geht")
     find("Zeichenfläche", 90)
     several("finger-in-the-notebook", 2)
-    frames("finger-drain")
     recorded(film)
+    frames("finger-drain")
     part(lambda: tour_of_the_welcome("finger", "touchscreen"))
     if find("Zeichenfläche", 5):
         back_to_library()
@@ -1118,8 +1219,8 @@ def welcome_pen():
     film = setup("pen", "Jonas", "stylus", True, "Zeig mir, wie es geht")
     find("Zeichenfläche", 90)
     several("pen-in-the-notebook", 2)
-    frames("pen-drain")
     recorded(film)
+    frames("pen-drain")
     part(lambda: tour_of_the_welcome("pen", "stylus"))
     if find("Zeichenfläche", 5):
         back_to_library()
@@ -1130,9 +1231,8 @@ def welcome_break():
     """The setup ends in the middle: the system puts the app away, then somebody ends it, then without animations to the end."""
     fresh()
     start(0)
-    find(PULL, 90)
-    pull_ink()
-    tap("Los geht.s", 60, settle=2)
+    opening_there(100)
+    press_button(pull_ink(), settle=2)
     page("break-name", "Wie heißt du.*")
     type_name("break", "Lena")
     go_on()
@@ -1157,9 +1257,8 @@ def welcome_break():
     sh(f"am force-stop {APP}")
     time.sleep(2)
     start(0)
-    came = find(PULL + "|Neues Heft|Neu erstellen", 90)
+    check("ended by force it begins with the opening again", opening_there(100))
     shot("break-forced")
-    check("ended by force it begins with the opening again", came is not None and matches(came, PULL), str(came))
     alive("after it was ended by force")
 
     sh("settings put global animator_duration_scale 0; settings put global transition_animation_scale 0; settings put global window_animation_scale 0")
@@ -1168,14 +1267,16 @@ def welcome_break():
         time.sleep(1)
         film = record("still")
         start(0)
-        node = find(PULL, 60)
+        there = opening_there(60)
         shot("still-opening")
-        if node is None:
+        if not check("without animations there is the opening too", there):
             raise LookupError("no opening without animations")
-        sh(f"input tap {node.x} {node.y}")
-        check("without animations a tap on the ink is enough", find("Los geht.s", 20))
+        sh(f"input tap {W // 2} {round(H * .93)}")
+        button = button_there(30)
         shot("still-claim")
-        tap("Los geht.s", 20, settle=1)
+        if not check("without animations a tap on the ink is enough", button):
+            button = pull_ink()
+        press_button(button)
         page("still-name", "Wie heißt du.*")
         nodes = dump()
         check("the name from before is still there", any("Lena" in n.text for n in nodes))
@@ -1222,7 +1323,7 @@ def welcome_again():
     film = record("again")
     tap(r"Einrichtung starten(?s:.*)", settle=0)
     several("again-comes", 5)
-    check("the welcome comes over the app", find(PULL, 90))
+    check("the welcome comes over the app", opening_there(100))
     time.sleep(1)
     shot("again-opening")
     recorded(film)
@@ -1230,27 +1331,21 @@ def welcome_again():
     frames()
     time.sleep(8)
     frames("again-rest")
-    node = find(PULL, 5)
     frames()
-    pen(line(W // 2, node.y, W // 2, round(H * .3), 12), hold=2, tool="touchscreen")
+    pen(line(W // 2, round(H * .93), W // 2, round(H * .3), 12), hold=3, tool="touchscreen")
     time.sleep(8)
     frames("again-pull")
-    check("the welcome over the app: the ink is pulled", find("Los geht.s", 90))
+    button = button_there(100) or pull_ink()
+    check("the welcome over the app: the ink is pulled", button)
     shot("again-claim")
-    tap("Los geht.s", settle=2)
+    press_button(button, settle=2)
     page("again-name", "Wie heißt du.*")
     check("it knows nothing of the name from before", find("Ohne Namen weiter", 5))
     tap("Ohne Namen weiter", settle=1)
     page("again-look", "Hell oder dunkel.*")
     tap(said("Dunkel"), settle=2)
     film = record("again-back")
-    for n in range(8):
-        sh("input keyevent BACK")
-        time.sleep(4)
-        shot(f"again-back-{n + 1}")
-        nodes = dump()
-        if any(matches(m, r"Einrichtung starten(?s:.*)|Neues Heft|Neu erstellen") for m in nodes):
-            break
+    back_out("again")
     recorded(film)
     time.sleep(2)
     shot("again-over")
@@ -1285,7 +1380,7 @@ WALKS = {
     "update": update, "tour": tour, "paper": paper, "start": begin, "opens": opens, "films": films, "dots": dots,
     "welcome": welcome, "wpen": welcome_pen, "wbreak": welcome_break, "wagain": welcome_again,
 }
-part(*[WALKS[w.split("=")[0]] for w in (sys.argv[1:] or ["update", "tour"]) if w not in ("through", "released", "half", "phone")])
+part(*[WALKS[w.split("=")[0]] for w in (sys.argv[1:] or ["update", "tour"]) if w not in ("through", "released", "half", "phone", "look")])
 
 log = sh("logcat -d", timeout=120)
 found = [l for l in log.splitlines() if re.search(r"FATAL|ANR in|AndroidRuntime.*(Exception|Error)|betternotes_engine|panicked", l) and not re.search(r"nativeloader.*: ok$", l)]
