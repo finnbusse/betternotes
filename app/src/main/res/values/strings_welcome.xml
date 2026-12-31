@@ -1,0 +1,136 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <!-- The opening -->
+    <string name="welcome_pull">Pull up the ink</string>
+    <string name="welcome_pull_action">Pull up the ink</string>
+    <string name="welcome_line">Every thought you</string>
+    <string name="welcome_wrong">lose</string>
+    <string name="welcome_right">have,</string>
+    <string name="welcome_end_write">written by hand.</string>
+    <string name="welcome_end_draw">neatly drawn.</string>
+    <string name="welcome_end_find">found in a second.</string>
+    <string name="welcome_claim_spoken">Every thought you have, written by hand, neatly drawn, found in a second.</string>
+    <string name="welcome_start">Let’s go</string>
+    <string name="welcome_have">I already have notebooks</string>
+    <string name="welcome_have_title">Bring notebooks back</string>
+    <string name="welcome_have_text">Where are your notebooks?</string>
+    <string name="welcome_have_copy">On this device</string>
+    <string name="welcome_have_copy_text">From an earlier installation</string>
+    <string name="welcome_have_file">In a backup file</string>
+    <string name="welcome_have_file_text">A ZIP file made by BetterNotes</string>
+    <string name="welcome_have_server">On a server</string>
+    <string name="welcome_have_server_text">IServ, Nextcloud or WebDAV</string>
+
+    <!-- Setting up, one question a page -->
+    <string name="welcome_next">Continue</string>
+    <string name="welcome_progress">Step %1$d of %2$d</string>
+    <string name="welcome_name">What’s your name?</string>
+    <string name="welcome_name_text">This is how the app greets you.</string>
+    <string name="welcome_name_none">Continue without a name</string>
+    <string name="welcome_look">Light or dark?</string>
+    <string name="welcome_look_text">And which ink do you like?</string>
+    <string name="welcome_look_ink">Colour of the ink</string>
+    <string name="welcome_pen">Sign here</string>
+    <string name="welcome_pen_text">With the pen or with your finger.</string>
+    <string name="welcome_pen_sheet">Field for your signature</string>
+    <string name="welcome_pen_seen">Pen recognised</string>
+    <string name="welcome_pen_seen_text">Your finger turns pages and zooms.</string>
+    <string name="welcome_pen_finger">You write with your finger</string>
+    <string name="welcome_pen_finger_text">Two fingers turn pages and zoom.</string>
+    <string name="welcome_pen_again">Again</string>
+    <string name="welcome_pen_none">Continue without signing</string>
+    <string name="welcome_paper">What do you like to write on?</string>
+    <string name="welcome_paper_text">New notebooks begin like this. You can always change it.</string>
+    <string name="welcome_notebooks">What goes into your notebooks?</string>
+    <string name="welcome_notebooks_text">Tap what you need.</string>
+    <string name="welcome_notebooks_none">Continue without notebooks</string>
+    <string name="welcome_notebooks_own">My own</string>
+    <string name="welcome_notebooks_own_title">What is the notebook called?</string>
+    <string name="welcome_look_light">Light</string>
+    <string name="welcome_look_light_text">Like a fresh sheet.</string>
+    <string name="welcome_look_dark">Dark</string>
+    <string name="welcome_look_dark_text">Easy on the eyes at night.</string>
+    <string name="welcome_look_system">Automatic</string>
+    <string name="welcome_look_system_text">The same as your device.</string>
+    <string name="welcome_paper_squared_text">For maths and tables.</string>
+    <string name="welcome_paper_lined_text">For texts and class notes.</string>
+    <string name="welcome_paper_dotted_text">For everything in between.</string>
+    <string name="welcome_paper_blank_text">For sketches and ideas.</string>
+    <string name="welcome_book_owner">This notebook belongs to</string>
+    <string name="welcome_thickness">How bold is your writing?</string>
+    <string name="welcome_thickness_fine">Fine</string>
+    <string name="welcome_thickness_medium">Medium</string>
+    <string name="welcome_thickness_bold">Bold</string>
+    <string name="welcome_ready">All set, %1$s</string>
+    <string name="welcome_ready_plain">All set</string>
+    <string name="welcome_ready_text">Your notebooks are waiting.</string>
+    <string name="welcome_ready_tour">Show me how it works</string>
+    <string name="welcome_ready_tour_text">Five moves, one minute</string>
+    <string name="welcome_ready_start">Start right away</string>
+    <string name="welcome_first_notebook">My first notebook</string>
+
+    <!-- Subjects one can choose -->
+    <string name="subject_maths">Maths</string>
+    <string name="subject_german">English</string>
+    <string name="subject_english">Spanish</string>
+    <string name="subject_physics">Physics</string>
+    <string name="subject_chemistry">Chemistry</string>
+    <string name="subject_biology">Biology</string>
+    <string name="subject_history">History</string>
+    <string name="subject_geography">Geography</string>
+    <string name="subject_art">Art</string>
+    <string name="subject_music">Music</string>
+    <string name="subject_languages">Languages</string>
+    <string name="subject_computing">Computing</string>
+    <string name="subject_uni">University</string>
+    <string name="subject_work">Work</string>
+    <string name="subject_ideas">Ideas</string>
+    <string name="subject_diary">Diary</string>
+    <string name="subject_lists">Lists</string>
+    <string name="subject_sketches">Sketches</string>
+
+    <!-- What floats out of the drop, written by hand -->
+    <string name="welcome_thing_aha">aha!</string>
+    <string name="welcome_thing_wow">wow</string>
+    <string name="welcome_thing_formula">a² + b² = c²</string>
+    <string name="welcome_thing_energy">E = m · c²</string>
+    <string name="welcome_thing_grade">A+</string>
+    <string name="welcome_thing_note">Don’t forget!</string>
+    <string name="welcome_thing_idea">Idea!</string>
+    <string name="welcome_thing_hello">Hello</string>
+    <string name="welcome_thing_important">important</string>
+    <string name="welcome_thing_why">Why?</string>
+
+    <!-- The tour on a real page -->
+    <string name="tour_write">Write something</string>
+    <string name="tour_write_text">Anything. This page is yours.</string>
+    <string name="tour_scribble">Scribble over a word</string>
+    <string name="tour_scribble_text">It is gone, no eraser needed.</string>
+    <string name="tour_shape">Draw a circle and hold still at the end</string>
+    <string name="tour_shape_text">This makes every shape clean.</string>
+    <string name="tour_loop">Circle something and hold for a moment</string>
+    <string name="tour_loop_text">Then drag it wherever you like.</string>
+    <string name="tour_page">Pull the page all the way up with your finger</string>
+    <string name="tour_page_text">A new one appears below.</string>
+    <string name="tour_page_button">Tap the plus below the page</string>
+    <string name="tour_undo">Tap the page with two fingers</string>
+    <string name="tour_undo_text">This takes back the last stroke.</string>
+    <string name="tour_good_1">Just like that</string>
+    <string name="tour_good_2">Lovely</string>
+    <string name="tour_good_3">Perfect</string>
+    <string name="tour_good_4">It works</string>
+    <string name="tour_end">That is all you need</string>
+    <string name="tour_end_text">Everything else is there when you look for it.</string>
+    <string name="tour_end_close">Start writing</string>
+    <string name="tour_skip">Skip</string>
+    <string name="tour_end_early">End tour</string>
+    <string name="tour_progress">Move %1$d of %2$d</string>
+    <string name="tour_notebook">Trying things out</string>
+    <string name="tour_example">Mistake</string>
+    <string name="tour_ghost_write">Hello</string>
+
+    <!-- In the settings, for everybody who wants to see it again -->
+    <string name="settings_intro">Introduction</string>
+    <string name="settings_intro_text">Opening and a short tour</string>
+</resources>
