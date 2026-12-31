@@ -67,6 +67,7 @@ import de.finnbusse.betternotes.feature.news.stage.mix
 import de.finnbusse.betternotes.feature.welcome.lander.HandText
 import kotlin.math.PI
 import kotlin.math.hypot
+import kotlin.math.max
 import kotlin.math.sin
 
 /** What the card says at one moment: it keeps that while it goes. */
@@ -111,12 +112,15 @@ internal fun TourCard(tour: TourHost, onTop: Boolean, isNarrow: Boolean, isLow: 
         }
     }
     now?.let { last[0] = it }
+    // While the pen writes the card steps back like everything else; what the pen has got hold of waits for the sentence. In a low
+    // window the card stays back: there the thing may well lie under it.
+    val held by animateFloatAsState(if (!isLow && now?.move == TourMove.LOOP && run?.holds == true) 1f else 0f, MaterialTheme.motionScheme.defaultEffectsSpec(), label = "held")
     val words = last[0]
     FloatingVisibility(now != null, modifier, origin = if (onTop) Alignment.TopCenter else Alignment.BottomCenter) {
         if (words != null) Card(
             tour, words, isNarrow, isLow, onClose,
             Modifier
-                .graphicsLayer { alpha = strength() }
+                .graphicsLayer { alpha = max(strength(), held) }
                 .then(if (onTop) Modifier else Modifier.onGloballyPositioned { tour.card = it.boundsInRoot() }),
         )
     }
