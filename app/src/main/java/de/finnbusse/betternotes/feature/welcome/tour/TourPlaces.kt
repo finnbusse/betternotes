@@ -23,7 +23,7 @@ import kotlinx.coroutines.withContext
 internal class TourThing(val bounds: Rect, val lines: List<FloatArray>)
 
 /** A clean shape as it is seen (px of the canvas): its [line], and its [corners], between which it is straight unless it [isRound]. */
-internal class TourFigure(val bounds: Rect, val line: FloatArray, val corners: List<Offset>, val centre: Offset, val isClosed: Boolean, val isRound: Boolean)
+internal class TourFigure(val bounds: Rect, val line: FloatArray, val corners: List<Offset>, val centre: Offset, val isClosed: Boolean, val isRound: Boolean, val hasCorners: Boolean)
 
 /** The page one looks at, when it is open. */
 internal val CanvasEditorController.tourPage: PageSlot?
@@ -78,9 +78,15 @@ internal fun CanvasEditorController.figuresOn(ps: PageSlot): List<TourFigure> {
         val at = FloatArray(line.size) { if (it % 2 == 0) toScreenX(ps, line[it]) else toScreenY(ps, line[it]) }
         val corners = List(figure.count) { Offset(toScreenX(ps, figure.x[it]), toScreenY(ps, figure.y[it])) }
         val centre = Offset(corners.map { it.x }.average().toFloat(), corners.map { it.y }.average().toFloat())
-        TourFigure(boundsOf(at), at, corners, centre, figure.isClosed, figure.isRound || (0 until figure.count).any(figure::isSmooth))
+        TourFigure(boundsOf(at), at, corners, centre, figure.isClosed, figure.isRound || (0 until figure.count).any(figure::isSmooth), figure.hasCorners)
     }
 }
+
+/** Those of [figuresOn] that have a corner to pull. */
+internal fun CanvasEditorController.corneredOn(ps: PageSlot): List<TourFigure> = figuresOn(ps).filter { it.hasCorners }
+
+/** It has an inside and a corner: a circle has none, and neither has a line. */
+internal val FigureRead.hasCorners: Boolean get() = isClosed && !isRound && (0 until count).any { !isSmooth(it) }
 
 /** Where something of [width] x [height] px covers nothing on [ps] and is not far from where one begins to write; within [area]. */
 internal suspend fun CanvasEditorController.freePlace(ps: PageSlot, width: Float, height: Float, area: Rect): Rect {
