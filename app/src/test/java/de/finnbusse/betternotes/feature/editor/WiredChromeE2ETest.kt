@@ -232,7 +232,8 @@ internal class WiredChromeE2ETest : WiredEditorBase() {
         }
         assertEquals("$ran", 0, ran.of(SHELL))
         assertEquals("the page is not laid out on its way", 0, page)
-        assertTrue("the window at most once, when what has faded is taken away: $laid", laid.size <= 1)
+        // the one with which all of it began may still fall into the first frame
+        assertTrue("the window at most once, when what has faded is taken away: $laid", laid.count { it > 0 } <= 1)
         assertTrue("the page glides from the first frame on: $seen", c.viewport.scale != scale && seen.distinct().size > 8)
         end()
         assertEquals("a key works", "x", c.also { type("x") }.let(::formula))

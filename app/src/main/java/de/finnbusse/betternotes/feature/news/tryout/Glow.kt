@@ -9,6 +9,7 @@ import android.graphics.PorterDuff
 import android.graphics.PorterDuffColorFilter
 import android.graphics.PorterDuffXfermode
 import android.graphics.RadialGradient
+import android.graphics.RectF
 import android.graphics.Shader
 import androidx.compose.ui.graphics.toArgb
 import com.materialkolor.hct.Hct
@@ -62,10 +63,15 @@ internal class Glow(val pictures: Pictures, private val width: Float, private va
     private val adding = PorterDuffXfermode(PorterDuff.Mode.ADD)
     private val ray = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
     private val fine = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val spark = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        xfermode = adding
-        shader = RadialGradient(0f, 0f, 1f, intArrayOf(-0x1, of(shine, .55f), of(halo, .2f), of(halo, 0f)), floatArrayOf(0f, .12f, .42f, 1f), Shader.TileMode.CLAMP)
+    private val spark = Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG).apply { xfermode = adding }
+
+    /** Painted once: the screen draws no gradient of so many colours (see `StageScope.evening`). */
+    private val flash = Bitmap.createBitmap(FLASH, FLASH, Bitmap.Config.ARGB_8888).also { px ->
+        val r = FLASH / 2f
+        val light = RadialGradient(r, r, r, intArrayOf(-0x1, of(shine, .55f), of(halo, .2f), of(halo, 0f)), floatArrayOf(0f, .12f, .42f, 1f), Shader.TileMode.CLAMP)
+        Canvas(px).drawCircle(r, r, r, Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG).apply { shader = light })
     }
+    private val whole = RectF(-1f, -1f, 1f, 1f)
     private val type = Paint(Paint.ANTI_ALIAS_FLAG)
     private val path = Path()
     private val pose = Pose()
@@ -235,7 +241,7 @@ internal class Glow(val pictures: Pictures, private val width: Float, private va
         canvas.translate(x, y)
         canvas.scale(size, size)
         spark.alpha = (255 * power.coerceAtMost(1f)).toInt()
-        canvas.drawCircle(0f, 0f, 1f, spark)
+        canvas.drawBitmap(flash, null, whole, spark)
         canvas.restore()
     }
 
@@ -284,6 +290,8 @@ internal class Glow(val pictures: Pictures, private val width: Float, private va
     private fun of(color: Int, alpha: Float): Int = color and 0xFFFFFF or ((255 * alpha.coerceIn(0f, 1f)).toInt() shl 24)
 
     companion object {
+        private const val FLASH = 192
+
         /** The ground before the mist has been painted. */
         fun ground(colors: StageColors): Int = tone(Hct.fromInt(colors.light.ink).hue, 44.0, 9.0)
 
