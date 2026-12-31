@@ -7,8 +7,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
@@ -40,6 +43,13 @@ import de.finnbusse.betternotes.feature.welcome.ink.accentOfInk
 import de.finnbusse.betternotes.feature.welcome.ink.inkOf
 import de.finnbusse.betternotes.feature.welcome.ink.moves
 
+/** Where the room of the notebook ends while it is on its way: px from the upper and the lower edge it is to have, downwards. */
+@Stable
+internal class BookEdges {
+    var above by mutableFloatStateOf(0f)
+    var below by mutableFloatStateOf(0f)
+}
+
 /**
  * The notebook that stays on the page while the questions go by, and answers everything one does. It fills the room it is given, and
  * goes over softly when that changes. What it does depends on [WelcomeState.place]: it lies there closed with one's name on its label,
@@ -49,7 +59,7 @@ import de.finnbusse.betternotes.feature.welcome.ink.moves
  * where [isOverAnswers], and where it is too large for a low room, it runs out softly at the edge of the room.
  */
 @Composable
-internal fun WelcomeBook(state: WelcomeState, modifier: Modifier = Modifier, isOverAnswers: Boolean = false) {
+internal fun WelcomeBook(state: WelcomeState, modifier: Modifier = Modifier, isOverAnswers: Boolean = false, edges: BookEdges = remember { BookEdges() }) {
     val context = LocalContext.current
     val app = LocalAppContainer.current
     val density = LocalDensity.current
@@ -119,7 +129,7 @@ internal fun WelcomeBook(state: WelcomeState, modifier: Modifier = Modifier, isO
     ) {
         Drawing(Modifier.fillMaxSize()) {
             if (play.frame < 0) return@Drawing
-            drawIntoCanvas { painter.draw(it.nativeCanvas, play, signatureWidthOf(state.thickness), owner, isOverAnswers) }
+            drawIntoCanvas { painter.draw(it.nativeCanvas, play, signatureWidthOf(state.thickness), owner, isOverAnswers, edges) }
         }
         if (isOpen) {
             Drawing(

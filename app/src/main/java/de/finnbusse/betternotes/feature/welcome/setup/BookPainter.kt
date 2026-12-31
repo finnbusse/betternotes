@@ -69,12 +69,12 @@ internal class BookPainter {
 
     /**
      * Everything on the desk, what lies lowest first. [width] is that of the pen of the signature, [owner] what is printed on the page.
-     * One's own runs out softly where it is too large for its room, and [isOverAnswers] so do the others.
+     * One's own runs out softly where it is too large for its room, and [isOverAnswers] so do the others; the room ends at its [edges].
      */
-    fun draw(canvas: Canvas, play: BookPlay, width: Float, owner: String, isOverAnswers: Boolean) {
+    fun draw(canvas: Canvas, play: BookPlay, width: Float, owner: String, isOverAnswers: Boolean, edges: BookEdges) {
         for (one in play.pile) {
-            if (one === play.own) within(canvas, play, one) { book(canvas, play, one, play.open, play.tint.at(play.night), play.tint.light, play.spills, width, owner) }
-            else if (one.here > .01f) within(canvas, play, one, isOverAnswers) {
+            if (one === play.own) within(canvas, play, one, edges) { book(canvas, play, one, play.open, play.tint.at(play.night), play.tint.light, play.spills, width, owner) }
+            else if (one.here > .01f) within(canvas, play, one, edges, isOverAnswers) {
                 faded(canvas, play, one) { book(canvas, play, one, 0f, one.cover, play.tint.light, emptyList(), width, owner) }
             }
         }
@@ -84,15 +84,17 @@ internal class BookPainter {
      * What of it stands over the lower or the upper edge of the room fades there, the more the farther it does: it itself, on a sheet of
      * its own, and nothing of the page round it.
      */
-    private inline fun within(canvas: Canvas, play: BookPlay, one: BookOne, isCut: Boolean = true, draw: () -> Unit) {
+    private inline fun within(canvas: Canvas, play: BookPlay, one: BookOne, edges: BookEdges, isCut: Boolean = true, draw: () -> Unit) {
         val soft = BOOK_EDGE * play.density
+        val top = edges.above
+        val bottom = play.height + edges.below
         val half = BookSize.HEIGHT * .97f / 2f * one.pose.scale
         val middle = one.pose.y - play.top
-        val below = ((middle + half - play.height) / soft).coerceIn(0f, 1f)
-        val above = ((half - middle) / soft).coerceIn(0f, 1f)
+        val below = ((middle + half - bottom) / soft).coerceIn(0f, 1f)
+        val above = ((top + half - middle) / soft).coerceIn(0f, 1f)
         if (!isCut || below == 0f && above == 0f) return draw()
-        val from = soft * (above - 1f)
-        val to = play.height + soft * (1f - below)
+        val from = top + soft * (above - 1f)
+        val to = bottom + soft * (1f - below)
         val saved = canvas.saveLayer(-FAR, if (above > 0f) from else -FAR, FAR, if (below > 0f) to else FAR, null)
         draw()
         if (below > 0f) fade(canvas, to, -soft)

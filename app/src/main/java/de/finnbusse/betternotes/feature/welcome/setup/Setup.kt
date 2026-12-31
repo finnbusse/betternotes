@@ -101,6 +101,7 @@ internal fun BoxScope.SetupPage(state: WelcomeState, ink: InkWell, colors: InkCo
         }
     }
     var book by remember { mutableStateOf(Rect.Zero) }
+    val edges = remember { BookEdges() }
     val stride = with(LocalDensity.current) { form.stride.toPx() }
     val swiped = remember(walk, stride) {
         walk.swiped(
@@ -114,7 +115,7 @@ internal fun BoxScope.SetupPage(state: WelcomeState, ink: InkWell, colors: InkCo
         )
     }
     Box(Modifier.fillMaxSize().spread(spread, colors, isKept = state.place == WelcomePlace.LOOK).then(swiped)) {
-        SetupRoom(walk, form, { book = it }, { WelcomeBook(state, it, isOverAnswers = !form.isWide) }) { place ->
+        SetupRoom(walk, form, edges, { book = it }, { WelcomeBook(state, it, isOverAnswers = !form.isWide, edges) }) { place ->
             val scroll = rememberScrollState()
             fun next() = onGo(WelcomePlace.entries[place.ordinal + 1])
             val slides = Modifier.graphicsLayer {
@@ -153,10 +154,12 @@ private enum class Part { BOOK, QUESTION, REPLY }
  * two pages the room of the notebook goes from the one to the other with the finger. [page] puts a [Part.QUESTION] and a [Part.REPLY].
  */
 @Composable
-private fun SetupRoom(walk: SetupWalk, form: SetupForm, onBook: (Rect) -> Unit, book: @Composable (Modifier) -> Unit, page: @Composable (WelcomePlace) -> Unit) {
+private fun SetupRoom(walk: SetupWalk, form: SetupForm, edges: BookEdges, onBook: (Rect) -> Unit, book: @Composable (Modifier) -> Unit, page: @Composable (WelcomePlace) -> Unit) {
     val seen = walk.seen
     val scope = rememberCoroutineScope()
     val glides = remember { HashMap<Pair<WelcomePlace, Part>, Glide>() }
+    val upper = remember { Glide(scope) }
+    val lower = remember { Glide(scope) }
     Layout(
         contents = listOf<@Composable () -> Unit>({ book(Modifier) }) + seen.map { place -> { key(place) { page(place) } } },
         modifier = Modifier.fillMaxSize(),
@@ -206,6 +209,8 @@ private fun SetupRoom(walk: SetupWalk, form: SetupForm, onBook: (Rect) -> Unit, 
             onBook(place)
             // Under the questions: where a notebook runs out into the page it takes nothing of them with it.
             lies.forEach { it.place(place.left.roundToInt(), place.top.roundToInt()) }
+            place.top.roundToInt().let { edges.above = (upper.at(it, form.bottom) - it).toFloat() }
+            place.bottom.roundToInt().let { edges.below = (lower.at(it, form.bottom) - it).toFloat() }
             pages.forEachIndexed { i, (question, answers, y) ->
                 fun glide(part: Part, to: Int) = glides.getOrPut(seen[i] to part) { Glide(scope) }.at(to, form.bottom)
                 question.first.place(question.second, glide(Part.QUESTION, y.first))
@@ -216,7 +221,10 @@ private fun SetupRoom(walk: SetupWalk, form: SetupForm, onBook: (Rect) -> Unit, 
     }
 }
 
-/** The way of a question or its answers when a keyboard comes or goes: the notebook's. For any other reason it is where it belongs at once. */
+/**
+ * The way of a question, its answers and the edges of the room between them when a keyboard comes or goes: the notebook's. For any other
+ * reason it is where it belongs at once.
+ */
 private class Glide(private val scope: CoroutineScope) {
     private var bottom = Dp.Unspecified
     private var to = 0

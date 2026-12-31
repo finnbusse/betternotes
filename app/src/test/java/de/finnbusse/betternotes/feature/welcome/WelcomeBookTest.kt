@@ -40,6 +40,7 @@ import de.finnbusse.betternotes.core.model.PaperStandards
 import de.finnbusse.betternotes.core.model.ThemeMode
 import de.finnbusse.betternotes.core.ui.theme.BetterNotesTheme
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
+import de.finnbusse.betternotes.feature.welcome.setup.BookEdges
 import de.finnbusse.betternotes.feature.welcome.setup.WelcomeBook
 import de.finnbusse.betternotes.feature.welcome.setup.coverColors
 import de.finnbusse.betternotes.testing.testContainer
@@ -67,6 +68,7 @@ class WelcomeBookTest {
     private val app: AppContainer = testContainer()
     private var room by mutableStateOf(DpRect(60.dp, 40.dp, 760.dp, 800.dp))
     private var ground by mutableStateOf<ComposeColor?>(null)
+    private val edges = BookEdges()
     private var state by mutableStateOf(WelcomeState(WelcomePlace.NAME, name = "Finn"))
 
     private fun animate(scale: Float) = ValueAnimator::class.java.getMethod("setDurationScale", Float::class.javaPrimitiveType).invoke(null, scale)
@@ -87,7 +89,7 @@ class WelcomeBookTest {
             BetterNotesTheme(ThemeMode.LIGHT, dynamicColor = false, accent = AccentColor.INDIGO) {
                 Box(Modifier.fillMaxSize().background(ground ?: BnTheme.backdrop)) {
                     key(state) {
-                        WelcomeBook(state, isOverAnswers = true, modifier = Modifier.offset(room.left, room.top).size(room.right - room.left, room.bottom - room.top))
+                        WelcomeBook(state, isOverAnswers = true, edges = edges, modifier = Modifier.offset(room.left, room.top).size(room.right - room.left, room.bottom - room.top))
                     }
                 }
             }
@@ -143,6 +145,20 @@ class WelcomeBookTest {
 
     /** The page round the notebook, and the shadow on it, are a little yellow. */
     private fun isBackdrop(color: Int): Boolean = Color.red(color) - Color.blue(color) in 4..12 && Color.red(color) < 246
+
+    @Test
+    fun itIsSeenAsFarAsItsRoomStillReachesOnItsWay() {
+        ground = ComposeColor.Red
+        room = DpRect(300.dp, 300.dp, 700.dp, 450.dp)
+        start()
+        fun isSeen(y: Int) = picture().getPixel(500, y) != Color.RED
+        assertFalse(isSeen(470))
+        assertTrue(isSeen(320))
+        compose.runOnIdle { edges.below = 60f }
+        assertTrue("the lower edge is still on its way up", isSeen(470))
+        compose.runOnIdle { edges.above = 60f }
+        assertFalse("the upper one on its way down", isSeen(320))
+    }
 
     @Test
     fun whatIsTooLargeForItsRoomFadesAndTakesNothingWithIt() {
