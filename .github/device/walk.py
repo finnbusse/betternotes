@@ -1154,10 +1154,8 @@ def tour_of_the_welcome(name, tool, to_the_end=True):
         at = []
         for i in range(11 + 2 * n):
             at.append((round(x - 12 * u + (330 * u if i % 2 else 0)), round(y - 14 * u + i * 13 * u)))
-        pts = [at[0]]
-        for a, b in zip(at, at[1:]):
-            pts += [(round(a[0] + (b[0] - a[0]) * k / 3), round(a[1] + (b[1] - a[1]) * k / 3)) for k in (1, 2, 3)]
-        pen(pts, tool=tool)
+        # Only the turns: a scribble counts for four seconds, and each point is a command of its own on a slow emulator.
+        pen(at, tool=tool)
 
     # A phone is not as wide as the triangle of a tablet, and its corners have to be where a finger gets to.
     a, b, c = (round(x), round(y - 150 * u)), (round(x), round(y + 150 * u)), (round(min(x + 420 * u, W * .84)), round(y + 150 * u))
