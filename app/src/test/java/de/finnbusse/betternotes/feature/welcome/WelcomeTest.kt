@@ -108,6 +108,18 @@ class WelcomeTest {
     }
 
     @Test
+    @Config(qualifiers = "de-w412dp-h440dp-port-mdpi")
+    fun whatOneTypesIsSeenInHalfAPhone() {
+        show(WelcomeState(WelcomePlace.NAME, hasBegun = true))
+        val whole = compose.onNode(hasSetTextAction()).fetchSemanticsNode().boundsInRoot.height
+        keyboard(200)
+        pass(1_500)
+        val field = compose.onNode(hasSetTextAction()).fetchSemanticsNode().boundsInRoot
+        assertEquals(whole, field.height, 1f)
+        assertTrue("over its button", field.bottom < compose.onNodeWithText("Ohne Namen weiter").fetchSemanticsNode().boundsInRoot.top)
+    }
+
+    @Test
     fun backIsTheAppsAsSoonAsItIsSeen() {
         var backs = 0
         var isOver = false

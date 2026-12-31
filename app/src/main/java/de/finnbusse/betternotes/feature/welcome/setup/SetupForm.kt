@@ -56,8 +56,15 @@ internal data class SetupForm(val window: DpSize, val top: Dp, val bottom: Dp) {
     /** From one page to the next: the finger moves them by this, and no two lie on top of each other. */
     val stride = if (isNarrow) window.width else column + 72.dp
 
-    /** The notebook is not made smaller than this, what is under it scrolls instead. Where one signs it needs the room. */
-    fun smallestBook(place: WelcomePlace): Dp = if (isTyping || isLow && place != WelcomePlace.PEN) 96.dp else 132.dp
+    /**
+     * The notebook is not made smaller than this, what is under it scrolls instead. Where one signs it needs the room; where there is
+     * only room for what one types it takes what is left over.
+     */
+    fun smallestBook(place: WelcomePlace): Dp = when {
+        isTyping && isLow -> 0.dp
+        isTyping || isLow && place != WelcomePlace.PEN -> 96.dp
+        else -> 132.dp
+    }
 
     /** Between the question, the notebook and the answers. */
     val gap = if (isLow || isTyping) 12.dp else if (isNarrow) 16.dp else 28.dp
