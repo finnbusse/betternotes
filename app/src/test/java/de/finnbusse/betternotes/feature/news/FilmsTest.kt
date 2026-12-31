@@ -70,7 +70,18 @@ class FilmsTest {
                 val text = context.getString(field.getInt(null))
                 assertTrue("${field.name} in $language: $text", Writing.knows(text))
             }
+            assertTrue(Writing.knows(context.getString(R.string.welcome_first_notebook)))
         }
+    }
+
+    /** A name stands on the notebook as somebody wrote it, and never half or with a letter missing. */
+    @Test
+    fun theLabelCarriesTheNameOrThatOfTheNotebook() {
+        val names = mapOf(
+            "Ada" to "Ada", " Jörg " to "Jörg", "Ada Lovelace" to "Ada Lovelace", "Maximilian Mustermann" to "Maximilian",
+            "" to "Heft", "   " to "Heft", "Δημήτρης" to "Heft", "Ada ❤" to "Ada", "Donaudampfschiff" to "Heft",
+        )
+        for ((name, label) in names) assertEquals(label, labelFor(name, "Heft"))
     }
 
     /**

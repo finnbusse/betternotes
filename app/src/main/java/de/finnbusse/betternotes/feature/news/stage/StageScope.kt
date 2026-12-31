@@ -318,6 +318,16 @@ internal class StageScope(private val pictures: Pictures) {
         canvas.restore()
     }
 
+    /** The evening falls over the present layer, [width] x [height] with round corners, as it does over a sheet. */
+    fun Pencil.evening(width: Float, height: Float, corner: Float, much: Float = 1f) {
+        if (much <= 0f) return
+        placeLamp()
+        evening.setLocalMatrix(lampPlace)
+        lamp.shader = evening
+        lamp.alpha = (255 * (much * fade).coerceIn(0f, 1f)).toInt()
+        canvas!!.drawRoundRect(-width / 2f, -height / 2f, width / 2f, height / 2f, corner, corner, lamp)
+    }
+
     internal fun endSheet() {
         pencil.end()
         val a = alphaNow * lampFade
