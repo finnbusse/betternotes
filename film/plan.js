@@ -14,7 +14,7 @@ export default [
   ['hold', 68, 72],
   ['graph', 72, 76],
   ['find', 76, 80],
-  ['split', 80, 84],
+  ['board', 80, 84],
   ['pdf', 84, 87],
   ['night', 87, 90],
   ['shelf', 90, 96],
