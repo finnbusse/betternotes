@@ -37,7 +37,7 @@ private fun contents(library: ReplacedLibrary) =
     if (library.notebooks > 0) pluralStringResource(R.plurals.copy_notebooks, library.notebooks, library.notebooks)
     else dataSize(LocalContext.current, library.bytes)
 
-/** Settings › Data, below "Restore backup": only there while a replaced library is kept. */
+/** Settings › Backup & data, below "Restore backup": only there while a replaced library is kept. */
 @Composable
 internal fun ReplacedLibraryRow(libraries: List<ReplacedLibrary>, onClick: () -> Unit) {
     val latest = libraries.firstOrNull() ?: return

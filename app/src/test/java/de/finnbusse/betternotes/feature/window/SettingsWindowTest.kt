@@ -83,41 +83,56 @@ internal class SettingsWindowTest : WindowWalk() {
         tap(R.string.library_nav_settings)
     }
 
+    /** The page [point] of the menu; on a tablet it stands beside it. */
+    private fun page(point: Int) {
+        settings()
+        tap(point)
+    }
+
     private fun list() {
-        part("the list", ::settings) {
-            scrollTo(said(R.string.settings_theme))
-            keep(300, "settings")
-            scrollTo(said(R.string.settings_prediction))
-            keep(301, "settings_pen")
-            scrollTo(said(R.string.settings_name))
-            keep(302, "settings_paper_handwriting_name")
-            scrollTo(said(R.string.settings_licenses))
-            keep(303, "settings_data_about")
+        part("the menu", ::settings) {
+            keep(300, "menu")
         }
-        part("the colours of the app", ::settings) {
-            scrollTo(said(R.string.settings_theme))
+        part("pen", { page(R.string.settings_input) }) {
+            keep(301, "pen")
+            scrollTo(said(R.string.settings_keep_on))
+            keep(302, "pen_end")
+        }
+        part("handwriting", { page(R.string.settings_handwriting_short) }) {
+            keep(303, "handwriting")
+        }
+        part("the look of the app", { page(R.string.settings_appearance) }) {
             tap(R.string.settings_dynamic)
-            keep(304, "settings_accent")
+            keep(304, "look")
+            tap(R.string.settings_theme_light)
+            keep(305, "look_light")
+            tap(R.string.settings_theme_dark)
             tap(R.string.settings_dynamic)
+        }
+        part("data", { page(R.string.settings_data) }) {
+            keep(306, "data")
+            scrollTo(said(R.string.settings_storage))
+            keep(307, "data_end")
+        }
+        part("the news", { page(R.string.news_title) }) {
+            keep(308, "news")
         }
     }
 
     private fun paperAndLanguage() {
-        part("paper", ::settings) {
-            scrollTo(said(R.string.settings_paper_default))
-            tap(R.string.settings_paper_default)
+        part("paper", { page(R.string.settings_paper) }) {
             keep(310, "paper")
             if (isPhone) {
                 scrollTo(said(R.string.settings_scroll_horizontal))
                 keep(311, "paper_scrolled")
             }
         }
-        part("language", ::settings) {
+        part("language", { page(R.string.settings_handwriting_short) }) {
             scrollTo(said(R.string.settings_hwr_language))
             tap(R.string.settings_hwr_language)
             keep(312, "language")
         }
-        part("no model", ::settings) {
+        part("no model", { page(R.string.settings_handwriting_short) }) {
             scrollTo(said(R.string.settings_hwr_model))
             tap(R.string.settings_hwr_delete)
             keep(313, "model_missing")
@@ -127,7 +142,7 @@ internal class SettingsWindowTest : WindowWalk() {
     }
 
     private fun personal() {
-        part("the name", ::settings) {
+        part("the name", { page(R.string.settings_appearance) }) {
             scrollTo(said(R.string.settings_name))
             tap(R.string.settings_name)
             keep(315, "name")
@@ -152,7 +167,7 @@ internal class SettingsWindowTest : WindowWalk() {
 
     private fun copies() {
         fun copy() {
-            settings()
+            page(R.string.settings_data)
             scrollTo(said(R.string.copy_title))
             tap(R.string.copy_title)
         }
@@ -183,12 +198,12 @@ internal class SettingsWindowTest : WindowWalk() {
             tap(R.string.copy_earlier)
             keep(325, "tablet_copy_earlier_none")
         }
-        part("the backup into a folder", ::settings) {
+        part("the backup into a folder", { page(R.string.settings_data) }) {
             scrollTo(said(R.string.settings_folder_backup))
             tap(R.string.settings_folder_backup)
             keep(326, "folder_backup")
         }
-        part("notebooks of GoodNotes", ::settings) {
+        part("notebooks of GoodNotes", { page(R.string.settings_data) }) {
             scrollTo(said(R.string.library_goodnotes_entry))
             tap(R.string.library_goodnotes_entry)
             keep(327, "goodnotes")
@@ -197,7 +212,7 @@ internal class SettingsWindowTest : WindowWalk() {
 
     private fun server() {
         fun sheet() {
-            settings()
+            page(R.string.settings_data)
             scrollTo(said(R.string.settings_server_backup))
             tap(R.string.settings_server_backup)
         }
@@ -245,6 +260,8 @@ internal class SettingsWindowTest : WindowWalk() {
             runBlocking { app.serverBackup.sync() }
             settings()
         }) {
+            keep(342, "menu_server_problem")
+            tap(R.string.settings_data)
             scrollTo(said(R.string.settings_server_backup))
             keep(341, "server_problem")
         }
@@ -258,7 +275,7 @@ internal class SettingsWindowTest : WindowWalk() {
                 prepare("one") { it.write(ByteArray(4_000)) }
                 take("one", emptyMap(), { 19 }, System.currentTimeMillis() - 26 * 3_600_000L)
             }
-            settings()
+            page(R.string.settings_data)
         }) {
             scrollTo(said(R.string.copy_replaced))
             tap(R.string.copy_replaced)
@@ -280,7 +297,7 @@ internal class SettingsWindowTest : WindowWalk() {
     /** Writes the backup file and reads it again; what comes after that is the end of this app. */
     private fun backupFile() {
         val written = ByteArrayOutputStream()
-        part("a backup file", ::settings) {
+        part("a backup file", { page(R.string.settings_data) }) {
             scrollTo(said(R.string.settings_backup_export))
             val uri = OtherApp.uri("BetterNotes.zip")
             shadowOf(context.contentResolver).registerOutputStream(uri, written)
@@ -289,14 +306,14 @@ internal class SettingsWindowTest : WindowWalk() {
             await(R.string.settings_backup_done_title)
             keep(350, "backup_done")
         }
-        part("no backup file", ::settings) {
+        part("no backup file", { page(R.string.settings_data) }) {
             scrollTo(said(R.string.settings_backup_import))
             tap(R.string.settings_backup_import)
             picked(OtherApp.offer("Referat.zip", PdfFixtures.copy("fixture.pdf").readBytes()))
             await(R.string.settings_restore_failed_title)
             keep(351, "backup_unreadable")
         }
-        part("reading a backup file", ::settings) {
+        part("reading a backup file", { page(R.string.settings_data) }) {
             scrollTo(said(R.string.settings_backup_import))
             tap(R.string.settings_backup_import)
             picked(OtherApp.offer("BetterNotes.zip", written.toByteArray()))

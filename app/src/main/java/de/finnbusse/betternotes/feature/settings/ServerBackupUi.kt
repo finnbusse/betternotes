@@ -71,7 +71,7 @@ import de.finnbusse.betternotes.feature.settings.backup.ServerProblem
 import kotlin.math.roundToInt
 
 // ---------------------------------------------------------------------------------------------
-// Settings › Data: one row per backup destination
+// Settings › Backup & data: one row per backup destination
 // ---------------------------------------------------------------------------------------------
 
 /** A size as it is read: the number and its unit stay on one line. */
@@ -131,7 +131,7 @@ internal fun serverStatusIsProblem(status: ServerBackupStatus): Boolean =
         (status.passwordUnreadable || (status.config.enabled && (status.problem != null || status.missing > 0 || status.waiting.isNotEmpty() || status.damaged.isNotEmpty())))
 
 /** What may be over at the next attempt, without anybody doing anything. */
-private val PassingProblems = setOf(ServerProblem.NO_CONNECTION, ServerProblem.LOCKED, ServerProblem.SERVER_ERROR)
+internal val PassingProblems = setOf(ServerProblem.NO_CONNECTION, ServerProblem.LOCKED, ServerProblem.SERVER_ERROR)
 
 internal fun problemText(problem: ServerProblem): Int = when (problem) {
     ServerProblem.PASSWORD_NEEDED -> R.string.settings_server_problem_password
@@ -153,7 +153,7 @@ internal fun problemText(problem: ServerProblem): Int = when (problem) {
     ServerProblem.SERVER_ERROR -> R.string.settings_server_problem_server
 }
 
-/** The two backup destinations of Settings › Data, each one row that opens its sheet. */
+/** The two backup destinations of Settings › Backup & data, each one row that opens its sheet. */
 @Composable
 internal fun BackupDestinationRows(folder: AutoBackupState, server: ServerBackupStatus, onFolder: () -> Unit, onServer: () -> Unit) {
     val folderUnavailable = folder.enabled && folder.lastError == AutoBackupError.FOLDER_UNAVAILABLE

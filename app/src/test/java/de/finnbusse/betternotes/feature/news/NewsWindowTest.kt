@@ -25,6 +25,7 @@ import de.finnbusse.betternotes.core.model.AccentColor
 import de.finnbusse.betternotes.feature.editor.canvas.resetSettings
 import de.finnbusse.betternotes.feature.library.LibraryNavigator
 import de.finnbusse.betternotes.feature.library.LibrarySection
+import de.finnbusse.betternotes.feature.library.SettingsPage
 import de.finnbusse.betternotes.feature.library.LibraryShell
 import de.finnbusse.betternotes.feature.library.LibraryTestData
 import de.finnbusse.betternotes.testing.TestApp
@@ -111,7 +112,7 @@ class NewsWindowTest {
     }
 
     private fun showList(version: String = "1.4.2", dark: Boolean = true, accent: AccentColor = AccentColor.OCEAN) {
-        nav.openNews()
+        nav.openSettings(SettingsPage.NEWS)
         start(version, updated = false, dark = dark, accent = accent)
     }
 
@@ -164,7 +165,7 @@ class NewsWindowTest {
             compose.waitForIdle()
         }
         node(R.string.news_all).performClick()
-        compose.waitFor("the list") { nav.showsNews && isThere(text(R.string.news_title)) }
+        compose.waitFor("the list") { nav.settingsPage == SettingsPage.NEWS && isThere(text(R.string.news_title)) }
         assertEquals(LibrarySection.SETTINGS, nav.section)
         compose.waitFor("closed") { app.news.open.isEmpty() }
     }
@@ -238,18 +239,18 @@ class NewsWindowTest {
     }
 
     @Test
-    fun theListIsBehindTheVersion() {
+    fun theListIsAPageOfTheSettings() {
         nav.open(LibrarySection.SETTINGS)
         start(updated = false)
         compose.onNodeWithText(text(R.string.news_title), substring = true).performScrollTo()
         picture("row_phone")
         compose.onNodeWithText(text(R.string.news_title), substring = true).performClick()
         compose.waitForIdle()
-        assertTrue(nav.showsNews)
+        assertTrue(nav.settingsPage == SettingsPage.NEWS)
         node(R.string.news_scratch_out).assertIsDisplayed()
         compose.onNodeWithContentDescription(text(R.string.action_back)).performClick()
         compose.waitForIdle()
-        assertFalse(nav.showsNews)
+        assertFalse(nav.settingsPage == SettingsPage.NEWS)
         assertEquals(LibrarySection.SETTINGS, nav.section)
         compose.onNodeWithText(text(R.string.news_title), substring = true).assertIsDisplayed()
     }
@@ -269,7 +270,7 @@ class NewsWindowTest {
         }
         node(R.string.action_done).performClick()
         compose.waitFor("closed") { !isThere(text(R.string.news_shape_corners_text)) }
-        assertTrue(nav.showsNews)
+        assertTrue(nav.settingsPage == SettingsPage.NEWS)
     }
 
     @Test

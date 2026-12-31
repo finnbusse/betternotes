@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="settings_appearance">Appearance</string>
-    <string name="settings_theme">Theme</string>
     <string name="settings_theme_system">System</string>
     <string name="settings_theme_light">Light</string>
     <string name="settings_theme_dark">Dark</string>
@@ -51,11 +50,10 @@
     <string name="settings_hwr_delete">Remove</string>
     <string name="settings_hwr_index">Make handwriting searchable</string>
     <string name="settings_hwr_index_text">Search then also finds what you write by hand</string>
-    <string name="settings_personal">Personal</string>
     <string name="settings_name">Your name</string>
     <string name="settings_name_text">For the greeting on Start</string>
     <string name="settings_name_hint">First name</string>
-    <string name="settings_data">Data</string>
+    <string name="settings_data">Backup &amp; data</string>
     <string name="settings_backup_export">Create backup</string>
     <string name="settings_backup_export_text">Saves everything into a single ZIP file</string>
     <string name="settings_backup_import">Restore backup</string>
@@ -93,10 +91,8 @@
     <string name="settings_storage">Storage</string>
     <string name="settings_storage_used">%1$s used by your library</string>
     <string name="settings_storage_measuring">Measuring …</string>
-    <string name="settings_about">About</string>
     <string name="settings_version">Version %1$s</string>
     <string name="settings_licenses">Open-source licences</string>
-    <string name="settings_licenses_text">Fonts and libraries BetterNotes is built with</string>
     <string name="settings_accent_text">Colours the main button, switches and the active tool</string>
     <string name="settings_accent_dynamic_text">Taken from your wallpaper while dynamic colour is on</string>
     <string name="settings_auto_backup">Automatic backup</string>
@@ -198,4 +194,22 @@
     <string name="settings_server_copy_done">“%s” was added to your library</string>
     <string name="settings_server_copy_failed">The notebook could not be restored. %s</string>
     <string name="settings_server_restore_failed">Nothing was changed. %s</string>
+    <string name="settings_pen">Pen</string>
+    <string name="settings_hand">Fingers and hand</string>
+    <string name="settings_writing">While writing</string>
+    <string name="settings_colours">Colours</string>
+    <string name="settings_handwriting_short">Handwriting</string>
+    <string name="settings_backup_automatic">Automatic</string>
+    <string name="settings_backup_by_hand">By hand</string>
+    <string name="settings_pen_only">Only the pen writes</string>
+    <string name="settings_pen_and_finger">Pen and fingers write</string>
+    <string name="settings_hwr_missing_short">%1$s, not downloaded yet</string>
+    <string name="settings_hwr_loading_short">%1$s, downloading …</string>
+    <string name="settings_look_summary">%1$s, %2$s</string>
+    <string name="settings_look_system">Same as system</string>
+    <string name="settings_look_wallpaper">colour from the wallpaper</string>
+    <string name="settings_backup_last">Last backed up %1$s</string>
+    <string name="settings_backup_none_yet">Nothing backed up yet</string>
+    <string name="settings_backup_none">No automatic backup</string>
+    <string name="settings_backup_asks">Please check: %1$s</string>
 </resources>

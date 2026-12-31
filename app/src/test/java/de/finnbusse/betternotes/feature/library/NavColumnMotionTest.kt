@@ -15,7 +15,6 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
@@ -165,7 +164,7 @@ class NavColumnMotionTest {
         show(LibraryNavigator(LibrarySection.TRASH))
         val pages = listOf(
             LibrarySection.TRASH to { at("Alte Mitschrift")!!.right },
-            LibrarySection.SETTINGS to { compose.onAllNodes(isToggleable()).fetchSemanticsNodes().maxOf { it.boundsInRoot.right } },
+            LibrarySection.SETTINGS to { compose.onAllNodes(hasText("Darstellung") and hasClickAction()).onFirst().fetchSemanticsNode().boundsInRoot.right },
             LibrarySection.SEARCH to { compose.onAllNodes(hasText("Ableitungen üben") and hasClickAction()).onFirst().fetchSemanticsNode().boundsInRoot.right },
         )
         val retention = "Was du löschst, bleibt ${LibraryLogic.TRASH_RETENTION_DAYS}\u00A0Tage hier. Danach wird es endgültig entfernt."

@@ -43,6 +43,7 @@ import de.finnbusse.betternotes.feature.editor.canvas.trace
 import de.finnbusse.betternotes.feature.editor.canvas.waitUntil
 import de.finnbusse.betternotes.feature.library.LibraryNavigator
 import de.finnbusse.betternotes.feature.library.LibrarySection
+import de.finnbusse.betternotes.feature.library.SettingsPage
 import de.finnbusse.betternotes.feature.library.LibraryShell
 import de.finnbusse.betternotes.feature.news.Version
 import de.finnbusse.betternotes.testing.Devices
@@ -83,7 +84,7 @@ class MeasuringTest {
     private fun isWatched() = Thread.getAllStackTraces().keys.any { it.name == "bn-measure" && it.isAlive }
 
     private fun showNews(dark: Boolean = false) {
-        compose.setContent { TestApp(app, dark) { LibraryShell(nav = LibraryNavigator(LibrarySection.SETTINGS).apply { openNews() }, onOpenDocument = { _, _ -> }) } }
+        compose.setContent { TestApp(app, dark) { LibraryShell(nav = LibraryNavigator(LibrarySection.SETTINGS).apply { openSettings(SettingsPage.NEWS) }, onOpenDocument = { _, _ -> }) } }
         compose.waitForIdle()
     }
 

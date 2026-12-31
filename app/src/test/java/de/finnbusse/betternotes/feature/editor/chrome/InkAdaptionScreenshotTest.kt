@@ -33,6 +33,9 @@ import de.finnbusse.betternotes.feature.editor.InkAdaption
 import de.finnbusse.betternotes.feature.editor.SelectionInfo
 import de.finnbusse.betternotes.feature.editor.TextEditInfo
 import de.finnbusse.betternotes.feature.editor.TextFormat
+import de.finnbusse.betternotes.feature.library.LibraryNavigator
+import de.finnbusse.betternotes.feature.library.LibrarySection
+import de.finnbusse.betternotes.feature.library.SettingsPage
 import de.finnbusse.betternotes.feature.settings.SettingsScreen
 import de.finnbusse.betternotes.testing.Devices
 import de.finnbusse.betternotes.testing.TestApp
@@ -87,7 +90,7 @@ class InkAdaptionScreenshotTest {
     private fun settings(dark: Boolean) {
         val container = testContainer()
         setting(container, true)
-        show(container, dark, { SettingsScreen() }) {
+        show(container, dark, { SettingsScreen(LibraryNavigator(LibrarySection.SETTINGS, settingsPage = SettingsPage.PEN)) }) {
             val row = onNodeWithText(label)
             row.performScrollTo()
             // and the row after it, so the switch is not at the very edge of the picture
