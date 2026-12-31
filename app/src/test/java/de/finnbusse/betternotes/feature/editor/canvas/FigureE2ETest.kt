@@ -1,5 +1,6 @@
 package de.finnbusse.betternotes.feature.editor.canvas
 
+import android.graphics.RectF
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.core.model.DocumentType
@@ -386,6 +387,19 @@ internal class FigureE2ETest : SelectionPages() {
         undo()
         while (c.canUndo.value) undo()
         assertEquals(0, h.count())
+    }
+
+    /** Every frame draws again as much as they cover: a right angle has a mark and no number, and adds no place far from the figure. */
+    @Test
+    fun whatIsSaidOfRightAnglesLiesAtTheFigure() {
+        openWith(Tool.SHAPE, ShapeKind.RECTANGLE)
+        draw(250f to 300f, 400f to 420f)
+        c.input.updateWetInk()
+        assertTrue(c.marks.isSaid)
+        val covered = RectF().also(c.marks::cover)
+        val around = RectF(h.sx(250f), h.sy(300f), h.sx(400f), h.sy(420f)).apply { inset(-80 * c.density, -80 * c.density) }
+        assertTrue("$covered in $around", around.contains(covered))
+        h.lift()
     }
 
     @Test

@@ -423,9 +423,12 @@ internal class FigureMarks(private val c: CanvasEditorController) {
             val l = layout[i]
             val s = seen[i]
             if (s.alpha.value <= 0f && s.alpha.target <= 0f) continue
-            val x = s.x + s.slideX * s.slide.value
-            val y = s.y + s.slideY * s.slide.value
-            unite(x - l.halfWidth, y - l.halfHeight, x + l.halfWidth, y + l.halfHeight)
+            // a right angle has a mark and no number, and so no place for one
+            if (!measures[i].isRight) {
+                val x = s.x + s.slideX * s.slide.value
+                val y = s.y + s.slideY * s.slide.value
+                unite(x - l.halfWidth, y - l.halfHeight, x + l.halfWidth, y + l.halfHeight)
+            }
             if (l.arc > 0f) measures[i].at.let { unite(layout.x[it] - l.arc, layout.y[it] - l.arc, layout.x[it] + l.arc, layout.y[it] + l.arc) }
             if (isSpoke(measures[i])) unite(min(layout.centreX, l.endX), min(layout.centreY, l.endY), max(layout.centreX, l.endX), max(layout.centreY, l.endY))
         }
