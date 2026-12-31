@@ -144,7 +144,7 @@ internal fun Question(place: WelcomePlace, state: WelcomeState, form: SetupForm,
             color, textAlign = if (form.isWide) TextAlign.Start else TextAlign.Center, style = rememberSerif(form, question),
         )
         // With a keyboard there is no room for more than what one types.
-        if (form.isTyping && !form.isWide) return@Column
+        if (form.isTyping && (form.isLow || !form.isWide)) return@Column
         Spacer(Modifier.height(if (form.isLow) 2.dp else 8.dp))
         if (place == WelcomePlace.PEN) {
             val hint = AnnotatedString(stringResource(R.string.welcome_pen_text))
@@ -388,7 +388,7 @@ private fun PaperReply(form: SetupForm) {
             // Squares keep away from the edges of their sheet; here they go to them, as if it was cut out of a larger one.
             val whole = if (pattern == PaperPattern.SQUARED) size * 1.8f else size
             val shape = RoundedCornerShape(10.dp)
-            Box(modifier.clip(shape).border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape), Alignment.Center) {
+            Box(modifier.clip(shape).border(1.dp, Color.Black.copy(alpha = .14f), shape), Alignment.Center) {
                 PaperPicture(spec, Modifier.requiredSize(whole), lineScale(spec, scale, size, size), strength = 2.2f, corner = 10.dp, piece = true)
             }
         }
