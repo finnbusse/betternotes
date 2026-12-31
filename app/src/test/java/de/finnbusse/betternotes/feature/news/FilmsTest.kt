@@ -75,12 +75,13 @@ class FilmsTest {
 
     /**
      * From the end of a film to its beginning, from one film into the next and when the next comes before the last has arrived.
-     * What only moves fast changes less the shorter the time between two frames is. A jump stays one.
+     * What only moves fast changes less the shorter the time between two frames is. A jump stays one. The edge of a page that is pulled
+     * aside in a hurry needs the shortest steps to be told from it.
      */
     @Test
     fun nothingJumps() {
         var jumps = walk(1, null)
-        for (parts in intArrayOf(2, 6, 32)) if (jumps.isNotEmpty()) jumps = walk(parts, jumps.keys)
+        for (parts in intArrayOf(2, 6, 32, 128)) if (jumps.isNotEmpty()) jumps = walk(parts, jumps.keys)
         assertTrue(jumps.toString(), jumps.isEmpty())
     }
 
