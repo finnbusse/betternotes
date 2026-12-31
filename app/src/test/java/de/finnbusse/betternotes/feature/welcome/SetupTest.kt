@@ -52,6 +52,7 @@ import de.finnbusse.betternotes.testing.testContainer
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -183,13 +184,16 @@ class SetupTest {
 
     @Test
     fun theLastPageWaitsForTheNotebooks() {
-        val state = show(WelcomePlace.READY)
+        val state = show(WelcomePlace.NOTEBOOKS)
         state.name = "Finn"
+        compose.waitForIdle()
         compose.mainClock.autoAdvance = false
-        compose.mainClock.advanceTimeBy(1_000)
+        press("Ohne Hefte weiter")
+        compose.mainClock.advanceTimeBy(300)
+        assertFalse("the notebook is still on its way to its place", state.isLaidOut)
         compose.onNodeWithText("Deine Hefte warten schon.").assertIsDisplayed()
         compose.onNodeWithText("Zeig mir, wie es geht").assertDoesNotExist()
-        state.isLaidOut = true
+        compose.mainClock.advanceTimeUntil(5_000) { state.isLaidOut }
         compose.mainClock.advanceTimeBy(2_000)
         compose.onNodeWithText("Alles bereit, Finn").assertIsDisplayed()
         compose.onNodeWithText("Zeig mir, wie es geht").performClick()
