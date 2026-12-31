@@ -738,7 +738,7 @@ def part(*steps):
 keep_log()
 sh("settings put secure immersive_mode_confirmations confirmed; settings put secure stylus_handwriting_enabled 0; cmd notification set_dnd on")
 settle()
-part(*[{"update": update, "tour": tour, "paper": paper, "start": begin, "opens": opens, "films": films, "dots": dots}[w.split("=")[0]] for w in (sys.argv[1:] or ["update", "tour"]) if w not in ("through", "released") and not w.startswith("without=")])
+part(*[{"update": update, "tour": tour, "paper": paper, "start": begin, "opens": opens, "films": films, "dots": dots}[w.split("=")[0]] for w in (sys.argv[1:] or ["update", "tour"]) if w not in ("through", "released")])
 
 log = sh("logcat -d", timeout=120)
 found = [l for l in log.splitlines() if re.search(r"FATAL|ANR in|AndroidRuntime.*(Exception|Error)|betternotes_engine|panicked", l) and not re.search(r"nativeloader.*: ok$", l)]
