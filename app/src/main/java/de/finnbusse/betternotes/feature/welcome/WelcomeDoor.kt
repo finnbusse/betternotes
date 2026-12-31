@@ -136,13 +136,15 @@ private fun Over(nav: NavHostController, split: SplitViewState, isAgain: Boolean
     // In the scope of the app: what was begun is written to the end, whatever becomes of this window.
     suspend fun <T> toTheEnd(block: suspend () -> T): T = app.scope.async { block() }.await()
 
+    /** Writes down what was chosen and puts the app under the ink where [end] says. */
     suspend fun lead(end: WelcomeEnd) {
-        val trial = isAgain && end == WelcomeEnd.TOUR
-        val id = if (trial) runCatching { toTheEnd { finish.trialNotebook() } }.getOrElse { if (it is CancellationException) throw it else return } else firstId
+        var id = firstId
         if (!isAgain) {
             val answers = WelcomeAnswers(firstId, state)
             toTheEnd { if (end == WelcomeEnd.BRING_BACK) finish.leave() else finish.write(answers) }
             app.showsFirstPages()
+        } else if (end == WelcomeEnd.TOUR) {
+            id = toTheEnd { finish.trialNotebook() }
         }
         onApp()
         if (end == WelcomeEnd.BRING_BACK) onRequest(LibraryRequest.Settings(SettingsPage.DATA))
@@ -161,7 +163,17 @@ private fun Over(nav: NavHostController, split: SplitViewState, isAgain: Boolean
 
     Welcome(
         state, isAgain,
-        onEnd = ::lead,
+        onEnd = { end ->
+            try {
+                lead(end)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Whatever is missing now: the way into the app is open.
+                Log.w("BnWelcome", "not led to $end: ${e.javaClass.simpleName}")
+                onApp()
+            }
+        },
         onGone = {
             tour?.let { app.tour.begin(it, isAgain) }
             onGone()
