@@ -306,7 +306,7 @@ private fun NewsWords(walk: NewsWalk, onAll: (() -> Unit)?, onClose: () -> Unit,
         }
         if (walk.steps.size > 1) Dots(walk)
     }
-    Spacer(Modifier.height(16.dp))
+    Spacer(Modifier.height(16.dp - DotsAbove))
     HorizontalPager(walk.pager, Modifier.fillMaxWidth().weight(1f), beyondViewportPageCount = 1, verticalAlignment = Alignment.Top) { page ->
         Column(
             Modifier
@@ -315,7 +315,7 @@ private fun NewsWords(walk: NewsWalk, onAll: (() -> Unit)?, onClose: () -> Unit,
                 .graphicsLayer { alpha = 1f - (walk.pager.getOffsetDistanceInPages(page).absoluteValue * 2f).coerceIn(0f, 1f) }
                 .fadingScroll()
                 .padding(horizontal = WordsPadding)
-                .padding(bottom = FadeAbove),
+                .padding(top = DotsAbove, bottom = FadeAbove),
         ) {
             val feature = walk.steps[page].feature
             Text(stringResource(feature.name), Modifier.semantics { heading() }, style = BnTheme.type.headlineSerif, color = MaterialTheme.colorScheme.onSurface)
@@ -421,3 +421,6 @@ private val DotSize = 5.dp
 private val DotLonger = 11.dp
 private val WordsPadding = 24.dp
 private val FadeAbove = 24.dp
+
+/** What scrolls cuts off what stands above it, and the dots of a capital "Ü" stand above their line. */
+private val DotsAbove = 8.dp
