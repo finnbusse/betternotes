@@ -127,6 +127,17 @@ class WelcomeFinishTest {
     }
 
     @Test
+    fun theSignatureIsSeenAsAWhole() {
+        for (high in listOf(270f, 338f, 372f, 952f)) for ((top, bottom) in listOf(320f to 372f, 230f to 400f, 190f to 480f, 100f to 700f)) {
+            val (middle, zoom) = lookAt(top, bottom, high)
+            val half = high / zoom / 2
+            assertTrue("$top to $bottom in $high: from ${middle - half}", middle - half <= top - 10f)
+            assertTrue("$top to $bottom in $high: to ${middle + half}", middle + half >= bottom + 40f)
+            if (bottom - top < 100f) assertEquals("as large as the window is wide", 1f, zoom)
+        }
+    }
+
+    @Test
     fun doneTwiceItMakesNothingTwice() = runBlocking {
         val chosen = listOf(FirstNotebook("m", Subject.MATHS), FirstNotebook("b", Subject.BIOLOGY))
         finish.write(answers(notebooks = chosen))
