@@ -11,9 +11,13 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.unit.dp
 
-/** The one button of a page of the welcome. It lies on the ink: paper on ink, the same in the light and in the dark. */
+/**
+ * The one button of a page of the welcome. It lies on the ink: paper on ink, the same in the light and in the dark. Where it stays
+ * from page to page only its word goes over.
+ */
 @Composable
 internal fun InkButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
     Button(
@@ -23,7 +27,7 @@ internal fun InkButton(label: String, onClick: () -> Unit, modifier: Modifier = 
         enabled = enabled,
         colors = ButtonDefaults.buttonColors(PaperOnInk, InkOnPaper, PaperOnInk, InkOnPaper),
         contentPadding = PaddingValues(horizontal = 32.dp, vertical = 14.dp),
-    ) { Text(label, style = MaterialTheme.typography.titleMediumEmphasized, maxLines = 1) }
+    ) { BlurText(label, MaterialTheme.typography.titleMediumEmphasized.copy(lineBreak = LineBreak.Heading), maxLines = 2) }
 }
 
 /** The quiet other way, under the button. */
