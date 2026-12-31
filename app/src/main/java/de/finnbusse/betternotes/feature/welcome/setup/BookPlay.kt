@@ -13,6 +13,7 @@ import de.finnbusse.betternotes.core.model.PaperColors
 import de.finnbusse.betternotes.core.model.PaperTemplate
 import de.finnbusse.betternotes.core.ui.theme.BnPalette
 import de.finnbusse.betternotes.feature.editor.canvas.SpringAxis
+import de.finnbusse.betternotes.feature.library.components.NEUTRAL_COLOR
 import de.finnbusse.betternotes.feature.welcome.FirstNotebook
 import de.finnbusse.betternotes.feature.welcome.SignedLine
 import de.finnbusse.betternotes.feature.welcome.Subject
@@ -502,14 +503,15 @@ internal class BookPlay(private val onLaid: (Boolean) -> Unit) {
 /**
  * The colours of the notebooks one has chosen, as an index into [BnPalette], in their order: that of the subject, and for one's own
  * titles one that none of the notebooks before it has, first of all those that hardly any subject has: they are least likely to come
- * again beside it.
+ * again beside it. Graphite is the last of all: in the library a notebook of that colour has none.
  */
 internal fun coverColors(notebooks: List<FirstNotebook>): List<Int> {
     val used = ArrayList<Int>()
     for (notebook in notebooks) {
         used += notebook.subject?.color ?: run {
             val from = Math.floorMod(notebook.id.hashCode(), BnPalette.size)
-            val free = (0 until BnPalette.size).map { (from + it * 3) % BnPalette.size }.sortedBy { tone -> Subject.entries.count { it.color == tone } }
+            val free = (0 until BnPalette.size).map { (from + it * 3) % BnPalette.size }
+                .sortedBy { tone -> if (tone == NEUTRAL_COLOR) Int.MAX_VALUE else Subject.entries.count { it.color == tone } }
             free.firstOrNull { it !in used } ?: free.first { it != used.lastOrNull() }
         }
     }
