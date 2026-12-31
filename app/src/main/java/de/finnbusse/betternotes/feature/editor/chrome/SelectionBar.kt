@@ -90,6 +90,8 @@ internal fun ContextBarLayout(
     gap: Dp = 16.dp,
     /** Above the content, where something may stick out of it (the knob that turns a selection). */
     gapAbove: Dp = gap,
+    /** Something in the middle of the upper or the lower edge that the bar does not lie over (px of the root); empty for nothing. */
+    clearOf: () -> Rect = { Rect.Zero },
     content: @Composable () -> Unit,
 ) {
     val density = LocalDensity.current
@@ -104,17 +106,26 @@ internal fun ContextBarLayout(
         layout(constraints.maxWidth, constraints.maxHeight) {
             if (placeable != null) {
                 val layer = coordinates?.positionInRoot() ?: Offset.Zero
+                val bar = IntSize(placeable.width, placeable.height)
+                fun place(top: Int, bottom: Int) = placeContextBar(
+                    bounds = bounds().translate(-layer.x, -layer.y).roundToIntRect(),
+                    bar = bar,
+                    container = IntSize(constraints.maxWidth, constraints.maxHeight),
+                    margin = margin,
+                    gap = gapPx,
+                    topInset = top,
+                    bottomInset = bottom,
+                    gapAbove = gapAbovePx,
+                )
+                val top = topInset().roundToPx()
+                val at = place(top, bottom)
+                val other = clearOf().translate(-layer.x, -layer.y).roundToIntRect()
                 placeable.place(
-                    placeContextBar(
-                        bounds = bounds().translate(-layer.x, -layer.y).roundToIntRect(),
-                        bar = IntSize(placeable.width, placeable.height),
-                        container = IntSize(constraints.maxWidth, constraints.maxHeight),
-                        margin = margin,
-                        gap = gapPx,
-                        topInset = topInset().roundToPx(),
-                        bottomInset = bottom,
-                        gapAbove = gapAbovePx,
-                    ),
+                    when {
+                        other.isEmpty || !IntRect(at, bar).overlaps(other) -> at
+                        other.center.y < constraints.maxHeight / 2 -> place(maxOf(top, other.bottom), bottom)
+                        else -> place(top, maxOf(bottom, constraints.maxHeight - other.top))
+                    },
                 )
             }
         }

@@ -5,9 +5,11 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.feature.editor.canvas.CanvasEditorController
+import de.finnbusse.betternotes.feature.editor.canvas.FigureRead
 import de.finnbusse.betternotes.feature.editor.canvas.PageSlot
 import de.finnbusse.betternotes.feature.editor.canvas.inkInView
 import de.finnbusse.betternotes.feature.editor.canvas.printedLines
+import de.finnbusse.betternotes.feature.editor.graph.GraphSession
 import de.finnbusse.betternotes.feature.handwriting.InkParser
 import kotlin.math.abs
 import kotlin.math.hypot
@@ -18,7 +20,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /** Something somebody has written or drawn, as it is seen: where it lies and its lines (px of the canvas, `x, y` for each point). */
-internal class TourThing(val bounds: Rect, val lines: List<FloatArray>, val isFigure: Boolean)
+internal class TourThing(val bounds: Rect, val lines: List<FloatArray>)
+
+/** A clean shape as it is seen (px of the canvas): its [line], and its [corners], between which it is straight unless it [isRound]. */
+internal class TourFigure(val bounds: Rect, val line: FloatArray, val corners: List<Offset>, val centre: Offset, val isClosed: Boolean, val isRound: Boolean)
 
 /** The page one looks at, when it is open. */
 internal val CanvasEditorController.tourPage: PageSlot?
@@ -34,9 +39,9 @@ internal fun CanvasEditorController.pageInSight(ps: PageSlot, bottom: Float = Fl
 
 /**
  * The words on the page [ps], the last one first. A word is what stands close together in a line. What is as small as a dot is none:
- * a scribble needs something to go through.
+ * a scribble needs something to go through, nor what was there before anything with an id above [older].
  */
-internal fun CanvasEditorController.wordsOn(ps: PageSlot): List<TourThing> {
+internal fun CanvasEditorController.wordsOn(ps: PageSlot, older: Long = 0L): List<TourThing> {
     val page = ps.engine ?: return emptyList()
     val ink = InkParser.parse(engineCall { NativeEngine.handwritingLines(page.handle, false) })
     class Word(val lines: ArrayList<FloatArray>, var bounds: Rect, var newest: Long)
@@ -60,16 +65,20 @@ internal fun CanvasEditorController.wordsOn(ps: PageSlot): List<TourThing> {
         }
     }
     val least = LEAST_DP * density
-    return words.filter { max(it.bounds.width, it.bounds.height) > least }.sortedByDescending { it.newest }.map { TourThing(it.bounds, it.lines, isFigure = false) }
+    return words.filter { it.newest > older && max(it.bounds.width, it.bounds.height) > least }.sortedByDescending { it.newest }.map { TourThing(it.bounds, it.lines) }
 }
 
 /** The shapes on the page [ps], the last one first. */
-internal fun CanvasEditorController.figuresOn(ps: PageSlot): List<TourThing> {
+internal fun CanvasEditorController.figuresOn(ps: PageSlot): List<TourFigure> {
     val page = ps.engine ?: return emptyList()
+    val figure = FigureRead()
     return (engineCall { NativeEngine.elementIds(page.handle) } ?: return emptyList()).reversed().take(MOST).mapNotNull { id ->
+        if (!figure.read(engineCall { NativeEngine.figureState(page.handle, id) })) return@mapNotNull null
         val line = engineCall { NativeEngine.figureLine(page.handle, id) }?.takeIf { it.size >= 4 } ?: return@mapNotNull null
         val at = FloatArray(line.size) { if (it % 2 == 0) toScreenX(ps, line[it]) else toScreenY(ps, line[it]) }
-        TourThing(boundsOf(at), listOf(at), isFigure = true)
+        val corners = List(figure.count) { Offset(toScreenX(ps, figure.x[it]), toScreenY(ps, figure.y[it])) }
+        val centre = Offset(corners.map { it.x }.average().toFloat(), corners.map { it.y }.average().toFloat())
+        TourFigure(boundsOf(at), at, corners, centre, figure.isClosed, figure.isRound || (0 until figure.count).any(figure::isSmooth))
     }
 }
 
@@ -105,6 +114,27 @@ internal suspend fun CanvasEditorController.freePlace(ps: PageSlot, width: Float
         best
     }
 }
+
+/** The corners of a triangle with sides of 3, 4 and 5 cm, or twice that on a page that is seen small, on the squares of [ps] where it covers nothing in [area]. */
+internal suspend fun CanvasEditorController.placeTriangle(ps: PageSlot, area: Rect): List<Offset> {
+    val cm = GraphSession.CENTIMETRE * viewport.scale * if (4f * GraphSession.CENTIMETRE * viewport.scale < SMALL_DP * density) 2f else 1f
+    val w = min(4f * cm, area.width * .6f)
+    val h = w * 3f / 4f
+    val around = 20f * density
+    val place = freePlace(ps, w + 2f * around, h + 2f * around, area)
+    val grid = ps.printedLines
+    fun near(at: Float, first: Float, apart: Float, isPrinted: Boolean) = if (isPrinted && apart > 0f) first + round((at - first) / apart) * apart else at
+    val x = toScreenX(ps, near(toPageX(ps, place.left + around), grid.x0, grid.dx, grid.printedX))
+    val y = toScreenY(ps, near(toPageY(ps, place.top + around), grid.y0, grid.dy, grid.printedY))
+    return listOf(Offset(x, y), Offset(x, y + h), Offset(x + w, y + h))
+}
+
+/** The corner of this shape from which a way of [far] px outwards has the most room in [area], and where that ends; null when none has any. */
+internal fun TourFigure.wayOut(area: Rect, far: Float): Pair<Int, Offset>? = corners.indices.mapNotNull { i ->
+    val out = corners[i] - centre
+    val to = corners[i] + out / out.getDistance().coerceAtLeast(1f) * far
+    (i to to).takeIf { to in area }
+}.maxByOrNull { (_, to) -> minOf(to.x - area.left, area.right - to.x, to.y - area.top, area.bottom - to.y) }
 
 /** The printed line nearest to the height [y] on [ps] (px of the canvas), and how far they are apart: hands write on them. Null without lines. */
 internal fun CanvasEditorController.lineNear(ps: PageSlot, y: Float): Pair<Float, Float>? {
@@ -148,6 +178,9 @@ private const val MOST = 24
 private const val WISH_X = .38f
 private const val WISH_Y = .32f
 private const val STEP_DP = 16f
+
+/** A triangle that is seen smaller than this is drawn twice as large. */
+private const val SMALL_DP = 110f
 
 /** Free round something new. */
 private const val ROOM_DP = 14f

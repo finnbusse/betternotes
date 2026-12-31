@@ -105,17 +105,21 @@
     <!-- The tour on a real page -->
     <string name="tour_write">Write something</string>
     <string name="tour_write_text">Anything. This page is yours.</string>
-    <string name="tour_scribble">Scribble over a word</string>
-    <string name="tour_scribble_text">It is gone, no eraser needed.</string>
-    <string name="tour_shape">Draw a circle and hold still at the end</string>
-    <string name="tour_shape_text">This makes every shape clean.</string>
-    <string name="tour_loop">Circle something and hold for a moment</string>
-    <string name="tour_loop_text">Then drag it wherever you like.</string>
-    <string name="tour_page">Pull the page all the way up with your finger</string>
+    <string name="tour_scribble">Scribble it away again</string>
+    <string name="tour_scribble_text">No eraser needed.</string>
+    <string name="tour_shape">Draw a triangle and hold still at the end</string>
+    <string name="tour_shape_text">It turns clean and shows its sides and angles.</string>
+    <string name="tour_change">Hold a corner and pull</string>
+    <string name="tour_change_text">Lengths and angles come along.</string>
+    <string name="tour_graph">Let a function be drawn</string>
+    <string name="tour_graph_text">Later you will find this with the shapes.</string>
+    <string name="tour_graph_example">Use an example</string>
+    <string name="tour_graph_own">Type my own</string>
+    <string name="tour_pull">Pull the slider with your finger</string>
+    <string name="tour_pull_text">The curve follows you.</string>
+    <string name="tour_page">Pull the page right up with your finger</string>
     <string name="tour_page_text">A new one appears below.</string>
     <string name="tour_page_button">Tap the plus, then New page</string>
-    <string name="tour_undo">Tap the page with two fingers</string>
-    <string name="tour_undo_text">This takes back the last stroke.</string>
     <string name="tour_good_1">Just like that</string>
     <string name="tour_good_2">Lovely</string>
     <string name="tour_good_3">Perfect</string>
@@ -124,10 +128,8 @@
     <string name="tour_end_text">Everything else is there when you look for it.</string>
     <string name="tour_end_close">Start writing</string>
     <string name="tour_skip">Skip</string>
-    <string name="tour_end_early">End tour</string>
     <string name="tour_progress">Move %1$d of %2$d</string>
     <string name="tour_notebook">Trying things out</string>
-    <string name="tour_example">Mistake</string>
     <string name="tour_ghost_write">Hello</string>
 
     <!-- In the settings, for everybody who wants to see it again -->

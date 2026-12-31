@@ -1268,9 +1268,6 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         if (c.selectionState.slot == null && (tap || small)) handleTap(x, y)
     }
 
-    /** Whoever is just learning to encircle something wants to get hold of it, also of a circle that has the same middle. */
-    var loopsHold = false
-
     /**
      * The pen has drawn a line around something and rests: selects what lies within [line] (page pt,
      * [count] points), and the stroke leaves neither ink nor a step; only undo can still bring it
@@ -1314,13 +1311,11 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
 
     /**
      * Whether the closed [line] has been drawn around what the [page] has selected in it, to get hold of that. One that has
-     * only a mark in it, or that is tied to a figure in it (it touches it, or has the same middle), is a figure itself,
-     * unless it [loopsHold].
+     * only a mark in it, or that is tied to a figure in it (it touches it, or has the same middle), is a figure itself.
      */
     private fun goesAround(page: Long, line: FloatArray): Boolean {
         c.engineCall { NativeEngine.selectionBounds(page, d) }
         if (!PenLoop.isFilled(line, d)) return false
-        if (loopsHold) return true
         val ids = c.engineCall { NativeEngine.selectionIds(page) } ?: return true
         val other = FigureRead()
         return ids.none { id ->

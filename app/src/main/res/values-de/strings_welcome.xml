@@ -105,17 +105,21 @@
     <!-- The tour on a real page -->
     <string name="tour_write">Schreib etwas</string>
     <string name="tour_write_text">Irgendetwas. Die Seite gehört dir.</string>
-    <string name="tour_scribble">Kritzel ein Wort durch</string>
-    <string name="tour_scribble_text">Weg ist es, ganz ohne Radierer.</string>
-    <string name="tour_shape">Zeichne einen Kreis und halt am Ende still</string>
-    <string name="tour_shape_text">So wird jede Form sauber.</string>
-    <string name="tour_loop">Kreis etwas ein und halt kurz still</string>
-    <string name="tour_loop_text">Dann zieh es, wohin du willst.</string>
-    <string name="tour_page">Zieh die Seite mit dem Finger ganz nach oben</string>
+    <string name="tour_scribble">Kritzel es wieder weg</string>
+    <string name="tour_scribble_text">Ganz ohne Radierer.</string>
+    <string name="tour_shape">Zeichne ein Dreieck und halt am Ende still</string>
+    <string name="tour_shape_text">Es wird sauber und zeigt dir Seiten und Winkel.</string>
+    <string name="tour_change">Halt eine Ecke fest und zieh</string>
+    <string name="tour_change_text">Längen und Winkel ziehen mit.</string>
+    <string name="tour_graph">Lass eine Funktion zeichnen</string>
+    <string name="tour_graph_text">Später findest du das bei den Formen.</string>
+    <string name="tour_graph_example">Beispiel einsetzen</string>
+    <string name="tour_graph_own">Selbst eingeben</string>
+    <string name="tour_pull">Zieh mit dem Finger am Regler</string>
+    <string name="tour_pull_text">Die Kurve folgt dir.</string>
+    <string name="tour_page">Zieh die Seite mit dem Finger ganz hoch</string>
     <string name="tour_page_text">Unten kommt eine neue.</string>
     <string name="tour_page_button">Tipp auf das Plus, dann auf Neue Seite</string>
-    <string name="tour_undo">Tipp mit zwei Fingern auf die Seite</string>
-    <string name="tour_undo_text">Das nimmt den letzten Strich zurück.</string>
     <string name="tour_good_1">Genau so</string>
     <string name="tour_good_2">Schön</string>
     <string name="tour_good_3">Sitzt</string>
@@ -124,10 +128,8 @@
     <string name="tour_end_text">Alles andere findest du, wenn du es suchst.</string>
     <string name="tour_end_close">Loslegen</string>
     <string name="tour_skip">Überspringen</string>
-    <string name="tour_end_early">Tour beenden</string>
     <string name="tour_progress">Handgriff %1$d von %2$d</string>
     <string name="tour_notebook">Ausprobieren</string>
-    <string name="tour_example">Fehler</string>
     <string name="tour_ghost_write">Hallo</string>
 
     <!-- In the settings, for everybody who wants to see it again -->

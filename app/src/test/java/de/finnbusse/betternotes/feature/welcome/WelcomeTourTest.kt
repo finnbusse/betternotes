@@ -23,6 +23,7 @@ import de.finnbusse.betternotes.feature.editor.EditorScreen
 import de.finnbusse.betternotes.feature.editor.SplitViewState
 import de.finnbusse.betternotes.feature.editor.WiredEditorBase
 import de.finnbusse.betternotes.feature.editor.canvas.CanvasEditorController
+import de.finnbusse.betternotes.feature.editor.canvas.PagePull
 import de.finnbusse.betternotes.feature.editor.canvas.PenHand
 import de.finnbusse.betternotes.feature.editor.canvas.Pt
 import de.finnbusse.betternotes.feature.editor.canvas.configure
@@ -31,7 +32,14 @@ import de.finnbusse.betternotes.feature.editor.canvas.trace
 import de.finnbusse.betternotes.testing.Compositions
 import de.finnbusse.betternotes.testing.Devices
 import de.finnbusse.betternotes.testing.HandLettering
+import de.finnbusse.betternotes.testing.HandwrittenPage
+import de.finnbusse.betternotes.testing.RealInk
 import de.finnbusse.betternotes.testing.TestApp
+import de.finnbusse.betternotes.core.data.paper
+import de.finnbusse.betternotes.core.model.PaperPattern
+import de.finnbusse.betternotes.core.model.pattern
+import de.finnbusse.betternotes.feature.welcome.tour.figuresOn
+import de.finnbusse.betternotes.feature.welcome.tour.wordsOn
 import java.time.Duration
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -82,9 +90,11 @@ internal class WelcomeTourTest : WiredEditorBase() {
         assertTrue("$what never came; the card says ${said()}", until())
     }
 
-    private fun start(again: Boolean = false, on: String = "a", pen: Boolean = true, tools: (ToolState) -> ToolState = { it }) {
+    private fun start(again: Boolean = false, on: String = "a", pen: Boolean = true, paper: PaperPattern? = null, signed: Boolean = false, tools: (ToolState) -> ToolState = { it }) {
         setUp()
+        if (paper != null) runBlocking { app.pages.updatePaper(app.pages.getPages(a.id).map { it.id }, a.id) { it.paper().with(paper, margin = false) } }
         configure(app, tools = tools)
+        if (signed) RealInk.fill(app, a.id, runBlocking { app.pages.getPages(a.id) }.single().id) { HandwrittenPage.write(it, listOf(HandwrittenPage.rows.last())) }
         runBlocking { app.settings.update { it.copy(stylusSeen = pen, fingerDrawing = !pen, scratchExplained = false) } }
         app.tour.begin(if (on == "a") a.id else b.id, again)
         show(SplitViewState(), content = { Editor() })
@@ -112,22 +122,71 @@ internal class WelcomeTourTest : WiredEditorBase() {
         way(PenHand.scratch(X - 4f, X + HandLettering.width("Hallo", SIZE) + 3f, y - SIZE * 1.7f, y - 1f, glassMmPerPt(c.viewport.scale, c.density)))
     }
 
-    private fun circle() {
-        way(PenHand.ellipse(180f, 80f, 250f, 150f), lift = false)
+    /** A triangle in one stroke, and the pen rests at its end. */
+    private fun triangle(tool: Int = STYLUS) {
+        way(trace(180f, 80f, 180f, 155f) + trace(180f, 155f, 280f, 155f) + trace(280f, 155f, 181f, 81f), tool, lift = false)
         time(700)
         hand.lift(0)
     }
 
-    private fun encircle(drag: Boolean = true) {
-        way(PenHand.ellipse(163f, 64f, 270f, 168f), lift = false)
+    /** The corner on the right of the last shape, as it is seen. */
+    private fun corner(): Pair<Float, Float> = c.figuresOn(c.slots[0]).first().corners.maxBy { it.x + it.y }.let { it.x to it.y }
+
+    /** Rests on the corner and takes it away with it. */
+    private fun holdAndPull(tool: Int = STYLUS) {
+        val (x, y) = corner()
+        hand.touch(left(), 0, tool, x, y)
         time(1_300)
-        assertNotNull("the circle in the circle is held", c.selection.value)
-        if (drag) {
-            val x = c.toScreenX(c.slots[0], 207f)
-            val y = c.toScreenY(c.slots[0], 64f)
-            for (i in 1..20) hand.slide(left(), 0 to (x + 9f * i to y + 5f * i))
-        }
+        for (i in 1..20) { hand.slide(left(), 0 to (x + 3f * i to y + 2f * i)); time(STEP) }
         hand.lift(0)
+    }
+
+    /** A finger pulls the slider of the last graph. */
+    private fun pullSlider(by: Float = 60f) {
+        val knob = c.knobs.spotsOf(c.slots[0]).last { it.isPullable }
+        val x = c.toScreenX(c.slots[0], knob.x)
+        val y = c.toScreenY(c.slots[0], knob.y)
+        assertTrue("the knob can be reached: $x $y in ${c.viewport.width} x ${c.viewport.height}, the card is at ${cardTop()}", y > 0 && x > 0 && x < c.viewport.width && y < cardTop())
+        hand.touch(left(), 1, FINGER, x, y)
+        time(100)
+        for (i in 1..12) { hand.slide(left(), 1 to (x + by * i / 12 to y)); time(STEP) }
+        hand.lift(1)
+        time(200)
+    }
+
+    /** Where the card begins, on the canvas; the end of the window without one. */
+    private fun cardTop(): Float = seenNow(hasText(text(R.string.tour_skip))).firstOrNull()?.let { node ->
+        generateSequence(node) { it.parent }.first { SemanticsProperties.LiveRegion in it.config }.boundsInRoot.top
+    } ?: c.viewport.height.toFloat()
+
+    private fun knobs() = c.knobs.spotsOf(c.slots[0]).size
+
+    /** From the first word to the shape. */
+    private fun untilTheShape() {
+        asks(R.string.tour_write)
+        word()
+        asks(R.string.tour_scribble)
+        scribble()
+        asks(R.string.tour_shape)
+    }
+
+    private fun untilTheGraph() {
+        untilTheShape()
+        triangle()
+        asks(R.string.tour_change)
+        holdAndPull()
+        asks(R.string.tour_graph)
+    }
+
+    /** What is typed on the keyboard for formulas, and its button that makes ink of it. */
+    private fun typeOwn(term: String) {
+        press(R.string.tour_graph_own)
+        until("the keyboard") { c.graphs.session != null }
+        time(600)
+        assertFalse("the card has gone out of its way", isThere())
+        compose.runOnUiThread { for (char in term) c.graphs.session!!.type(char) }
+        time(600)
+        compose.runOnUiThread { c.graphs.insert() }
     }
 
     /** A finger pulls the page up, first to its end and then further. */
@@ -153,14 +212,15 @@ internal class WelcomeTourTest : WiredEditorBase() {
     private fun isThere() = (1..5).any(::isAt)
 
     private fun said(): List<String> = listOf(
-        R.string.tour_write, R.string.tour_scribble, R.string.tour_shape, R.string.tour_loop, R.string.tour_page, R.string.tour_end,
+        R.string.tour_write, R.string.tour_scribble, R.string.tour_shape, R.string.tour_change, R.string.tour_graph, R.string.tour_pull, R.string.tour_page,
+        R.string.tour_page_button, R.string.tour_end,
     ).filter(::isSaid).map { text(it) }
 
     private fun asks(id: Int) = until("“${text(id)}”") { isSaid(id) }
 
-    private fun press(id: Int) {
+    private fun press(id: Int, times: Int = 1) {
         val node = seenNow(hasText(text(id))).first { SemanticsActions.OnClick in it.config }
-        compose.runOnUiThread { node.config[SemanticsActions.OnClick].action!!() }
+        compose.runOnUiThread { repeat(times) { node.config[SemanticsActions.OnClick].action!!() } }
         time(500)
     }
 
@@ -169,30 +229,39 @@ internal class WelcomeTourTest : WiredEditorBase() {
     // ------------------------------------------------------------------ the way through
 
     @Test
-    fun allFiveMovesWithThePenAndThenItIsOver() {
+    fun allFiveStepsWithThePenAndThenItIsOver() {
         start()
         assertFalse("one looks at the page first", isThere())
         asks(R.string.tour_write)
         assertTrue(isAt(1))
         assertTrue("its own hint about the scribble stays away", app.settings.settings.value.scratchExplained)
         word()
-        until("the answer") { seenNow(hasContentDescription(text(R.string.tour_good_1))).isNotEmpty() }
         asks(R.string.tour_scribble)
-        assertTrue(isAt(2))
+        assertTrue("to write and to scribble away is one step", isAt(1))
         scribble()
+        until("the answer") { seenNow(hasContentDescription(text(R.string.tour_good_1))).isNotEmpty() }
         assertEquals(0, everything(c))
         asks(R.string.tour_shape)
-        circle()
-        asks(R.string.tour_loop)
-        encircle()
-        asks(R.string.tour_page)
-        assertNull("what was moved is let go", c.selection.value)
+        assertTrue(isAt(2))
+        triangle()
+        asks(R.string.tour_change)
+        assertTrue(isAt(3))
+        holdAndPull()
+        asks(R.string.tour_graph)
+        assertTrue(isAt(4))
+        assertNull("nothing stays selected", c.selection.value)
         assertEquals(1, everything(c))
+        press(R.string.tour_graph_example)
+        until("the function") { knobs() == 1 }
+        asks(R.string.tour_pull)
+        assertTrue("to draw a function and to move it is one step", isAt(4))
+        time(1_000)
+        pullSlider()
+        asks(R.string.tour_page)
         assertTrue(isAt(5))
         pull()
         asks(R.string.tour_end)
         assertEquals(2, c.pages.value.size)
-        assertEquals("no bar about what the scribble did", 0, seenNow(hasText(text(R.string.action_undo))).size)
         assertEquals("the tour asks for its end", a.id, app.tour.docId)
         // Whoever writes on needs no button for that.
         time(1_500)
@@ -212,15 +281,14 @@ internal class WelcomeTourTest : WiredEditorBase() {
         Thread.sleep(700)
         way(PenHand.scratch(X - 4f, X + HandLettering.width("Hallo", SIZE) + 3f, Y - SIZE * 1.7f, Y - 1f, glassMmPerPt(c.viewport.scale, c.density)), FINGER)
         asks(R.string.tour_shape)
-        way(PenHand.ellipse(180f, 80f, 250f, 150f), FINGER, lift = false)
-        time(700)
-        hand.lift(0)
-        asks(R.string.tour_loop)
-        way(PenHand.ellipse(163f, 64f, 270f, 168f), FINGER, lift = false)
-        time(1_300)
-        hand.slide(left(), 0 to (c.toScreenX(c.slots[0], 260f) to c.toScreenY(c.slots[0], 110f)))
-        hand.slide(left(), 0 to (c.toScreenX(c.slots[0], 280f) to c.toScreenY(c.slots[0], 130f)))
-        hand.lift(0)
+        triangle(FINGER)
+        asks(R.string.tour_change)
+        holdAndPull(FINGER)
+        asks(R.string.tour_graph)
+        press(R.string.tour_graph_example)
+        asks(R.string.tour_pull)
+        time(1_000)
+        pullSlider()
         asks(R.string.tour_page_button)
         val plus = seenNow(hasContentDescription(text(R.string.editor_insert))).single()
         compose.runOnUiThread { plus.config[SemanticsActions.OnClick].action!!() }
@@ -230,24 +298,210 @@ internal class WelcomeTourTest : WiredEditorBase() {
     }
 
     @Test
-    fun theLassoIsAsGoodForMovingSomething() {
+    @Config(qualifiers = PHONE)
+    fun theWholeWayOnAPhone() {
+        start()
+        untilTheGraph()
+        press(R.string.tour_graph_example)
+        asks(R.string.tour_pull)
+        time(1_200)
+        pullSlider(30f)
+        asks(R.string.tour_page)
+        // Whoever does it while it is still shown goes on where the page is.
+        until("the ghost pulls") { c.input.pull.phase == PagePull.Phase.PULLING && c.input.pull.progress > .5f }
+        val y = c.viewport.height * .8f
+        hand.touch(left(), 1, FINGER, 300f, y)
+        for (i in 1..20) { hand.slide(left(), 1 to (300f to y - 9f * i * c.density)); time(STEP) }
+        hand.lift(1)
+        asks(R.string.tour_end)
+    }
+
+    // ------------------------------------------------------------------ the shape
+
+    @Test
+    fun aFingerTapsTheShapeAndPullsACornerAndNoBarLiesOverTheCard() {
+        start()
+        untilTheShape()
+        triangle()
+        asks(R.string.tour_change)
+        time(1_000)
+        val side = c.figuresOn(c.slots[0]).first().corners.sortedBy { it.x }.let { (a, b) -> (a.x + b.x) / 2 to (a.y + b.y) / 2 }
+        hand.touch(left(), 1, FINGER, side.first, side.second)
+        time(STEP * 3)
+        hand.lift(1)
+        until("the selection") { c.selection.value != null }
+        time(800)
+        assertBarIsClear()
+        val (x, y) = corner()
+        hand.touch(left(), 1, FINGER, x, y)
+        for (i in 1..20) { hand.slide(left(), 1 to (x + 3f * i to y + 2f * i)); time(STEP) }
+        hand.lift(1)
+        asks(R.string.tour_graph)
+        assertNull("the shape is let go", c.selection.value)
+    }
+
+    /** The bar of the selection and the card are both seen, and neither lies over the other. */
+    private fun assertBarIsClear() {
+        val bar = seenNow(hasContentDescription(text(R.string.action_duplicate))).first().boundsInRoot
+        assertTrue("the bar $bar, the card begins at ${cardTop()}", bar.bottom <= cardTop())
+    }
+
+    @Test
+    fun theBarOfWhatLiesLowKeepsAwayFromTheCard() {
+        start()
+        untilTheShape()
+        val low = FloatArray(4).also(c.viewport::freeArea)[3] - 150f * c.density
+        val x = c.viewport.width / 2f
+        way(trace(300f, 100f, 300f, 101f))
+        draw(left(), List(20) { x + 9f * it to low + (it % 2) * 6f })
+        compose.runOnUiThread { c.selectTool(Tool.LASSO) }
+        time(200)
+        val around = listOf(x - 40f to low - 40f, x + 220f to low - 40f, x + 220f to low + 50f, x - 40f to low + 50f, x - 40f to low - 40f)
+        draw(left(), around.zipWithNext().flatMap { (a, b) -> List(12) { i -> a.first + (b.first - a.first) * i / 12 to a.second + (b.second - a.second) * i / 12 } })
+        until("the selection") { c.selection.value != null }
+        time(900)
+        assertBarIsClear()
+    }
+
+    @Test
+    @Config(qualifiers = LOW)
+    fun whatLiesBelowTheCardComesInSightAndGoesBackAfterwards() {
         start()
         asks(R.string.tour_write)
         word()
         asks(R.string.tour_scribble)
         scribble()
         asks(R.string.tour_shape)
-        circle()
-        asks(R.string.tour_loop)
-        compose.runOnUiThread { c.selectTool(Tool.LASSO) }
-        time(200)
-        way(PenHand.ellipse(163f, 64f, 270f, 168f))
-        time(400)
-        assertNotNull(c.selection.value)
-        assertTrue("to hold it is only half of it", isSaid(R.string.tour_loop))
-        way(trace(215f, 115f, 260f, 160f))
+        time(1_000)
+        val before = c.viewport.ty
+        triangle()
+        val low = corner().second
+        assertTrue("its lower corners lie below the card: $low, ${cardTop()}", low > cardTop())
+        asks(R.string.tour_change)
+        until("the page makes way") { !c.animator.isRunning && corner().second < cardTop() }
+        holdAndPull()
+        asks(R.string.tour_graph)
+        until("the page is where it was") { !c.animator.isRunning && kotlin.math.abs(c.viewport.ty - before) < 1f }
+        press(R.string.tour_graph_example)
+        asks(R.string.tour_pull)
+        time(1_500)
+        pullSlider(25f)
         asks(R.string.tour_page)
     }
+
+    @Test
+    fun aShapeThatWasTakenBackIsAskedForAgain() {
+        start()
+        untilTheShape()
+        triangle()
+        asks(R.string.tour_change)
+        compose.runOnUiThread { while (everything(c) > 0) c.undo() }
+        asks(R.string.tour_shape)
+        assertTrue("that is still the third one", isAt(3))
+        triangle()
+        asks(R.string.tour_change)
+        holdAndPull()
+        asks(R.string.tour_graph)
+    }
+
+    // ------------------------------------------------------------------ the function
+
+    @Test
+    fun aFunctionOfOnesOwnWithALetterHasASliderAsWell() {
+        start()
+        untilTheGraph()
+        typeOwn("ax²")
+        asks(R.string.tour_pull)
+        time(1_000)
+        pullSlider()
+        asks(R.string.tour_page)
+    }
+
+    @Test
+    fun aFunctionWithoutALetterIsEnough() {
+        start()
+        untilTheGraph()
+        typeOwn("x²")
+        asks(R.string.tour_page)
+        assertEquals(0, knobs())
+    }
+
+    @Test
+    fun whoeverClosesTheKeyboardIsAskedAgain() {
+        start()
+        untilTheGraph()
+        press(R.string.tour_graph_own)
+        until("the keyboard") { c.graphs.session != null }
+        time(600)
+        assertFalse(isThere())
+        compose.runOnUiThread { c.graphs.cancel() }
+        asks(R.string.tour_graph)
+    }
+
+    @Test
+    fun theExampleIsOneStepAndNeedsNothingFromElsewhere() {
+        animate(0f)
+        start()
+        untilTheGraph()
+        val before = everything(c)
+        press(R.string.tour_graph_example, times = 2)
+        until("the function") { knobs() > 0 }
+        time(1_000)
+        assertEquals("a second tap draws no second one", 1, knobs())
+        asks(R.string.tour_pull)
+        compose.runOnUiThread { c.undo() }
+        time(200)
+        assertEquals("one step back takes all of it", before, everything(c))
+        asks(R.string.tour_graph)
+    }
+
+    // ------------------------------------------------------------------ the paper
+
+    @Test
+    fun thePageIsSquaredAndTheNextOneHasThePaperThatWasChosen() {
+        start(paper = PaperPattern.LINED)
+        untilTheGraph()
+        assertEquals(PaperPattern.SQUARED, patterns().first())
+        press(R.string.tour_graph_example)
+        asks(R.string.tour_pull)
+        time(1_000)
+        pullSlider()
+        asks(R.string.tour_page)
+        pull()
+        asks(R.string.tour_end)
+        until("the paper that was chosen") { patterns() == listOf(PaperPattern.SQUARED, PaperPattern.LINED) }
+    }
+
+    @Test
+    fun whoeverSkipsItHasThePaperThatWasChosen() {
+        start(paper = PaperPattern.LINED)
+        asks(R.string.tour_write)
+        assertEquals(listOf(PaperPattern.SQUARED), patterns())
+        press(R.string.tour_skip)
+        until("the paper that was chosen") { patterns() == listOf(PaperPattern.LINED) }
+    }
+
+    private fun patterns() = runBlocking { app.pages.getPages(a.id).map { it.paper().template.pattern } }
+
+    /** What was there before the tour, a signature, is no word to scribble over. */
+    @Test
+    fun theSignatureIsLeftAlone() {
+        start(signed = true)
+        val signature = everything(c)
+        assertTrue(signature > 0)
+        asks(R.string.tour_write)
+        word()
+        asks(R.string.tour_scribble)
+        compose.runOnUiThread { while (everything(c) > signature) c.undo() }
+        asks(R.string.tour_write)
+        word()
+        asks(R.string.tour_scribble)
+        scribble()
+        asks(R.string.tour_shape)
+        assertEquals(signature, everything(c))
+    }
+
+    // ------------------------------------------------------------------ what is left out
 
     @Test
     fun whereNothingIsLeftToScribbleOverAWordIsAskedFor() {
@@ -258,7 +512,6 @@ internal class WelcomeTourTest : WiredEditorBase() {
         repeat(HandLettering.strokes("Hallo", X, Y, SIZE).size) { compose.runOnUiThread { c.undo() }; time(100) }
         until("the page is empty") { everything(c) == 0 }
         asks(R.string.tour_write)
-        assertTrue("that is still the second one", isAt(2))
         word()
         asks(R.string.tour_scribble)
         scribble()
@@ -346,7 +599,7 @@ internal class WelcomeTourTest : WiredEditorBase() {
         waitForCanvases(1)
         compose.mainClock.autoAdvance = false
         asks(R.string.tour_scribble)
-        assertTrue(isAt(2))
+        assertTrue(isAt(1))
         assertEquals(a.id, app.tour.docId)
         assertTrue(app.tour.isAgain)
     }
@@ -359,9 +612,9 @@ internal class WelcomeTourTest : WiredEditorBase() {
         shadowOf(manager).setTouchExplorationEnabled(true)
         try {
             start()
-            for (id in listOf(R.string.tour_write, R.string.tour_scribble, R.string.tour_shape, R.string.tour_loop, R.string.tour_page)) {
-                // Nothing is on the page: two of them ask for a word first.
-                asks(if (id == R.string.tour_scribble || id == R.string.tour_loop) R.string.tour_write else id)
+            // Whoever does not want to do the first half of a step is not asked for the second.
+            for (id in listOf(R.string.tour_write, R.string.tour_shape, R.string.tour_graph, R.string.tour_page)) {
+                asks(id)
                 press(R.string.welcome_next)
             }
             asks(R.string.tour_end)
@@ -420,6 +673,8 @@ internal class WelcomeTourTest : WiredEditorBase() {
 
     private companion object {
         const val STEP = 16L
+        const val PHONE = "de-w384dp-h830dp-port-xhdpi"
+        const val LOW = "de-w915dp-h412dp-land-hdpi"
 
         /** Where the word stands (pt), and how large it is. */
         const val X = 150f

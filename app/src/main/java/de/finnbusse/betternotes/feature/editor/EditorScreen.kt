@@ -228,6 +228,7 @@ import de.finnbusse.betternotes.feature.handwriting.HwrModelStatus
 import de.finnbusse.betternotes.feature.share.ShareArrivalNotices
 import de.finnbusse.betternotes.feature.welcome.tour.TourCard
 import de.finnbusse.betternotes.feature.welcome.tour.TourGhost
+import de.finnbusse.betternotes.feature.welcome.tour.above
 import de.finnbusse.betternotes.feature.welcome.tour.rememberTour
 import java.io.IOException
 import kotlinx.coroutines.CoroutineStart
@@ -1211,7 +1212,8 @@ internal fun EditorScaffold(
             // The keyboard is for the half that asks: what stands above it would only lie over what one looks for there.
             val typing = textEditing && imeVisible || searching || isBuilding
             // Above the keyboard the hits reach to where the number stands, and the grip of making room has its whole edge.
-            val numbers = !typing && !(chrome.findOpen && imeVisible)
+            // In a narrow window the card of the tour has the place of the number.
+            val numbers = !typing && !(chrome.findOpen && imeVisible) && !(compact && derived { tour.isOnTop })
             for (side in SplitSide.entries) key(side) {
                 // Where it is seen: while the halves pass each other the numbers are gone, and change meanwhile.
                 val here = derived { panes.firstOrNull { isSplit && it.sideNow == side } }
@@ -1399,7 +1401,7 @@ internal fun EditorScaffold(
 
             // The tour says what comes next in the place of that hint, and at the top where a page is pulled up from below.
             for (onTop in TopAndBottom) TourCard(
-                tour, onTop, isNarrow = compact, isLow = windowHeight < LowWindow,
+                tour, onTop, isNarrow = compact, isLow = windowHeight < LowWindow, isTyping = imeVisible,
                 if (onTop) {
                     Modifier.align(Alignment.TopCenter).padding(beside.room).along(beside, HALF).padding(top = topRow + topDock, start = margin, end = margin).below(pillRoom)
                 } else {
@@ -1407,6 +1409,7 @@ internal fun EditorScaffold(
                         .above(formulaKeyboard, insets, rests = if (anchor == ToolbarAnchor.BOTTOM) messageRoom else margin, clear = margin).padding(horizontal = margin)
                 },
                 strength = ::secondaryAlpha,
+                onGraph = { pageTools.axes(graphRoom)?.invoke() },
                 onClose = { tour.end(onGone = onBack) },
             )
 
@@ -1422,6 +1425,7 @@ internal fun EditorScaffold(
                         bottomInset = if (isBuilding) 0.dp else bottomDock,
                         // The knob that turns the selection stands above it; the crop frame has none.
                         gapAbove = if (cropping) 16.dp else 44.dp,
+                        clearOf = tour::covers,
                     ) {
                         val rests = derived { selection?.transforming == false && !isDrawing && !controller.isSelectionMeasured }
                         ContextBarVisibility(rests && !textEditing && !chrome.readMode) {
@@ -1472,6 +1476,7 @@ internal fun EditorScaffold(
                             Modifier.padding(beside.room).windowInsetsPadding(formulaKeyboard.covers.only(WindowInsetsSides.Bottom)),
                             topInset = { topRow - margin + topDock + pillRoom.value },
                             bottomInset = if (isBuilding) 0.dp else bottomDock,
+                            clearOf = tour::covers,
                         ) { bar() }
                     }
                 }
@@ -1487,7 +1492,7 @@ internal fun EditorScaffold(
                 FocusRestoreHandle({ chrome.focusMode = false }, recording = (audioState as? AudioState.Recording)?.let { !it.paused }, strength = { if (stepBack) 0.3f else 0.8f })
             }
 
-            BnSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(beside.room).along(beside, HALF).above(formulaKeyboard, insets, rests = messageRoom, clear = margin))
+            BnSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(beside.room).along(beside, HALF).above(formulaKeyboard, insets, rests = messageRoom, clear = margin).above(tour::covers, ChromeDefaults.Gap))
         }
 
         // The hand that shows the moves of the tour, over the page and the tools it points at.

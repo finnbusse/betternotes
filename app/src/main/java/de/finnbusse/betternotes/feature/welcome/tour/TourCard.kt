@@ -4,12 +4,12 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.view.accessibility.AccessibilityManager
 import androidx.annotation.StringRes
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -47,7 +47,9 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -56,6 +58,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import de.finnbusse.betternotes.R
@@ -67,70 +70,65 @@ import de.finnbusse.betternotes.feature.news.stage.mix
 import de.finnbusse.betternotes.feature.welcome.lander.HandText
 import kotlin.math.PI
 import kotlin.math.hypot
-import kotlin.math.max
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /** What the card says at one moment: it keeps that while it goes. */
-private data class CardWords(val says: TourRun.Says, val move: TourMove?, val needsWord: Boolean, val byButton: Boolean, val at: Int, val of: Int, val done: Int, val isAgain: Boolean) {
+private data class CardWords(val says: TourRun.Says, val move: TourMove?, val byButton: Boolean, val at: Int, val step: Int, val of: Int, val done: Int) {
+    val isEnd: Boolean get() = says == TourRun.Says.END || move == null
+
     @get:StringRes
     val title: Int
         get() = when {
             says == TourRun.Says.END || move == null -> R.string.tour_end
-            needsWord -> R.string.tour_write
-            move == TourMove.PAGE && byButton -> R.string.tour_page_button
+            byButton -> R.string.tour_page_button
             else -> move.title
         }
 
     @get:StringRes
-    val text: Int
-        get() = when {
-            says == TourRun.Says.END || move == null -> R.string.tour_end_text
-            needsWord -> R.string.tour_write_text
-            else -> move.text
-        }
+    val text: Int get() = if (says == TourRun.Says.END || move == null) R.string.tour_end_text else move.text
 
     @get:StringRes
-    val praise: Int get() = Praise[at % Praise.size]
+    val praise: Int get() = Praise[step % Praise.size]
 }
 
 private val Praise = intArrayOf(R.string.tour_good_1, R.string.tour_good_2, R.string.tour_good_3, R.string.tour_good_4)
 
 /**
  * The card that says which move comes next. It has two places and is never on its way between them: below the page, and [onTop] while a
- * page is pulled up, which comes where the card would lie. [onClose] ends the tour. In a low window ([isLow]) it is one line.
+ * page is pulled up, which comes where the card would lie. While somebody types ([isTyping]) the keyboard has its place. [onGraph]
+ * begins a graph, and [onClose] ends the tour. In a low window ([isLow]) the card is one line.
  */
 @Composable
-internal fun TourCard(tour: TourHost, onTop: Boolean, isNarrow: Boolean, isLow: Boolean, modifier: Modifier, strength: () -> Float, onClose: () -> Unit) {
+internal fun TourCard(
+    tour: TourHost, onTop: Boolean, isNarrow: Boolean, isLow: Boolean, isTyping: Boolean, modifier: Modifier, strength: () -> Float,
+    onGraph: () -> Unit, onClose: () -> Unit,
+) {
     val run = tour.run
     // The last one goes with what it said.
     val last = remember { arrayOfNulls<CardWords>(1) }
-    val now by remember(tour, run, onTop) {
+    val now by remember(tour, run, onTop, isTyping) {
         derivedStateOf {
-            if (run == null || !tour.isShown) return@derivedStateOf null
-            val words = CardWords(run.says, run.move, run.needsWord, tour.pageByButton && run.move == TourMove.PAGE, run.at, run.moves.size, run.done, run.isAgain)
+            if (run == null || isTyping || !tour.isShown) return@derivedStateOf null
+            val words = CardWords(run.says, run.asked, tour.pageByButton && run.move == TourMove.PAGE, run.at, run.stepAt, run.stepCount, run.done)
             words.takeIf { (it.move == TourMove.PAGE) == onTop }
         }
     }
     now?.let { last[0] = it }
-    // While the pen writes the card steps back like everything else; what the pen has got hold of waits for the sentence. In a low
-    // window the card stays back: there the thing may well lie under it.
-    val held by animateFloatAsState(if (!isLow && now?.move == TourMove.LOOP && run?.holds == true) 1f else 0f, MaterialTheme.motionScheme.defaultEffectsSpec(), label = "held")
     val words = last[0]
     FloatingVisibility(now != null, modifier, origin = if (onTop) Alignment.TopCenter else Alignment.BottomCenter) {
         if (words != null) Card(
-            tour, words, isNarrow, isLow, onClose,
-            Modifier
-                .graphicsLayer { alpha = max(strength(), held) }
-                .then(if (onTop) Modifier else Modifier.onGloballyPositioned { tour.card = it.boundsInRoot() }),
+            tour, words, isNarrow, isLow, onGraph, onClose,
+            Modifier.graphicsLayer { alpha = strength() }.onGloballyPositioned { if (onTop) tour.topCard = it.boundsInRoot() else tour.card = it.boundsInRoot() },
         )
     }
-    if (!onTop) DisposableEffect(now != null) { onDispose { tour.card = Rect.Zero } }
+    DisposableEffect(now != null) { onDispose { if (onTop) tour.topCard = Rect.Zero else tour.card = Rect.Zero } }
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun Card(tour: TourHost, words: CardWords, isNarrow: Boolean, isLow: Boolean, onClose: () -> Unit, modifier: Modifier) {
-    val isEnd = words.says == TourRun.Says.END
+private fun Card(tour: TourHost, words: CardWords, isNarrow: Boolean, isLow: Boolean, onGraph: () -> Unit, onClose: () -> Unit, modifier: Modifier) {
+    val isEnd = words.isEnd
     val hears = rememberIsRead()
     val buttons = @Composable {
         if (isEnd) {
@@ -144,7 +142,7 @@ private fun Card(tour: TourHost, words: CardWords, isNarrow: Boolean, isLow: Boo
     }
     val says = @Composable { place: Modifier ->
         StepContent(words, place, depth = { it.at }, contentKey = { listOf(it.says, it.title) }, sized = true) { mine ->
-            if (mine.says == TourRun.Says.GOOD) Praised(stringResource(mine.praise), isLow) else Asked(tour, mine, isLow)
+            if (mine.says == TourRun.Says.GOOD) Praised(stringResource(mine.praise), isLow) else Asked(tour, mine, isLow, onGraph)
         }
     }
     BnFloatingSurface(
@@ -163,7 +161,8 @@ private fun Card(tour: TourHost, words: CardWords, isNarrow: Boolean, isLow: Boo
             }
         } else {
             Row(
-                Modifier.widthIn(max = 600.dp).fillMaxWidth().padding(start = 24.dp, end = if (isEnd) 16.dp else 12.dp, top = if (isLow) 4.dp else 14.dp, bottom = if (isLow) 4.dp else 14.dp),
+                Modifier.widthIn(max = if (isLow) 760.dp else 600.dp).fillMaxWidth()
+                    .padding(start = 24.dp, end = if (isEnd) 16.dp else 12.dp, top = if (isLow) 4.dp else 14.dp, bottom = if (isLow) 4.dp else 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Tally(words)
@@ -174,18 +173,27 @@ private fun Card(tour: TourHost, words: CardWords, isNarrow: Boolean, isLow: Boo
     }
 }
 
-/** The move, and one quiet sentence about it. */
+/** The move, one quiet sentence about it, and for a graph the two ways to one. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun Asked(tour: TourHost, words: CardWords, isLow: Boolean) {
-    Column(Modifier.fillMaxWidth().heightIn(min = if (isLow) 48.dp else 52.dp), Arrangement.spacedBy(2.dp, Alignment.CenterVertically)) {
-        // What has been encircled is held: what comes now is the second half of the move, and one line says only that.
-        val isNext = words.move == TourMove.LOOP && !words.needsWord && tour.run?.holds == true
-        Text(stringResource(if (isLow && isNext) words.text else words.title), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMediumEmphasized)
-        if (!isLow) {
-            val color by animateColorAsState(if (isNext) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant, MaterialTheme.motionScheme.defaultEffectsSpec(), label = "sentence")
-            Text(stringResource(words.text), color = color, style = MaterialTheme.typography.bodyMedium)
+private fun Asked(tour: TourHost, words: CardWords, isLow: Boolean, onGraph: () -> Unit) {
+    val title = @Composable { Text(stringResource(words.title), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMediumEmphasized) }
+    val ways = @Composable {
+        Button(tour::drawExample, ButtonDefaults.shapes()) { Text(stringResource(R.string.tour_graph_example)) }
+        TextButton(onGraph, ButtonDefaults.shapes()) { Text(stringResource(R.string.tour_graph_own)) }
+    }
+    val isGraph = words.move == TourMove.GRAPH && !words.isEnd
+    if (isLow) {
+        FlowRow(Modifier.fillMaxWidth().heightIn(min = 48.dp), Arrangement.spacedBy(8.dp), Arrangement.Center, itemVerticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.padding(end = 8.dp)) { title() }
+            if (isGraph) ways()
         }
+        return
+    }
+    Column(Modifier.fillMaxWidth().heightIn(min = 52.dp), Arrangement.spacedBy(2.dp, Alignment.CenterVertically)) {
+        title()
+        Text(stringResource(words.text), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+        if (isGraph) FlowRow(Modifier.padding(top = 8.dp), Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) { ways() }
     }
 }
 
@@ -205,12 +213,12 @@ private fun Praised(word: String, isLow: Boolean) {
 }
 
 /**
- * How far one is, counted as on paper: a stroke for each move, and the fifth goes across. What is done is written in ink, what is to
+ * How far one is, counted as on paper: a stroke for each step, and the fifth goes across. What is done is written in ink, what is to
  * come is there faintly, and the one that comes next a little less so.
  */
 @Composable
 private fun Tally(words: CardWords) {
-    val progress = stringResource(R.string.tour_progress, (words.at + 1).coerceAtMost(words.of), words.of)
+    val progress = stringResource(R.string.tour_progress, (words.step + 1).coerceAtMost(words.of), words.of)
     val written by animateFloatAsState(words.done.toFloat(), MaterialTheme.motionScheme.slowEffectsSpec(), label = "tally")
     val ink = MaterialTheme.colorScheme.primary
     val faint = MaterialTheme.colorScheme.onSurfaceVariant
@@ -219,7 +227,7 @@ private fun Tally(words: CardWords) {
             for (i in 0 until words.of) {
                 val line = if (i == 4) AcrossLine else UprightLines[i % UprightLines.size]
                 val there = (written - i).coerceIn(0f, 1f)
-                if (there < 1f) drawInk(line, 1f, faint.copy(alpha = if (i == words.at) .5f else .22f))
+                if (there < 1f) drawInk(line, 1f, faint.copy(alpha = if (i == words.step) .5f else .22f))
                 drawInk(line, there, ink)
             }
         },
@@ -310,4 +318,15 @@ private fun rememberIsRead(): Boolean {
         onDispose { manager.removeTouchExplorationStateChangeListener(listener) }
     }
     return isOn
+}
+
+/** What comes from below in the same place stays above [card] (px of the root) while that is there: read only while placing. */
+internal fun Modifier.above(card: () -> Rect, gap: Dp): Modifier = layout { measurable, constraints ->
+    val placeable = measurable.measure(constraints)
+    layout(placeable.width, placeable.height) {
+        val top = coordinates?.positionInRoot()?.y ?: 0f
+        val it = card()
+        val over = if (it.isEmpty || top > it.bottom) 0f else top + placeable.height + gap.toPx() - it.top
+        placeable.place(0, -over.coerceAtLeast(0f).roundToInt())
+    }
 }

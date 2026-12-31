@@ -48,6 +48,9 @@ internal class PagePull(private val c: CanvasEditorController) {
     /** The current drag may become a pull. */
     private var eligible = false
 
+    /** What has pulled the page until now was no finger, and the one that takes it from there goes on with it: once. */
+    var isOffered = false
+
     /** Finger travel (px) beyond the end of the document since the drag began; negative = back into it. */
     private var pull = 0f
 
@@ -105,7 +108,8 @@ internal class PagePull(private val c: CanvasEditorController) {
         pull = 0f
         phase = Phase.IDLE
         armedLook.snapTo(0f)
-        eligible = finger && !wasMoving && allowed() && restsAtEnd()
+        eligible = finger && allowed() && (if (isOffered) isAtEnd(orBeyond = true) else !wasMoving && isAtEnd())
+        isOffered = false
     }
 
     private fun allowed(): Boolean {
@@ -116,13 +120,13 @@ internal class PagePull(private val c: CanvasEditorController) {
 
     private val vertical: Boolean get() = c.viewport.layout.mode == ScrollMode.VERTICAL
 
-    /** The view rests at the end of the document along the scroll axis. */
-    private fun restsAtEnd(): Boolean {
+    /** The view is at the end of the document along the scroll axis, or also [orBeyond] it. */
+    private fun isAtEnd(orBeyond: Boolean = false): Boolean {
         val vp = c.viewport
         val tolerance = 2f * c.density
         if (vertical) vp.tyRange(vp.scale, range) else vp.txRange(vp.scale, range)
         val t = if (vertical) vp.ty else vp.tx
-        return t <= range[0] + tolerance && t >= range[0] - tolerance
+        return t <= range[0] + tolerance && (orBeyond || t >= range[0] - tolerance)
     }
 
     /**

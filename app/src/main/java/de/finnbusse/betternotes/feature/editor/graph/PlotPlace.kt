@@ -154,11 +154,14 @@ internal object PlotPlace {
 
     private const val ROUNDING = 0.01f
 
-    /** The place for new axes on the page [ps] of [c], with a tick each centimetre, when the pills end at [barBottom] px. Main thread; the work is done elsewhere. */
-    suspend fun look(c: CanvasEditorController, ps: PageSlot, barBottom: Float): PlotSpot {
+    /**
+     * The place for new axes on the page [ps] of [c], with a tick each centimetre, when the pills end at [barBottom] px and something
+     * lies over the page from [bottom] on. Main thread; the work is done elsewhere.
+     */
+    suspend fun look(c: CanvasEditorController, ps: PageSlot, barBottom: Float, bottom: Float = c.viewport.height.toFloat()): PlotSpot {
         val width = c.viewport.width.toFloat()
         val height = c.viewport.height.toFloat()
-        val room = PlotRoom(Rect(0f, barBottom.coerceAtMost(height / 2), width, height), c.viewOf(ps), ps.clipW, ps.clipH)
+        val room = PlotRoom(Rect(0f, barBottom.coerceAtMost(height / 2), width, bottom.coerceAtLeast(height / 2)), c.viewOf(ps), ps.clipW, ps.clipH)
         val lines = ps.printedLines
         val isStrip = isStrip(room, CENTIMETRE, CENTIMETRE)
         val whole = if (isStrip) c.inkInView(ps, of = PlotGuest::class.java, room.view, room.whole) else null

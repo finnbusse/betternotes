@@ -11,13 +11,14 @@ import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.RectF
 import android.graphics.Shader
+import androidx.compose.ui.geometry.Offset
 import de.finnbusse.betternotes.feature.news.stage.Pictures
 import de.finnbusse.betternotes.feature.news.stage.Props
 import de.finnbusse.betternotes.feature.news.stage.StageColors
 import de.finnbusse.betternotes.feature.news.stage.part
 import kotlin.math.PI
-import kotlin.math.cos
 import kotlin.math.hypot
+import kotlin.math.min
 import kotlin.math.sin
 
 /**
@@ -199,12 +200,26 @@ internal class GhostLine(val points: FloatArray) {
             return GhostLine(points)
         }
 
-        /** Once round ([x], [y]) as a hand does it: not quite round, and a little beyond where it began. [clean] 0..1 makes it a true ellipse. */
-        fun round(x: Float, y: Float, rx: Float, ry: Float, clean: Float = 0f): GhostLine {
-            val over = 12f * (1f - clean)
-            fun turn(u: Float) = (-104f + (360f + over) * u) * PI.toFloat() / 180f
-            fun shake(u: Float) = 1f + (1f - clean) * (.055f * sin(2f * turn(u) + .7f) + .035f * sin(3f * turn(u) + 2f) - .05f * u)
-            return of(72, { x + rx * shake(it) * cos(turn(it)) }, { y + ry * shake(it) * sin(turn(it)) })
+        /**
+         * From the first of [corners] over the others back to it as a hand does it: sides that are not quite straight, corners not quite
+         * sharp, and an end that does not quite meet the beginning. [clean] 0..1 makes a true shape of it.
+         */
+        fun corners(corners: List<Offset>, clean: Float): GhostLine {
+            val n = corners.size
+            val rough = 1f - clean
+            val size = (0 until n).maxOf { (corners[(it + 1) % n] - corners[it]).getDistance() }
+            fun at(u: Float): Offset {
+                val side = min((u * n).toInt(), n - 1)
+                val v = u * n - side
+                val a = corners[side]
+                val b = corners[(side + 1) % n]
+                val along = b - a
+                val across = Offset(-along.y, along.x) / along.getDistance().coerceAtLeast(1f)
+                val bow = size * rough * (.022f * sin(PI.toFloat() * v) * (if (side % 2 == 0) 1f else -1.3f) + .006f * sin(3f * PI.toFloat() * v))
+                val slip = Offset(.035f * size * u, -.028f * size * u * u) * rough
+                return a + along * v + across * bow + slip
+            }
+            return of(24 * n, { at(it).x }, { at(it).y })
         }
     }
 }

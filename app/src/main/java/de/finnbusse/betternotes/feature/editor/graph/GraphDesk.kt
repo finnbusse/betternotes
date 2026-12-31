@@ -160,15 +160,22 @@ internal class GraphDesk(private val c: CanvasEditorController, val graphs: Grap
     }
 
     private fun show(ps: PageSlot, isNarrow: Boolean, axes: DrawnAxes?, originX: Float, originY: Float, range: GraphRange): GraphSession {
+        val session = sessionOn(ps, axes, originX, originY, range)
+        graphs.start(session, ControllerPlotCanvas(c, ps.id, isNarrow), axes, exact = !c.tools.adaptInk)
+        return session
+    }
+
+    /** What a graph on [ps] begins with, with new axes at [spot]. Nobody sees it yet. */
+    fun sessionOn(ps: PageSlot, spot: PlotSpot): GraphSession = sessionOn(ps, null, spot.originX, spot.originY, spot.range)
+
+    private fun sessionOn(ps: PageSlot, axes: DrawnAxes?, originX: Float, originY: Float, range: GraphRange): GraphSession {
         val tools = c.tools
-        val session = GraphSession(
+        return GraphSession(
             NativePlotEngine, tools.pen.color, tools.pen.width, tools.penPalette, InkContrast.paperOf(ps.entity), decimalSign(),
             adaptInk = tools.adaptInk, drawn = axes?.functions, originX = originX, originY = originY,
             tickX = axes?.tickX ?: CENTIMETRE, tickY = axes?.tickY ?: CENTIMETRE, range = range,
             unitX = if (axes == null) TickUnit.ONE else axes.unitX, unitY = if (axes == null) TickUnit.ONE else axes.unitY,
         )
-        graphs.start(session, ControllerPlotCanvas(c, ps.id, isNarrow), axes, exact = !tools.adaptInk)
-        return session
     }
 
     // ------------------------------------------------------------------------------ the page

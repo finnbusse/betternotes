@@ -2,6 +2,7 @@ package de.finnbusse.betternotes.feature.welcome.tour
 
 import android.graphics.Canvas
 import android.graphics.Path
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import de.finnbusse.betternotes.feature.editor.canvas.CanvasEditorController
 import de.finnbusse.betternotes.feature.editor.canvas.PagePull
@@ -13,6 +14,7 @@ import de.finnbusse.betternotes.feature.news.stage.soft
 import de.finnbusse.betternotes.feature.news.stage.spring
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.min
 import kotlin.math.sin
 
@@ -93,67 +95,80 @@ internal class ScribbleScene(private val word: TourThing, private val width: Flo
     }
 }
 
-/** Draws a circle by hand, rests, and the circle is clean. */
-internal class ShapeScene(private val x: Float, private val y: Float, private val r: Float) : GhostScene(END + 2.3f, END + .8f) {
-    private val rough = GhostLine.round(x, y, r, r)
+/** Draws a shape with the [corners] by hand, rests, and the shape is clean. */
+internal class ShapeScene(private val corners: List<Offset>) : GhostScene(END + 2.3f, END + .8f) {
+    private val rough = GhostLine.corners(corners, 0f)
     private val path = Path()
     private val tip = FloatArray(2)
 
     override fun draw(canvas: Canvas, pen: GhostPen, t: Float) {
         val alpha = FAINT * (1f - soft(t, seconds - .6f, seconds))
         rough.into(path, soft(t, COMES, DRAWN), tip)
-        val clean = spring(t - END, .42f, .5f)
-        if (t >= END) GhostLine.round(x, y, r, r, clean).into(path, 1f)
+        if (t >= END) GhostLine.corners(corners, spring(t - END, .42f, .5f)).into(path, 1f)
         if (t > COMES) pen.stroke(canvas, path, pen.dp(3.2f), alpha)
         pen.rests(canvas, tip[0], tip[1], part(t, DRAWN + .05f, END), part(t, END, END + .3f))
         pen.hand(canvas, tip[0], tip[1], spring(t, .55f, .95f) * (1f - soft(t, END + .45f, END + .95f)))
     }
 
     private companion object {
-        const val DRAWN = COMES + 1.25f
+        const val DRAWN = COMES + 1.5f
         const val END = DRAWN + .7f
     }
 }
 
-/** Draws a line round [thing], rests, and takes it along by ([dx], [dy]). */
-internal class LoopScene(private val thing: TourThing, private val width: Float, room: Float, private val dx: Float, private val dy: Float) : GhostScene(END + 2.9f, END + 1.1f) {
-    private val round = thing.bounds.let { b ->
-        // a circle in a circle would be a second circle: the hand goes wide round it
-        val wide = if (thing.isFigure) 1.42f else 1.16f
-        GhostLine.round(b.center.x + b.width * .03f, b.center.y, b.width / 2f * wide + room, b.height / 2f * 1.18f + room)
-    }
-    private val strokes = thing.lines.map { GhostLine(it) }
+/** Rests on the corner [at] of [figure] and takes it [to] another place: what the shape would be then is drawn over it. */
+internal class CornerScene(private val figure: TourFigure, at: Int, private val to: Offset) : GhostScene(END + 2.7f, END + 1.1f) {
+    private val from = figure.corners[at]
+    private val before = figure.corners[(at + figure.corners.size - 1) % figure.corners.size].takeIf { figure.isClosed || at > 0 }
+    private val after = figure.corners[(at + 1) % figure.corners.size].takeIf { figure.isClosed || at < figure.corners.lastIndex }
     private val path = Path()
-    private val piece = Path()
-    private val tip = FloatArray(2)
 
     override fun draw(canvas: Canvas, pen: GhostPen, t: Float) {
         val last = 1f - soft(t, seconds - .6f, seconds)
-        val held = soft(t, END - .05f, END + .15f)
-        val way = soft(t, END + .2f, END + 1.05f)
-        val mx = dx * way
-        val my = dy * way - pen.dp(10f) * sin(PI.toFloat() * way)
-        round.into(path, soft(t, COMES, DRAWN), tip)
-        if (held > 0f) for (s in strokes) {
-            s.into(piece, 1f)
-            pen.stroke(canvas, piece, width * 1.9f + pen.dp(1f), .9f * held * last, pen.paper)
+        val way = soft(t, END + .1f, END + 1.05f)
+        val x = mix(from.x, to.x, way)
+        val y = mix(from.y, to.y, way)
+        if (way > 0f) {
+            path.rewind()
+            if (figure.isRound) round(x, y) else sides(x, y)
+            pen.stroke(canvas, path, pen.dp(3.2f), FAINT * last * min(1f, way * 6f))
         }
-        canvas.save()
-        canvas.translate(mx, my)
-        pen.fill(canvas, path, .09f * held * last)
-        if (t > COMES) pen.stroke(canvas, path, pen.dp(mix(3f, 2f, held)), FAINT * mix(1f, .7f, held) * last)
-        if (held > 0f) for (s in strokes) {
-            s.into(piece, 1f)
-            pen.stroke(canvas, piece, width, .8f * held * last)
+        pen.rests(canvas, from.x, from.y, part(t, DOWN + .05f, END), part(t, END, END + .3f))
+        pen.hand(canvas, x, y, spring(t, .55f, .95f) * (1f - soft(t, END + 1.35f, END + 1.85f)))
+    }
+
+    private fun sides(x: Float, y: Float) {
+        val begin = before ?: after ?: return
+        path.moveTo(begin.x, begin.y)
+        path.lineTo(x, y)
+        if (before != null && after != null) path.lineTo(after.x, after.y)
+    }
+
+    /** It grows from its middle with the place that is held. */
+    private fun round(x: Float, y: Float) {
+        val c = figure.centre
+        val by = hypot(x - c.x, y - c.y) / hypot(from.x - c.x, from.y - c.y).coerceAtLeast(1f)
+        val line = figure.line
+        for (i in line.indices step 2) {
+            val px = c.x + (line[i] - c.x) * by
+            val py = c.y + (line[i + 1] - c.y) * by
+            if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
         }
-        canvas.restore()
-        pen.rests(canvas, tip[0], tip[1], part(t, DRAWN + .05f, END), part(t, END, END + .3f))
-        pen.hand(canvas, tip[0] + mx, tip[1] + my, spring(t, .55f, .95f) * (1f - soft(t, END + 1.35f, END + 1.85f)))
     }
 
     private companion object {
-        const val DRAWN = COMES + 1.2f
-        const val END = DRAWN + .95f
+        const val DOWN = COMES + .15f
+        const val END = DOWN + .7f
+    }
+}
+
+/** A finger takes the knob at [knob] along its line and back again, first by [far] px, which may be to the left. */
+internal class KnobScene(private val knob: Offset, private val far: Float) : GhostScene(4.6f, 1.5f) {
+    override fun draw(canvas: Canvas, pen: GhostPen, t: Float) {
+        val x = knob.x + far * (soft(t, .8f, 1.6f) - 1.7f * soft(t, 1.9f, 3f) + .7f * soft(t, 3.1f, 3.7f))
+        val lets = soft(t, 3.8f, 4.3f)
+        val press = soft(t, .55f, .75f) * (1f - lets)
+        pen.hand(canvas, x, knob.y, spring(t, .6f, .95f) * (1f - lets), z = 10f * (1f - press), press = press)
     }
 }
 
@@ -212,7 +227,11 @@ internal class PullScene(private val c: CanvasEditorController, area: Rect) : Gh
     override fun leave() {
         if (isOver) return
         isOver = true
-        if (hasBegun) c.input.pull.end(release = false)
+        if (hasBegun) {
+            c.input.pull.end(release = false)
+            // whoever has seen it and does it at once finds the page still on its way back
+            c.input.pull.isOffered = true
+        }
         if (gone > 0f || hasBegun) c.onViewportSettled()
     }
 
