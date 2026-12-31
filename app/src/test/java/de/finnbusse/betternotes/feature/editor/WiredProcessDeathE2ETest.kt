@@ -471,7 +471,7 @@ internal class WiredProcessDeathE2ETest : WiredEditorBase() {
     /** The system ends the process in the background and brings the notebook back. */
     private fun processEnds(c: CanvasEditorController): CanvasEditorController {
         // the place is noted a moment after the view has come to rest
-        waitUntil(message = "the place is noted") { runBlocking { app.library.getDocument(a.id)!!.viewState }?.isNotEmpty() == true }
+        waitUntil(message = "the place is noted") { c.isPlaceNoted }
         val kept = shown!!.second.performSave()
         runBlocking { c.flush() }
         val image = image("in-the-background")
