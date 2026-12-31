@@ -1054,6 +1054,15 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
         return true
     }
 
+    /**
+     * The long press of the system may be shorter than [HoldDetector.holdMs], and a finger that trembles a little rests for
+     * it as well: whichever of the two comes first, a finger on a figure takes it.
+     */
+    override fun onDrawRests(): Boolean {
+        if (op != Op.STROKE || !pressEnabled) return false
+        return (offered != 0L || offerFigure(SystemClock.uptimeMillis())) && takeFigure()
+    }
+
     private fun dropOffer() {
         offered = 0L
         sign.leave()

@@ -91,6 +91,12 @@ interface GestureListener {
     fun onPanLift(timeMs: Long) = Unit
     fun onPanEnd(fling: Boolean)
 
+    /**
+     * A finger that draws has rested where it came down for as long as a long press takes. True when it takes hold of what
+     * lies there and goes on with it ([onDrawMove]); otherwise the menu opens.
+     */
+    fun onDrawRests(): Boolean = false
+
     fun onTap(x: Float, y: Float, stylus: Boolean)
     fun onDoubleTap(x: Float, y: Float)
     fun onLongPress(x: Float, y: Float, onClaim: Boolean)
@@ -688,6 +694,7 @@ class GestureClassifier(private val listener: GestureListener, private val prese
             }
             State.FINGER_DRAW -> if (longPressWhileDrawing) {
                 longPressFired = true
+                if (listener.onDrawRests()) return
                 commit()
                 listener.onDrawCancel(false)
                 listener.onLongPress(px[primaryId], py[primaryId], false)

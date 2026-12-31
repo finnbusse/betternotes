@@ -357,6 +357,34 @@ internal class FigureE2ETest : SelectionPages() {
         h.lift()
     }
 
+    /** The time of a long press is up to the system: 400 ms on most devices, less than a rest of the hand takes. */
+    @Test
+    fun aFingerThatDrawsTakesACornerHoweverShortALongPressIs() {
+        openWith(Tool.PEN, finger = true)
+        val id = put(NativeEngine.SHAPE_TRIANGLE, 200f, 200f, 200f, 400f, 400f, 400f)
+        for ((longPress, tremble) in listOf(300L to 0f, 400L to 0f, 450L to 0f, 500L to 0f, 400L to .8f)) {
+            val what = "long press $longPress ms, trembles $tremble"
+            c.input.classifier.longPressMs = longPress
+            val (x, y) = handles(id).let { it[4] to it[5] }
+            // as a finger comes down: a little beside it
+            h.press(h.sx(x) + 6 * c.density, h.sy(y), PointerKind.FINGER)
+            repeat(40) { h.slide(h.sx(x) + (6 + tremble * (it % 2)) * c.density, h.sy(y) + tremble * (it % 3) * c.density); h.advance(8) }
+            stay(900)
+            assertTrue(what, sel.transforming && sel.corners.isOn)
+            assertTrue("$what: no menu", events.none { it is EditorEvent.ContextMenu })
+            this.x = h.sx(x) + 6 * c.density
+            this.y = h.sy(y)
+            pull(this.x + 60 * c.density, this.y)
+            h.lift()
+            rest()
+            assertTrue("$what: pulled from $x to ${handles(id)[4]}", handles(id)[4] > x + 20f)
+            assertEquals(what, 1, h.count())
+            c.undo()
+            rest()
+            sel.clear()
+        }
+    }
+
     @Test
     fun undoUnderAHandThatPullsLeavesTheFigureWhereItWas() {
         openWith(Tool.PEN)
