@@ -2,6 +2,8 @@ package de.finnbusse.betternotes.feature.news.tryout
 
 import android.animation.ValueAnimator
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
 import android.os.SystemClock
 import android.view.InputDevice
 import android.view.MotionEvent
@@ -20,17 +22,29 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.feature.news.Feature
+import de.finnbusse.betternotes.feature.news.FilmStrips
 import de.finnbusse.betternotes.feature.news.News
+import de.finnbusse.betternotes.feature.news.NewsWindow
+import de.finnbusse.betternotes.feature.news.Version
+import de.finnbusse.betternotes.feature.news.steps
 import de.finnbusse.betternotes.testing.TestApp
 import de.finnbusse.betternotes.testing.testContainer
 import de.finnbusse.betternotes.testing.waitFor
@@ -268,6 +282,57 @@ class TryoutTest {
         }
         assertEquals(emptyList<String>(), broken)
         assertEquals("nothing is left for the window", 0f, dragged, 0f)
+    }
+
+    /** In the window of the news itself, with everything that moves there: the thing takes the finger, and beside it a swipe goes on to the next step. */
+    @Test
+    @Config(qualifiers = "w384dp-h832dp-port-xhdpi")
+    fun inTheWindowTheThingTakesTheFinger() {
+        animate(1f)
+        val steps = News.all.first { it.version == Version(1, 5) }.steps()
+        assertEquals("einrasten", steps.first().feature.id)
+        compose.setContent { TestApp(app, dark = true) { NewsWindow(steps, onClose = {}) } }
+        val close = compose.activity.getString(R.string.action_close)
+        val window = compose.onNode(isRoot() and hasAnyDescendant(hasContentDescription(close)))
+        // The window is one of its own: a picture of the screen would show what is behind it.
+        fun seen(): Bitmap = (window.fetchSemanticsNode().root as ViewRootForTest).view.let { view ->
+            compose.runOnUiThread { Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888).also { view.draw(Canvas(it)) } }
+        }
+        fun isAt(step: Int) =
+            compose.onAllNodesWithContentDescription(compose.activity.getString(R.string.news_step, step, steps.size)).fetchSemanticsNodes().isNotEmpty()
+        var before = seen()
+        compose.waitFor("the hand has shown it and it rests") {
+            compose.mainClock.advanceTimeBy(1_000)
+            val last = before
+            before = seen()
+            last.sameAs(before) && (0 until before.width).any { Color.red(before.getPixel(it, before.height / 5)) > 0x80 }
+        }
+        // from now on time goes by only as told: a finger that stays down keeps the picture moving
+        compose.mainClock.autoAdvance = false
+        fun swipe(fromX: Dp, toX: Dp, meanwhile: () -> Unit = {}) {
+            val button = compose.onNodeWithContentDescription(close).fetchSemanticsNode().boundsInRoot
+            with(compose.density) {
+                val y = button.top + 134.dp.toPx()
+                val left = button.left - 16.dp.toPx()
+                window.performTouchInput { down(Offset(left + fromX.toPx(), y)) }
+                for (step in 1..10) {
+                    window.performTouchInput { moveTo(Offset(left + (fromX + (toX - fromX) * (step / 10f)).toPx(), y)) }
+                    compose.mainClock.advanceTimeBy(16)
+                }
+                meanwhile()
+                window.performTouchInput { up() }
+                compose.mainClock.advanceTimeBy(1_500)
+            }
+        }
+        swipe(192.dp, 80.dp) {
+            val under = seen()
+            assertFalse("the line is seen under the finger", before.sameAs(under))
+            FilmStrips.save("tryouts_window", listOf(before, under), 2, 2f)
+        }
+        assertTrue("the window stays where it is", isAt(1))
+        swipe(376.dp, 120.dp)
+        assertTrue("beside the thing one goes on", isAt(2))
+        assertEquals(emptyList<String>(), broken)
     }
 
     /** A touch from [from] to [to] with a [tool], as the screen reports it; [look] while it is still down. */
