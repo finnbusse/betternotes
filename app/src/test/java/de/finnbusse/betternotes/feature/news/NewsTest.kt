@@ -61,6 +61,7 @@ class NewsTest {
     @Test
     fun aVersionThatIsBeingMadeIsNotSeen() {
         assertEquals(versions("1.4.1", "1.4"), News.until(Version(1, 4, 1)).take(2).map { it.version })
+        assertEquals(versions("1.5.1", "1.5"), News.until(Version(1, 5, 1)).take(2).map { it.version })
         assertEquals(Version(1, 0), News.until(Version(9, 9)).last().version)
     }
 
@@ -72,6 +73,8 @@ class NewsTest {
         assertEquals(5, News.since(never, Version(1, 4, 2)).sumOf { it.features.size })
         assertEquals(emptyList<Version>(), shown(Version(1, 4, 2), Version(1, 4, 2)))
         assertEquals(versions("1.5"), shown(Version(1, 4, 2), Version(1, 5)))
+        assertEquals(versions("1.6"), shown(Version(1, 5, 1), Version(1, 6)))
+        assertEquals(versions("1.6", "1.5.1"), shown(Version(1, 5), Version(1, 6)))
         // Nothing but repairs is no reason to show anything.
         assertEquals(emptyList<Version>(), shown(Version(1, 4), Version(1, 4, 1)))
         // One version is shown whole, however much it brought, and nothing is left out in between.
@@ -81,6 +84,13 @@ class NewsTest {
             assertEquals(withSomething.take(news.size), news)
             assertTrue(news.size == 1 || news.sumOf { it.features.size } <= 6)
         }
+    }
+
+    /** What one can go through oneself says so in a word of its own on the button. */
+    @Test
+    fun theWelcomeHasAWay() {
+        val ways = News.all.flatMap { it.features }.mapNotNull { feature -> feature.way?.let { feature.id to it.word } }
+        assertEquals(listOf("willkommen" to R.string.news_welcome_go), ways)
     }
 
     @Test

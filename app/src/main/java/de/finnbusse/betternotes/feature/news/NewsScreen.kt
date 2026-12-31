@@ -58,7 +58,8 @@ import java.time.format.FormatStyle
  */
 @Composable
 internal fun NewsScreen(onBack: (() -> Unit)?, onDebugging: () -> Unit, modifier: Modifier = Modifier) {
-    val now = LocalAppContainer.current.news.now
+    val app = LocalAppContainer.current
+    val now = app.news.now
     val releases = remember(now) { News.until(now) }
     val chrome = LocalShellChrome.current
     // Which feature is open, by its id: that outlives the app being put aside.
@@ -108,6 +109,10 @@ internal fun NewsScreen(onBack: (() -> Unit)?, onDebugging: () -> Unit, modifier
     NewsWindow(
         steps = remember(shown) { shown?.steps().orEmpty() },
         first = shown?.features?.indexOfFirst { it.id == openId } ?: 0,
+        onGo = {
+            openId = null
+            it.go(app)
+        },
         onClose = { openId = null },
     )
     SheetHost(Unit.takeIf { measures }) { MeasuringSheet { measures = false } }

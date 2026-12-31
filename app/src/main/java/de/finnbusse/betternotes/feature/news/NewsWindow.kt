@@ -1,5 +1,6 @@
 package de.finnbusse.betternotes.feature.news
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -185,9 +186,12 @@ private class NewsWalk(val steps: List<NewsStep>, val pager: PagerState, val bac
  *
  * @param onAll after an update: the way to everything that is new. The steps can then be skipped
  * @param backstage where the film of the first step may have been painted before
+ * @param onGo closes the window and then takes the way of a feature
  */
 @Composable
-internal fun NewsWindow(steps: List<NewsStep>, first: Int = 0, onAll: (() -> Unit)? = null, backstage: Backstage = remember { Backstage() }, onClose: () -> Unit) {
+internal fun NewsWindow(
+    steps: List<NewsStep>, first: Int = 0, onAll: (() -> Unit)? = null, backstage: Backstage = remember { Backstage() }, onGo: (Way) -> Unit, onClose: () -> Unit,
+) {
     val room = newsRoom()
     val form = NewsForm.of(room)
     val walk = if (steps.isEmpty()) null else key(steps) {
@@ -195,7 +199,7 @@ internal fun NewsWindow(steps: List<NewsStep>, first: Int = 0, onAll: (() -> Uni
         remember(pager) { NewsWalk(steps, pager, backstage) }
     }
     DisposableEffect(walk) { onDispose { if (walk != null) backstage.clear() } }
-    SheetHost(walk?.takeIf { form == NewsForm.SHEET }) { NewsSheet(it, onAll, onClose) }
+    SheetHost(walk?.takeIf { form == NewsForm.SHEET }) { NewsSheet(it, onAll, onGo, onClose) }
     if (walk != null && form != NewsForm.SHEET) {
         Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false)) {
             val lying = form == NewsForm.LYING
@@ -209,12 +213,12 @@ internal fun NewsWindow(steps: List<NewsStep>, first: Int = 0, onAll: (() -> Uni
                 if (lying) {
                     Row(Modifier.walked(walk)) {
                         NewsStage(walk, onClose, Modifier.weight(form.share).fillMaxHeight())
-                        NewsWords(walk, onAll, onClose, stacked = size.height >= StackedFrom, Modifier.weight(1f - form.share).padding(top = 24.dp, bottom = 20.dp))
+                        NewsWords(walk, onAll, onGo, onClose, stacked = size.height >= StackedFrom, Modifier.weight(1f - form.share).padding(top = 24.dp, bottom = 20.dp))
                     }
                 } else {
                     Column(Modifier.walked(walk)) {
                         NewsStage(walk, onClose, Modifier.weight(form.share).fillMaxWidth())
-                        NewsWords(walk, onAll, onClose, stacked = true, Modifier.weight(1f - form.share).padding(top = 20.dp, bottom = 20.dp))
+                        NewsWords(walk, onAll, onGo, onClose, stacked = true, Modifier.weight(1f - form.share).padding(top = 20.dp, bottom = 20.dp))
                     }
                 }
             }
@@ -224,7 +228,7 @@ internal fun NewsWindow(steps: List<NewsStep>, first: Int = 0, onAll: (() -> Uni
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun NewsSheet(walk: NewsWalk, onAll: (() -> Unit)?, onClose: () -> Unit) {
+private fun NewsSheet(walk: NewsWalk, onAll: (() -> Unit)?, onGo: (Way) -> Unit, onClose: () -> Unit) {
     val leave = LocalSheetLeave.current
     ModalBottomSheet(
         onDismissRequest = { if (leave?.leaving != true) onClose() },
@@ -239,7 +243,7 @@ private fun NewsSheet(walk: NewsWalk, onAll: (() -> Unit)?, onClose: () -> Unit)
         LeavingSheetLetsTouchesThrough()
         Column(Modifier.fillMaxHeight().walked(walk)) {
             NewsStage(walk, onClose, Modifier.weight(NewsForm.SHEET.share).fillMaxWidth())
-            NewsWords(walk, onAll, onClose, stacked = true, Modifier.weight(1f - NewsForm.SHEET.share).padding(top = 20.dp).windowInsetsPadding(WindowInsets.navigationBars).padding(bottom = 16.dp))
+            NewsWords(walk, onAll, onGo, onClose, stacked = true, Modifier.weight(1f - NewsForm.SHEET.share).padding(top = 20.dp).windowInsetsPadding(WindowInsets.navigationBars).padding(bottom = 16.dp))
         }
     }
 }
@@ -293,7 +297,7 @@ private fun NewsStage(walk: NewsWalk, onClose: () -> Unit, modifier: Modifier) =
 
 /** Which version, which step, the words of the step and the way on. */
 @Composable
-private fun NewsWords(walk: NewsWalk, onAll: (() -> Unit)?, onClose: () -> Unit, stacked: Boolean, modifier: Modifier) = Column(modifier) {
+private fun NewsWords(walk: NewsWalk, onAll: (() -> Unit)?, onGo: (Way) -> Unit, onClose: () -> Unit, stacked: Boolean, modifier: Modifier) = Column(modifier) {
     Row(Modifier.fillMaxWidth().padding(horizontal = WordsPadding), verticalAlignment = Alignment.CenterVertically) {
         StepContent(walk.step.version, Modifier.weight(1f)) { version ->
             Text(
@@ -325,31 +329,35 @@ private fun NewsWords(walk: NewsWalk, onAll: (() -> Unit)?, onClose: () -> Unit,
     }
     val scope = rememberCoroutineScope()
     val isLast = walk.isLast
+    val next = ButtonOf(if (isLast) R.string.action_done else R.string.news_next) { if (isLast) onClose() else scope.launch { walk.go(walk.at + 1) } }
+    val aside = onAll?.let { all -> ButtonOf(if (isLast) R.string.news_all else R.string.news_skip) { if (isLast) all() else onClose() } }
+    // Where a feature has a way of its own that is the one filled button, and the quiet one leads on: to skip the rest there is the cross.
+    val way = walk.step.feature.way
+    val first = if (way == null) next else ButtonOf(way.word) { onGo(way) }
+    val second = if (way == null) aside else if (isLast && aside != null) aside else next
     val main = @Composable { button: Modifier ->
-        Button({ if (isLast) onClose() else scope.launch { walk.go(walk.at + 1) } }, ButtonDefaults.shapes(), button) {
-            Text(stringResource(if (isLast) R.string.action_done else R.string.news_next), style = MaterialTheme.typography.titleSmall)
-        }
+        Button(first.act, ButtonDefaults.shapes(), button) { Text(stringResource(first.word), style = MaterialTheme.typography.titleSmall) }
     }
-    val second = if (onAll == null) null else @Composable { button: Modifier ->
-        OutlinedButton(
-            { if (isLast) onAll() else onClose() }, ButtonDefaults.shapes(), button,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        ) {
-            Text(stringResource(if (isLast) R.string.news_all else R.string.news_skip), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+    val quiet = if (second == null) null else @Composable { button: Modifier ->
+        OutlinedButton(second.act, ButtonDefaults.shapes(), button, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+            Text(stringResource(second.word), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
         }
     }
     if (stacked) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             main(Modifier.fillMaxWidth().heightIn(min = 52.dp))
-            second?.invoke(Modifier.fillMaxWidth().heightIn(min = 52.dp))
+            quiet?.invoke(Modifier.fillMaxWidth().heightIn(min = 52.dp))
         }
     } else {
         Row(Modifier.fillMaxWidth().padding(horizontal = WordsPadding), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
-            second?.invoke(Modifier.heightIn(min = 48.dp))
+            quiet?.invoke(Modifier.heightIn(min = 48.dp))
             main(Modifier.heightIn(min = 48.dp))
         }
     }
 }
+
+/** What stands on a button and what it does. */
+private class ButtonOf(@param:StringRes val word: Int, val act: () -> Unit)
 
 /** One dot for every step; the one that is there is longer, and the others make room for it. */
 @Composable

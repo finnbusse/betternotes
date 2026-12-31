@@ -322,7 +322,7 @@ class TryoutTest {
         animate(1f)
         val steps = News.all.first { it.version == Version(1, 5) }.steps()
         assertEquals("einrasten", steps.first().feature.id)
-        compose.setContent { TestApp(app, dark = true) { NewsWindow(steps, onClose = {}) } }
+        compose.setContent { TestApp(app, dark = true) { NewsWindow(steps, onGo = {}, onClose = {}) } }
         val close = compose.activity.getString(R.string.action_close)
         val window = compose.onNode(isRoot() and hasAnyDescendant(hasContentDescription(close)))
         // The window is one of its own: a picture of the screen would show what is behind it.
