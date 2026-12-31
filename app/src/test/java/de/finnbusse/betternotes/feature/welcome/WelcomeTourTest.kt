@@ -334,7 +334,8 @@ internal class WelcomeTourTest : WiredEditorBase() {
         assertBarIsClear()
         val (x, y) = corner()
         hand.touch(left(), 1, FINGER, x, y)
-        for (i in 1..20) { hand.slide(left(), 1 to (x + 3f * i to y + 2f * i)); time(STEP) }
+        // It sets off at once: when it rests first, the menu of the selection comes.
+        for (i in 1..20) { hand.slide(left(), 1 to (x + 3f * i to y + 2f * i)); if (i > 5) time(STEP) }
         hand.lift(1)
         asks(R.string.tour_graph)
         assertNull("the shape is let go", c.selection.value)

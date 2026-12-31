@@ -16,7 +16,6 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import de.finnbusse.betternotes.BuildConfig
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.app.LocalAppContainer
 import de.finnbusse.betternotes.core.model.AppSettings
@@ -26,6 +25,7 @@ import de.finnbusse.betternotes.core.ui.components.BnListRow
 import de.finnbusse.betternotes.feature.handwriting.HwrModelStatus
 import de.finnbusse.betternotes.feature.library.SettingsPage
 import de.finnbusse.betternotes.feature.library.components.ActionBelow
+import de.finnbusse.betternotes.feature.news.Version
 import de.finnbusse.betternotes.feature.paper.chosen
 import de.finnbusse.betternotes.feature.paper.rememberPaperWords
 import de.finnbusse.betternotes.feature.settings.backup.AutoBackupError
@@ -91,7 +91,7 @@ internal fun SettingsMenu(
         point(SettingsPage.DATA, R.string.settings_data, words.data, R.drawable.ms_backup, R.drawable.ms_backup_fill, words.dataNeedsUser)
     }
     Group {
-        point(SettingsPage.NEWS, R.string.news_title, stringResource(R.string.settings_version, BuildConfig.VERSION_NAME), R.drawable.ms_redeem, R.drawable.ms_redeem_fill, modifier = Modifier.onHeld(onDebugging))
+        point(SettingsPage.NEWS, R.string.news_title, stringResource(R.string.settings_version, Version.now.toString()), R.drawable.ms_redeem, R.drawable.ms_redeem_fill, modifier = Modifier.onHeld(onDebugging))
         if (isDebugging) point(SettingsPage.DEBUGGING, R.string.debugging_title, stringResource(R.string.debugging_text), R.drawable.ms_bug_report, R.drawable.ms_bug_report_fill)
     }
     Spacer(Modifier.height(12.dp))
