@@ -704,6 +704,9 @@ internal class SelectionState(private val c: CanvasEditorController) {
     private val handleRadius get() = 22f * c.density
     private val rotateOffset get() = 30f * c.density
 
+    /** The figure has its turning handle: not while its measures can be read, they stand where its stem is. */
+    private val canTurn get() = corners.isClosed && !c.marks.isSaid
+
     /** Handle under the screen point, [SelectionGeometry.BODY] inside, or NONE. A [pen] is more exact than a finger. */
     fun hit(sx: Float, sy: Float, pen: Boolean = false): Int {
         val ps = slot ?: return SelectionGeometry.NONE
@@ -734,7 +737,7 @@ internal class SelectionState(private val c: CanvasEditorController) {
         val line = FloatArray(corners.line.size) { if (it % 2 == 0) c.toScreenX(ps, corners.line[it]) else c.toScreenY(ps, corners.line[it]) }
         val reach = (if (pen) PEN_REACH_DP else FINGER_REACH_DP) * c.density
         val held = FigureHit.of(x, y, corners.count, line, corners.isClosed, sx, sy, reach, max(reach, strokeWidth / 2 * c.viewport.scale))
-        if (corners.isClosed) {
+        if (canTurn) {
             placeFrame(ps, frameM)
             val turn = kotlin.math.hypot(sx - turnX, sy - turnY)
             if (turn <= handleRadius && (held < 0 || turn < kotlin.math.hypot(sx - x[held], sy - y[held]))) return SelectionGeometry.ROTATE
@@ -1198,7 +1201,7 @@ internal class SelectionState(private val c: CanvasEditorController) {
             cornersPx[2 * i + 1] = c.toScreenY(ps, Affine.mapY(shown, corners.x(i), corners.y(i)))
         }
         val isHeld = transforming && handle != SelectionGeometry.ROTATE
-        if (corners.isClosed && !isHeld && !corners.isAway) {
+        if (canTurn && !isHeld && !corners.isAway) {
             val way = wayToLine(ps, shown)
             drawTurn(canvas, paper, if (way.isNaN()) rotateOffset else way)
         }
