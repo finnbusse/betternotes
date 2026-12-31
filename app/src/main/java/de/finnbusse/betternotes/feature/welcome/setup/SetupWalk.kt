@@ -4,7 +4,6 @@ import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.animate
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
 import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
@@ -14,6 +13,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
@@ -22,6 +24,7 @@ import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.roundToInt
+import kotlin.math.sign
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -90,8 +93,8 @@ internal class SetupWalk(place: WelcomePlace) {
     }
 
     /**
-     * A finger that moves sideways moves the pages, 1:1; at the first and at the last one it feels a band. [isTaken]: something else
-     * is done with the finger there. [stride]: px from one page to the next. [onRest] says where it let them go.
+     * A finger that moves sideways, alone, moves the pages, 1:1; at the first and at the last one it feels a band. [isTaken]: something
+     * else is done with the finger there. [stride]: px from one page to the next. [onRest] says where it let them go.
      */
     fun swiped(place: () -> WelcomePlace, stride: Float, isTaken: (Offset) -> Boolean, onRest: (WelcomePlace) -> Unit): Modifier = Modifier.pointerInput(this, stride) {
         awaitEachGesture {
@@ -99,11 +102,8 @@ internal class SetupWalk(place: WelcomePlace) {
             if (isTaken(first.position)) return@awaitEachGesture
             val tracker = VelocityTracker()
             tracker.addPosition(first.uptimeMillis, first.position)
-            var over = 0f
-            val begun = awaitHorizontalTouchSlopOrCancellation(first.id) { change, by ->
-                change.consume()
-                over = by
-            } ?: return@awaitEachGesture
+            val begun = sideways(first) ?: return@awaitEachGesture
+            val over = (begun.position.x - first.position.x).let { it - sign(it) * viewConfiguration.touchSlop }
             val from = place()
             hold()
             var speed = 0f
@@ -119,6 +119,21 @@ internal class SetupWalk(place: WelcomePlace) {
             } finally {
                 onRest(letGo(from, speed))
             }
+        }
+    }
+
+    /**
+     * The finger that came down [first], as soon as it has moved sideways. Null when that becomes something else: it goes up, somebody
+     * wants it, or it is not alone any more. Then it is the hand that lies beside the notebook while one signs, also afterwards.
+     */
+    private suspend fun AwaitPointerEventScope.sideways(first: PointerInputChange): PointerInputChange? {
+        while (true) {
+            val event = awaitPointerEvent()
+            val change = event.changes.singleOrNull()?.takeIf { it.id == first.id && it.pressed && !it.isConsumed } ?: return null
+            if (abs(change.position.x - first.position.x) >= viewConfiguration.touchSlop) return change.also { it.consume() }
+            // What lies around it may want the finger as well.
+            awaitPointerEvent(PointerEventPass.Final)
+            if (change.isConsumed) return null
         }
     }
 
