@@ -56,9 +56,9 @@ internal class InkColors {
 /** The ink of a pen in the hue of [accent]: nearly black where it is deep, and its colour where light comes through. Null: royal blue. */
 internal fun inkOf(accent: Color?, dark: Boolean): Pair<Color, Color> {
     val hct = accent?.let { Hct.fromInt(it.toArgb()) }
-    // An accent without a colour of its own is black ink, and that is a very dark blue.
+    // An accent without a colour of its own is the ink of the opening, but quieter: it must not be taken for indigo.
     val hue = if (hct == null || hct.chroma < 9.0) ROYAL else hct.hue
-    val chroma = if (hct == null) 78.0 else if (hct.chroma < 9.0) 26.0 else 62.0
+    val chroma = if (hct == null) 78.0 else if (hct.chroma < 9.0) 36.0 else 62.0
     val royal = Hct.from(hue, chroma, if (dark) 43.0 else 34.0)
     val deep = Hct.from(hue, minOf(chroma, 24.0), 4.0)
     return Color(deep.toInt()) to Color(royal.toInt())

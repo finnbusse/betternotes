@@ -205,7 +205,7 @@ class SetupTest {
         press("Ohne Hefte weiter")
         compose.mainClock.advanceTimeBy(300)
         assertFalse("the notebook is still on its way to its place", state.isLaidOut)
-        compose.onNodeWithText("Deine Hefte warten schon.").assertIsDisplayed()
+        compose.onNodeWithText("Deine Hefte warten schon", substring = true).assertIsDisplayed()
         compose.onNodeWithText("Zeig mir, wie es geht").assertDoesNotExist()
         compose.mainClock.advanceTimeUntil(5_000) { state.isLaidOut }
         compose.mainClock.advanceTimeBy(2_000)

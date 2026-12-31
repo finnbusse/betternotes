@@ -61,5 +61,8 @@ internal data class SetupForm(val window: DpSize, val top: Dp, val bottom: Dp, p
     /** Between the question, the notebook and the answers. */
     val gap = if (isLow || isTyping) 12.dp else if (isNarrow) 16.dp else 28.dp
 
+    /** The button keeps its width from page to page, as far as its words fit into it. */
+    val leastButton = if (isNarrow || isLow) 224.dp else 272.dp
+
     val questionSize = if (isLow) 28f else if (isNarrow) 34f else if (isLarge) 54f else 44f
 }

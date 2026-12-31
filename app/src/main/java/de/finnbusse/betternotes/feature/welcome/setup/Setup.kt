@@ -244,7 +244,7 @@ internal fun BoxScope.SetupControls(state: WelcomeState, form: SetupForm, onGo: 
         translationY = (1f - here.value) * 18.dp.toPx()
     }
     val button: @Composable () -> Unit = {
-        InkButton(word, { if (isLast) onEnd(WelcomeEnd.TOUR) else onGo(WelcomePlace.entries[state.place.ordinal + 1]) }, Modifier.widthIn(min = 272.dp), enabled = isHere)
+        InkButton(word, { if (isLast) onEnd(WelcomeEnd.TOUR) else onGo(WelcomePlace.entries[state.place.ordinal + 1]) }, Modifier.widthIn(min = form.leastButton), enabled = isHere)
     }
     val link: @Composable () -> Unit = {
         // It makes itself room beside the button, or under it.
