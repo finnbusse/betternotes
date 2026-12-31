@@ -119,6 +119,4 @@
     <string name="tour_ghost_write">Hello</string>
 
     <!-- In the settings, for everybody who wants to see it again -->
-    <string name="settings_intro">Introduction</string>
-    <string name="settings_intro_text">Opening and a short tour</string>
 </resources>

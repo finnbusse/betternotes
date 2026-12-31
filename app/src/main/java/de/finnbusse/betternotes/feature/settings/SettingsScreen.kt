@@ -103,7 +103,6 @@ fun SettingsScreen(
                     onPage = nav::openSettings,
                     onDebugging = { vm.update { it.copy(showsDebugging = true) } },
                     onWidgets = { sheet = SettingsSheet.WIDGETS },
-                    onIntro = app.welcome::again,
                     onLicenses = { sheet = SettingsSheet.LICENSES },
                 )
             }
@@ -135,6 +134,7 @@ fun SettingsScreen(
                 },
             )
             SettingsPage.DEBUGGING -> DebuggingPage(
+                onSetup = app.welcome::again,
                 onHide = {
                     vm.update { it.copy(showsDebugging = false) }
                     nav.openSettings(null)

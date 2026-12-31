@@ -30,7 +30,10 @@ import de.finnbusse.betternotes.app.LibraryRoute
 import de.finnbusse.betternotes.app.LoadingPane
 import de.finnbusse.betternotes.app.LocalAppContainer
 import de.finnbusse.betternotes.app.openFromOutside
+import de.finnbusse.betternotes.core.data.SettingsRepository
 import de.finnbusse.betternotes.core.data.newId
+import de.finnbusse.betternotes.core.model.AppSettings
+import de.finnbusse.betternotes.core.model.ToolState
 import de.finnbusse.betternotes.feature.editor.SplitViewState
 import de.finnbusse.betternotes.feature.library.LibraryRequest
 import de.finnbusse.betternotes.feature.library.SettingsPage
@@ -49,11 +52,14 @@ import kotlinx.coroutines.withTimeoutOrNull
 /** The welcome once more, for somebody who has the app already. It stays open when the window is made anew. */
 @Stable
 class WelcomeDoor {
-    /** The opening is over the app. */
+    /** The welcome is over the app. */
     var isAgain by mutableStateOf(false)
         private set
 
-    /** Shows the opening over whatever is open; its button leads into the tour. Changes no setting and no notebook. */
+    /**
+     * Shows the welcome over whatever is open, all of it, as somebody new sees it. What one answers holds until its end and is
+     * stored nowhere, no notebook is made but the one of the tour, and wherever it lets one out the app is as it was.
+     */
     fun again() {
         isAgain = true
     }
@@ -91,6 +97,8 @@ internal fun Entrance(nav: NavHostController, split: SplitViewState, isAsked: Bo
     fun open() {
         isAppThere = true
         meetsNew = false
+        // It ends before the end as well: when something is opened from outside meanwhile.
+        if (door.isAgain) container.scope.launch { container.settings.endRehearsal() }
         door.close()
     }
     LaunchedEffect(isAsked) { if (isAsked) open() }
@@ -136,16 +144,19 @@ private fun Over(nav: NavHostController, split: SplitViewState, isAgain: Boolean
     // In the scope of the app: what was begun is written to the end, whatever becomes of this window.
     suspend fun <T> toTheEnd(block: suspend () -> T): T = app.scope.async { block() }.await()
 
+    /** Writes down what was chosen and puts the app under the ink where [end] says. */
     suspend fun lead(end: WelcomeEnd) {
-        val trial = isAgain && end == WelcomeEnd.TOUR
-        val id = if (trial) runCatching { toTheEnd { finish.trialNotebook() } }.getOrElse { if (it is CancellationException) throw it else return } else firstId
+        var id = firstId
         if (!isAgain) {
             val answers = WelcomeAnswers(firstId, state)
             toTheEnd { if (end == WelcomeEnd.BRING_BACK) finish.leave() else finish.write(answers) }
             app.showsFirstPages()
+        } else {
+            app.settings.endRehearsal()
+            if (end == WelcomeEnd.TOUR) id = toTheEnd { finish.trialNotebook() }
         }
         onApp()
-        if (end == WelcomeEnd.BRING_BACK) onRequest(LibraryRequest.Settings(SettingsPage.DATA))
+        if (end == WelcomeEnd.BRING_BACK && !isAgain) onRequest(LibraryRequest.Settings(SettingsPage.DATA))
         // The host of the screens knows them only once it is there itself.
         nav.currentBackStackEntryFlow.first()
         if (end == WelcomeEnd.TOUR && app.library.getDocument(id) != null) {
@@ -161,12 +172,36 @@ private fun Over(nav: NavHostController, split: SplitViewState, isAgain: Boolean
 
     Welcome(
         state, isAgain,
-        onEnd = ::lead,
+        onEnd = { end ->
+            try {
+                lead(end)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Whatever is missing now: the way into the app is open.
+                Log.w("BnWelcome", "not led to $end: ${e.javaClass.simpleName}")
+                onApp()
+            }
+        },
         onGone = {
             tour?.let { app.tour.begin(it, isAgain) }
             onGone()
         },
+        onCovered = { app.settings.rehearseAsNew() },
     )
+}
+
+/** From now on until the end of the rehearsal the app knows nothing of what the welcome asks for. */
+private suspend fun SettingsRepository.rehearseAsNew() {
+    rehearse()
+    val new = AppSettings()
+    update {
+        it.withPaper(new.paper).copy(
+            displayName = new.displayName, themeMode = new.themeMode, dynamicColor = new.dynamicColor, accent = new.accent,
+            stylusSeen = new.stylusSeen, fingerDrawing = new.fingerDrawing, fingerChosen = new.fingerChosen,
+        )
+    }
+    updateToolState { ToolState() }
 }
 
 /**

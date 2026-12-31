@@ -7,6 +7,7 @@ import android.provider.Settings
 import android.view.View
 import android.view.ViewGroup
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -14,6 +15,7 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
@@ -23,7 +25,10 @@ import de.finnbusse.betternotes.BetterNotesApp
 import de.finnbusse.betternotes.MainActivity
 import de.finnbusse.betternotes.app.AppContainer
 import de.finnbusse.betternotes.appContainer
+import de.finnbusse.betternotes.core.model.AccentColor
+import de.finnbusse.betternotes.core.model.AppSettings
 import de.finnbusse.betternotes.core.model.DocumentType
+import de.finnbusse.betternotes.core.model.ThemeMode
 import de.finnbusse.betternotes.feature.editor.canvas.CanvasHostView
 import de.finnbusse.betternotes.feature.editor.canvas.configure
 import de.finnbusse.betternotes.feature.editor.canvas.resetSettings
@@ -272,61 +277,107 @@ class WelcomeDoorTest {
 
     // --------------------------------------------------------------------- again
 
-    /** Opens the settings of somebody who has [notebooks], and the welcome from there. */
+    /** The settings of somebody who has a notebook and has found "Debugging", and the welcome from there. */
     private fun again(then: ActivityScenario<MainActivity>.() -> Unit) {
-        configure(app, { it.copy(onboardingDone = true, displayName = "Finn") })
+        configure(app, { it.copy(onboardingDone = true, displayName = "Finn", themeMode = ThemeMode.DARK, accent = AccentColor.FOREST, dynamicColor = false, showsDebugging = true) })
         addNotebook()
         open {
             waitFor("Physik")
             tap("Einstellungen")
-            waitFor(INTRO)
-            compose.onAllNodesWithText(INTRO).onFirst().performScrollTo()
-            tap(INTRO)
+            waitFor(DEBUGGING)
+            compose.onAllNodesWithText(DEBUGGING).onFirst().performScrollTo()
+            tap(DEBUGGING)
+            tap(SETUP)
             waitFor(PULL)
             then()
         }
     }
 
-    @Test
-    fun watchedAgainItChangesNothing() {
-        val before by lazy { app.settings.settings.value to documents() }
-        again {
-            before
-            assertFalse("the app under it is not there for TalkBack", shows(INTRO) || shows("Physik"))
-            pull()
-            assertFalse(shows(HAVE))
-            tap("Schließen")
-            waitFor(INTRO)
-            assertFalse(shows(START))
-            tap(INTRO)
-            waitFor(PULL)
-            // Back closes what is on top, not the page below it.
-            back()
-            waitFor(INTRO)
-        }
-        assertEquals(before, app.settings.settings.value to documents())
+    private fun stored() = runBlocking { app.settings.stored() } to documents()
+
+    /** What is stored, and what the app shows, is as it was. */
+    private fun assertNothingChanged(before: Any) {
+        compose.waitFor("what is stored is shown again") { app.settings.settings.value to app.settings.toolState.value == runBlocking { app.settings.stored() } }
+        assertEquals(before, stored())
     }
 
     @Test
-    fun watchedAgainItLeadsIntoTheTourInANotebookOfItsOwn() = again {
-        val physics = documents().single().id
+    fun goneThroughAgainItAsksEverythingAndStoresNothing() = again {
+        val before = stored()
+        assertFalse("the app under it is not there for TalkBack", shows(SETUP) || shows("Physik"))
+        assertEquals("as somebody new", "" to ThemeMode.SYSTEM, app.settings.settings.value.run { displayName to themeMode })
         pull()
         tap(START)
+        waitFor("Ohne Namen weiter")
+        compose.onNode(hasSetTextAction()).performTextInput("Kim")
+        tap("Weiter")
+        tap("Hell")
+        compose.waitFor("the look one chose") { app.settings.settings.value.run { displayName == "Kim" && themeMode == ThemeMode.LIGHT } }
+        recreate()
+        waitFor("Hell")
+        assertEquals("still the same rehearsal", "Kim", app.settings.settings.value.displayName)
+        repeat(4) {
+            compose.waitFor("a question") { NEXT.any(::shows) }
+            tap(NEXT.first(::shows))
+        }
+        tap(BEGIN)
+        waitFor(SETUP)
+        assertFalse(shows(START))
+        assertNothingChanged(before)
+        assertNull(app.tour.docId)
+    }
+
+    @Test
+    fun goneThroughAgainOneMayLeaveAtOnce() = again {
+        val before = stored()
+        pull()
+        tap(HAVE)
+        waitFor(SETUP)
+        assertFalse(shows(START) || shows("Backup wiederherstellen"))
+        tap(SETUP)
+        waitFor(PULL)
+        // Back closes what is on top, not the page below it.
+        back()
+        waitFor(SETUP)
+        assertNothingChanged(before)
+    }
+
+    @Test
+    fun goneThroughAgainItLeadsIntoTheTourInANotebookOfItsOwn() = again {
+        val physics = documents().single().id
+        val before = stored().first
+        pull()
+        throughTheQuestions()
+        tap(TOUR)
         compose.waitFor("the tour") { app.tour.docId != null }
         assertTrue(app.tour.isAgain)
+        val (settings, tools) = runBlocking { app.settings.stored() }
+        fun fields(s: AppSettings) = s.toString().split(Regex(", (?=\\w+=)")).toSet()
+        assertEquals("nothing that was chosen", emptySet<String>(), fields(settings) - fields(before.first))
+        assertEquals(before.second, tools)
         val trial = documents().single { it.id != physics }
         assertEquals("Ausprobieren", trial.title)
         assertEquals(trial.id, app.tour.docId)
         assertEquals(trial.id, canvas()?.controller?.docId)
         back()
-        waitFor(INTRO)
+        waitFor(SETUP)
+    }
+
+    @Test
+    fun whatIsOpenedFromOutsideEndsTheRehearsal() = again {
+        val before = stored().first
+        pull()
+        onActivity { InstrumentationRegistry.getInstrumentation().callActivityOnNewIntent(it, asked(MainActivity.ACTION_SEARCH)) }
+        compose.waitFor("the app") { !shows(START) }
+        compose.waitFor("what is stored") { app.settings.settings.value to app.settings.toolState.value == before }
     }
 
     private companion object {
         const val PULL = "Zieh die Tinte nach oben"
         const val START = "Los geht’s"
         const val HAVE = "Ich habe schon Hefte"
-        const val INTRO = "Einführung"
+        const val DEBUGGING = "Debugging"
+        const val SETUP = "Einrichtung starten"
         const val LIBRARY = "Neues Heft"
         const val BEGIN = "Direkt loslegen"
         const val TOUR = "Zeig mir, wie es geht"

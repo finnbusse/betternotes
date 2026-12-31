@@ -51,7 +51,6 @@ internal fun SettingsMenu(
     onPage: (SettingsPage) -> Unit,
     onDebugging: () -> Unit,
     onWidgets: () -> Unit,
-    onIntro: () -> Unit,
     onLicenses: () -> Unit,
 ) {
     @Composable
@@ -93,12 +92,6 @@ internal fun SettingsMenu(
     }
     Group {
         point(SettingsPage.NEWS, R.string.news_title, stringResource(R.string.settings_version, BuildConfig.VERSION_NAME), R.drawable.ms_redeem, R.drawable.ms_redeem_fill, modifier = Modifier.onHeld(onDebugging))
-        BnListRow(
-            headline = stringResource(R.string.settings_intro),
-            supporting = stringResource(R.string.settings_intro_text),
-            icon = R.drawable.ms_school,
-            onClick = onIntro,
-        )
         if (isDebugging) point(SettingsPage.DEBUGGING, R.string.debugging_title, stringResource(R.string.debugging_text), R.drawable.ms_bug_report, R.drawable.ms_bug_report_fill)
     }
     Spacer(Modifier.height(12.dp))

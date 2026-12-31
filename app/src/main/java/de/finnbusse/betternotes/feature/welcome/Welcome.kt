@@ -65,13 +65,21 @@ internal enum class WelcomeEnd {
 /**
  * The welcome: the opening, the steps with one question each, and the way into the app. One body of ink goes through all of it.
  *
- * @param isAgain somebody watches it once more from the settings: it begins over the app ([InkWell.isOpen]) and has no steps
+ * @param isAgain somebody goes through it once more: it begins over the app ([InkWell.isOpen]). Everything after that is the same.
+ * @param onCovered the ink is over the app for the first time then, and nothing of it is seen any more
  * @param onEnd everything is ink: writes down what was chosen and puts the app behind the welcome where [WelcomeEnd] says. It comes
  *   back when that may be seen; then the ink drains and uncovers it.
  * @param onGone there is nothing left of the welcome
  */
 @Composable
-internal fun Welcome(state: WelcomeState, isAgain: Boolean, onEnd: suspend (WelcomeEnd) -> Unit, onGone: () -> Unit, modifier: Modifier = Modifier) {
+internal fun Welcome(
+    state: WelcomeState,
+    isAgain: Boolean,
+    onEnd: suspend (WelcomeEnd) -> Unit,
+    onGone: () -> Unit,
+    modifier: Modifier = Modifier,
+    onCovered: suspend () -> Unit = {},
+) {
     val ink = remember { InkWell() }
     val haptics = rememberHaptics()
     val scope = rememberCoroutineScope()
@@ -116,6 +124,7 @@ internal fun Welcome(state: WelcomeState, isAgain: Boolean, onEnd: suspend (Welc
             if (state.hasBegun || !isLander) ink.snapTo(rest()) else if (isAgain) {
                 isGoing = true
                 ink.flood()
+                onCovered()
                 ink.isOpen = false
                 isGoing = false
             } else ink.snapTo(-.35f)
@@ -191,10 +200,10 @@ internal fun Welcome(state: WelcomeState, isAgain: Boolean, onEnd: suspend (Welc
             if (!ink.isOpen && !isGoing) {
                 if (isLander) {
                     LanderControls(
-                        play, ink, form, bottom, state.hasBegun, stringResource(if (isAgain) R.string.action_close else R.string.welcome_have),
+                        play, ink, form, bottom, state.hasBegun, stringResource(R.string.welcome_have),
                         onPull = { scope.launch { ink.pullByItself() } },
-                        onStart = { if (isAgain) end(WelcomeEnd.TOUR) else go(WelcomePlace.NAME) },
-                        onHave = { end(if (isAgain) WelcomeEnd.LIBRARY else WelcomeEnd.BRING_BACK) },
+                        onStart = { go(WelcomePlace.NAME) },
+                        onHave = { end(WelcomeEnd.BRING_BACK) },
                     )
                 } else {
                     SetupControls(state, steps, ::go, ::end)

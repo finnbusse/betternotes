@@ -26,7 +26,7 @@ import de.finnbusse.betternotes.feature.measure.MeasuringSheet
  * of the version was held, and until [onHide].
  */
 @Composable
-internal fun DebuggingPage(onHide: () -> Unit, onBack: (() -> Unit)?) = Column(Modifier.fillMaxSize()) {
+internal fun DebuggingPage(onSetup: () -> Unit, onHide: () -> Unit, onBack: (() -> Unit)?) = Column(Modifier.fillMaxSize()) {
     var measures by rememberSaveable { mutableStateOf(false) }
     PageHeader(stringResource(R.string.debugging_title), onBack)
     ScrollingPage {
@@ -36,7 +36,7 @@ internal fun DebuggingPage(onHide: () -> Unit, onBack: (() -> Unit)?) = Column(M
                 supporting = stringResource(R.string.debugging_setup_text),
                 supportingMaxLines = 4,
                 icon = R.drawable.ms_replay,
-                onClick = {},
+                onClick = onSetup,
             )
         }
         Group {
