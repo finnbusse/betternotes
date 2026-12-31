@@ -1,0 +1,2 @@
+import { open } from './shot.mjs'
+const o = await open('w=960&only=shelf'); console.log(await o.page.evaluate(async () => { const r = []; for (const t of [61.9, 63.9]) for (const fast of [true, false]) { film.fast = fast; const a = performance.now(); await film.frame(t); const c = document.getElementById('out').getContext('2d').getImageData(0, 0, 1, 1); r.push([t, fast, Math.round(performance.now() - a)]) } return JSON.stringify(r) })); await o.close()
