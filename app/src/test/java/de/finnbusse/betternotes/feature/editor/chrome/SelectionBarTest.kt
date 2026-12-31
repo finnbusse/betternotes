@@ -132,7 +132,8 @@ class SelectionBarTest {
         val thicker = place(R.string.editor_selection_thicker)
         assertEquals(thinner.top, thicker.top, 0f)
         assertEquals("in one line with the way back", place(R.string.action_back).center.y, thinner.center.y, 1f)
-        assertTrue(place(R.string.action_back).right < thinner.left && thinner.right <= thicker.left + 1f)
+        assertTrue(place(R.string.action_back).right < thinner.left)
+        assertEquals("room for a finger on each", 48f, (thicker.center.x - thinner.center.x) / compose.density.density, 0.6f)
     }
 
     @Test
@@ -144,8 +145,15 @@ class SelectionBarTest {
 
     @Test
     @Config(qualifiers = "de-w360dp-h780dp-port-480dpi")
-    fun whereTheyHaveNoRoomTheyScrollAndTheWayBackStays() {
+    fun onTheNarrowestPhoneTheyStandALittleCloser() {
         coloursAndWidths(name = "selection_colour_360")
+        assertEquals("all of it is in sight", 0f, hidden(), 0f)
+    }
+
+    @Test
+    @Config(qualifiers = "de-w320dp-h780dp-port-480dpi")
+    fun whereTheyHaveNoRoomTheyScrollAndTheWayBackStays() {
+        coloursAndWidths(name = "selection_colour_320")
         assertTrue(hidden() > 0f)
         val back = place(R.string.action_back)
         compose.onNode(named(R.string.editor_selection_thicker)).performScrollTo()
