@@ -3,7 +3,6 @@ package de.finnbusse.betternotes.feature.news.tryout
 import android.animation.ValueAnimator
 import android.graphics.Bitmap
 import android.graphics.Canvas
-import android.graphics.Color
 import android.os.SystemClock
 import android.view.InputDevice
 import android.view.MotionEvent
@@ -337,7 +336,7 @@ class TryoutTest {
             compose.mainClock.advanceTimeBy(1_000)
             val last = before
             before = seen()
-            last.sameAs(before) && (0 until before.width).any { Color.red(before.getPixel(it, before.height / 5)) > 0x80 }
+            last.sameAs(before) && (0 until before.width).any { Color(before.getPixel(it, before.height / 5)).red > .5f }
         }
         // from now on time goes by only as told: a finger that stays down keeps the picture moving
         compose.mainClock.autoAdvance = false

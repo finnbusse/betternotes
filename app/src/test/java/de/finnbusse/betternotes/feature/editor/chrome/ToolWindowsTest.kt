@@ -112,6 +112,8 @@ class ToolWindowsTest {
 
     private val isSwitch = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch)
 
+    private val isChoice = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton)
+
     private val isSlider = SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo)
 
     @Test
@@ -257,6 +259,12 @@ class ToolWindowsTest {
             for (field in fields) {
                 assertEquals("$name: $field", 8f, (field.left - window.left) / dp, 0.6f)
                 assertEquals("$name: $field", 8f, (window.right - field.right) / dp, 0.6f)
+            }
+            val choice = nodes(isChoice).map { it.boundsInRoot }.filter { it.height < 44 * dp }
+            if (choice.isNotEmpty()) {
+                assertEquals("$name: above the choice", 8f, (choice.minOf { it.top } - window.top) / dp, 0.6f)
+                assertEquals("$name: beside it", 8f, (choice.minOf { it.left } - window.left) / dp, 0.6f)
+                assertEquals("$name: and beside it", 8f, (window.right - choice.maxOf { it.right }) / dp, 0.6f)
             }
             fields.maxOfOrNull { it.bottom }?.let { last -> if (shown != Tool.SHAPE) assertEquals("$name: below", 8f, (window.bottom - last) / dp, 0.6f) }
         }
