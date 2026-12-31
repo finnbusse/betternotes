@@ -6,7 +6,7 @@ tour     the places of the new version, a line that becomes a shape
 paper    a PDF as paper
 start    only the new version: start, a notebook, ink (for other versions of Android)
 opens    both versions installed afresh: does the library open
-films    films of the news, each on its own, with the memory they need; with the word released those of the released version
+films    films of the news, each on its own, with the memory they need; films=korb,menues says which; with the word released in the released version
 dots     dotted paper
 
 Things are found by what is written on them, never by fixed places. The log ends with one line per check.
@@ -606,11 +606,33 @@ def opens():
         check(f"{name}: the library opens", find("Neues Heft|Neu erstellen", 8) is not None, "Android API " + str(SDK))
 
 
+# What the news call each film.
+FILMS = {
+    "einrasten": "Formen, die einrasten", "aendern": "Formen antippen und ändern", "anpassen": "Papier anpassen",
+    "pdfpapier": "PDF als Papier", "menues": "Aufgeräumte Menüs", "neuerungen": "Alle Neuerungen",
+    "kritzeln": "Durchkritzeln löscht", "einkreisen": "Einkreisen wählt aus", "auswahl": "Auswahl auf andere Seiten",
+    "ecken": "Formen an den Ecken ziehen", "regler": "Regler für Buchstaben", "tastatur": "Formeltastatur",
+    "kurve": "Mit dem Finger auf der Kurve", "wieder": "Graphen wieder öffnen", "tabs": "Tabs neben das Heft ziehen",
+    "geodreieck": "Geodreieck", "koordinaten": "Koordinatensystem", "platz": "Platz schaffen",
+    "teilen": "Ins Heft teilen", "marker": "Textmarker auf der Zeile", "widget": "Dein Heft als Widget",
+    "schnell": "Schnellzugriff", "karte": "Hefte wachsen aus der Karte", "zwei": "Zwei Hefte nebeneinander",
+    "staende": "Frühere Stände", "korb": "Papierkorb für Seiten", "kopie": "Kopie auf diesem Gerät",
+    "lesbar": "Tinte bleibt lesbar", "pin": "Hefte anpinnen", "ziehen": "Ziehen für eine neue Seite",
+    "seiten": "Seiten neben dem Heft", "scannen": "Arbeitsblätter scannen", "goodnotes": "Aus GoodNotes importieren",
+    "server": "Backup auf dem Schulserver", "ordner": "In Ordner ziehen", "bleistift": "Bleistift",
+    "seitentext": "Seitentext", "inhalt": "Inhalt von PDFs", "lesen": "Lesemodus",
+    "sichern": "Backup in einen Ordner", "schreiben": "Schreiben mit dem Stift", "halten": "Halten für Form",
+    "pdf": "PDFs beschriften", "aufnahmen": "Aufnahmen", "whiteboard": "Whiteboard",
+    "suche": "Suche",
+}
+
+
 def films():
-    """Films of the news on their own, the old ones first: how much memory does the machine need for each?"""
+    """Films of the news, each on its own and for 50 seconds. "films=korb,pdfpapier" says which."""
     old = "released" in sys.argv
     say(adb("install", "-r", "old.apk" if old else "new.apk", timeout=300).strip())
-    for name in ("Auswahl auf andere Seiten", "Formen an den Ecken ziehen", "Einkreisen wählt aus") if old else ("PDF als Papier", "Aufgeräumte Menüs", "Auswahl auf andere Seiten"):
+    asked = next((w.split("=")[1].split(",") for w in sys.argv if w.startswith("films=")), None)
+    for key in asked or (["auswahl", "ecken", "einkreisen"] if old else ["pdfpapier", "menues", "auswahl"]):
         sh(f"am force-stop {APP}")
         start(5)
         in_library()
@@ -621,17 +643,30 @@ def films():
             sh("input swipe 1600 1200 1600 500 400")
             time.sleep(1)
         tap(r"(?s).*Neuerungen.*", settle=2)
-        say("film", name)
-        tap(re.escape(name) + "(?s:.*)", settle=1)
-        key = re.sub(r"\W+", "-", name.lower())
-        for n in range(12):
-            time.sleep(2)
-            shot(f"only-{key}-{n + 1:02d}")
-            if n in (2, 8):
-                memory(f"only-{key}-{n + 1}")
-        alive(f"film {name}")
+        # The whole field has to be on the screen, not only its first line.
+        for _ in range(20):
+            node = find(re.escape(FILMS[key]), 1, inside=lambda n: n.l > 420 and 190 < n.y < 1480)
+            if node:
+                break
+            sh("input swipe 1600 1200 1600 760 500")
+            time.sleep(1)
+        if not node:
+            check(f"film {key}: found in the list", False)
+            continue
+        say("film", key, node)
+        sh(f"input tap {node.x} {node.y}")
+        began = time.time()
+        n = 0
+        while time.time() - began < 50:
+            time.sleep(3)
+            n += 1
+            shot(f"only-{key}-{n:02d}")
+            if n == 3:
+                memory(f"only-{key}")
         if "device" not in adb("get-state"):
+            check(f"film {key}: the emulator is still there", False)
             break
+        alive(f"film {key}")
 
 
 def dots():
@@ -675,7 +710,7 @@ for _ in range(24):
     time.sleep(5)
 say("load", load)
 watch()
-part(*[{"update": update, "tour": tour, "paper": paper, "start": begin, "opens": opens, "films": films, "dots": dots}[w] for w in (sys.argv[1:] or ["update", "tour"]) if w not in ("through", "released")])
+part(*[{"update": update, "tour": tour, "paper": paper, "start": begin, "opens": opens, "films": films, "dots": dots}[w.split("=")[0]] for w in (sys.argv[1:] or ["update", "tour"]) if w not in ("through", "released")])
 
 log = sh("logcat -d", timeout=120)
 found = [l for l in log.splitlines() if re.search(r"FATAL|ANR in|AndroidRuntime.*(Exception|Error)|betternotes_engine|panicked", l) and not re.search(r"nativeloader.*: ok$", l)]
