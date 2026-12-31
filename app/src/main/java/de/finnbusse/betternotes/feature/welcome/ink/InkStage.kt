@@ -78,6 +78,8 @@ internal fun InkStage(
             try {
                 while (true) {
                     val change = awaitPointerEvent().changes.firstOrNull { it.id == first.id } ?: break
+                    // The system took it away: it was a hand, or a gesture that is not for the app.
+                    if (change.isConsumed) isTap = false
                     if ((change.position - first.position).getDistance() > viewConfiguration.touchSlop) isTap = false
                     if (change.uptimeMillis - first.uptimeMillis > viewConfiguration.longPressTimeoutMillis) isTap = false
                     change.consume()
