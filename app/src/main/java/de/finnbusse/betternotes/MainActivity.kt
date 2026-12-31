@@ -240,8 +240,11 @@ class MainActivity : ComponentActivity() {
         /** Nobody is back on the home screen and taps a second time on purpose within this time. */
         private const val DOUBLE_TAP_MS = 1_000L
 
-        /** After this time a window without anything in it says more than the picture of the start. */
-        private const val LONGEST_HOLD_MS = 1_500L
+        /**
+         * After this time a window without anything in it says more than the picture of the start. Android 14 and later take
+         * that picture away after a second, whatever is there then, and the window would be black.
+         */
+        private const val LONGEST_HOLD_MS = 800L
 
         const val EXTRA_DOC_ID = "de.finnbusse.betternotes.DOC_ID"
 
