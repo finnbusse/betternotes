@@ -404,6 +404,63 @@ internal class WelcomeTourTest : WiredEditorBase() {
         asks(R.string.tour_graph)
     }
 
+    /** The next card speaks of a corner, of lengths and of angles: a circle and a line have none. */
+    @Test
+    fun aCircleOrALineIsNoTriangle() {
+        start()
+        untilTheShape()
+        way(trace(330f, 100f, 420f, 103f), lift = false)
+        time(900)
+        hand.lift(0)
+        time(400)
+        way(List(60) { i -> (2f * Math.PI.toFloat() * i / 58f).let { Pt(380f + 40f * kotlin.math.cos(it), 190f + 40f * kotlin.math.sin(it)) } }, lift = false)
+        time(900)
+        hand.lift(0)
+        until("both are clean") { c.figuresOn(c.slots[0]).size == 2 }
+        time(2_500)
+        assertEquals(listOf(text(R.string.tour_shape)), said())
+        triangle()
+        asks(R.string.tour_change)
+    }
+
+    // ------------------------------------------------------------------ the pen
+
+    @Test
+    fun whoeverHasTriedAnotherToolHasThePenAgainForWhatComesNext() {
+        start()
+        asks(R.string.tour_write)
+        compose.runOnUiThread { c.selectTool(Tool.HIGHLIGHTER) }
+        word(260f)
+        // there is nothing to scribble away yet
+        until("the pen") { c.tools.active == Tool.PEN }
+        assertEquals(listOf(text(R.string.tour_write)), said())
+        word()
+        asks(R.string.tour_scribble)
+        until("the card before is gone") { !isSaid(R.string.tour_write) }
+        compose.runOnUiThread { c.selectTool(Tool.ERASER) }
+        way(PenHand.scratch(X - 4f, X + HandLettering.width("Hallo", SIZE) + 3f, Y - SIZE * 1.7f, Y - 1f, glassMmPerPt(c.viewport.scale, c.density)))
+        asks(R.string.tour_write)
+        assertEquals("who rubs it out can write again at once", Tool.PEN, c.tools.active)
+        compose.runOnUiThread { c.updateTools { it.copy(penStyle = PenStyle.PENCIL) } }
+        word()
+        asks(R.string.tour_scribble)
+        assertEquals("a pencil scribbles nothing away", PenStyle.BALLPOINT, c.tools.penStyle)
+        scribble()
+        asks(R.string.tour_shape)
+        press(R.string.tour_skip)
+        assertEquals(PenStyle.PENCIL, c.tools.penStyle)
+    }
+
+    @Test
+    fun whoeverSeesItAgainHasHisOwnToolAfterwards() {
+        start(again = true, tools = { it.copy(active = Tool.HIGHLIGHTER) })
+        asks(R.string.tour_write)
+        assertEquals(Tool.PEN, c.tools.active)
+        isOpen = false
+        until("the end") { app.tour.docId == null }
+        until("the highlighter") { app.settings.toolState.value.active == Tool.HIGHLIGHTER }
+    }
+
     // ------------------------------------------------------------------ the function
 
     @Test
@@ -479,6 +536,21 @@ internal class WelcomeTourTest : WiredEditorBase() {
         assertEquals(listOf(PaperPattern.SQUARED), patterns())
         press(R.string.tour_skip)
         until("the paper that was chosen") { patterns() == listOf(PaperPattern.LINED) }
+    }
+
+    /** A new page has the paper of the one before: the whole notebook would be squared. */
+    @Test
+    fun whoeverSkipsItLaterHasThePaperThatWasChosenAsWell() {
+        start(paper = PaperPattern.LINED)
+        untilTheShape()
+        triangle()
+        asks(R.string.tour_change)
+        assertEquals(listOf(PaperPattern.SQUARED), patterns())
+        press(R.string.tour_skip)
+        until("the paper that was chosen") { patterns() == listOf(PaperPattern.LINED) }
+        assertEquals("the shape stays", 1, everything(c))
+        runBlocking { app.pages.addPage(a.id) }
+        assertEquals(listOf(PaperPattern.LINED, PaperPattern.LINED), patterns())
     }
 
     private fun patterns() = runBlocking { app.pages.getPages(a.id).map { it.paper().template.pattern } }

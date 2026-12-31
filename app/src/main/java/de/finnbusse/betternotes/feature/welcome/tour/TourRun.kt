@@ -35,6 +35,9 @@ internal enum class TourMove(val step: TourStep, @StringRes val title: Int, @Str
     /** A finger does it, also for somebody who writes with a pen. */
     val isByFinger: Boolean get() = this == PULL || this == PAGE
 
+    /** Only a pen does it: a highlighter, an eraser or a pencil does something else. */
+    val isByPen: Boolean get() = step == TourStep.WRITE || step == TourStep.SHAPE || step == TourStep.CHANGE
+
     companion object {
         /** Those that work with [tools]: nobody is asked for what is switched off. A whiteboard ([infinite]) has no pages. */
         fun of(tools: ToolState, infinite: Boolean): List<TourMove> = entries.filter {
