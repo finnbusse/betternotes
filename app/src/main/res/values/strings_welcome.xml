@@ -113,7 +113,7 @@
     <string name="tour_loop_text">Then drag it wherever you like.</string>
     <string name="tour_page">Pull the page all the way up with your finger</string>
     <string name="tour_page_text">A new one appears below.</string>
-    <string name="tour_page_button">Tap the plus below the page</string>
+    <string name="tour_page_button">Tap the plus, then New page</string>
     <string name="tour_undo">Tap the page with two fingers</string>
     <string name="tour_undo_text">This takes back the last stroke.</string>
     <string name="tour_good_1">Just like that</string>

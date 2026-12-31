@@ -16,6 +16,9 @@ class WelcomeTour {
     var isAgain = false
         private set
 
+    /** So many editors show the document now. When a moment later there is none, somebody has left it, and the tour with it. */
+    internal var editors = 0
+
     fun begin(docId: String, isAgain: Boolean = false) {
         this.isAgain = isAgain
         this.docId = docId

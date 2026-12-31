@@ -113,7 +113,7 @@
     <string name="tour_loop_text">Dann zieh es, wohin du willst.</string>
     <string name="tour_page">Zieh die Seite mit dem Finger ganz nach oben</string>
     <string name="tour_page_text">Unten kommt eine neue.</string>
-    <string name="tour_page_button">Tipp auf das Plus unter der Seite</string>
+    <string name="tour_page_button">Tipp auf das Plus, dann auf Neue Seite</string>
     <string name="tour_undo">Tipp mit zwei Fingern auf die Seite</string>
     <string name="tour_undo_text">Das nimmt den letzten Strich zurück.</string>
     <string name="tour_good_1">Genau so</string>
