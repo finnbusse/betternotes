@@ -3,6 +3,7 @@ package de.finnbusse.betternotes.feature.welcome
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.Saver
@@ -56,6 +57,8 @@ internal class WelcomeState(
     signed: List<SignedLine> = emptyList(),
     notebooks: List<FirstNotebook> = emptyList(),
     hasBegun: Boolean = false,
+    usesPen: Boolean? = null,
+    thickness: Float = .5f,
 ) {
     var place by mutableStateOf(place)
 
@@ -63,6 +66,15 @@ internal class WelcomeState(
 
     /** The signature, on the first page of the first notebook. */
     val signed = mutableStateListOf<SignedLine>().apply { addAll(signed) }
+
+    /** What the signature was written with: a pen, or a finger. Null as long as nobody has written. */
+    var usesPen by mutableStateOf(usesPen)
+
+    /** How bold one writes, from fine (0) to bold (1). */
+    var thickness by mutableFloatStateOf(thickness)
+
+    /** The notebooks one has chosen lie on the last page, all of them: now one may go on. */
+    var isLaidOut by mutableStateOf(false)
 
     val notebooks = mutableStateListOf<FirstNotebook>().apply { addAll(notebooks) }
 
@@ -88,6 +100,7 @@ internal class WelcomeState(
                     state.place.name, state.name, state.hasBegun,
                     ArrayList(state.signed.map { it.points }),
                     ArrayList(state.notebooks.map { "${it.id}|${it.subject?.name.orEmpty()}|${it.title}" }),
+                    state.usesPen?.toString().orEmpty(), state.thickness,
                 )
             },
             restore = { saved ->
@@ -101,6 +114,8 @@ internal class WelcomeState(
                         FirstNotebook(id, Subject.entries.firstOrNull { it.name == subject }, title)
                     },
                     saved.getOrNull(2) as? Boolean ?: false,
+                    (saved.getOrNull(5) as? String)?.toBooleanStrictOrNull(),
+                    saved.getOrNull(6) as? Float ?: .5f,
                 )
             },
         )
