@@ -11,6 +11,8 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.View
+import android.view.ViewTreeObserver
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -55,6 +57,9 @@ class MainActivity : ComponentActivity() {
     private var request by mutableStateOf<LibraryRequest?>(null)
     private var making: Making? = null
 
+    /** It is known whether the app comes first or the welcome. */
+    private var knowsWhatComes = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
@@ -62,6 +67,7 @@ class MainActivity : ComponentActivity() {
         container.upkeep.watch()
         container.presence.follow(ProcessLifecycleOwner.get())
         if (savedInstanceState == null) handleIntent(intent)
+        holdFirstFrame()
         setContent {
             val settings = container.settings.settings.collectAsStateWithLifecycle()
             // Read apart from the rest: most settings change nothing in how everything looks.
@@ -90,7 +96,7 @@ class MainActivity : ComponentActivity() {
                             val split = rememberSaveable(saver = SplitViewState.Saver) { SplitViewState() }
                             // Only the welcome itself asks for the settings.
                             val isAsked = pending != null || importPdfUri != null || request.let { it != null && it !is LibraryRequest.Settings }
-                            Entrance(navController, split, isAsked, onRequest = { request = it }) {
+                            Entrance(navController, split, isAsked, onRequest = { request = it }, onKnown = { knowsWhatComes = true }) {
                                 val route = pending
                                 LaunchedEffect(route) {
                                     if (route != null) {
@@ -112,6 +118,22 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    /**
+     * What the system shows at a start stays until it is known whether somebody new comes in: the empty library is not seen for a
+     * moment before the welcome. When that takes long the window says itself that it does.
+     */
+    private fun holdFirstFrame() {
+        val since = SystemClock.uptimeMillis()
+        val content = findViewById<View>(android.R.id.content)
+        content.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                val isReady = knowsWhatComes || SystemClock.uptimeMillis() - since > LONGEST_HOLD_MS
+                if (isReady) content.viewTreeObserver.removeOnPreDrawListener(this)
+                return isReady
+            }
+        })
     }
 
     /**
@@ -213,6 +235,9 @@ class MainActivity : ComponentActivity() {
     companion object {
         /** Nobody is back on the home screen and taps a second time on purpose within this time. */
         private const val DOUBLE_TAP_MS = 1_000L
+
+        /** After this time a window without anything in it says more than the picture of the start. */
+        private const val LONGEST_HOLD_MS = 1_500L
 
         const val EXTRA_DOC_ID = "de.finnbusse.betternotes.DOC_ID"
 
