@@ -130,7 +130,11 @@ class MainActivity : ComponentActivity() {
         content.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
             override fun onPreDraw(): Boolean {
                 val isReady = knowsWhatComes || SystemClock.uptimeMillis() - since > LONGEST_HOLD_MS
-                if (isReady) content.viewTreeObserver.removeOnPreDrawListener(this)
+                if (isReady) {
+                    content.viewTreeObserver.removeOnPreDrawListener(this)
+                    // Until now nobody saw that a tap has done something: a second one may still wait here and means the same.
+                    making?.since = SystemClock.uptimeMillis()
+                }
                 return isReady
             }
         })
@@ -216,7 +220,7 @@ class MainActivity : ComponentActivity() {
         if (intent.action == Intent.ACTION_VIEW) intent.data?.let { importPdfUri = it }
     }
 
-    private class Making(val what: String, val since: Long, val job: Job)
+    private class Making(val what: String, var since: Long, val job: Job)
 
     /** Opens what [create] makes. Two taps in a row on the same button ask for one of [what], not for two. */
     private fun make(what: String, create: suspend () -> EditorRoute?) {
