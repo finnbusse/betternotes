@@ -114,14 +114,16 @@ internal inline fun Painter.inside(shape: Path, content: Painter.() -> Unit) {
     canvas.restore()
 }
 
-/** Takes away everything outside of [shape]. */
+/** Takes away everything outside of [shape]. An inverse path would do it as well, but Android 12 and older fill the inside of a plain rectangle then. */
 internal fun Painter.cutAway(shape: Path) {
     paint.shader = null
     paint.style = Paint.Style.FILL
     paint.color = Color.BLACK
-    paint.xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT)
-    canvas.drawPath(Path(shape).apply { fillType = Path.FillType.INVERSE_WINDING }, paint)
+    paint.xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
+    canvas.saveLayer(null, paint)
     paint.xfermode = null
+    canvas.drawPath(shape, paint)
+    canvas.restore()
 }
 
 /** The soft shadow of [shape] on what lies right below it. */

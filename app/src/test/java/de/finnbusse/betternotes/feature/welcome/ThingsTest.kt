@@ -4,6 +4,9 @@ import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
 import androidx.test.core.app.ApplicationProvider
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.feature.editor.canvas.warmUpNativeGraphics
@@ -12,6 +15,7 @@ import de.finnbusse.betternotes.feature.news.stage.Painter
 import de.finnbusse.betternotes.feature.news.stage.Writing
 import de.finnbusse.betternotes.feature.welcome.lander.Thing
 import de.finnbusse.betternotes.feature.welcome.lander.Things
+import de.finnbusse.betternotes.feature.welcome.lander.inside
 import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -49,6 +53,22 @@ class ThingsTest {
                 val atEdge = x == 0 || y == 0 || x == picture.width - 1 || y == picture.height - 1
                 assertTrue("$tag ${thing.name} is cut off at $x, $y", !atEdge || alpha[i] ushr 24 < 40)
             }
+        }
+    }
+
+    /** The photograph is a rectangle, a sheet with a torn edge is none: both keep what is inside and nothing else, with a smooth edge. */
+    @Test fun `what is cut out is whole inside and gone outside`() {
+        warmUpNativeGraphics()
+        val square = Path().apply { addRect(10f, 10f, 30.5f, 30f, Path.Direction.CW) }
+        val round = Path().apply { addCircle(20f, 20f, 10f, Path.Direction.CW) }
+        for (shape in listOf(square, round)) {
+            val picture = Bitmap.createBitmap(40, 40, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(picture)
+            canvas.drawRect(0f, 0f, 40f, 5f, Paint())
+            Painter(canvas, FilmStrips.light, context).inside(shape) { canvas.drawColor(Color.RED) }
+            assertEquals("inside", Color.RED, picture.getPixel(20, 20))
+            assertEquals("outside", 0, picture.getPixel(35, 20))
+            assertEquals("what was there before stays", Color.BLACK, picture.getPixel(20, 2))
         }
     }
 
