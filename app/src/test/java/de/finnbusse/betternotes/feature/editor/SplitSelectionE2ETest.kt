@@ -479,6 +479,8 @@ internal class SplitSelectionE2ETest : SplitMotionBase() {
         pull(point(right(), 300f, 300f))
         val third = notebook("Drittes", PaperTemplate.BLANK)
         act { open(third.id) }
+        // until it is there the half still shows the one before, and that one would rightly get what is let go on it
+        framesUntil("the third one is shown") { canvases().getOrNull(1)?.controller?.docId == third.id }
         frames(30)
         letGo()
         arrived()
