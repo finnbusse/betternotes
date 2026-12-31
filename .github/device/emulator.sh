@@ -6,7 +6,12 @@ gpu=swiftshader_indirect
 case $1 in *@*) gpu=${1##*@};; esac
 bin="$ANDROID_HOME/cmdline-tools/latest/bin"
 yes | "$bin/sdkmanager" --licenses > /dev/null || true
-"$bin/sdkmanager" "platform-tools" "emulator" "$image" | tail -2
+# The download breaks off now and then, so it gets three tries.
+for _ in 1 2 3; do
+  "$bin/sdkmanager" "platform-tools" "emulator" "$image" | tail -2
+  [ -e "$ANDROID_HOME/${image//;//}/package.xml" ] && [ -x "$ANDROID_HOME/emulator/emulator" ] && break
+  sleep 5
+done
 export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
 echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
 
