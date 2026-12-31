@@ -87,7 +87,7 @@ internal fun Welcome(state: WelcomeState, isAgain: Boolean, onEnd: suspend (Welc
     // One thing after another: while the ink covers everything, a second touch changes nothing.
     var isGoing by remember { mutableStateOf(false) }
 
-    fun rest(): Float = if (state.place != WelcomePlace.LANDER) steps.level else if (state.hasBegun) form.levelAfter else form.levelFirst
+    fun rest(): Float = if (state.place != WelcomePlace.LANDER) steps.level(state.place) else if (state.hasBegun) form.levelAfter else form.levelFirst
 
     remember {
         ink.onStretch = { haptics.tick() }
@@ -96,6 +96,7 @@ internal fun Welcome(state: WelcomeState, isAgain: Boolean, onEnd: suspend (Welc
             state.hasBegun = true
         }
         ink.guest = play
+        ink.isAlive = isLander
         if (state.hasBegun) play.showStill()
     }
 
@@ -117,6 +118,8 @@ internal fun Welcome(state: WelcomeState, isAgain: Boolean, onEnd: suspend (Welc
         }
         ink.rise(rest())
     }
+    // A keyboard that came while the ink drained is under it now.
+    LaunchedEffect(isGoing) { if (!isGoing && hasRisen) ink.rise(rest()) }
     LaunchedEffect(state.hasBegun) { if (state.hasBegun) play.begin() }
     Tilt(ink)
 
@@ -134,6 +137,7 @@ internal fun Welcome(state: WelcomeState, isAgain: Boolean, onEnd: suspend (Welc
                 ink.drain(rest())
             } finally {
                 isGoing = false
+                ink.isAlive = state.place == WelcomePlace.LANDER
             }
         }
     }
