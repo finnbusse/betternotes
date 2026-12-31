@@ -218,6 +218,15 @@ internal class BookPlay(private val onLaid: (Boolean) -> Unit) {
     var density = 1f
         private set
 
+    /** What lies under the room, a keyboard above all. When that comes or goes everything on the page glides, and so do the edges of the room. */
+    private var foot = 0f
+    private val upper = SpringAxis(InkWell.ROOM_STIFFNESS, InkWell.ROOM_DAMPING)
+    private val lower = SpringAxis(InkWell.ROOM_STIFFNESS, InkWell.ROOM_DAMPING)
+
+    /** Where a notebook runs out above and below (px from the upper edge of the room). */
+    val ceiling: Float get() = upper.value
+    val floor: Float get() = height + lower.value
+
     private var wish: BookWish? = null
     private var spilt = 0
 
@@ -234,11 +243,17 @@ internal class BookPlay(private val onLaid: (Boolean) -> Unit) {
 
     suspend fun sleep() = touched.receive()
 
-    /** The room it has in the window (px). The first time it is simply there. */
-    fun room(left: Float, top: Float, width: Float, height: Float, density: Float) {
+    /** The room it has in the window (px), and what is under that. The first time it is simply there. */
+    fun room(left: Float, top: Float, width: Float, height: Float, density: Float, foot: Float) {
         if (width <= 0f || height <= 0f) return
+        val glides = foot != this.foot
+        this.foot = foot
         if (left == this.left && top == this.top && width == this.width && height == this.height && density == this.density) return
         val isFirst = this.width == 0f
+        if (glides && !isFirst) {
+            upper.value += this.top - top
+            lower.value += this.top + this.height - top - height
+        }
         this.left = left
         this.top = top
         this.width = width
@@ -336,6 +351,8 @@ internal class BookPlay(private val onLaid: (Boolean) -> Unit) {
             if (one.advance(dt, height)) moves = true
             if (one.isGoing && one.here < .02f) all.remove()
         }
+        if (upper.step(dt, .1f, 1f)) moves = true
+        if (lower.step(dt, .1f, 1f)) moves = true
         if (cover.step(dt, .05f, .5f)) moves = true
         // It lands on the desk or on the pages, and nothing swings through them.
         if (cover.value > 180f || cover.value < 0f) {
@@ -372,7 +389,7 @@ internal class BookPlay(private val onLaid: (Boolean) -> Unit) {
         own.settle()
         others.removeAll { it.isGoing }
         others.forEach(BookOne::settle)
-        listOf(cover, nightfall).forEach { it.snapTo(it.target) }
+        listOf(cover, nightfall, upper, lower).forEach { it.snapTo(it.target) }
         ruling.settle()
         spills.lastOrNull()?.let { tint = it.tint }
         spills.clear()

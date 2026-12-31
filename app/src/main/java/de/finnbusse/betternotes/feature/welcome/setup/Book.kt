@@ -25,6 +25,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -46,10 +48,11 @@ import de.finnbusse.betternotes.feature.welcome.ink.moves
  * takes the colour of the ink, opens to be signed, shows its paper, and lies among the other notebooks.
  *
  * An open cover reaches out of the room at the left, and what is just coming at any side: nothing round it may cut it off. Only
- * where [isOverAnswers], and where it is too large for a low room, it runs out softly at the edge of the room.
+ * where [isOverAnswers], and where it is too large for a low room, it runs out softly at the edge of the room. [foot] is what lies under
+ * that: when it changes a keyboard comes or goes, and the edge goes as slowly as the notebook.
  */
 @Composable
-internal fun WelcomeBook(state: WelcomeState, modifier: Modifier = Modifier, isOverAnswers: Boolean = false) {
+internal fun WelcomeBook(state: WelcomeState, modifier: Modifier = Modifier, isOverAnswers: Boolean = false, foot: Dp = 0.dp) {
     val context = LocalContext.current
     val app = LocalAppContainer.current
     val density = LocalDensity.current
@@ -110,7 +113,7 @@ internal fun WelcomeBook(state: WelcomeState, modifier: Modifier = Modifier, isO
         modifier
             .onGloballyPositioned {
                 val at = it.positionInRoot()
-                play.room(at.x, at.y, it.size.width.toFloat(), it.size.height.toFloat(), density.density)
+                play.room(at.x, at.y, it.size.width.toFloat(), it.size.height.toFloat(), density.density, foot.value)
             }
             .semantics {
                 contentDescription = spoken
