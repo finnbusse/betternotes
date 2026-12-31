@@ -114,7 +114,7 @@ internal fun BoxScope.SetupPage(state: WelcomeState, ink: InkWell, colors: InkCo
         )
     }
     Box(Modifier.fillMaxSize().spread(spread, colors, isKept = state.place == WelcomePlace.LOOK).then(swiped)) {
-        SetupRoom(walk, form, { book = it }, { WelcomeBook(state, it, isOverAnswers = !form.isWide) }) { place ->
+        SetupRoom(walk, form, { book = it }, { WelcomeBook(state, it, isOverAnswers = !form.isWide, foot = form.bottom) }) { place ->
             val scroll = rememberScrollState()
             fun next() = onGo(WelcomePlace.entries[place.ordinal + 1])
             val slides = Modifier.graphicsLayer {
