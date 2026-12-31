@@ -1,7 +1,7 @@
 // Beats 32-40 (21.333-26.667 s). "What if nothing ever got lost?"
 // FIRST PICTURE: the wall of `themselves`: night, level rows of handwriting straight from above, one every 54 units; a black round opens in its middle.
 // 32-36 the rows bend round that hole and wind up; one rises: the wall is a galaxy of notes round a drop of ink, the words stand in it.
-// 36.4-37 one falls into it. 37-39 inside, in the dark, a cone of light searches; it finds l, o, s, t, ? in five different notes, a marker strikes each.
+// 36.3-36.7 one falls into it. 36.7-39 inside, in the dark, a cone of light searches; it finds l, o, s, t, ? in five different notes, a marker strikes each.
 // 39-40 the five come loose and are a word; the lamp turns to us, its round of light grows. LAST PICTURE: white, "lost?" in ink in the middle -> daylight paper.
 import { W, H, BEAT, beat, prog, lerp, clamp, ease, spring, wander, hash, hash2, smooth, C, rgb } from '../lib/base.js'
 import { word, drawWord } from '../lib/type.js'
@@ -54,7 +54,7 @@ const camOf = c => ({ eye: c.eye, right: c.right, up: c.up, fwd: c.fwd, lens: [c
 const push = (t, n, long = 1.5) => ease.outExpo(prog(t, beat(n), beat(n) + long * BEAT)) * .8 + .2 * smooth(prog(t, beat(n), beat(n) + 2.2 * BEAT))
 function whirl(t) {
   const p1 = push(t, 32), p2 = push(t, 33), p3 = push(t, 34), p4 = push(t, 35), p5 = push(t, 36), drift = (t - T0) / BEAT
-  const fall = ease.in(prog(t, beat(36.35), beat(37)))
+  const fall = ease.in(prog(t, beat(36.28), beat(36.72)))
   const hole = 138 * (1 - Math.exp(-Math.max(0, t - T0) * 15)) + 52 * p2 + 124 * p3 + 170 * p4 + 90 * p5
   const twist = .6 * p1 + 1.9 * p2 + 3.2 * p3 + 3.6 * p4 + 2.4 * p5 + .14 * drift, reach = 1000 + 500 * p2 + 700 * p3 + 900 * p4 + 500 * p5
   let far = 1500 * (1 + .08 * p1 + .5 * p2) * (1 + .7 * p3) * (1 + .6 * p4) * (1 + .12 * p5) * (1 + .012 * drift)
@@ -156,9 +156,9 @@ function layNotes() {
   }
   // all the others: near ones first, then ever smaller ones into the gaps, until the dark is full of them
   for (let i = 0; i < 40000 && inst.length / 12 < 2600; i++) {
-    const k = lerp(3.6, .42, Math.pow(Math.min(1, i / 14000), .30)) * (.85 + .3 * hash2(i, 61)), z = 1150 + 1500 * Math.pow(clamp(1 - k / 3.7), 1.3) + 900 * hash2(i, 68) ** 3, K = k * z / 1500, n = 2 + Math.floor(hash2(i, 62) * 4), at = Math.floor(hash2(i, 63) * (all.length - n)), ps = all.slice(at, at + n), w = Math.max(...ps.map(p => p.to - p.from)) * k, h = n * LINE * k, X = hash2(i, 64) * 2300 - 190 - w / 2, Y = hash2(i, 65) * 1300 - 110 - h / 2, m = 3.2 * k + 3
+    const k = lerp(3.6, .42, Math.pow(Math.min(1, i / 14000), .30)) * (.85 + .3 * hash2(i, 61)), z = 1180 + 900 * Math.pow(clamp(1 - k / 3.7), 1.2) + 600 * hash2(i, 68) ** 3, K = k * z / 1500, n = 2 + Math.floor(hash2(i, 62) * 4), at = Math.floor(hash2(i, 63) * (all.length - n)), ps = all.slice(at, at + n), w = Math.max(...ps.map(p => p.to - p.from)) * k, h = n * LINE * k, X = hash2(i, 64) * 2300 - 190 - w / 2, Y = hash2(i, 65) * 1300 - 110 - h / 2, m = 3.2 * k + 3
     if (taken.some(b => X < b[2] + m && X + w > b[0] - m && Y < b[3] + m && Y + h > b[1] - m)) continue
-    taken.push([X, Y, X + w, Y + h]); block(ps.map((p, r) => ({ p, r })), (X - 960) * z / 1500, (540 - Y - 13 * k) * z / 1500, -z, K, (hash2(i, 66) - .5) * .12, .75 + .4 * hash2(i, 67))
+    taken.push([X, Y, X + w, Y + h]); block(ps.map((p, r) => ({ p, r })), (X - 960) * z / 1500, (540 - Y - 13 * k) * z / 1500, -z, K, (hash2(i, 66) - .5) * .12, (.75 + .4 * hash2(i, 67)) * lerp(1.9, 1, clamp(k / 2.2)))
   }
   return new Float32Array(inst)
 }
@@ -172,7 +172,7 @@ function placeOf(f, i, t) {
 function drawInside(g, t, film) {
   const w = g.canvas.width, h = g.canvas.height, { gl: G, canvas } = st.stage(w, h), c = cam2(t), L = lamp(t), out = ease.in(prog(t, beat(39.1), beat(39.75))), on = L.on * (1 - .75 * ease.inOut(prog(t, beat(39.1), beat(39.5))))
   const last = FOUND.findLast(f => t >= beat(f.at) - .12) || FOUND[0], prev = FOUND[Math.max(0, FOUND.indexOf(last) - 1)], sharp = lerp(prev.z, last.z, ease.inOut(prog(t, beat(last.at) - .12, beat(last.at) + .1)))
-  const spot = { apex: APEX, aim: L.dir, half_: HALF, on }, u = { ...camOf(c), focus: [sharp, 20], ...spot, time: t - beat(37), dim: .30 * (1 - out) * (L.on ? 1 : .0) }
+  const spot = { apex: APEX, aim: L.dir, half_: HALF, on }, u = { ...camOf(c), focus: [sharp, 4.5], ...spot, time: t - beat(37), dim: .30 * (1 - out) * (L.on ? 1 : .0) }
   G.clearColor(...NIGHT, 1); G.clear(G.COLOR_BUFFER_BIT); G.enable(G.BLEND); G.blendFunc(G.ONE, G.ONE_MINUS_SRC_COLOR)
   const p = st.program(NOTES_V, NOTES_F); st.uniforms(p, { ...found.u, ...u }); G.bindVertexArray(meshes.inside.vao); G.drawArraysInstanced(G.TRIANGLE_STRIP, 0, (SEG + 1) * 2, meshes.inside.n)
   const m = st.program(MOTE_V, MOTE_F); st.uniforms(m, { ...u, px: w / 1920 }); G.bindVertexArray(meshes.motes.vao); G.drawArrays(G.POINTS, 0, meshes.motes.n)
@@ -199,7 +199,7 @@ const WORDS = [['What', 32], ['if', 33], ['nothing', 34], ['ever', 35], ['got', 
 
 export default {
   shutter: 1 / 60,
-  blur: t => t < beat(36.75) ? 4 : t > beat(39.1) && t < beat(39.6) ? 5 : 3,
+  blur: t => t - T0 < .0085 || beat(40) - t < .0085 ? 1 : t < beat(36.3) ? 4 : t < beat(36.75) ? 10 : t > beat(39.1) && t < beat(39.6) ? 5 : 3,
   async load(film, scene) {
     notes = wallNotes()
     const inst = []; for (let j = -105; j <= 105; j++) for (const l of row(j)) inst.push(l.x, l.y, l.n, K, l.off, l.light, l.chance, l.wide)

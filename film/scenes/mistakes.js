@@ -126,8 +126,8 @@ const DUST_V = `layout(location=0) in vec3 at0; layout(location=4) in vec3 at1; 
 uniform float t, px, night, shade; uniform vec3 drop; out vec4 col; out float hard, way; out vec2 q;
 vec2 see(vec3 a){ float k=1./max(1.-a.z/1500.,.12); return vec2(960.,540.)+(a.xy-vec2(960.,540.))*mix(1.,k,.5); }
 void main(){ float s=t-go, z=(at0.z+at1.z)*.5, k=1./max(1.-z/1500.,.12); vec2 p0=see(at0), p1=see(at1), p=(p0+p1)*.5, u=p1-p0; float L=length(u); u=L>.05?u/L:vec2(1.,0.); L=max(L-.4,0.);
-  float r=look.x*k*(1.+2.1*exp(-max(s,0.)*17.)*(1.-look.w)); float blur=max(0.,k-1.12)*7.; if(shade>0.){ p+=vec2(.30,.42)*(z+6.)*.55; blur=2.+z*.05; }
-  float R=r+blur, thin=min(1.,2.*R*px/1.3); hard=clamp(r/R,.12,1.); float a=r*r/(R*R)*mix(1.,1.25,step(1.2,R))*thin*thin*pow(1./(1.+.64*L/R),.62); R=max(R,.65/px);
+  float r=look.x*k*(1.+2.1*exp(-max(s,0.)*17.)*(1.-look.w)); r*=mix(1.,.70,smoothstep(8.,60.,L)*(1.-look.w)); float blur=max(0.,k-1.12)*7.; if(shade>0.){ p+=vec2(.30,.42)*(z+6.)*.55; blur=2.+z*.05; }
+  float R=r+blur, thin=min(1.,2.*R*px/1.3); hard=clamp(r/R,.12,1.); float a=r*r/(R*R)*mix(1.,1.25,step(1.2,R))*thin*thin*pow(1./(1.+.64*L/R),.50); R=max(R,.65/px);
   vec3 own=tint.rgb; vec3 ink=mix(vec3(.082,.140,.40),vec3(.035,.05,.13),look.y*look.y); vec3 c=mix(own,ink,smoothstep(.02,.26,max(s,0.)+look.z*.08*step(0.,s))); if(look.w>.5) c=mix(own,ink,smoothstep(.1,.6,s));
   vec2 d=p-drop.xy; float l=length(d); float lit=pow(clamp(dot(normalize(vec2(.8,-.6)),d/max(l,1.))*.5+.5,0.,1.),1.5); vec3 cold=vec3(.42,.55,.86)*(.12+.95*lit)*(.35+.9*look.y)*exp(-l/900.); c=mix(c,cold*mix(1.,1.35,clamp(L/20.,0.,1.)),night);
   if(shade>0.) { c=vec3(.10,.12,.20); a*=shade*.5*smoothstep(.0,.14,s); }
@@ -143,7 +143,7 @@ function drawDust(g, t, night, drop, shade) {
 
 export default {
   shutter: 1 / 60,
-  blur: t => { const b = t / BEAT; return b < 40.9 ? 1 : b < 42 ? 3 : b < 44 ? 6 : 1 },
+  blur: t => { const b = t / BEAT; return b < 40.9 ? 1 : b < 42 ? 3 : t < T44 - .0085 ? 6 : 1 },
   async load(film, scene) {
     things = junk(film); makeDust(film)
   },
@@ -151,7 +151,7 @@ export default {
     const b = t / BEAT, L = film.look; L.bloom = .12; L.vignette = .20; L.grain = .04; L.fringe = .3; if (t >= T44) { L.vignette = lerp(.20, .08, prog(t, T44, T44 + .3)); L.bloom = .05 }
     // ---- the shake: every thing that lands, every turn of the pen
     let jx = 0, jy = 0; for (const [q, , x, y] of PILE) { const s = t - beat(q); if (s > 0 && s < .5) { const a = 5 * Math.exp(-s * 14) * Math.sin(s * 70); jx += a * (x - cx) / 900; jy += a * (y - cy + 200) / 700 } }
-    const pen = penAt(t); if (pen && !pen.up) { jx += (pen.x - cx) * .012; jy += (pen.y - cy) * .014 }
+    const pen = penAt(t); if (pen) { const w = smooth(1 - pen.up); jx += w * (pen.x - cx) * .012; jy += w * (pen.y - cy) * .014 }
     const hit = t - T44, kick = hit > 0 ? 1 + .035 * Math.exp(-hit * 9) : 1 + .02 * ease.in(prog(b, 43.5, 44))
     const dark = ease.inOut(prog(b, 46, 47.75)), night = smooth(prog(b, 46.7, 47.7)), full = smooth(prog(b, 47.55, 48))
     g.save(); g.translate(cx + jx, cy + jy); g.scale(kick, kick); g.translate(-cx, -cy); g.save(); g.scale(1.02, 1.02); g.translate(-19, -11)

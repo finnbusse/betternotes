@@ -1,6 +1,6 @@
-// node film/tools/part.mjs <part>: one piece of the film as job.json says {from, to, fps, width, parts, helpers, clock, crf}; only the scenes that are seen in it are loaded. For the render on many machines.
+// node film/tools/part.mjs <film> <part>: one piece of the film as job.json says {films: {name: {from, to, clock}}, fps, width, parts, helpers, crf}; only the scenes that are seen in it are loaded. For the render on many machines.
 import fs from 'fs'; import path from 'path'; import { fileURLToPath } from 'url'; import { execFileSync, spawnSync } from 'child_process'
-const film = path.dirname(path.dirname(fileURLToPath(import.meta.url))), j = JSON.parse(fs.readFileSync('job.json')), part = +process.argv[2], plan = (await import('../plan.js')).default
+const film = path.dirname(path.dirname(fileURLToPath(import.meta.url))), job = JSON.parse(fs.readFileSync('job.json')), j = { ...job, ...job.films[process.argv[2]] }, part = +process.argv[3], plan = (await import('../plan.js')).default
 const first = Math.round(j.from * j.fps), last = Math.round(j.to * j.fps), at = k => first + Math.round((last - first) * k / j.parts), a = at(part), z = at(part + 1), name = String(part).padStart(3, '0')
 const beats = j.clock ? JSON.parse(fs.readFileSync(j.clock)).beats : null, beatOf = t => { if (!beats) return t * 1.5; const n = beats.length; if (t >= beats[n - 1]) return n - 1 + (t - beats[n - 1]) * 1.5; let i = 0; while (i < n - 2 && beats[i + 1] <= t) i++; return i + (t - beats[i]) / (beats[i + 1] - beats[i]) }
 const b0 = beatOf(a / j.fps) - .6, b1 = beatOf(z / j.fps) + .6, only = plan.filter(([f, x, y]) => y > b0 && x < b1 && fs.existsSync(`${film}/scenes/${f}.js`)).map(p => p[0])

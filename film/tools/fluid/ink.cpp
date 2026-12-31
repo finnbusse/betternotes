@@ -170,17 +170,21 @@ int main(int c,char**v){for(int i=1;i<c;i++){string s=v[i];size_t e=s.find('=');
       // tile by tile: a small volume in the eye's own space
       const int NS=num("slices",200);float zn=oz+num("znear",4.6),zf=oz-4.2f,dz=(zn-zf)/NS;float sig=num("sig",7.0),shut=num("shutter",.5)/fps,dof=num("dof",.035),zfoc=num("zfoc",.9);float tagw=1-sm(num("tg0",.75),num("tg1",1.30),t)*(1-sm(num("tg2",2.2),num("tg3",3.2),t));
       vector<float> tau((size_t)W*H,0),lit((size_t)W*H,0),pre((size_t)W*H,0);const int KL=(zn-(oz+num("zletter",1.2)))/dz;const int P=3;
+      float swift=0; // the widest way a grain can go while the shutter is open
+      #pragma omp parallel for simd reduction(max:swift)
+      for(size_t o=0;o<N;o++)swift=max(swift,max(fabsf(q.u[o]),fabsf(q.v[o])));swift*=.5f*shut;
       // near ink out of focus can come from the neighbours: every tile also reads the tiles around it
       #pragma omp parallel
       {const int M=TS+2*P;F vol2((size_t)M*M*(NS+1));
        #pragma omp for schedule(dynamic,1)
        for(int b=0;b<tx*ty;b++){int bx=b%tx,by=b/tx;fill(vol2.begin(),vol2.end(),0.f);float X0=bx*TS-P,Y0=by*TS-P;size_t used=0;
          for(int dy=-1;dy<=1;dy++)for(int dx=-1;dx<=1;dx++){int cx=bx+dx,cy=by+dy;if(cx<0||cy<0||cx>=tx||cy>=ty)continue;int bb=cx+tx*cy;for(size_t a=start[bb];a<start[bb+1];a++){
-           float X,Y,s;proj(a,X,Y,s);uint32_t id=pid[a];float wgt=1;if(tag.size()&&tag[id]){wgt=tagw;if(wgt<.004f)continue;}
-           if(dx||dy){float far=26+0*s;if(X<X0-far||Y<Y0-far||X>X0+M+far||Y>Y0+M+far)continue;}
+           float X,Y,s;proj(a,X,Y,s);float co=fabsf(pz[a]-oz-zfoc);co=min(24.f,max(0.f,co-.55f)*dof*pxu*.5f);
+           {float far=co+swift*s+1;if(X<X0-far||Y<Y0-far||X>X0+M+far||Y>Y0+M+far)continue;}
+           uint32_t id=pid[a];float wgt=1;if(tag.size()&&tag[id]){wgt=tagw;if(wgt<.004f)continue;}
            // open shutter: each grain is seen at a moment of its own; near and far ones spread to a disc
            float ih=1/hh;int i=px[a]*ih,j=py[a]*ih,k=pz[a]*ih;if(i>=0&&j>=0&&k>=0&&i<NX&&j<NY&&k<NZ){size_t o=ID(i,j,k);float w=(rnd(id,5)-.5f)*shut;X+=q.u[o]*w*s;Y-=q.v[o]*w*s;}
-           float co=fabsf(pz[a]-oz-zfoc);co=max(0.f,co-.55f)*dof*pxu*.5f;if(co>.25f){co=min(co,24.f);float an=6.2831853f*rnd(id,6),r=sqrtf(rnd(id,7))*co;X+=cosf(an)*r;Y+=sinf(an)*r;}
+           if(co>.25f){float an=6.2831853f*rnd(id,6),r=sqrtf(rnd(id,7))*co;X+=cosf(an)*r;Y+=sinf(an)*r;}
            float x=X-X0-.5f,y=Y-Y0-.5f,zz=(zn-pz[a])/dz;if(x<0||y<0||zz<0||x>=M-1||y>=M-1||zz>=NS-1)continue;int I=x,J=y,K=zz;x-=I;y-=J;zz-=K;float*g=&vol2[I+(size_t)M*(J+(size_t)M*K)];used++;
            // a column of the eye is wider farther away: the same ink covers fewer pixels
            float m=wgt*s*s;float x1=x*m,x0=m-x1;float a0=x0*(1-y),a1=x1*(1-y),a2=x0*y,a3=x1*y;g[0]+=a0*(1-zz);g[1]+=a1*(1-zz);g[M]+=a2*(1-zz);g[M+1]+=a3*(1-zz);g+=(size_t)M*M;g[0]+=a0*zz;g[1]+=a1*zz;g[M]+=a2*zz;g[M+1]+=a3*zz;}}

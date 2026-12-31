@@ -12,23 +12,31 @@ const LAND = 92, ASP = 1.4156
 // ---------------------------------------------------------------- the hall
 const DX = 4.5, DY = 4.1, DZ = 5.4, Z0 = .736, ZEND = 24, U0 = .5, V0 = .5405, EY = (.5 - V0) * ASP
 /** Pages that pass near the eye: [beat at which they come into the picture, side x, y, page, turned] */
-const NEAR = [[92.55, 1.55, .55, 'mountain', -.28], [92.85, -1.75, -.35, 'philosophy', .30], [93.2, 1.15, -1.75, 'biology', -.1], [93.5, -2.35, 1.0, 'music', .32], [93.85, 2.5, .15, 'travel', -.30], [94.25, -2.2, -1.25, 'geometry', .22], [94.7, 1.9, 1.75, 'dream', -.2], [95.1, -2.7, .35, 'chemistry', .3], [95.45, 2.55, -1.2, 'waves', -.24]]
+const NEAR = [[92.55, 1.55, .55, 'mountain', -.28], [92.85, -1.75, -.35, 'philosophy', .30], [93.2, 1.15, -1.75, 'biology', -.1], [93.5, -2.35, 1.0, 'music', .32], [93.85, 2.5, .15, 'travel', -.30], [94.25, -2.2, -1.25, 'geometry', .22], [94.7, 1.9, 1.75, 'dream', -.2], [95.1, -2.7, .35, 'chemistry', .3], [95.32, -2.5, -1.25, 'english', .26], [95.5, 2.55, -1.2, 'waves', -.24], [95.72, 1.35, 1.6, 'light', -.16]]
 /** How far the eye is from the first page. */
 const away = b => { const u = prog(b, LAND, 96), k = u < .18 ? u * u / .36 : u - .09; return Z0 * Math.exp(Math.log(ZEND / Z0) * (1 - (1 - k / .91) ** 1.75)) }
+/** The eye: it goes back and at the same time to the left and up, always looking at the full stop; so the rows slide past each other and the light stands beside the page. */
+const YAW = .205, PITCH = .088
+function eyeAt(b) {
+  const z = away(b), s = smooth(prog(b, 92.5, 96)) * .55 + .45 * prog(b, 92.5, 96) ** 1.5, a = -(window.P?.yaw ?? YAW) * s, h = (window.P?.pitch ?? PITCH) * s, f = [-Math.sin(a) * Math.cos(h), -Math.sin(h), -Math.cos(a) * Math.cos(h)]
+  const n = Math.hypot(f[0], f[2]), right = [-f[2] / n, 0, f[0] / n], up = [right[1] * f[2] - right[2] * f[1], right[2] * f[0] - right[0] * f[2], right[0] * f[1] - right[1] * f[0]]
+  return { z, f, right, up, a, h, eye: [-f[0] * z, EY - f[1] * z, -f[2] * z] }
+}
+const seen = (c, x, y, z) => { const X = x - c.eye[0], Y = y - c.eye[1], Z = z - c.eye[2], d = v => X * v[0] + Y * v[1] + Z * v[2]; return [d(c.right), d(c.up), d(c.f)] }
 function hall() {
   const r = [], light = F.names.map((n, i) => i).filter(i => F.names[i] !== 'astronomy')
-  for (let k = 5; k > -9; k--) { const z = k * DZ, d = ZEND + 1 - z, nx = Math.ceil((.376 * 1.78 * d + 1) / DX), ny = Math.ceil((.376 * d + 1) / DY)
-    for (let i = -nx; i <= nx; i++) for (let j = -ny; j <= ny; j++) { if (!i && !j) continue; const n = (k + 40) * 1e4 + (i + 50) * 100 + j + 50
+  for (let k = 5; k > -9; k--) { const z = k * DZ, d = ZEND + 1 - z, nx = Math.ceil((.376 * 1.78 * d + 1) / DX), ny = Math.ceil((.376 * d + 1) / DY), ex = Math.ceil(Math.abs(z) * YAW / DX) + 1, ey = Math.ceil(Math.abs(z) * PITCH / DY) + 1
+    for (let i = -nx - (z > 0 ? ex : 1); i <= nx + (z > 0 ? 1 : ex); i++) for (let j = -ny - (z > 0 ? 1 : ey); j <= ny + (z > 0 ? ey : 1); j++) { if (!i && !j) continue; const n = (k + 40) * 1e4 + (i + 50) * 100 + j + 50
       const tex = hash(n + 9e5) < .025 ? F.names.indexOf('astronomy') : light[(((k * 5 + i * 7 + j * 3) % light.length) + light.length) % light.length]
       r.push({ x: i * DX + (hash(n) - .5) * .55, y: EY + j * DY + (hash(n + 1e5) - .5) * .4, z: z + (hash(n + 2e5) - .5) * 1.2, tex, spine: F.spines[tex], h: hash(n + 4e5), h2: hash(n + 5e5), h3: hash(n + 6e5) }) } }
   // a page comes into the picture where its edge crosses the frame
-  NEAR.forEach(([b, x, y, name, yaw], i) => { const tex = Math.max(0, F.names.indexOf(name)), d = Math.max((Math.abs(x) - .45) / .668, (Math.abs(y) - .6) / .376); r.push({ x, y: EY + y, z: away(b) - d, tex, spine: F.spines[tex], h: hash(i + 77), h2: hash(i + 78), h3: hash(i + 79), yaw }) })
+  NEAR.forEach(([b, x, y, name, yaw], i) => { const tex = Math.max(0, F.names.indexOf(name)), d = Math.max((Math.abs(x) - .45) / .668, (Math.abs(y) - .6) / .376); const c = eyeAt(b), at = n => c.eye[n] + x * c.right[n] + y * c.up[n] + d * c.f[n]; r.push({ x: at(0), y: at(1), z: at(2), tex, spine: F.spines[tex], h: hash(i + 77), h2: hash(i + 78), h3: hash(i + 79), yaw }) })
   return r
 }
-function pages(b, ez) {
+function pages(b, cam) {
   const t = b * .667, ph = F.names.indexOf('physics'), out = [{ p: [0, 0, 0], q: [0, 0, 0, 1], s: 1, tex: -1, near: 2, spine: F.spines[ph] }]
   for (const o of sheets) {
-    const d = ez - o.z; if (d < .3 || Math.abs(o.x) > .7 * d + 1.6 || Math.abs(o.y) > .39 * d + 1.6) continue
+    const [cx, cy, d] = seen(cam, o.x, o.y, o.z); if (d < .3 || Math.abs(cx) > .7 * d + 1.6 || Math.abs(cy) > .39 * d + 1.6) continue
     const flow = noise2(o.x * .05 + t * .13, o.z * .04 + o.y * .03, 5), yaw = (o.yaw ?? flow * .5 + (o.h - .5) * .3) + .05 * Math.sin(t * 1.1 + o.h2 * 8)
     const q = qmul(qmul(quat([0, 1, 0], yaw), quat([1, 0, 0], (o.h2 - .5) * .2 + .07 * Math.sin(t * 1.3 + o.h * 9))), quat([0, 0, 1], (o.h3 - .5) * .1 + .03 * Math.sin(t + o.h2 * 9)))
     out.push({ p: [o.x, o.y + .05 * Math.sin(t * .8 + o.h2 * 50), o.z], q, s: 1, bend: .7 * (o.h - .35), dir: 1.2 + o.h2 * .8, wave: .25 + .4 * o.h3, phase: t * 1.6 + o.h * 20, tex: o.tex, spine: o.spine, near: d < 12 ? 2 : d < 26 ? 1 : 0 })
@@ -81,9 +89,9 @@ export default {
       if (R.list.length) g.drawImage(F.shoot(w, h, { n, cam: k => ({ eye: [0, 0, EYE], at: [0, 0, -9], fov: 2 * Math.atan(.54 / EYE), focus: Math.max(.1, EYE - (R.list.find(q => q.tex === -1)?.p[2] ?? 0)), lens: .0035, near: .05, far: 30 }), sheets: k => (b < 91 ? R : rising(b + (k - .5) * .011, p, asp)).list, ...DAY, sun: [-3, 4.2, 6], sunSize: .6, sunAt: [.3, 0, .6], sunWide: 2.4, sunDeep: 4, thick: 0, clear: true, expo: 1.075, heroInk: lerp(2.6, 1, prog(b, 91.3, 91.95)) }), 0, 0, W, H)
       keep(g, b, '#171412'); drawIt(g, { color: '#171412' }); return
     }
-    const z = away(b), list = pages(b, z), z0 = away(b - .0055), z1 = away(b + .0055)
-    g.drawImage(F.shoot(w, h, { n, cam: u => ({ eye: [0, EY, lerp(z0, z1, u)], at: [0, EY, -300], fov: .72, focus: Math.min(z, 9), lens: lerp(.002, .012, prog(b, 92, 93)), near: .15, far: 700 }), sheets: () => list, ...DAY, sun: [-70, 80, 110], sunAt: [0, 0, z - 20], expo: lerp(1.075, 1, prog(b, 92.2, 93.4)), heroInk: lerp(1, 2.2, prog(b, 92.2, 94)), ...window.P }), 0, 0, W, H)
-    const k = Z0 / z, f = Math.exp(-((z * DAY.thick) ** 1.35)); g.save(); g.translate(IT.x, IT.y); g.scale(k, k); g.translate(-IT.x, -IT.y); g.globalAlpha = f; keep(g, b, '#171412'); drawIt(g, { color: '#171412' }); g.restore()
+    const c = eyeAt(b), z = c.z, list = pages(b, c), c0 = eyeAt(b - .0055), c1 = eyeAt(b + .0055), mix = (u, n) => lerp(c0.eye[n], c1.eye[n], u), k1 = prog(b, 93.4, 96)
+    g.drawImage(F.shoot(w, h, { n, cam: u => ({ eye: [mix(u, 0), mix(u, 1), mix(u, 2)], at: [0, EY, 0], fov: .72, focus: Math.min(z, 9), lens: lerp(.002, .012, prog(b, 92, 93)), near: .15, far: 700 }), sheets: () => list, ...DAY, sun: [-70, 80, 110], sunAt: [0, 0, z - 20], expo: lerp(1.075, 1, prog(b, 92.2, 93.4)), heroInk: lerp(1, 2.2, prog(b, 92.2, 94)), airPow: [lerp(9, 5.5, k1), lerp(90, 60, k1)], haze: [lerp(.42, .56, k1), lerp(.42, .53, k1), lerp(.38, .45, k1)], ...window.P }), 0, 0, W, H)
+    const k = Z0 / z, f = Math.exp(-((z * DAY.thick) ** 1.35)); g.save(); g.translate(IT.x, IT.y); g.scale(k * Math.cos(c.a), k * Math.cos(c.h)); g.translate(-IT.x, -IT.y); g.globalAlpha = f; keep(g, b, '#171412'); drawIt(g, { color: '#171412' }); g.restore()
   },
 }
 /** Frame of the clip `open` (60 a second), played backwards: the page goes back into its card. */

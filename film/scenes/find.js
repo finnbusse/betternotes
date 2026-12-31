@@ -14,14 +14,14 @@ let app
 const WORDS = ['Kind', 'Wind', 'Mind', 'Fund', 'Bind', 'Fond', 'Rind', 'Find', 'Hind', 'Ford', 'Mild', 'Bird', 'Wild', 'Fine'], STEP = 262, N = WORDS.length, HIT = 7
 const MARK = [234, 196, 184], AT = [387 / 2560, 566 / 1600]                              // the colour of the mark in the app; the left end of the marked word there
 // beat -> frame of the clip: typed quickly, the hits at 77, the finger on 77.5, the page open, its mark on 78 (it pulses in the app; held where it is strong)
-const keys = m => [[75.9, m.type - 4], [76.6, m.typed], [77.0, m.typed + 17], [77.48, m.touch], [77.72, m.touch + 14], [77.93, m.touch + 27], [78.12, m.touch + 45], [78.6, m.touch + 74], [80, m.touch + 76]]
+const keys = m => [[75.9, m.type], [76.6, m.typed], [77.0, m.typed + 17], [77.48, m.touch], [77.72, m.touch + 14], [77.93, m.touch + 27], [78.12, m.touch + 45], [78.6, m.touch + 74], [80, m.touch + 76]]
 let KEYS = keys({ type: 18, typed: 48, touch: 86 })
 const frame = t => { const b = Math.round(t * 60) / 60 / beat(1); for (let i = 1; i < KEYS.length; i++) if (b <= KEYS[i][0]) { const [x, f] = KEYS[i - 1], [y, h] = KEYS[i]; return lerp(f, h, clamp((b - x) / (y - x))) } return KEYS.at(-1)[1] }
 export default {
   async load() { app = await appClip('find', (c, now) => standIn(c, 9, 1), { turns: true }); if (app.clip?.marks?.touch) KEYS = keys(app.clip.marks) },
   prepare: t => app.need(frame(t)),
   shutter: 1 / 80,
-  blur: t => { const b = t / beat(1); return b > 79.6 ? 10 : b > 79.0 ? 5 : 1 },
+  blur: t => { const b = t / beat(1); return t > beat(80) - 1 / 170 ? 1 : b > 79.6 ? 10 : b > 79.0 ? 5 : 1 },
   draw(g, t, film) {
     film.look.fringe = .5; film.look.vignette = .14
     const b = t / beat(1)

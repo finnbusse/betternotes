@@ -124,7 +124,7 @@ vec3 tone(vec3 c){ c=max(c,0.); vec3 s=mix(c,1.-exp(-(c-.78)/.22)*.22,step(.78,c
 void main(){ vec4 m=texture(pic,uv); vec3 c=m.rgb; if(maxc>.4){ float R=maxc*unit; vec3 s=m.rgb; float w=1.; float a0=h1(gl_FragCoord.xy)*6.283; 
     /* how far may anything reach me: look around coarsely first */
     float reach=abs(m.a); for(int i=0;i<6;i++){ float a=float(i)*1.047; reach=max(reach,abs(texture(pic,uv+vec2(cos(a),sin(a))*R*.6/res).a)*.95); } reach*=unit;
-    if(reach>.6){ for(int i=1;i<=34;i++){ float r=sqrt(float(i)/34.)*reach; float a=float(i)*2.39996+a0; vec2 u=uv+vec2(cos(a),sin(a))*r/res; vec4 k=texture(pic,u); float kc=k.a>m.a+.3?min(abs(k.a),abs(m.a)):abs(k.a); /* what lies behind never spills over what is sharp in front */ float g=smoothstep(r-1.5,r+.5,kc*unit); s+=k.rgb*g; w+=g; } } c=s/w; }
+    if(reach>.6){ for(int i=1;i<=34;i++){ float r=sqrt(float(i)/34.)*reach; float a=float(i)*2.39996+a0; vec2 u=uv+vec2(cos(a),sin(a))*r/res; vec4 k=texture(pic,u); float kc=k.a>m.a+.3?min(abs(k.a),abs(m.a)):abs(k.a); /* what lies behind never spills over what is sharp in front */ float g=smoothstep(r-1.5,r+.5,kc*unit); s+=k.rgb*g; w+=g; } } c=mix(c,s/w,smoothstep(.5,4.,reach)); }
   o=vec4(tone(c),1.); }`
 
 function make(vs, fs) {

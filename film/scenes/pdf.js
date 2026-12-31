@@ -24,7 +24,7 @@ export default {
   draw(g, t, film) {
     const b = t / beat(1), k = 1 - (1 - prog(b, 84, 85.3)) ** 3, back = ease.inOut(prog(b, 85.35, 86.25)), n = prog(b, 84, 87)
     film.look = { ...film.look, vignette: .18, bloom: .15, fringe: .5, grain: .04 }
-    let p = mixPose({ x: 1960, y: 800, w: 1900, rx: .66, rz: .30, ry: -.10 }, { x: 1640, y: 742, w: 1330, rx: .60, rz: .235, ry: -.08 }, k); p = mixPose(p, { x: 1590, y: 776, w: 1090, rx: .60, rz: .20, ry: -.05 }, back); p.x -= 12 * n
+    let p = mixPose({ x: 1960, y: 800, w: 1900, rx: .66, rz: .30, ry: -.10 }, { x: 1640, y: 742, w: 1330, rx: .60, rz: .235, ry: -.08 }, k); p = mixPose(p, { x: 1517, y: 760, w: 1000, rx: .60, rz: .20, ry: -.05 }, back); p.x -= 12 * n
     device(g, app.at(frame(b), []), p, { blur: lerp(90, 60, back), focus: [lerp(.36, .66, back), .43], table: { lift: 0, color: [.80, .795, .785], sun: 1.1 } })
     // two strokes, one below the other, as one marks something large; they run together with the two in the app
     const w = word('Mark', { font: 'typewriter', size: 262 }), x = IT.right - w.w, m1 = ease.inOut(prog(b, 84.32, 84.84)), m2 = ease.inOut(prog(b, 84.98, 85.48))

@@ -73,10 +73,10 @@ export default {
     const [sh, sq] = layer('titleShade', 480, 270); sq.filter = 'blur(4px)'; sq.drawImage(txt, 0, 0, 480, 270); sq.filter = 'blur(13px)'; sq.drawImage(txt, 0, 0, 480, 270)
     // ---- the water
     const quake = Math.exp(-s * 7) * .0045 + (hit > 0 ? Math.exp(-hit * 9) * .0035 : 0), [fa, fb, mid] = around(t), any = [...held.values()].at(-1), atlas = held.get(fa) || any
-    const gone = smooth(prog(b, 63.35, 63.96)), show = page ? smooth(prog(b, 61.6, 62.6)) : 0
+    const gone = smooth(prog(b, 63.45, 63.97)), show = page ? smooth(prog(b, 61.6, 62.6)) : 0
     if (show > 0 && pageOf) for (const k of Object.keys(pageOf)) if (typeof pageOf[k] === 'number' && k !== 'fade') L[k] = lerp(L[k], pageOf[k], smooth(prog(b, 62.6, 63.9)))
-    let sheet = page || txt; if (page && b < 63.6) { const [pb, pq] = layer('titlePage', 960, 540); pq.filter = `blur(${lerp(9, 0, smooth(prog(b, 62, 63.5)))}px)`; pq.drawImage(page, 0, 0, 960, 540); sheet = pb }
-    const c = gl.run(WATER, { ink: { image: atlas, slot: 'title-ink', key: fa }, ink2: { image: held.get(fb) || any, slot: 'title-ink2', key: fb }, mid, page: { image: sheet, slot: 'title-page' }, text: { image: txt, slot: 'title-text' }, shade: { image: sh, slot: 'title-shade' }, shake: [quake * Math.sin(s * 71), quake * Math.cos(s * 57)], zoom: 1 + quake * 2.2, dens: 1 - gone, show, front: (b < 58 ? 0 : b < 59.5 ? .20 : .11) * (1 - gone), has: 1, hard: b < 58 ? .62 : .46, gather: 2.2 * (1 - smooth(prog(b, 61.9, 62.9))) }, px, px * 9 / 16)
+    let sheet = page || txt; if (page && b < 63.6) { const [pb, pq] = layer('titlePage', 960, 540); pq.drawImage(page, 0, 0, 960, 540); pq.filter = `blur(${lerp(9, 0, smooth(prog(b, 62, 63.5)))}px)`; pq.drawImage(page, 0, 0, 960, 540); sheet = pb }
+    const c = gl.run(WATER, { ink: { image: atlas, slot: 'title-ink', key: fa }, ink2: { image: held.get(fb) || any, slot: 'title-ink2', key: fb }, mid, page: { image: sheet, slot: 'title-page' }, text: { image: txt, slot: 'title-text' }, shade: { image: sh, slot: 'title-shade' }, shake: [quake * Math.sin(s * 71), quake * Math.cos(s * 57)], zoom: (1 + quake * 2.2) * (1 + 1.1 * prog(b, 62.7, 64) ** 2.4), dens: 1 - gone, show, front: (b < 58 ? 0 : b < 59.5 ? .20 : .11) * (1 - gone), has: 1, hard: b < 58 ? .62 : .46, gather: 2.2 * (1 - smooth(prog(b, 61.9, 62.9))) }, px, px * 9 / 16)
     g.drawImage(c, 0, 0, W, H)
   },
 }

@@ -28,7 +28,7 @@ export default {
   async load() { cutHand('line12', 24, 29, 'Write'); app = await appClip('write-page', (c, now) => standIn(c, 5, now), { turns: true }) },
   prepare: t => app.need(frame(t)),
   shutter: 1 / 90,
-  blur: t => { const b = t / beat(1); return b > 67.75 ? 14 : b > 67.45 ? 7 : 1 },
+  blur: t => { const b = t / beat(1); return t > beat(68) - 1 / 170 ? 1 : b > 67.75 ? 14 : b > 67.45 ? 7 : 1 },
   draw(g, t, film) {
     film.look.fringe = .5; film.look.vignette = t / beat(1) < CUT ? .07 : .2; const b = t / beat(1), asp = app.aspect, f = frame(t), k = prog(b, 63.95, 65.3), w = .55 * ease.inOut(k) + .45 * k
     if (b < CUT) { // near: a slow glide along the line

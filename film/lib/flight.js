@@ -80,7 +80,7 @@ export function shot(t) {
   p.streak = speed(b) / 200; p.fine = b < 7.8
   p.grid = [Math.min(eye[0] - 14, lerp(-60, eye[0] - 14, sk)), 420, 2.4, lerp(60, 34, sk)]; p.spread = lerp(.9, .75, curl)
   // ---- the lens
-  const fd = Math.hypot(...eye.map((v, i) => v - (s < 0 ? [0, 0, .1] : ball)[i])); p.dof = b < 7 ? [fd, lerp(42, 20, rise), lerp(34, 14, rise)] : [lerp(fd, 9, smooth(prog(b, 7, 8.2))), lerp(20, 5, smooth(prog(b, 7, 8.2))), lerp(14, 7, smooth(prog(b, 7, 8.2)))]
-  if (s < 0) { const zc = Math.hypot(...eye.map((v, i) => v - ball[i])); p.dof = [lerp(zc, fd, prog(t, .42, .62) ** 2), 40, 34]; if (t < .5) p.neck = neck }
+  const fd = Math.hypot(...eye.map((v, i) => v - (s < 0 ? [0, 0, .1] : ball)[i])); p.dof = b < 7 ? [fd, lerp(30, 20, rise), lerp(30, 14, rise)] : [lerp(fd, 9, smooth(prog(b, 7, 8.2))), lerp(20, 5, smooth(prog(b, 7, 8.2))), lerp(14, 7, smooth(prog(b, 7, 8.2)))]
+  if (s < 0) { const zc = Math.hypot(...eye.map((v, i) => v - ball[i])); p.dof = [lerp(zc, fd, prog(t, .42, .62) ** 2), lerp(40, 30, prog(t, .42, .62)), lerp(34, 30, prog(t, .42, .62))]; if (t < .5) p.neck = neck }
   return p
 }
