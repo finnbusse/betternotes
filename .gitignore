@@ -11,6 +11,9 @@ captures/
 *.apk
 *.aab
 
+# Signed releases and their mapping files
+dist/
+
 # Rust
 engine/target/
 **/*.rs.bk
