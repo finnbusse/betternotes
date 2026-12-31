@@ -39,9 +39,11 @@ internal class Answer<T>(val value: T, val title: String, val text: String, val 
 /**
  * A few large answers under each other, one of which is [chosen]. It turns to ink and unfolds, its sentence comes, and the others make
  * room; all of that is one movement. There is always room for the tallest sentence, so nothing around them moves.
+ *
+ * @param isTurned the whole page has another look now, which is uncovered bit by bit: what is seen of it has its colours already
  */
 @Composable
-internal fun <T> Answers(answers: List<Answer<T>>, chosen: T?, onChoose: (T) -> Unit, modifier: Modifier = Modifier, isCentred: Boolean = true, isLow: Boolean = false) {
+internal fun <T> Answers(answers: List<Answer<T>>, chosen: T?, onChoose: (T) -> Unit, modifier: Modifier = Modifier, isCentred: Boolean = true, isLow: Boolean = false, isTurned: () -> Boolean = { false }) {
     val haptics = rememberHaptics()
     val spec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
     val cards = remember(answers.size) { answers.map { Card(if (it.value == chosen) 1f else 0f) } }
@@ -51,7 +53,7 @@ internal fun <T> Answers(answers: List<Answer<T>>, chosen: T?, onChoose: (T) -> 
                 val isChosen = answer.value == chosen
                 LaunchedEffect(cards, isChosen) { cards[i].open.animateTo(if (isChosen) 1f else 0f, spec) }
                 key(answer.value) {
-                    AnswerCard(answer, cards[i], isChosen, isCentred, isLow) {
+                    AnswerCard(answer, cards[i], isChosen, isCentred, isLow, isTurned) {
                         if (!isChosen) haptics.tick()
                         onChoose(answer.value)
                     }
@@ -80,14 +82,14 @@ private class Card(open: Float) {
 }
 
 @Composable
-private fun <T> AnswerCard(answer: Answer<T>, card: Card, isChosen: Boolean, isCentred: Boolean, isLow: Boolean, onChoose: () -> Unit) {
+private fun <T> AnswerCard(answer: Answer<T>, card: Card, isChosen: Boolean, isCentred: Boolean, isLow: Boolean, isTurned: () -> Boolean, onChoose: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val ground = answerGround
     val touch = remember { MutableInteractionSource() }
     val isPressed by touch.collectIsPressedAsState()
     // Pressed, the corners give way a little, as those of every button of the app.
     val press = animateFloatAsState(if (isPressed) 1f else 0f, MaterialTheme.motionScheme.fastSpatialSpec(), label = "press")
-    fun ink() = card.open.value.coerceIn(0f, 1f)
+    fun ink() = if (!isTurned()) card.open.value.coerceIn(0f, 1f) else if (isChosen) 1f else 0f
     val align = if (isCentred && answer.picture == null) TextAlign.Center else TextAlign.Start
     Layout(
         content = {

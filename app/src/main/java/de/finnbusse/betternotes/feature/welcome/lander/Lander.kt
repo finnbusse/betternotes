@@ -110,7 +110,7 @@ internal class LanderForm(window: DpSize, top: Dp, bottom: Dp, fontScale: Float)
 
     /** How high the ink stands: before it is pulled, and under the button. */
     val inkFirst = bottom + if (isLow) 104.dp else if (isNarrow) 176.dp else 210.dp
-    val inkAfter = bottom + if (isBeside) 92.dp else if (isLow) 136.dp else 172.dp
+    val inkAfter = bottom + if (isBeside) 84.dp + 28.dp * fontScale.coerceIn(1f, 2f) else if (isLow) 136.dp else 172.dp
     val levelFirst get() = inkFirst / unit
     val levelAfter get() = inkAfter / unit
 
@@ -123,6 +123,9 @@ internal class LanderForm(window: DpSize, top: Dp, bottom: Dp, fontScale: Float)
     /** The words stand over the ink. */
     val wordsAbove = inkAfter + if (isLow) 8.dp else if (isNarrow) 34.dp else 46.dp
     val roomTop = top + 10.dp
+
+    /** The things float, and keep off the words. */
+    val overWords = if (isLow) 12.dp else if (isNarrow) 22.dp else 0.dp
 
     fun y(fromTop: Dp, window: DpSize): Float = (fromTop - window.height / 2) / unit
 }
@@ -249,7 +252,7 @@ internal fun BoxScope.LanderPage(play: LanderPlay, ink: InkWell, colors: InkColo
     LaunchedEffect(play, form, window, wordsHeight, painted) {
         val words = if (wordsHeight > 0f) wordsHeight / unit else with(density) { 130.dp.toPx() } / unit
         val top = form.y(form.roomTop, window)
-        val bottom = form.y(window.height - form.wordsAbove, window) - words
+        val bottom = form.y(window.height - form.wordsAbove - form.overWords, window) - words
         val dropY = (top + bottom) / 2f
         ink.place(0f, dropY, form.dropSize, ink.halfWide * .46f, (bottom - top) * .20f)
         if (painted > 0) {

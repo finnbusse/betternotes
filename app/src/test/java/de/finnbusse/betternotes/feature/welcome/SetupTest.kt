@@ -17,6 +17,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -35,6 +36,7 @@ import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import de.finnbusse.betternotes.R
@@ -164,6 +166,18 @@ class SetupTest {
     }
 
     @Test
+    fun theWayToOneMoreStaysInSight() {
+        val state = show(WelcomePlace.NOTEBOOKS)
+        val free = 830.dp - SetupForm(DpSize(384.dp, 830.dp), 0.dp, 0.dp).ink(WelcomePlace.NOTEBOOKS)
+        for (title in listOf("Yoga", "Physik-Leistungskurs Q1", "Rezepte", "Chor", "Theater und Bühnenbild")) {
+            compose.runOnIdle { state.notebooks += FirstNotebook(title, null, title) }
+            compose.waitForIdle()
+            val more = compose.onNodeWithText("Eigenes").getUnclippedBoundsInRoot()
+            assertTrue("after $title it reaches to ${more.bottom}", more.bottom <= free)
+        }
+    }
+
+    @Test
     fun thePagesFollowTheFingerAndGoNoFurtherThanTheirEnds() {
         val state = show()
         compose.onNode(hasSetTextAction()).performTextInput("Finn")
@@ -248,7 +262,7 @@ class SetupTest {
         press("Ohne Hefte weiter")
         compose.mainClock.advanceTimeBy(300)
         assertFalse("the notebook is still on its way to its place", state.isLaidOut)
-        compose.onNodeWithText("Deine Hefte warten schon.").assertIsDisplayed()
+        compose.onNodeWithText("Deine Hefte warten schon", substring = true).assertIsDisplayed()
         compose.onNodeWithText("Zeig mir, wie es geht").assertDoesNotExist()
         compose.mainClock.advanceTimeUntil(5_000) { state.isLaidOut }
         compose.mainClock.advanceTimeBy(2_000)

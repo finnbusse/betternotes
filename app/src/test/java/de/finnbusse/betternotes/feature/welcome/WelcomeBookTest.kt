@@ -12,16 +12,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.SaverScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color as ComposeColor
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
@@ -40,8 +39,6 @@ import de.finnbusse.betternotes.core.model.PaperStandards
 import de.finnbusse.betternotes.core.model.ThemeMode
 import de.finnbusse.betternotes.core.ui.theme.BetterNotesTheme
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
-import de.finnbusse.betternotes.feature.welcome.ink.InkWell
-import de.finnbusse.betternotes.feature.welcome.ink.rememberInkColors
 import de.finnbusse.betternotes.feature.welcome.setup.WelcomeBook
 import de.finnbusse.betternotes.feature.welcome.setup.coverColors
 import de.finnbusse.betternotes.testing.testContainer
@@ -68,6 +65,7 @@ class WelcomeBookTest {
 
     private val app: AppContainer = testContainer()
     private var room by mutableStateOf(DpRect(60.dp, 40.dp, 760.dp, 800.dp))
+    private var ground by mutableStateOf<ComposeColor?>(null)
     private var state by mutableStateOf(WelcomeState(WelcomePlace.NAME, name = "Finn"))
 
     private fun animate(scale: Float) = ValueAnimator::class.java.getMethod("setDurationScale", Float::class.javaPrimitiveType).invoke(null, scale)
@@ -86,12 +84,9 @@ class WelcomeBookTest {
     private fun start() = compose.setContent {
         CompositionLocalProvider(LocalAppContainer provides app) {
             BetterNotesTheme(ThemeMode.LIGHT, dynamicColor = false, accent = AccentColor.INDIGO) {
-                Box(Modifier.fillMaxSize().background(BnTheme.backdrop)) {
+                Box(Modifier.fillMaxSize().background(ground ?: BnTheme.backdrop)) {
                     key(state) {
-                        WelcomeBook(
-                            state, rememberInkColors(remember { InkWell() }, MaterialTheme.colorScheme.primary),
-                            Modifier.offset(room.left, room.top).size(room.right - room.left, room.bottom - room.top),
-                        )
+                        WelcomeBook(state, isOverAnswers = true, modifier = Modifier.offset(room.left, room.top).size(room.right - room.left, room.bottom - room.top))
                     }
                 }
             }
@@ -147,6 +142,33 @@ class WelcomeBookTest {
 
     /** The page round the notebook, and the shadow on it, are a little yellow. */
     private fun isBackdrop(color: Int): Boolean = Color.red(color) - Color.blue(color) in 4..12 && Color.red(color) < 246
+
+    @Test
+    fun whatIsTooLargeForItsRoomFadesAndTakesNothingWithIt() {
+        ground = ComposeColor.Red
+        start()
+        for (place in listOf(WelcomePlace.NAME, WelcomePlace.PEN)) {
+            compose.runOnIdle { state.go(place) }
+            room = DpRect(60.dp, 40.dp, 760.dp, 800.dp)
+            compose.waitForIdle()
+            assertNotEquals("$place: the notebook is there", Color.RED, picture().getPixel(420, 600))
+            room = DpRect(300.dp, 300.dp, 700.dp, 450.dp)
+            compose.waitForIdle()
+            val seen = picture()
+            for (y in 0 until 900) assertEquals("$place: the page beside it, at $y", Color.RED, seen.getPixel(1100, y))
+            for (x in 0 until 1280) assertEquals("$place: under its room, at $x", Color.RED, seen.getPixel(x, 452))
+            assertNotEquals("$place: in its room", Color.RED, seen.getPixel(480, 380))
+        }
+        // It begins with nothing and not with a line, also where that is between two pixels.
+        compose.runOnIdle { state.go(WelcomePlace.NAME) }
+        for (height in 210..222 step 3) {
+            room = DpRect(300.dp, 300.dp, 700.dp, (300 + height).dp)
+            compose.waitForIdle()
+            val seen = picture()
+            val last = (899 downTo 0).first { seen.getPixel(500, it) != Color.RED }
+            assertTrue("in a room of $height its last row is ${Integer.toHexString(seen.getPixel(500, last))}", Color.red(seen.getPixel(500, last)) > 215)
+        }
+    }
 
     @Test
     fun aPenGoesBeforeTheHand() {

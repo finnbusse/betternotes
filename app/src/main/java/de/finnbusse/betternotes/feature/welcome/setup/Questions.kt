@@ -4,6 +4,7 @@ import android.view.accessibility.AccessibilityManager
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,6 +18,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -105,7 +108,8 @@ import kotlinx.coroutines.launch
 /** What is asked on the page of [place], and a line that says more about it. */
 @Composable
 internal fun Question(place: WelcomePlace, state: WelcomeState, form: SetupForm, modifier: Modifier = Modifier) {
-    val align = if (form.isWide) Alignment.Start else Alignment.CenterHorizontally
+    // On the last page everything lies on one axis, with the button.
+    val align = if (form.isWide && place != WelcomePlace.READY) Alignment.Start else Alignment.CenterHorizontally
     val quiet = MaterialTheme.typography.bodyLarge.copy(lineBreak = LineBreak.Heading)
     val color = MaterialTheme.colorScheme.onBackground
     val soft = MaterialTheme.colorScheme.onSurfaceVariant
@@ -242,6 +246,7 @@ private fun NameReply(state: WelcomeState, form: SetupForm, isHere: () -> Boolea
     val question = stringResource(R.string.welcome_name)
     val scheme = MaterialTheme.colorScheme
     val touch = remember { MutableInteractionSource() }
+    val isFocused by touch.collectIsFocusedAsState()
     BasicTextField(
         value = state.name,
         onValueChange = {
@@ -267,7 +272,10 @@ private fun NameReply(state: WelcomeState, form: SetupForm, isHere: () -> Boolea
             visualTransformation = VisualTransformation.None,
             interactionSource = touch,
             placeholder = {
-                Row(Modifier.fillMaxWidth(), if (form.isWide) Arrangement.Start else Arrangement.Center) { FieldPlaceholder(stringResource(R.string.settings_name_hint), style) }
+                // In the middle the cursor would stand in the hint; the question over it says the same.
+                if (form.isWide || !isFocused) Row(Modifier.fillMaxWidth(), if (form.isWide) Arrangement.Start else Arrangement.Center) {
+                    FieldPlaceholder(stringResource(R.string.settings_name_hint), style)
+                }
             },
             shape = RoundedCornerShape(28.dp),
             colors = TextFieldDefaults.colors(
@@ -297,7 +305,7 @@ private fun LookReply(form: SetupForm, spread: Spread) {
         mode = it
         // Read when it is written: of two quick touches the last one counts.
         spread.over { app.write { copy(themeMode = mode ?: themeMode) } }
-    }, isCentred = !form.isWide, isLow = form.isLow)
+    }, isCentred = !form.isWide, isLow = form.isLow, isTurned = { spread.before != null })
     Spacer(Modifier.height(if (form.isLow) 8.dp else if (form.isNarrow) 12.dp else 20.dp))
     InkDrops(wish ?: settings.accent.takeUnless { accentIsDynamic(settings) }, {
         wish = it
@@ -430,7 +438,10 @@ private fun NotebooksReply(state: WelcomeState, form: SetupForm) {
                 state.toggle(own)
             }, ground = answerGround)
         }
-        BnChip(stringResource(R.string.welcome_notebooks_own), false, { isAsking = true }, icon = R.drawable.ms_add, ground = answerGround)
+        // It is still there for the next one, and with it what has just come before it.
+        val next = remember { BringIntoViewRequester() }
+        LaunchedEffect(state.notebooks.size) { if (state.notebooks.isNotEmpty() && state.notebooks.last().subject == null) next.bringIntoView() }
+        BnChip(stringResource(R.string.welcome_notebooks_own), false, { isAsking = true }, Modifier.bringIntoViewRequester(next), icon = R.drawable.ms_add, ground = answerGround)
     }
     if (isAsking) {
         BnTextInputDialog(

@@ -56,7 +56,7 @@
     <string name="welcome_thickness_bold">Bold</string>
     <string name="welcome_ready">All set, %1$s</string>
     <string name="welcome_ready_plain">All set</string>
-    <string name="welcome_ready_text">Your notebooks are waiting.</string>
+    <string name="welcome_ready_text">Your notebooks are waiting</string>
     <string name="welcome_ready_tour">Show me how it works</string>
     <string name="welcome_ready_tour_text">Five moves, one minute</string>
     <string name="welcome_ready_start">Start right away</string>

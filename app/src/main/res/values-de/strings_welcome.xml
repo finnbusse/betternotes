@@ -56,7 +56,7 @@
     <string name="welcome_thickness_bold">Kräftig</string>
     <string name="welcome_ready">Alles bereit, %1$s</string>
     <string name="welcome_ready_plain">Alles bereit</string>
-    <string name="welcome_ready_text">Deine Hefte warten schon.</string>
+    <string name="welcome_ready_text">Deine Hefte warten schon</string>
     <string name="welcome_ready_tour">Zeig mir, wie es geht</string>
     <string name="welcome_ready_tour_text">Fünf Handgriffe, eine Minute</string>
     <string name="welcome_ready_start">Direkt loslegen</string>

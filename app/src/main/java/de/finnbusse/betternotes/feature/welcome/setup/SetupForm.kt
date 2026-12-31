@@ -11,7 +11,7 @@ import de.finnbusse.betternotes.feature.welcome.WelcomePlace
  * at the right; else the question is at the top, the notebook in the middle, and the answers are under it. [bottom] is what the
  * system takes there, with the keyboard.
  */
-internal data class SetupForm(val window: DpSize, val top: Dp, val bottom: Dp) {
+internal data class SetupForm(val window: DpSize, val top: Dp, val bottom: Dp, private val fontScale: Float = 1f) {
     val isNarrow = window.width < 600.dp
     val isLow = window.height < 480.dp
 
@@ -32,9 +32,9 @@ internal data class SetupForm(val window: DpSize, val top: Dp, val bottom: Dp) {
         else -> 128.dp
     }
 
-    /** On the last page there are two ways on, one under the other; beside each other where it is low, and wide enough for both. */
+    /** On the last page there are two ways on, one under the other; beside each other where it is low and wide enough for both, and there the ink falls away. */
     val isBeside = isLow && !isNarrow
-    private val lastInk = if (isBeside) ink else ink + if (isLow) 36.dp else 28.dp
+    private val lastInk = ink + if (isBeside) 28.dp * fontScale.coerceIn(1f, 2f) else if (isLow) 36.dp else 28.dp
 
     /** From the edge of the ink to its button. */
     val button = bottom + if (isTyping) 12.dp else if (isLow) 14.dp else if (isNarrow) 24.dp else 32.dp
@@ -68,6 +68,9 @@ internal data class SetupForm(val window: DpSize, val top: Dp, val bottom: Dp) {
 
     /** Between the question, the notebook and the answers. */
     val gap = if (isLow || isTyping) 12.dp else if (isNarrow) 16.dp else 28.dp
+
+    /** The button keeps its width from page to page, as far as its words fit into it. */
+    val leastButton = if (isNarrow || isLow) 224.dp else 272.dp
 
     val questionSize = if (isLow) 28f else if (isNarrow) 34f else if (isLarge) 54f else 44f
 }
