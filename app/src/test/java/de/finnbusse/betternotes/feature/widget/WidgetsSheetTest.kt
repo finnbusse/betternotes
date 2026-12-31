@@ -185,7 +185,7 @@ class WidgetsSheetTest {
     fun withoutSupportOfTheLauncherThereIsNoRow() {
         launcher.shadow.setRequestPinAppWidgetSupported(false)
         showSettings()
-        compose.onNodeWithText("Dein Name").assertExists()
+        compose.onNodeWithText("Darstellung").assertExists()
         compose.onAllNodesWithText("Widgets").assertCountEquals(0)
     }
 }
