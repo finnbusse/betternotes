@@ -12,6 +12,12 @@
 
     <!-- What each version brought (feature/news/News.kt): the name, one short line, and what it does and where it is. -->
 
+    <!-- 1.6 -->
+    <string name="news_welcome">Ein neuer Anfang</string>
+    <string name="news_welcome_line">Begrüßung, Einrichtung und eine kurze Tour</string>
+    <string name="news_welcome_text">Wer BetterNotes zum ersten Mal öffnet, richtet es jetzt in einer Minute ein und probiert das Wichtigste gleich selbst aus. Du kannst dir das auch ansehen. Deine Hefte und Einstellungen bleiben dabei, wie sie sind.</string>
+    <string name="news_welcome_go">Ansehen</string>
+
     <!-- 1.5.1 -->
     <string name="news_settings">Übersichtliche Einstellungen</string>
     <string name="news_settings_line">Sieben Punkte statt einer langen Liste</string>
