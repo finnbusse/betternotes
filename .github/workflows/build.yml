@@ -205,7 +205,7 @@ jobs:
       matrix:
         include:
           - name: old
-            commit: 8a8878c4199185fdc1c70eb506f94d5c67ecbbff
+            commit: 7570eed0f06afa8ab1443660da08ffbe37c7da05
           - name: new
             commit: ${{ inputs.commit || github.sha }}
     name: apk (${{ matrix.name }})
@@ -297,7 +297,7 @@ jobs:
         run: |
           get() {
             for _ in $(seq 1 120); do
-              id=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$2/artifacts?per_page=50" --jq "[.artifacts[]|select(.name|test(\"^($3)$\"))][0].id // empty")
+              id=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$2/artifacts?per_page=50" --jq "[.artifacts[]|select(.name|test(\"^($3)$\"))]|sort_by(.name)|last.id // empty")
               [ -n "$id" ] && break
               sleep 10
             done
@@ -306,7 +306,8 @@ jobs:
             unzip -o -d "apk/$1" "$1.zip"
           }
           set -- $RUNS
-          get old "$1" device-apk-old
+          # A released version may come from its suite, which has one APK and calls it by another name.
+          get old "$1" 'device-apk-old|BetterNotes-release-apk'
           get new "${2:-$1}" 'device-apk-new|BetterNotes-release-apk'
 
       - name: Sign both with one key that lives only here

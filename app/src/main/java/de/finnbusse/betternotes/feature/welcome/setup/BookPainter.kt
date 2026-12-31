@@ -94,11 +94,15 @@ internal class BookPainter {
         fill.color = edge
         val boards = ceil(BookSize.BOARD * rise / 1.2f).toInt().coerceIn(1, 4)
         for (i in 0 until boards) lying(canvas, space, BookSize.BOARD * i / boards) { canvas.drawPath(BookLook.cover, fill) }
+        // dark paper has dark edges
+        val isDark = one === play.own && play.paper.isDark
+        val light = if (isDark) ColorUtils.blendARGB(play.paper.color, WHITE, .22f) else SHEET_LIGHT
+        val dark = if (isDark) ColorUtils.blendARGB(play.paper.color, BLACK, .3f) else SHEET_DARK
         val sheets = ceil(BookSize.PAGES * rise / 1.5f).toInt().coerceIn(1, 14)
         for (i in 0 until sheets) {
             val high = BookSize.BOARD + BookSize.PAGES * i / sheets
             lying(canvas, space, high) {
-                fill.color = if (i % 2 == 0) SHEET_DARK else SHEET_LIGHT
+                fill.color = if (i % 2 == 0) dark else light
                 canvas.drawPath(BookLook.page, fill)
                 fill.color = edge
                 canvas.drawRect(-1.5f, -2f, 5f, BookSize.PAGE_HEIGHT + 2f, fill)
@@ -107,7 +111,7 @@ internal class BookPainter {
         if (open > 0f) {
             // Sheets lie never quite on each other.
             for (i in 3 downTo 1) lying(canvas, space, BookSize.BOARD + BookSize.PAGES, i * 1.6f) {
-                fill.color = if (i % 2 == 0) SHEET_LIGHT else SHEET_DARK
+                fill.color = if (i % 2 == 0) light else dark
                 canvas.drawPath(BookLook.page, fill)
             }
             lying(canvas, space, BookSize.BOARD + BookSize.PAGES) { page(canvas, play, scale, open, width, owner) }
