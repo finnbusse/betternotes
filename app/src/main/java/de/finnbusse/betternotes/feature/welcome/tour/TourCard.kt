@@ -161,7 +161,7 @@ private fun Card(tour: TourHost, words: CardWords, isNarrow: Boolean, isLow: Boo
             }
         } else {
             Row(
-                Modifier.widthIn(max = if (isLow) 760.dp else 600.dp).fillMaxWidth()
+                Modifier.widthIn(max = if (isLow) 840.dp else 600.dp).fillMaxWidth()
                     .padding(start = 24.dp, end = if (isEnd) 16.dp else 12.dp, top = if (isLow) 4.dp else 14.dp, bottom = if (isLow) 4.dp else 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {

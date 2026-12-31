@@ -1212,8 +1212,8 @@ internal fun EditorScaffold(
             // The keyboard is for the half that asks: what stands above it would only lie over what one looks for there.
             val typing = textEditing && imeVisible || searching || isBuilding
             // Above the keyboard the hits reach to where the number stands, and the grip of making room has its whole edge.
-            // In a narrow window the card of the tour has the place of the number.
-            val numbers = !typing && !(chrome.findOpen && imeVisible) && !(compact && derived { tour.isOnTop })
+            // In a narrow window, and in a low one, the card of the tour has the place of the number.
+            val numbers = !typing && !(chrome.findOpen && imeVisible) && !((compact || windowHeight < LowWindow) && derived { tour.isOnTop })
             for (side in SplitSide.entries) key(side) {
                 // Where it is seen: while the halves pass each other the numbers are gone, and change meanwhile.
                 val here = derived { panes.firstOrNull { isSplit && it.sideNow == side } }

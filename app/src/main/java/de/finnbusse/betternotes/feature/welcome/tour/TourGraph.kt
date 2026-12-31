@@ -6,9 +6,11 @@ import androidx.compose.ui.geometry.Rect
 import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.feature.editor.canvas.CanvasEditorController
 import de.finnbusse.betternotes.feature.editor.canvas.PageSlot
+import de.finnbusse.betternotes.feature.editor.canvas.PageView
 import de.finnbusse.betternotes.feature.editor.canvas.viewOf
 import de.finnbusse.betternotes.feature.editor.graph.ControllerPlotCanvas
 import de.finnbusse.betternotes.feature.editor.graph.GraphSession.Companion.CENTIMETRE
+import de.finnbusse.betternotes.feature.editor.graph.KnobReach
 import de.finnbusse.betternotes.feature.editor.graph.KnobSpot
 import de.finnbusse.betternotes.feature.editor.graph.LetterRole
 import de.finnbusse.betternotes.feature.editor.graph.PageGlide
@@ -107,8 +109,15 @@ internal fun CanvasEditorController.goTo(ps: PageSlot, scene: PlotScene, area: R
     val d = density
     val stage = PlotStage(area.left / d, area.right / d, 0f, area.top / d, area.bottom / d, isNarrow = area.width / d < NARROW_DP, pageWidth = ps.clipW)
     val view = (glide.view ?: viewOf(ps)).inPx(1f / d)
-    if (PlotView.isSeen(stage, scene, view)) return
-    val to = PlotView.makeWay(stage, scene, emptyList(), view, scene.sliders.firstOrNull(), isMoved = false) ?: return
+    val slider = scene.sliders.firstOrNull()
+    // in a low window the page would have to become so small for all of it that a finger could not take the slider any more: then the slider is
+    // worth more than the end of the axes
+    val least = if (slider == null) 0f else maxOf(viewport.minScale / d, KnobReach.LEAST_CM_DP * MORE_THAN_LEAST / CENTIMETRE)
+    if (view.scale >= least && PlotView.isSeen(stage, scene, view)) return
+    var to = PlotView.makeWay(stage, scene, emptyList(), view, slider, isMoved = false) ?: if (view.scale < least) view else return
+    if (slider != null && to.scale < least) {
+        to = PageView(least, to.left + slider.center.x * (to.scale - least), (area.bottom / d) - SLIDER_BELOW_DP - slider.bottom * least)
+    }
     glide.to(to.inPx(d), animate = ValueAnimator.areAnimatorsEnabled())
 }
 
@@ -117,6 +126,12 @@ private const val EXAMPLE = "ax²"
 
 /** A window that is narrower has no room for a slider beside a graph. */
 private const val NARROW_DP = 600f
+
+/** A slider is at least so far above the card. */
+private const val SLIDER_BELOW_DP = 8f
+
+/** A slider is seen a little larger than it has to be for a finger to take it. */
+private const val MORE_THAN_LEAST = 1.08f
 
 /** A slider below a graph takes so much of the page, its distance from the graph too (pt). */
 private const val SLIDER_PT = 84f
