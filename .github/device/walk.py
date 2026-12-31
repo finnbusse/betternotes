@@ -549,9 +549,10 @@ def look_at_it():
     if button:
         press_button(button)
         page("look-name", "Wie heißt du.*")
-        tap("Ohne Namen weiter", settle=1)
+        # At the full size of a tablet the window is seldom at rest for long enough to be read.
+        tap("Ohne Namen weiter", 200, settle=1)
         page("look-look", "Hell oder dunkel.*")
-        tap(said("Hell"), settle=2)
+        tap(said("Hell"), 200, settle=2)
     back_out("look")
     recorded(film)
 
@@ -1142,13 +1143,14 @@ def tour_of_the_welcome(name, tool, to_the_end=True):
             pts += [(round(a[0] + (b[0] - a[0]) * k / 3), round(a[1] + (b[1] - a[1]) * k / 3)) for k in (1, 2, 3)]
         pen(pts, tool=tool)
 
-    a, b, c = (round(x), round(y - 150 * u)), (round(x), round(y + 150 * u)), (round(x + 420 * u), round(y + 150 * u))
+    # A phone is not as wide as the triangle of a tablet, and its corners have to be where a finger gets to.
+    a, b, c = (round(x), round(y - 150 * u)), (round(x), round(y + 150 * u)), (round(min(x + 420 * u, W * .84)), round(y + 150 * u))
 
     def triangle(n):
         pen(line(*a, *b, 8) + line(*b, *c, 10)[1:] + line(*c, a[0] + 3, a[1] + 3, 10)[1:], hold=1.4, tool=tool, between=lambda: shot(f"{name}-tour-triangle-held"))
 
     def corner(n):
-        pen([c] + line(*c, round(c[0] + 100 * u), round(c[1] - 90 * u), 10), rest=1.5, hold=.4, tool=tool, between=lambda: shot(f"{name}-tour-corner-held"))
+        pen([c] + line(*c, round(min(c[0] + 100 * u, W * .92)), round(c[1] - 90 * u), 10), rest=1.5, hold=.4, tool=tool, between=lambda: shot(f"{name}-tour-corner-held"))
 
     def pull(n):
         knob = None
@@ -1211,6 +1213,12 @@ def library_of(name, who, *notebooks):
     time.sleep(2)
     shot(f"{name}-library")
     nodes = dump(f"{name}-library")
+    if W < H:
+        # Not all of them have room on a phone.
+        pen(line(W // 2, round(H * .8), W // 2, round(H * .3), 14), tool="touchscreen")
+        time.sleep(2)
+        shot(f"{name}-library-below")
+        nodes = nodes + dump(f"{name}-library-below")
     for title in (who, *notebooks):
         check(f"{name}: the notebook {title} is in the library", any(title in n.text + n.desc for n in nodes))
     sh(f"am force-stop {APP}")
