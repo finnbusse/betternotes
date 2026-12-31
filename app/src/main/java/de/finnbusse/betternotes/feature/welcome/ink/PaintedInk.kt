@@ -2,6 +2,7 @@ package de.finnbusse.betternotes.feature.welcome.ink
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -52,7 +53,8 @@ internal class PaintedInk {
                     drawCircle(colors.royalColor.copy(alpha = (ring[3] * .5f).coerceIn(0f, 1f)), r, Offset(ring[0], ring[1]), style = Stroke(.02f))
                 }
             }
-            if (drop[2] > 0f && ink.drop == InkWell.Drop.FREE) free(colors)
+            // Where the ink is over it, it is ink again.
+            if (drop[2] > 0f && ink.drop == InkWell.Drop.FREE) clipPath(shape, ClipOp.Difference) { free(colors) }
         }
     }
 

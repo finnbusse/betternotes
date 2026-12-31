@@ -89,6 +89,28 @@ class InkWellTest {
     }
 
     @Test
+    fun inkThatSinksUncoversTheDrop() {
+        ink.place(0f, -.2f, .19f)
+        ink.snapTo(2.6f)
+        ink.showFree()
+        ink.rise(.43f)
+        pass(4f)
+        assertEquals(InkWell.Drop.FREE, ink.drop)
+        ink.rise(2.6f)
+        pass(2f)
+        assertEquals("ink that rises takes it", InkWell.Drop.NONE, ink.drop)
+    }
+
+    @Test
+    fun withoutAnimationsTheDropIsGoneWhenItIsTaken() {
+        ink.place(0f, -.2f, .19f)
+        ink.showFree()
+        ink.takeDrop()
+        ink.settle()
+        assertEquals(InkWell.Drop.NONE, ink.drop)
+    }
+
+    @Test
     fun coversTheWindowUpToItsCornersWhenItFloods() {
         for ((w, h) in listOf(1707f to 971f, 384f to 830f, 915f to 412f, 800f to 1280f)) {
             val ink = InkWell().apply { fit(w, h, TEAR) }
