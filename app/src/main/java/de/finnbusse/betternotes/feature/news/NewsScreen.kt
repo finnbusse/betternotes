@@ -47,16 +47,17 @@ import de.finnbusse.betternotes.feature.library.components.HeaderButton
 import de.finnbusse.betternotes.feature.library.components.LocalShellChrome
 import de.finnbusse.betternotes.feature.library.components.PaneHeader
 import de.finnbusse.betternotes.feature.measure.MeasuringSheet
+import de.finnbusse.betternotes.feature.settings.onHeld
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
 /**
  * What every version brought, the newest first: a page of the settings. A tap on an entry shows it. [onBack] is null
- * where the menu of the settings stands beside it.
+ * where the menu of the settings stands beside it. The number of the running version was held for a while: [onDebugging].
  */
 @Composable
-internal fun NewsScreen(onBack: (() -> Unit)?, modifier: Modifier = Modifier) {
+internal fun NewsScreen(onBack: (() -> Unit)?, onDebugging: () -> Unit, modifier: Modifier = Modifier) {
     val now = LocalAppContainer.current.news.now
     val releases = remember(now) { News.until(now) }
     val chrome = LocalShellChrome.current
@@ -80,7 +81,7 @@ internal fun NewsScreen(onBack: (() -> Unit)?, modifier: Modifier = Modifier) {
                     Column(Modifier.widthIn(max = MaxWidth)) {
                         if (at > 0) Spacer(Modifier.height(if (aside) 36.dp else 32.dp))
                         // Seven taps on the version that is running open the measuring page.
-                        val number = if (at == 0) Modifier.onSevenTaps { measures = true } else Modifier
+                        val number = if (at == 0) Modifier.onHeld(onDebugging).onSevenTaps { measures = true } else Modifier
                         if (aside) {
                             Row {
                                 Column(Modifier.width(NumberWidth).padding(top = 12.dp)) {

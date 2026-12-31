@@ -40,14 +40,24 @@ internal class MenuWords(val pen: String, val paper: String, val handwriting: St
 
 /**
  * The first level of the settings: few points, each with what applies now in small. [shown] is the page that stands
- * beside the menu; null where each page takes its place.
+ * beside the menu; null where each page takes its place. The point "Debugging" is there when it [isDebugging]; holding
+ * the version for a while asks for it ([onDebugging]).
  */
 @Composable
-internal fun SettingsMenu(words: MenuWords, shown: SettingsPage?, onPage: (SettingsPage) -> Unit, onWidgets: () -> Unit, onIntro: () -> Unit, onLicenses: () -> Unit) {
+internal fun SettingsMenu(
+    words: MenuWords,
+    shown: SettingsPage?,
+    isDebugging: Boolean,
+    onPage: (SettingsPage) -> Unit,
+    onDebugging: () -> Unit,
+    onWidgets: () -> Unit,
+    onIntro: () -> Unit,
+    onLicenses: () -> Unit,
+) {
     @Composable
-    fun point(page: SettingsPage, title: Int, says: String, @DrawableRes icon: Int, @DrawableRes filled: Int, needsUser: Boolean = false) = BnListRow(
+    fun point(page: SettingsPage, title: Int, says: String, @DrawableRes icon: Int, @DrawableRes filled: Int, needsUser: Boolean = false, modifier: Modifier = Modifier) = BnListRow(
         headline = stringResource(title),
-        modifier = if (shown == null) Modifier else Modifier.semantics { selected = page == shown },
+        modifier = if (shown == null) modifier else modifier.semantics { selected = page == shown },
         supporting = says,
         icon = icon,
         selectedIcon = filled,
@@ -82,13 +92,14 @@ internal fun SettingsMenu(words: MenuWords, shown: SettingsPage?, onPage: (Setti
         point(SettingsPage.DATA, R.string.settings_data, words.data, R.drawable.ms_backup, R.drawable.ms_backup_fill, words.dataNeedsUser)
     }
     Group {
-        point(SettingsPage.NEWS, R.string.news_title, stringResource(R.string.settings_version, BuildConfig.VERSION_NAME), R.drawable.ms_redeem, R.drawable.ms_redeem_fill)
+        point(SettingsPage.NEWS, R.string.news_title, stringResource(R.string.settings_version, BuildConfig.VERSION_NAME), R.drawable.ms_redeem, R.drawable.ms_redeem_fill, modifier = Modifier.onHeld(onDebugging))
         BnListRow(
             headline = stringResource(R.string.settings_intro),
             supporting = stringResource(R.string.settings_intro_text),
             icon = R.drawable.ms_school,
             onClick = onIntro,
         )
+        if (isDebugging) point(SettingsPage.DEBUGGING, R.string.debugging_title, stringResource(R.string.debugging_text), R.drawable.ms_bug_report, R.drawable.ms_bug_report_fill)
     }
     Spacer(Modifier.height(12.dp))
     ActionBelow(stringResource(R.string.settings_licenses), onLicenses, color = MaterialTheme.colorScheme.onSurfaceVariant)

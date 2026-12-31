@@ -15,8 +15,8 @@ enum class LibrarySection {
     val isPlace: Boolean get() = this == HOME || this == NOTES
 }
 
-/** The pages of the settings, each a tap behind their menu. */
-enum class SettingsPage { PEN, PAPER, HANDWRITING, LOOK, DATA, NEWS }
+/** The pages of the settings, each a tap behind their menu; [DEBUGGING] only once it was asked for. */
+enum class SettingsPage { PEN, PAPER, HANDWRITING, LOOK, DATA, NEWS, DEBUGGING }
 
 /** Window width buckets the shell adapts to (see `docs/DESIGN.md`, Layout). */
 enum class WidthClass { COMPACT, MEDIUM, EXPANDED }

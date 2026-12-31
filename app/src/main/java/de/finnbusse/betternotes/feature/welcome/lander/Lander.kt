@@ -174,7 +174,8 @@ internal class LanderPlay(private val ink: InkWell, val fountain: Fountain) : In
     fun word(i: Int): Float = soft((clock - .75f - i * .09f) / .55f)
 
     fun strike(): Float = soft((clock - 1.75f) / .32f)
-    fun written(): Float = ((clock - 2.15f) / .95f).coerceIn(0f, 1f)
+    fun written(): Float = ((clock - WRITES_FROM) / WRITES).coerceIn(0f, 1f)
+    fun comma(): Float = soft((clock - WRITES_FROM - WRITES * .9f) / .35f)
     fun button(): Float = soft((clock - BUTTON) / .5f)
 
     /** Last line [i]: how much it is there, -1 not yet … 0 there … 1 gone again. */
@@ -193,8 +194,10 @@ internal class LanderPlay(private val ink: InkWell, val fountain: Fountain) : In
 
     private companion object {
         const val STILL = 1e6f
-        const val BUTTON = 2.5f
-        const val LINES_FROM = 3.1f
+        const val WRITES_FROM = 2.1f
+        const val WRITES = 1.45f
+        const val BUTTON = 2.9f
+        const val LINES_FROM = 3.6f
         const val EACH = 2.9f
 
         /** Three rounds of the last line, and it rests on the first one. */
@@ -311,10 +314,13 @@ private fun Claim(play: LanderPlay, ink: InkWell, colors: InkColors, form: Lande
                 color,
                 style = style,
             )
-            HandText(
-                stringResource(R.string.welcome_right), (form.textSize.value * form.letters * 1.32f).sp,
-                Modifier.alignByBaseline(), thick = 1.25f, color = pen,
-            ) { if (ink.frame >= 0) play.written() else 0f }
+            val right = stringResource(R.string.welcome_right)
+            val word = right.trimEnd(',')
+            Row(Modifier.alignByBaseline()) {
+                HandText(word, (form.textSize.value * form.letters * 1.32f).sp, Modifier.alignByBaseline(), thick = 1.25f, color = pen) { if (ink.frame >= 0) play.written() else 0f }
+                // The pen writes the word, the comma belongs to the line.
+                Text(right.drop(word.length), Modifier.alignByBaseline().comes(ink) { play.comma() }, color, style = style)
+            }
         }
         val ends = listOf(R.string.welcome_end_write, R.string.welcome_end_draw, R.string.welcome_end_find)
         Box(contentAlignment = Alignment.TopCenter) {

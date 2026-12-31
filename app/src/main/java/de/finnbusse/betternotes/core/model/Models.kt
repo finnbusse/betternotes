@@ -284,6 +284,8 @@ data class AppSettings(
     val handwritingIndexing: Boolean = true,
     val displayName: String = "",
     val onboardingDone: Boolean = false,
+    /** The settings have the point "Debugging": the number of the version was held. */
+    val showsDebugging: Boolean = false,
 ) {
     /** Whether a finger draws now: by default until a pen was seen, then only when switched on. */
     val fingersDraw: Boolean get() = if (stylusSeen || fingerChosen) fingerDrawing else true

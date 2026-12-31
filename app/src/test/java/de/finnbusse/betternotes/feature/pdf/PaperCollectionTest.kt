@@ -123,6 +123,8 @@ class PaperCollectionTest {
         val paper = letter()
         val standard = paper.sheets[1]
         app.settings.update { it.withDefaultPaper(it.paper.spec(PaperPattern.SQUARED)).withDefaultPaper(standard.spec()) }
+        // What is stored reaches everybody else a moment later: until then the standard is still the one of a new app.
+        app.settings.settings.first { it.paper.own == standard }
         val removed = papers.remove(paper.id)!!
         assertEquals(RemovedPaper(paper, standard), removed)
         assertNull(papers.remove(paper.id))

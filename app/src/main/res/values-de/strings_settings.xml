@@ -212,4 +212,11 @@
     <string name="settings_backup_none_yet">Noch nichts gesichert</string>
     <string name="settings_backup_none">Kein automatisches Backup</string>
     <string name="settings_backup_asks">Bitte ansehen: %1$s</string>
+
+    <string name="debugging_title">Debugging</string>
+    <string name="debugging_text">Zum Testen</string>
+    <string name="debugging_setup">Einrichtung starten</string>
+    <string name="debugging_setup_text">Vom Titelbild an, wie beim allerersten Öffnen. Deine Einstellungen und Hefte bleiben, wie sie sind.</string>
+    <string name="debugging_measure_text">Wie schnell die App auf den Stift antwortet</string>
+    <string name="debugging_hide">Debugging ausblenden</string>
 </resources>
