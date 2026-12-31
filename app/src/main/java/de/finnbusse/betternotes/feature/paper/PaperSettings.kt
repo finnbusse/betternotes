@@ -442,8 +442,8 @@ private fun Colour(paper: PaperStandards, onChange: (PaperStandards) -> Unit, on
             Box(Modifier.size(OwnToneSize).background(BnTheme.card, CircleShape), Alignment.Center) { BnIcon(R.drawable.ms_palette, null, Modifier.size(20.dp), MaterialTheme.colorScheme.onSurfaceVariant) }
         }
     }
-    // The dark ones, which are fewer, stand as close as the light ones.
-    DotRow(tones.size, ToneSize, least = 44.dp, full = PaperColors.light.size) { index, width ->
+    // The dark ones, which are fewer, stand as close as the light ones. A finger on the choice above reaches 4 dp below it.
+    DotRow(tones.size, ToneSize, least = 44.dp, Modifier.padding(top = 4.dp), full = PaperColors.light.size) { index, width ->
         val tone = tones[index]
         ToneSwatch(tone, tone == current, stringResource(paperColorLabel(tone)), {
             haptics.tick()
