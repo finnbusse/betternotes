@@ -132,7 +132,7 @@ class LibraryNavigator(
     }
 }
 
-/** What a widget or a launcher shortcut asks of the library. */
+/** What a widget, a launcher shortcut or the welcome asks of the library. */
 sealed interface LibraryRequest {
     /** The notebooks of [folderId] (null = all). */
     data class Notes(val folderId: String? = null) : LibraryRequest
@@ -142,6 +142,9 @@ sealed interface LibraryRequest {
 
     /** The search, ready to type. */
     data object Search : LibraryRequest
+
+    /** A page of the settings. */
+    data class Settings(val page: SettingsPage) : LibraryRequest
 }
 
 /** Sheets and dialogs the shell can show on top of any section. */

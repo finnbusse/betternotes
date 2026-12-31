@@ -101,6 +101,7 @@ fun SettingsScreen(
                     shown,
                     onPage = nav::openSettings,
                     onWidgets = { sheet = SettingsSheet.WIDGETS },
+                    onIntro = app.welcome::again,
                     onLicenses = { sheet = SettingsSheet.LICENSES },
                 )
             }

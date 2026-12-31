@@ -13,14 +13,6 @@
     <string name="welcome_claim_spoken">Alles, was dir einfällt, von Hand geschrieben, sauber gezeichnet, sofort wiedergefunden.</string>
     <string name="welcome_start">Los geht’s</string>
     <string name="welcome_have">Ich habe schon Hefte</string>
-    <string name="welcome_have_title">Hefte zurückholen</string>
-    <string name="welcome_have_text">Wo liegen deine Hefte?</string>
-    <string name="welcome_have_copy">Auf diesem Gerät</string>
-    <string name="welcome_have_copy_text">Aus einer früheren Installation</string>
-    <string name="welcome_have_file">In einer Backup-Datei</string>
-    <string name="welcome_have_file_text">Eine ZIP-Datei von BetterNotes</string>
-    <string name="welcome_have_server">Auf einem Server</string>
-    <string name="welcome_have_server_text">IServ, Nextcloud oder WebDAV</string>
 
     <!-- Setting up, one question a page -->
     <string name="welcome_next">Weiter</string>

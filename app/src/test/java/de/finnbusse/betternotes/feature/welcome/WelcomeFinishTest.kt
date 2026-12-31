@@ -1,0 +1,162 @@
+package de.finnbusse.betternotes.feature.welcome
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import de.finnbusse.betternotes.app.AppContainer
+import de.finnbusse.betternotes.core.data.db.DocumentEntity
+import de.finnbusse.betternotes.core.engine.NativeEngine
+import de.finnbusse.betternotes.core.model.AccentColor
+import de.finnbusse.betternotes.core.model.AppSettings
+import de.finnbusse.betternotes.core.model.PaperPattern
+import de.finnbusse.betternotes.core.model.PaperSize
+import de.finnbusse.betternotes.core.model.PaperStandards
+import de.finnbusse.betternotes.core.model.PaperTemplate
+import de.finnbusse.betternotes.feature.editor.canvas.configure
+import de.finnbusse.betternotes.feature.editor.canvas.resetSettings
+import de.finnbusse.betternotes.testing.RealInk
+import de.finnbusse.betternotes.testing.testContainer
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+
+/** What is there once the welcome is over. */
+@RunWith(AndroidJUnit4::class)
+@Config(qualifiers = "de")
+class WelcomeFinishTest {
+    private lateinit var app: AppContainer
+    private lateinit var finish: WelcomeFinish
+
+    @Before
+    fun setUp() {
+        app = testContainer()
+        resetSettings(app, stylusSeen = false)
+        finish = WelcomeFinish(app)
+    }
+
+    /** "V" and a dot, about where one signs. */
+    private val signature = listOf(
+        SignedLine(FloatArray(40 * 4) { i -> (i / 4).let { n -> when (i % 4) { 0 -> 200f + n * 3f; 1 -> 400f + (if (n < 20) n else 40 - n) * 4f; 2 -> .6f; else -> n * 8f } } }),
+        SignedLine(floatArrayOf(340f, 380f, .5f, 0f, 340.4f, 380.2f, .5f, 9f)),
+    )
+
+    private fun answers(signed: List<SignedLine> = signature, usesPen: Boolean? = true, thickness: Float = .5f, notebooks: List<FirstNotebook> = emptyList()) =
+        WelcomeAnswers("first", signed, usesPen, thickness, notebooks)
+
+    private fun library(): List<DocumentEntity> = runBlocking { app.library.observeDocuments().first() }
+
+    /** The strokes on the first page of [docId], read from its file, and where they lie. */
+    private fun ink(docId: String): Pair<Int, FloatArray> = runBlocking {
+        val page = app.pages.getFirstPage(docId)!!
+        assertFalse("the page was closed", app.pageStore.isOpen(page.id))
+        app.pageStore.withPage(docId, page.id) { open ->
+            val all = FloatArray(4)
+            NativeEngine.pageContentBounds(open.handle, all)
+            NativeEngine.pageElementCount(open.handle, NativeEngine.KIND_STROKE) to all
+        }
+    }
+
+    @Test
+    fun whatWasChosenLiesInTheLibraryAsItWasChosen() = runBlocking {
+        app.settings.update { it.withPaper(PaperStandards(pattern = PaperPattern.DOTTED, width = PaperSize.A5.width, height = PaperSize.A5.height)).copy(accent = AccentColor.FOREST) }
+        val chosen = listOf(FirstNotebook("m", Subject.MATHS), FirstNotebook("b", Subject.BIOLOGY), FirstNotebook("o", null, "Chor "))
+        finish.write(answers(notebooks = chosen), explains = false)
+
+        val library = library()
+        assertEquals(listOf("Mein erstes Heft", "Mathe", "Bio", "Chor"), library.map { it.title })
+        assertEquals("the first has the colour of the accent", listOf(3, 5, 2, 9), library.map { it.coverColor })
+        assertEquals(listOf(PaperTemplate.DOTTED, PaperTemplate.GRID_MARGIN, PaperTemplate.DOTTED, PaperTemplate.DOTTED), library.map { app.pages.getFirstPage(it.id)!!.template })
+        assertTrue("the size one has set", library.all { app.pages.getFirstPage(it.id)!!.width == PaperSize.A5.width })
+    }
+
+    @Test
+    fun theSignatureIsInkWhereItWasWritten() {
+        runBlocking { finish.write(answers(), explains = false) }
+        val (strokes, at) = ink("first")
+        assertEquals(2, strokes)
+        assertEquals(200f, at[0], 3f)
+        assertEquals(380f, at[1], 3f)
+        assertEquals(340f, at[2], 3f)
+        assertEquals(480f, at[3], 3f)
+    }
+
+    @Test
+    fun aSmallerPageHasAllOfTheSignature() {
+        runBlocking {
+            app.settings.update { it.withPaper(PaperStandards(width = PaperSize.A5.height, height = PaperSize.A5.width)) }
+            finish.write(answers(), explains = false)
+        }
+        val (strokes, at) = ink("first")
+        assertEquals(2, strokes)
+        assertTrue("in the middle as before: ${at.toList()}", at[0] > 0 && at[2] < PaperSize.A5.height && at[3] < PaperSize.A5.width)
+    }
+
+    @Test
+    fun doneTwiceItMakesNothingTwice() = runBlocking {
+        val chosen = listOf(FirstNotebook("m", Subject.MATHS), FirstNotebook("b", Subject.BIOLOGY))
+        finish.write(answers(notebooks = chosen), explains = false)
+        app.library.renameDocument("b", "Biologie")
+        app.library.trashDocuments(listOf("m"))
+        // another process, after the first one ended before everything was noted
+        WelcomeFinish(app).write(answers(notebooks = chosen), explains = false)
+
+        assertEquals(setOf("Mein erstes Heft", "Biologie"), library().map { it.title }.toSet())
+        assertEquals(listOf("Mathe"), app.library.observeTrash().first().map { it.title })
+        assertEquals(2, ink("first").first)
+    }
+
+    @Test
+    fun brokenOffInTheMiddleItIsMadeWhole() = runBlocking {
+        finish.write(answers(signed = emptyList()), explains = false)
+        app.settings.update { it.copy(onboardingDone = false) }
+        finish.write(answers(notebooks = listOf(FirstNotebook("m", Subject.MATHS))), explains = false)
+        assertEquals(listOf("Mein erstes Heft", "Mathe"), library().map { it.title })
+        assertEquals(2, ink("first").first)
+        assertTrue(app.settings.loaded().onboardingDone)
+    }
+
+    @Test
+    fun theEditorNeedNotExplainWhatWasSeen() = runBlocking {
+        finish.write(answers(usesPen = true), explains = true)
+        app.settings.loaded().run {
+            assertTrue(stylusSeen && scratchExplained && onboardingDone)
+            assertFalse("a finger turns the pages beside a pen", fingersDraw)
+        }
+        app.settings.update { AppSettings() }
+        finish.write(answers(usesPen = false), explains = false)
+        app.settings.loaded().run {
+            assertTrue(fingersDraw && fingerChosen && onboardingDone)
+            assertFalse(stylusSeen || scratchExplained)
+        }
+        app.settings.update { AppSettings() }
+        finish.write(answers(signed = emptyList(), usesPen = null), explains = false)
+        assertEquals("nothing was said about it", AppSettings(onboardingDone = true), app.settings.loaded())
+    }
+
+    @Test
+    fun thePenIsAsWideAsOneOfTheThreeThatAreOffered() {
+        configure(app)
+        assertEquals(app.settings.toolState.value.penWidths, listOf(0f, .5f, 1f).map { (penWidth(it) * 100).toInt() / 100f })
+        assertTrue((0..20).map { penWidth(it / 20f) }.zipWithNext().all { (a, b) -> b > a })
+    }
+
+    @Test
+    fun aNotebookToTryThingsOutInIsTakenAgainWhenItIsEmpty() = runBlocking {
+        val before = app.settings.loaded()
+        val one = finish.trialNotebook()
+        assertEquals("Ausprobieren", library().single().title)
+        assertEquals(one, finish.trialNotebook())
+
+        RealInk.fill(app, one, app.pages.getFirstPage(one)!!.id)
+        val other = finish.trialNotebook()
+        assertNotEquals(one, other)
+        assertEquals(listOf(other), library().map { it.id })
+        assertEquals("nothing is lost", listOf(one), app.library.observeTrash().first().map { it.id })
+        assertEquals(before, app.settings.loaded())
+    }
+}

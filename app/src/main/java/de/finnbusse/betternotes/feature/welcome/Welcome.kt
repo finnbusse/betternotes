@@ -27,9 +27,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.feature.library.components.rememberHaptics
 import de.finnbusse.betternotes.feature.news.newsRoom
 import de.finnbusse.betternotes.feature.welcome.ink.InkStage
@@ -96,7 +98,11 @@ internal fun Welcome(state: WelcomeState, isAgain: Boolean, onEnd: suspend (Welc
             state.hasBegun = true
         }
         ink.guest = play
-        if (state.hasBegun) play.showStill()
+        if (state.hasBegun) play.showStill() else if (isAgain) {
+            // From the first frame on the app is seen, until the ink is over it.
+            ink.isOpen = true
+            ink.snapTo(-.4f)
+        }
     }
 
     // What is there when the window comes, and whenever it changes its size.
@@ -108,8 +114,6 @@ internal fun Welcome(state: WelcomeState, isAgain: Boolean, onEnd: suspend (Welc
             if (state.hasBegun && isLander) ink.showFree()
             if (state.hasBegun || !isLander) ink.snapTo(rest()) else if (isAgain) {
                 isGoing = true
-                ink.isOpen = true
-                ink.snapTo(-.4f)
                 ink.flood()
                 ink.isOpen = false
                 isGoing = false
@@ -183,10 +187,10 @@ internal fun Welcome(state: WelcomeState, isAgain: Boolean, onEnd: suspend (Welc
             if (!ink.isOpen && !isGoing) {
                 if (isLander) {
                     LanderControls(
-                        play, ink, form, bottom, state.hasBegun,
+                        play, ink, form, bottom, state.hasBegun, stringResource(if (isAgain) R.string.action_close else R.string.welcome_have),
                         onPull = { scope.launch { ink.pullByItself() } },
                         onStart = { if (isAgain) end(WelcomeEnd.TOUR) else go(WelcomePlace.NAME) },
-                        onHave = { end(WelcomeEnd.BRING_BACK) },
+                        onHave = { end(if (isAgain) WelcomeEnd.LIBRARY else WelcomeEnd.BRING_BACK) },
                     )
                 } else {
                     SetupControls(state, steps, ::go, ::end)

@@ -1,0 +1,313 @@
+package de.finnbusse.betternotes.feature.welcome
+
+import android.animation.ValueAnimator
+import android.content.Context
+import android.content.Intent
+import android.view.View
+import android.view.ViewGroup
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.test.core.app.ActivityScenario
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import de.finnbusse.betternotes.BetterNotesApp
+import de.finnbusse.betternotes.MainActivity
+import de.finnbusse.betternotes.app.AppContainer
+import de.finnbusse.betternotes.appContainer
+import de.finnbusse.betternotes.core.model.DocumentType
+import de.finnbusse.betternotes.feature.editor.canvas.CanvasHostView
+import de.finnbusse.betternotes.feature.editor.canvas.configure
+import de.finnbusse.betternotes.feature.editor.canvas.resetSettings
+import de.finnbusse.betternotes.feature.editor.canvas.warmUpNativeGraphics
+import de.finnbusse.betternotes.testing.waitFor
+import java.io.File
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/** Who is met by the welcome, who is not, and where it lets one out. Without animations: everything is at its end at once. */
+@RunWith(AndroidJUnit4::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(qualifiers = "de-w1280dp-h800dp-land-mdpi")
+class WelcomeDoorTest {
+    @get:Rule
+    val compose = createEmptyComposeRule()
+
+    private val context: Context = ApplicationProvider.getApplicationContext()
+    private lateinit var app: AppContainer
+
+    @Before
+    fun setUp() {
+        warmUpNativeGraphics()
+        animations(0f)
+        app = context.appContainer
+        runBlocking { (context as BetterNotesApp).startUp.join() }
+        resetSettings(app, stylusSeen = false)
+    }
+
+    @After
+    fun animationsAsBefore() = animations(1f)
+
+    private fun animations(scale: Float) {
+        ValueAnimator::class.java.getMethod("setDurationScale", Float::class.javaPrimitiveType).invoke(null, scale)
+    }
+
+    private fun open(intent: Intent = Intent(context, MainActivity::class.java).setAction(Intent.ACTION_MAIN), then: ActivityScenario<MainActivity>.() -> Unit) =
+        ActivityScenario.launch<MainActivity>(intent).use { it.then() }
+
+    private fun asked(action: String) = Intent(context, MainActivity::class.java).setAction(action)
+
+    private fun shows(text: String) = compose.onAllNodesWithText(text).fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty()
+
+    private fun waitFor(text: String) = compose.waitFor(text) { shows(text) }
+
+    private fun tap(text: String) {
+        waitFor(text)
+        compose.onAllNodes(hasText(text) and hasClickAction()).onFirst().performClick()
+        compose.waitForIdle()
+    }
+
+    private fun documents() = runBlocking { app.library.observeDocuments().first() }
+
+    private fun addNotebook(title: String = "Physik") = runBlocking { app.library.createDocument(DocumentType.NOTEBOOK, title).id }
+
+    private fun isDone() = runBlocking { app.settings.loaded().onboardingDone }
+
+    private fun ActivityScenario<MainActivity>.back() = onActivity { it.onBackPressedDispatcher.onBackPressed() }
+
+    private fun ActivityScenario<MainActivity>.canvas(): CanvasHostView? {
+        var found: CanvasHostView? = null
+        fun find(v: View) {
+            if (v is CanvasHostView && v.isAttachedToWindow) found = v
+            if (v is ViewGroup) for (i in 0 until v.childCount) find(v.getChildAt(i))
+        }
+        onActivity { find(it.window.decorView) }
+        return found
+    }
+
+    /** Pulls the ink up, as TalkBack does it. */
+    private fun pull() {
+        waitFor(PULL)
+        compose.onAllNodesWithText(PULL).onFirst().performSemanticsAction(SemanticsActions.OnClick)
+        waitFor(START)
+    }
+
+    /** Through all questions without an answer, to the last page. */
+    private fun throughTheQuestions() {
+        tap(START)
+        while (true) {
+            compose.waitForIdle()
+            if (shows(BEGIN)) return
+            val next = NEXT.first(::shows)
+            tap(next)
+            if (!shows(START) && NEXT.none(::shows)) return
+        }
+    }
+
+    // ---------------------------------------------------------------- who is new
+
+    @Test
+    fun somebodyNewIsMetByTheWelcome() = open {
+        waitFor(PULL)
+        assertFalse("nothing of the library is there", shows(LIBRARY))
+        pull()
+        assertFalse(isDone())
+        assertEquals("to somebody new nothing is new, whatever is made now", emptyList<Any>(), runBlocking { app.news.due(isUsed = true) })
+    }
+
+    @Test
+    fun whoHasNotebooksGoesInAndIsNeverMetByIt() {
+        val id = addNotebook()
+        open {
+            waitFor("Physik")
+            assertFalse(shows(PULL))
+        }
+        assertTrue(isDone())
+        runBlocking { app.library.deleteDocumentsPermanently(listOf(id)) }
+        open {
+            waitFor(LIBRARY)
+            assertFalse(shows(PULL))
+        }
+    }
+
+    @Test
+    fun aFolderOrSomethingInTheTrashIsUseAsWell() {
+        runBlocking { app.library.trashDocuments(listOf(addNotebook())) }
+        assertFalse(runBlocking { app.meetsSomebodyNew() })
+        resetSettings(app)
+        runBlocking { app.library.deleteDocumentsPermanently(app.library.observeTrash().first().map { it.id }) }
+        assertTrue(runBlocking { app.meetsSomebodyNew() })
+        runBlocking { app.library.createFolder("Schule") }
+        assertFalse(runBlocking { app.meetsSomebodyNew() })
+    }
+
+    @Test
+    fun whoComesWithAnUpdateIsNotNew() {
+        val installed = shadowOf(context.packageManager).getInternalMutablePackageInfo(context.packageName)
+        installed.firstInstallTime = 1_000
+        installed.lastUpdateTime = 2_000
+        open {
+            waitFor(LIBRARY)
+            assertFalse(shows(PULL))
+        }
+        assertTrue(isDone())
+    }
+
+    @Test
+    fun whoWantsSomethingGetsThatAndIsAskedTheNextTime() {
+        open(asked(MainActivity.ACTION_SEARCH)) {
+            compose.waitFor("the app") { !shows(PULL) && compose.onAllNodes(hasClickAction()).fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty() }
+            assertFalse(isDone())
+        }
+        open { waitFor(PULL) }
+    }
+
+    @Test
+    fun duringARestoreNobodyIsNew() {
+        val journal = File(context.filesDir, "restore.journal")
+        journal.writeText("{}")
+        try {
+            assertFalse(runBlocking { app.meetsSomebodyNew() })
+            assertFalse("it is not known yet", isDone())
+        } finally {
+            journal.delete()
+        }
+        assertTrue(runBlocking { app.meetsSomebodyNew() })
+    }
+
+    // ---------------------------------------------------------------- on the way
+
+    @Test
+    fun brokenOffInTheMiddleItGoesOnThere() = open {
+        pull()
+        recreate()
+        waitFor(START)
+        assertFalse(shows(LIBRARY))
+        tap(START)
+        compose.waitFor("the first question") { NEXT.any(::shows) }
+        recreate()
+        compose.waitFor("the first question") { NEXT.any(::shows) }
+        assertFalse(shows(LIBRARY) || shows(START))
+        assertEquals("nothing is made before the end", 0, documents().size)
+    }
+
+    @Test
+    fun aWidgetTappedMeanwhileOpensAtOnce() = open {
+        pull()
+        onActivity { InstrumentationRegistry.getInstrumentation().callActivityOnNewIntent(it, asked(MainActivity.ACTION_NEW_NOTEBOOK)) }
+        compose.waitFor("the new notebook") { canvas()?.controller?.docId == documents().singleOrNull()?.id }
+        assertFalse(shows(START))
+        back()
+        waitFor(LIBRARY)
+    }
+
+    // -------------------------------------------------------------------- the end
+
+    @Test
+    fun atTheEndTheLibraryIsThereWithTheFirstNotebook() = open {
+        pull()
+        throughTheQuestions()
+        if (shows(BEGIN)) tap(BEGIN)
+        waitFor(LIBRARY)
+        waitFor("Mein erstes Heft")
+        assertFalse(shows(START))
+        assertTrue(isDone())
+        assertEquals(1, documents().size)
+        assertNull(app.tour.docId)
+        recreate()
+        waitFor("Mein erstes Heft")
+        assertEquals(1, documents().size)
+    }
+
+    @Test
+    fun whoHasNotebooksElsewhereComesToWhereTheyAreBroughtBack() = open {
+        pull()
+        tap(HAVE)
+        waitFor("Backups")
+        assertEquals("no notebook that nobody asked for", 0, documents().size)
+        assertTrue(isDone())
+        back()
+        waitFor(LIBRARY)
+    }
+
+    // --------------------------------------------------------------------- again
+
+    /** Opens the settings of somebody who has [notebooks], and the welcome from there. */
+    private fun again(then: ActivityScenario<MainActivity>.() -> Unit) {
+        configure(app, { it.copy(onboardingDone = true, displayName = "Finn") })
+        addNotebook()
+        open {
+            waitFor("Physik")
+            tap("Einstellungen")
+            waitFor(INTRO)
+            compose.onAllNodesWithText(INTRO).onFirst().performScrollTo()
+            tap(INTRO)
+            waitFor(PULL)
+            then()
+        }
+    }
+
+    @Test
+    fun watchedAgainItChangesNothing() {
+        val before by lazy { app.settings.settings.value to documents() }
+        again {
+            before
+            assertFalse("the app under it is not there for TalkBack", shows(INTRO) || shows("Physik"))
+            pull()
+            assertFalse(shows(HAVE))
+            tap("Schließen")
+            waitFor(INTRO)
+            assertFalse(shows(START))
+            tap(INTRO)
+            waitFor(PULL)
+            // Back closes what is on top, not the page below it.
+            back()
+            waitFor(INTRO)
+        }
+        assertEquals(before, app.settings.settings.value to documents())
+    }
+
+    @Test
+    fun watchedAgainItLeadsIntoTheTourInANotebookOfItsOwn() = again {
+        val physics = documents().single().id
+        pull()
+        tap(START)
+        compose.waitFor("the tour") { app.tour.docId != null }
+        assertTrue(app.tour.isAgain)
+        val trial = documents().single { it.id != physics }
+        assertEquals("Ausprobieren", trial.title)
+        assertEquals(trial.id, app.tour.docId)
+        assertEquals(trial.id, canvas()?.controller?.docId)
+        back()
+        waitFor(INTRO)
+    }
+
+    private companion object {
+        const val PULL = "Zieh die Tinte nach oben"
+        const val START = "Los geht’s"
+        const val HAVE = "Ich habe schon Hefte"
+        const val INTRO = "Einführung"
+        const val LIBRARY = "Neues Heft"
+        const val BEGIN = "Direkt loslegen"
+        val NEXT = listOf("Weiter", "Ohne Namen weiter", "Ohne Unterschrift weiter", "Ohne Hefte weiter")
+    }
+}

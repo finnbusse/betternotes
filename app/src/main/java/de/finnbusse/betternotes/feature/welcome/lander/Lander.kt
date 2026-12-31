@@ -374,9 +374,9 @@ private fun TextStyle.scaled(size: Float): TextStyle = copy(fontSize = size.sp, 
 
 private fun lighter(color: Color): Color = androidx.compose.ui.graphics.lerp(color, Color.White, .42f)
 
-/** What stands on the ink of the opening: first the word how it goes on, then the way into the app. */
+/** What stands on the ink of the opening: first the word how it goes on, then the way into the app, and [other], the quiet one. */
 @Composable
-internal fun BoxScope.LanderControls(play: LanderPlay, ink: InkWell, form: LanderForm, bottom: Dp, hasBegun: Boolean, onPull: () -> Unit, onStart: () -> Unit, onHave: () -> Unit) {
+internal fun BoxScope.LanderControls(play: LanderPlay, ink: InkWell, form: LanderForm, bottom: Dp, hasBegun: Boolean, other: String, onPull: () -> Unit, onStart: () -> Unit, onHave: () -> Unit) {
     if (!hasBegun) {
         val pull = stringResource(R.string.welcome_pull_action)
         Text(
@@ -404,13 +404,13 @@ internal fun BoxScope.LanderControls(play: LanderPlay, ink: InkWell, form: Lande
     if (form.isLow) {
         Row(shown.align(Alignment.BottomCenter).padding(bottom = bottom + 14.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
             InkButton(stringResource(R.string.welcome_start), onStart, enabled = play.isReady)
-            InkLink(stringResource(R.string.welcome_have), onHave, enabled = play.isReady)
+            InkLink(other, onHave, enabled = play.isReady)
         }
     } else {
         Column(shown.align(Alignment.BottomCenter).padding(bottom = bottom + 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             InkButton(stringResource(R.string.welcome_start), onStart, enabled = play.isReady)
             Spacer(Modifier.height(4.dp))
-            InkLink(stringResource(R.string.welcome_have), onHave, enabled = play.isReady)
+            InkLink(other, onHave, enabled = play.isReady)
         }
     }
 }

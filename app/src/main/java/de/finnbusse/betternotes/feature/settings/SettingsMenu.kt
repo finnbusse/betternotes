@@ -43,7 +43,7 @@ internal class MenuWords(val pen: String, val paper: String, val handwriting: St
  * beside the menu; null where each page takes its place.
  */
 @Composable
-internal fun SettingsMenu(words: MenuWords, shown: SettingsPage?, onPage: (SettingsPage) -> Unit, onWidgets: () -> Unit, onLicenses: () -> Unit) {
+internal fun SettingsMenu(words: MenuWords, shown: SettingsPage?, onPage: (SettingsPage) -> Unit, onWidgets: () -> Unit, onIntro: () -> Unit, onLicenses: () -> Unit) {
     @Composable
     fun point(page: SettingsPage, title: Int, says: String, @DrawableRes icon: Int, @DrawableRes filled: Int, needsUser: Boolean = false) = BnListRow(
         headline = stringResource(title),
@@ -83,6 +83,12 @@ internal fun SettingsMenu(words: MenuWords, shown: SettingsPage?, onPage: (Setti
     }
     Group {
         point(SettingsPage.NEWS, R.string.news_title, stringResource(R.string.settings_version, BuildConfig.VERSION_NAME), R.drawable.ms_redeem, R.drawable.ms_redeem_fill)
+        BnListRow(
+            headline = stringResource(R.string.settings_intro),
+            supporting = stringResource(R.string.settings_intro_text),
+            icon = R.drawable.ms_school,
+            onClick = onIntro,
+        )
     }
     Spacer(Modifier.height(12.dp))
     ActionBelow(stringResource(R.string.settings_licenses), onLicenses, color = MaterialTheme.colorScheme.onSurfaceVariant)
