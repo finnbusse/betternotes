@@ -246,6 +246,10 @@ def data(name):
 # -- the walks -----------------------------------------------------------------------------------
 
 
+# Whether the update goes through the news to their end; otherwise it leaves them at the third step.
+THROUGH = "through" in sys.argv
+
+
 def update():
     say(adb("install", "-r", "old.apk", timeout=300).strip())
     start(8)
@@ -283,6 +287,9 @@ def update():
         shot(f"news-{step + 1}-b")
         nodes = dump(f"news-{step + 1}")
         done = next((n for n in nodes if matches(n, "Fertig")), None)
+        # The last steps are films, which this emulator does not survive (see films): away before them.
+        away = next((n for n in nodes if matches(n, "Überspringen")), None) if step == 2 and not THROUGH else None
+        done = done or away
         go = done or next((n for n in nodes if matches(n, "Weiter")), None)
         if go is None:
             break
@@ -623,7 +630,7 @@ for _ in range(24):
     time.sleep(5)
 say("load", load)
 watch()
-part(*[{"update": update, "tour": tour, "paper": paper, "start": begin, "opens": opens, "films": films, "dots": dots}[w] for w in (sys.argv[1:] or ["update", "tour"])])
+part(*[{"update": update, "tour": tour, "paper": paper, "start": begin, "opens": opens, "films": films, "dots": dots}[w] for w in (sys.argv[1:] or ["update", "tour"]) if w != "through"])
 
 log = sh("logcat -d", timeout=120)
 found = [l for l in log.splitlines() if re.search(r"FATAL|ANR in|AndroidRuntime.*(Exception|Error)|betternotes_engine|panicked", l) and not re.search(r"nativeloader.*: ok$", l)]
