@@ -53,6 +53,7 @@ import de.finnbusse.betternotes.feature.news.stage.Writing
 import de.finnbusse.betternotes.feature.welcome.ink.inkOf
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -200,13 +201,13 @@ internal class TourHost(private val app: AppContainer, private val chrome: Edito
                 this@TourHost.watch = null
                 watch.close()
             }
+            // Whoever only sees it again closes the last card himself: that leads back out of the notebook.
+            if (run.isAgain) awaitCancellation()
             // Whoever goes on writing has closed it.
-            if (!run.isAgain) {
-                delay(END_STAYS_MS)
-                val before = touches.value
-                touches.first { it != before }
-                end()
-            }
+            delay(END_STAYS_MS)
+            val before = touches.value
+            touches.first { it != before }
+            end()
         } finally {
             isInSight = false
             isTyping = false

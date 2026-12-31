@@ -627,6 +627,26 @@ internal class WelcomeTourTest : WiredEditorBase() {
     }
 
     @Test
+    fun whoeverSeesItAgainHasItsLastCardAsWellAndGoesFromThere() {
+        start(again = true)
+        untilTheGraph()
+        press(R.string.tour_graph_example)
+        asks(R.string.tour_pull)
+        time(1_000)
+        pullSlider()
+        asks(R.string.tour_page)
+        pull()
+        asks(R.string.tour_end)
+        time(3_000)
+        assertTrue("it stays until it is closed", isSaid(R.string.tour_end))
+        assertEquals(0, gone)
+        press(R.string.tour_end_close)
+        assertEquals("back in the library", 1, gone)
+        until("the trash") { trashed(a.id) }
+        assertFalse(trashed(b.id))
+    }
+
+    @Test
     fun leavingTheNotebookEndsItAsWell() {
         start(again = true)
         asks(R.string.tour_write)
