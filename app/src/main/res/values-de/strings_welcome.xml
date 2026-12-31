@@ -94,13 +94,9 @@
     <string name="welcome_thing_aha">aha!</string>
     <string name="welcome_thing_wow">wow</string>
     <string name="welcome_thing_formula">a² + b² = c²</string>
-    <string name="welcome_thing_energy">E = m · c²</string>
     <string name="welcome_thing_grade">1+</string>
     <string name="welcome_thing_note">Nicht vergessen!</string>
-    <string name="welcome_thing_idea">Idee!</string>
     <string name="welcome_thing_hello">Hallo</string>
-    <string name="welcome_thing_important">wichtig</string>
-    <string name="welcome_thing_why">Warum?</string>
 
     <!-- The tour on a real page -->
     <string name="tour_write">Schreib etwas</string>
