@@ -289,7 +289,7 @@ private fun LookReply(form: SetupForm, spread: Spread) {
         mode = it
         // Read when it is written: of two quick touches the last one counts.
         spread.over { app.write { copy(themeMode = mode ?: themeMode) } }
-    }, isCentred = !form.isWide, isLow = form.isLow)
+    }, isCentred = !form.isWide, isLow = form.isLow, isTurned = { spread.before != null })
     Spacer(Modifier.height(if (form.isLow) 8.dp else if (form.isNarrow) 12.dp else 20.dp))
     InkDrops(wish ?: settings.accent.takeUnless { accentIsDynamic(settings) }, {
         wish = it
