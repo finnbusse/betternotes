@@ -365,14 +365,15 @@ def button_there(wait):
     end = time.time() + wait
     while True:
         at = raw()
-        y, run = round(H * .98), 0
+        x, y, run = W / 2 - 80 * D, round(H * .98), 0
         while y > H * .7:
-            if min(at(W / 2 - 80 * D, y)) > 215:
+            if min(at(x, y)) > 215:
                 run += 1
             elif run:
                 break
             y -= 1
-        if 40 * D < run < 75 * D:
+        # Ink above it and below it: the paper is light as well.
+        if 40 * D < run < 75 * D and is_ink(at(x, y - 6 * D)) and is_ink(at(x, y + run + 8 * D)):
             time.sleep(1.5)
             return round(y + run / 2)
         if time.time() > end:
