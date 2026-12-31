@@ -3,6 +3,7 @@ package de.finnbusse.betternotes.feature.welcome
 import android.animation.ValueAnimator
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.os.Parcel
 import android.os.SystemClock
 import android.view.InputDevice
 import android.view.MotionEvent
@@ -215,6 +216,19 @@ class WelcomeBookTest {
             assertTrue("$place", before.sameAs(picture()))
             assertEquals(place == WelcomePlace.READY, state.isLaidOut)
         }
+    }
+
+    /** The system ends an app that wants it to keep more than about 500 KB. */
+    @Test
+    fun aSheetFullOfInkIsNotTooMuchToKeep() {
+        val lines = List(90) { n -> SignedLine(FloatArray(480 * 4) { i -> n + i * .1f }) }
+        val saved = with(WelcomeState.Saver) { SaverScope { true }.save(WelcomeState(signed = lines)) }!!
+        val parcel = Parcel.obtain()
+        parcel.writeValue(saved)
+        assertTrue("${parcel.dataSize()} bytes", parcel.dataSize() < 300_000)
+        parcel.recycle()
+        val kept = WelcomeState.Saver.restore(saved)!!.signed
+        assertEquals("every line, as long as it was", lines.map { it.points.take(4) + it.points.takeLast(4) }, kept.map { it.points.take(4) + it.points.takeLast(4) })
     }
 
     @Test

@@ -50,6 +50,12 @@ internal data class FirstNotebook(val id: String, val subject: Subject?, val tit
 @Serializable
 internal class SignedLine(val points: FloatArray) {
     val size: Int get() = points.size / 4
+
+    /** The same line with only one of [step] points, and its end. */
+    fun every(step: Int): SignedLine {
+        val kept = (0 until size).filter { it % step == 0 || it == size - 1 }
+        return SignedLine(FloatArray(kept.size * 4) { points[kept[it / 4] * 4 + it % 4] })
+    }
 }
 
 /** Where one is in the welcome, and what one has said so far. Nothing of it is a notebook before the end. */
@@ -101,7 +107,7 @@ internal class WelcomeState(
             save = { state ->
                 listOf(
                     state.place.name, state.name, state.hasBegun,
-                    ArrayList(state.signed.map { it.points }),
+                    ArrayList(state.signed.sparing().map { it.points }),
                     ArrayList(state.notebooks.map { "${it.id}|${it.subject?.name.orEmpty()}|${it.title}" }),
                     state.usesPen?.toString().orEmpty(), state.thickness,
                 )
@@ -124,3 +130,12 @@ internal class WelcomeState(
         )
     }
 }
+
+/** A sheet full of ink with all of its lines, but no more points than the system keeps for a window that is gone. */
+private fun List<SignedLine>.sparing(): List<SignedLine> {
+    val step = 1 + sumOf { it.size } / MOST_KEPT
+    return if (step == 1) this else map { it.every(step) }
+}
+
+/** So many points are about 250 KB. With 500 KB and more in all the system ends the app. */
+private const val MOST_KEPT = 16_000
