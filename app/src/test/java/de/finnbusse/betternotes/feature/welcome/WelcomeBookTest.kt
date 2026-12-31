@@ -161,7 +161,7 @@ class WelcomeBookTest {
         }
         // It begins with nothing and not with a line, also where that is between two pixels.
         compose.runOnIdle { state.go(WelcomePlace.NAME) }
-        for (height in 262..274 step 3) {
+        for (height in 210..222 step 3) {
             room = DpRect(300.dp, 300.dp, 700.dp, (300 + height).dp)
             compose.waitForIdle()
             val seen = picture()

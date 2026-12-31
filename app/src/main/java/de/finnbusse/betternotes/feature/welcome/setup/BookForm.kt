@@ -131,7 +131,7 @@ internal class BookForm(val width: Float, val height: Float, private val density
 
         /** Not smaller than this, and while one writes on it, and not larger than this at all (dp, dp per pt). */
         const val LEAST_BOOK = 132f
-        const val LEAST_LABEL = 214f
+        const val LEAST_LABEL = 172f
         const val LEAST_PAGE = 300f
         const val MOST = 1.04f
         const val MARGIN = 10f
