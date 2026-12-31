@@ -16,6 +16,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -33,6 +34,7 @@ import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import de.finnbusse.betternotes.app.LocalAppContainer
@@ -153,6 +155,18 @@ class SetupTest {
         compose.onNodeWithText("Theater | AG").assertDoesNotExist()
         compose.onNodeWithText("Mathe").performClick().assertIsNotSelected()
         compose.onNodeWithText("Ohne Hefte weiter").assertIsDisplayed()
+    }
+
+    @Test
+    fun theWayToOneMoreStaysInSight() {
+        val state = show(WelcomePlace.NOTEBOOKS)
+        val free = 830.dp - SetupForm(DpSize(384.dp, 830.dp), 0.dp, 0.dp).ink(WelcomePlace.NOTEBOOKS)
+        for (title in listOf("Yoga", "Physik-Leistungskurs Q1", "Rezepte", "Chor", "Theater und Bühnenbild")) {
+            compose.runOnIdle { state.notebooks += FirstNotebook(title, null, title) }
+            compose.waitForIdle()
+            val more = compose.onNodeWithText("Eigenes").getUnclippedBoundsInRoot()
+            assertTrue("after $title it reaches to ${more.bottom}", more.bottom <= free)
+        }
     }
 
     @Test

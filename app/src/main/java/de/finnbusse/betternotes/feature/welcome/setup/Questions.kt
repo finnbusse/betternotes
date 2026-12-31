@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -426,7 +428,10 @@ private fun NotebooksReply(state: WelcomeState, form: SetupForm) {
                 state.notebooks.remove(own)
             }, ground = answerGround)
         }
-        BnChip(stringResource(R.string.welcome_notebooks_own), false, { isAsking = true }, icon = R.drawable.ms_add, ground = answerGround)
+        // It is still there for the next one, and with it what has just come before it.
+        val next = remember { BringIntoViewRequester() }
+        LaunchedEffect(state.notebooks.size) { if (state.notebooks.isNotEmpty() && state.notebooks.last().subject == null) next.bringIntoView() }
+        BnChip(stringResource(R.string.welcome_notebooks_own), false, { isAsking = true }, Modifier.bringIntoViewRequester(next), icon = R.drawable.ms_add, ground = answerGround)
     }
     if (isAsking) {
         BnTextInputDialog(
