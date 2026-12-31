@@ -3,6 +3,7 @@ package de.finnbusse.betternotes.feature.welcome
 import android.animation.ValueAnimator
 import android.content.Context
 import android.content.Intent
+import android.provider.Settings
 import android.view.View
 import android.view.ViewGroup
 import androidx.compose.ui.test.hasClickAction
@@ -67,12 +68,17 @@ class WelcomeDoorTest {
     @After
     fun animationsAsBefore() = animations(1f)
 
+    /** The setting as well: the first window takes the scale from there. */
     private fun animations(scale: Float) {
+        Settings.Global.putFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, scale)
         ValueAnimator::class.java.getMethod("setDurationScale", Float::class.javaPrimitiveType).invoke(null, scale)
     }
 
     private fun open(intent: Intent = Intent(context, MainActivity::class.java).setAction(Intent.ACTION_MAIN), then: ActivityScenario<MainActivity>.() -> Unit) =
-        ActivityScenario.launch<MainActivity>(intent).use { it.then() }
+        ActivityScenario.launch<MainActivity>(intent).use {
+            assertFalse("without animations", ValueAnimator.areAnimatorsEnabled())
+            it.then()
+        }
 
     private fun asked(action: String) = Intent(context, MainActivity::class.java).setAction(action)
 
@@ -214,7 +220,7 @@ class WelcomeDoorTest {
     fun aWidgetTappedMeanwhileOpensAtOnce() = open {
         pull()
         onActivity { InstrumentationRegistry.getInstrumentation().callActivityOnNewIntent(it, asked(MainActivity.ACTION_NEW_NOTEBOOK)) }
-        compose.waitFor("the new notebook") { canvas()?.controller?.docId == documents().singleOrNull()?.id }
+        compose.waitFor("the new notebook") { canvas()?.controller?.docId.let { it != null && it == documents().singleOrNull()?.id } }
         assertFalse(shows(START))
         back()
         waitFor(LIBRARY)
@@ -242,7 +248,7 @@ class WelcomeDoorTest {
     fun whoHasNotebooksElsewhereComesToWhereTheyAreBroughtBack() = open {
         pull()
         tap(HAVE)
-        waitFor("Backups")
+        waitFor("Backup wiederherstellen")
         assertEquals("no notebook that nobody asked for", 0, documents().size)
         assertTrue(isDone())
         back()

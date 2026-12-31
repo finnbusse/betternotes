@@ -35,6 +35,7 @@ import de.finnbusse.betternotes.feature.editor.SplitViewState
 import de.finnbusse.betternotes.feature.library.LibraryRequest
 import de.finnbusse.betternotes.feature.library.SettingsPage
 import de.finnbusse.betternotes.feature.settings.backup.BackupManager
+import de.finnbusse.betternotes.feature.welcome.ink.moves
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -155,7 +156,7 @@ private fun Over(nav: NavHostController, split: SplitViewState, isAgain: Boolean
         } else if (!isAgain) {
             nav.awaitScreen { it.destination.hasRoute<LibraryRoute>() }
         }
-        delay(SETTLES_MS)
+        if (moves()) delay(SETTLES_MS)
     }
 
     Welcome(
