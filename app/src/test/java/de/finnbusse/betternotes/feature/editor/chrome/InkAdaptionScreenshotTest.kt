@@ -130,10 +130,9 @@ class InkAdaptionScreenshotTest {
             row.assertIsEnabled().performClick()
             settle()
             assertTrue(controller.toolState.value.adaptInk)
-            // switched off for everything there is nothing to set
+            // switched off for everything there is nothing to set; the screen is told by another thread, in its own time
             setting(fixture.container, false)
-            settle()
-            row.assertDoesNotExist()
+            waitUntil(timeoutMillis = 10_000) { waitForIdle(); onAllNodes(hasText(label) and isToggleable()).fetchSemanticsNodes().isEmpty() }
         }
     }
 
