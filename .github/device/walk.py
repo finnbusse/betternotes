@@ -781,6 +781,20 @@ def letter(name):
     back_to_library()
 
 
+def whole_strokes():
+    """The lines above are many short swipes on an old Android. One long swipe has to be one line without a gap."""
+    for y, ms in ((1000, 800), (1080, 1500), (1160, 3000)):
+        sh(f"input touchscreen swipe 1000 {y} 1900 {y} {ms}")
+        time.sleep(1)
+    at = raw()
+    for y, ms in ((1000, 800), (1080, 1500), (1160, 3000)):
+        ink = [any(sum(at(x, y + d)) < 240 for d in range(-12, 13, 2)) for x in range(1000, 1901)]
+        drawn = [i for i, there in enumerate(ink) if there]
+        gaps = sum(not there for there in ink[drawn[0]:drawn[-1]]) if drawn else -1
+        check(f"one stroke of {ms} ms is whole", drawn and gaps == 0 and drawn[-1] > 700, f"from {1000 + drawn[0]} to {1000 + drawn[-1]}, {gaps} px of gaps" if drawn else "no ink")
+    shot("ink-whole")
+
+
 def begin():
     install_new()
     start(8)
@@ -796,6 +810,8 @@ def begin():
     time.sleep(1.5)
     shot("ink")
     alive("a notebook with ink")
+    if SDK < 31:
+        whole_strokes()
     back_to_library()
     time.sleep(3)
     shot("library")
