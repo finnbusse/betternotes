@@ -399,8 +399,8 @@ internal class Show(private val pictures: Pictures, private val width: Float, pr
         /** What lies on the ground does not come from above: it is there early, so far below the other sheets. */
         private const val DEEP = 14f
 
-        /** What is no higher than this above another layer lies beside it. */
-        const val LEVEL = 1.5f
+        /** What is no higher than this above another layer lies beside it, and not on it. */
+        const val LEVEL = .05f
 
         /** So far beside the stage nothing of a page is seen, however the camera is turned. */
         private const val BESIDE = 140f

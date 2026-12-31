@@ -650,6 +650,9 @@ badge, no dot, no banner, no notification says that there is something new.
 - A film is decoration and must never end the app: whatever fails while it is painted or drawn, the
   icon takes its place, then a bare sheet, then the ground (`Show`). The stage is never empty either:
   from the first frame on there is a sheet, from which the film sets off once it is painted.
+- Between two films, and from the end of one to its beginning, no page fades over the ground: that is
+  grey. What lies in both stays opaque, a page beside others goes under them, one on top is pulled aside
+  (`Show`). `FilmsTest` measures how much of the ground is seen through a change.
 - The window follows from the room (`NewsForm`): narrow, it is a sheet almost as high as the screen
   with the stage in the upper half or a little less; wide, a window in the middle with the stage beside the
   words, or above them where the room is higher than wide. It does not change its size from step to

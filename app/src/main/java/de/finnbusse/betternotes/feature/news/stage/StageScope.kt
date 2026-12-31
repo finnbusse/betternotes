@@ -525,7 +525,8 @@ internal class StageScope(private val pictures: Pictures) {
 
     private fun isVeil(j: Int) = grounds[j].alpha < .99f
 
-    private fun isOver(j: Int, i: Int) = grounds[j].alpha > .01f && grounds[j].pose.z >= grounds[i].pose.z
+    /** What was drawn later hides what was there, also a page that is pulled aside and has not yet risen above what comes. */
+    private fun isOver(j: Int, i: Int) = j > i && grounds[j].alpha > .01f
 
     private fun shadowAt(shape: Picture, painted: Pictures.Painted, x: Float, y: Float, z: Float, step: Int, alpha: Float) {
         if (alpha < .01f) return
