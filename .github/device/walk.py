@@ -800,7 +800,7 @@ def begin():
     sh(f"am force-stop {APP}")
     start(6)
     shot("library-restart")
-    tap(r"Physik|Heft( \d+)?", settle=4)
+    tap(r".*Physik|Heft( \d+)?", settle=4)
     shot("ink-restart")
     alive("after a restart")
 
@@ -1028,6 +1028,15 @@ def sign(name, tool, tries=2):
     check(f"{name}: it says what one writes with", find(r"(?s:.*)" + known, 4))
 
 
+def maybe(what, act):
+    """A choice that does not take the rest of the way with it when it cannot be made."""
+    try:
+        act()
+    except Exception as e:
+        check(what, False, repr(e))
+        traceback.print_exc()
+
+
 def setup(name, who, tool, dark, last):
     """Every page of the setup, one answer on each, up to the last one."""
     several(f"{name}-to-name", 3)
@@ -1054,24 +1063,36 @@ def setup(name, who, tool, dark, last):
     go_on()
     page(f"{name}-pen", "Unterschreib mal.*")
     sign(name, tool)
-    tap("Kräftig", 5, settle=1)
+
+    def bold():
+        slider = max((n for n in dump() if matches(n, "Wie kräftig schreibst du.*")), key=lambda n: (n.r - n.l, n.b - n.t))
+        say("slider", slider)
+        y = (slider.t + slider.b) // 2
+        pen(line(slider.x, y, slider.r - round(16 * D), y, 10), tool="touchscreen", between=lambda: shot(f"{name}-bold-held"))
+        time.sleep(1.5)
+
+    maybe(f"{name}: a bolder pen", bold)
     shot(f"{name}-bold")
     alive(f"{name}: signed")
     go_on()
     page(f"{name}-paper", "Worauf schreibst du gern.*")
-    tap(said("Punktiert"), settle=1.5)
+    maybe(f"{name}: dotted paper", lambda: tap(said("Punktiert"), 5, settle=1.5))
     shot(f"{name}-paper-dotted")
     go_on()
     page(f"{name}-notebooks", "Was kommt in deine Hefte.*")
     for subject in ("Mathe", "Physik", "Kunst"):
-        tap(said(subject), settle=.8)
+        maybe(f"{name}: a notebook for {subject}", lambda: tap(said(subject), 5, settle=.8))
     shot(f"{name}-notebooks-chosen")
-    tap("Eigenes", settle=1.5)
-    sh("input text Klavier")
-    time.sleep(1)
-    shot(f"{name}-notebooks-own")
-    dump(f"{name}-notebooks-own")
-    tap("Hinzufügen", settle=1.5)
+
+    def own():
+        tap("Eigenes", settle=1.5)
+        sh("input text Klavier")
+        time.sleep(1)
+        shot(f"{name}-notebooks-own")
+        dump(f"{name}-notebooks-own")
+        tap("Hinzufügen", settle=1.5)
+
+    maybe(f"{name}: a notebook of one's own", own)
     shot(f"{name}-notebooks-all")
     film = record(f"{name}-into-the-app")
     go_on()
