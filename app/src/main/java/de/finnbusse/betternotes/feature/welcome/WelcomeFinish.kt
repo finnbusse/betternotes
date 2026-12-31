@@ -189,10 +189,11 @@ internal class WelcomeFinish(private val app: AppContainer) {
             true
         }
         if (!isNew) return
-        // Where only a part of the page is seen it is this one, with lines to go on writing on below.
+        // Where only a part of the page is seen it is this one.
         val heights = answers.signed.flatMap { line -> List(line.size) { line.points[it * 4 + 1] * scale } }
-        val middle = (heights.min() + heights.max()) / 2
-        app.library.setViewState(page.docId, 0, ElementJson.encodeToString(ViewStateJson.serializer(), ViewStateJson(0, page.width / 2, middle + BELOW, 1f, m = true)))
+        val window = app.context.resources.configuration
+        val (middle, zoom) = lookAt(heights.min(), heights.max(), page.width * window.screenHeightDp / window.screenWidthDp.coerceAtLeast(1))
+        app.library.setViewState(page.docId, 0, ElementJson.encodeToString(ViewStateJson.serializer(), ViewStateJson(0, page.width / 2, middle, zoom, m = true)))
     }
 
     /** The words over the signature and the line under it, as text and ink like everything else on a page. */
@@ -249,13 +250,25 @@ internal class WelcomeFinish(private val app: AppContainer) {
         /** What the ids of notebooks begin with that are there for the tour only. */
         const val TRIAL = "tour-"
 
-        /** So far below the signature lies the middle of what is seen (pt). */
-        const val BELOW = 70f
-
         /** What is printed is grey, and light on dark paper. */
         const val PRINT = 0xFF6B6A69.toInt()
     }
 }
+
+/**
+ * How the first page is seen when it opens, in a window that shows [high] pt of it when it is as wide as the window: which height of it
+ * lies in the middle, and how large it is. The signature between [top] and [bottom] is there as a whole, also a tall one in a window that
+ * is wider than high, and below it are lines to go on writing on, as far as there is room.
+ */
+internal fun lookAt(top: Float, bottom: Float, high: Float): Pair<Float, Float> {
+    val zoom = (high / (OVER_SIGNATURE + bottom - top + UNDER_SIGNATURE)).coerceIn(.4f, 1f)
+    return min((top + bottom) / 2 + BELOW, top - OVER_SIGNATURE + high / zoom / 2) to zoom
+}
+
+/** So far below the signature lies the middle of what is seen (pt), if that leaves [OVER_SIGNATURE] over it; and what the bars take there. */
+private const val BELOW = 70f
+private const val OVER_SIGNATURE = 20f
+private const val UNDER_SIGNATURE = 52f
 
 /**
  * How the app is set once the welcome is over. The canvas need not say once more that it sees a pen; what a scribble does is still to be

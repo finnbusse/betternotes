@@ -41,6 +41,7 @@ import de.finnbusse.betternotes.core.model.PaperTemplate
 import de.finnbusse.betternotes.core.model.ThemeMode
 import de.finnbusse.betternotes.core.ui.theme.BetterNotesTheme
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
+import de.finnbusse.betternotes.feature.library.components.NEUTRAL_COLOR
 import de.finnbusse.betternotes.feature.welcome.setup.BookPaper
 import de.finnbusse.betternotes.feature.welcome.setup.BookPlay
 import de.finnbusse.betternotes.feature.welcome.setup.BookSize
@@ -304,6 +305,7 @@ class WelcomeBookTest {
         val colors = coverColors(chosen)
         assertEquals(chosen.size, colors.toSet().size)
         assertEquals("what comes later changes nothing", colors.take(7), coverColors(chosen.take(7)))
+        assertEquals("the one without a colour comes last", NEUTRAL_COLOR, colors.last())
         val many = coverColors(List(30) { FirstNotebook("own $it", null, "Title $it") })
         assertFalse(many.zipWithNext().any { (a, b) -> a == b })
     }
