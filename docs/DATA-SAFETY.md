@@ -599,7 +599,7 @@ trash, earlier and `library.json`), the backup archive that version exported (`b
 `expected.json`, what that version saw in its own library. The folders for 1.0 (`ffa6a4e`), 1.1
 (`65be446`), 1.2 (`16462ad`), 1.2.1 (`32b1aeb`), 1.2.2 (`309f399`), 1.2.3 (`f3afb57`),
 1.3.0 (`8cdd2c1`), 1.4.0 (`13e7b99`), 1.4.1 (`02fb2b0`), 1.4.2 (`8a8878c`), 1.5.0 (`7570eed`),
-1.5.1 (`26b20ad`) and 1.6.0 (`649f923`) were produced by checking out the release in a temporary worktree and running a throw-away
+1.5.1 (`26b20ad`) and 1.6.0 (`0f892bb`) were produced by checking out the release in a temporary worktree and running a throw-away
 test there that built the library through that version's repositories, engine, PDF importer and `BackupManager`.
 
 The library of 1.2.1 is one whose app was killed in the middle of writing: a page of it has its last
