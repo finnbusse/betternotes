@@ -131,21 +131,41 @@ def tap(what, wait=12, last=False, settle=1.0, inside=None):
     return node
 
 
+pressed = {}
+
+
 def watch():
-    """Closes what the system lays over the app, and says so when that was because the app did not answer."""
+    """Closes what the system lays over the app, and says so when that was because the app did not answer. True when there was something."""
     focus = sh("dumpsys window | grep -E 'mCurrentFocus'")
-    if "Application Not Responding" in focus or "Application Error" in focus:
+    if "Application Not Responding" not in focus and "Application Error" not in focus:
+        return False
+    window = focus.strip()
+    pressed[window] = pressed.get(window, 0) + 1
+    if pressed[window] == 1:
         shot("system-window")
-        ours = APP in focus
-        check("no window of the system over the app", not ours, focus.strip())
-        # Never the closing first: without its bars and its lock screen the system leaves the picture black.
-        nodes = dump()
-        for name in ("Warten|Wait", "App schließen|Close app"):
-            for n in nodes:
-                if re.fullmatch(name, n.text):
-                    sh(f"input tap {n.x} {n.y}")
-                    time.sleep(1)
-                    return
+        check("no window of the system over the app", APP not in focus, window)
+    nodes = dump()
+    # Closing only when waiting does not help: without its bars and its lock screen the system leaves the picture black.
+    names = ("Warten|Wait", "App schließen|Close app")
+    for name in names if pressed[window] <= 2 else names[::-1]:
+        for n in nodes:
+            if re.fullmatch(name, n.text):
+                sh(f"input tap {n.x} {n.y}")
+                time.sleep(1)
+                return True
+    return True
+
+
+def settle():
+    """Until the system has been quiet for a quarter of a minute: it starts slowly on a busy machine."""
+    quiet = 0
+    for _ in range(60):
+        load = float((sh("cat /proc/loadavg").split() or ["9"])[0])
+        quiet = 0 if watch() or load > 4 else quiet + 1
+        if quiet == 5:
+            break
+        time.sleep(3)
+    say("load", load)
 
 
 def start(wait=6):
@@ -717,13 +737,7 @@ def part(*steps):
 
 keep_log()
 sh("settings put secure immersive_mode_confirmations confirmed; settings put secure stylus_handwriting_enabled 0; cmd notification set_dnd on")
-for _ in range(36):
-    load = float((sh("cat /proc/loadavg").split() or ["9"])[0])
-    if load < 4:
-        break
-    time.sleep(5)
-say("load", load)
-watch()
+settle()
 part(*[{"update": update, "tour": tour, "paper": paper, "start": begin, "opens": opens, "films": films, "dots": dots}[w.split("=")[0]] for w in (sys.argv[1:] or ["update", "tour"]) if w not in ("through", "released")])
 
 log = sh("logcat -d", timeout=120)
