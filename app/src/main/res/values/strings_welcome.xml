@@ -58,7 +58,6 @@
     <string name="welcome_ready_plain">All set</string>
     <string name="welcome_ready_text">Your notebooks are waiting.</string>
     <string name="welcome_ready_tour">Show me how it works</string>
-    <string name="welcome_ready_tour_text">Five moves, one minute</string>
     <string name="welcome_ready_start">Start right away</string>
     <string name="welcome_first_notebook">My first notebook</string>
 
@@ -117,6 +116,4 @@
     <string name="tour_notebook">Trying things out</string>
     <string name="tour_example">Mistake</string>
     <string name="tour_ghost_write">Hello</string>
-
-    <!-- In the settings, for everybody who wants to see it again -->
 </resources>
