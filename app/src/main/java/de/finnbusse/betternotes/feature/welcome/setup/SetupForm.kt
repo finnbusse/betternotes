@@ -11,7 +11,7 @@ import de.finnbusse.betternotes.feature.welcome.WelcomePlace
  * at the right; else the question is at the top, the notebook in the middle, and the answers are under it. [bottom] is what the
  * system takes there, with the keyboard.
  */
-internal data class SetupForm(val window: DpSize, val top: Dp, val bottom: Dp) {
+internal data class SetupForm(val window: DpSize, val top: Dp, val bottom: Dp, private val fontScale: Float = 1f) {
     val isNarrow = window.width < 600.dp
     val isLow = window.height < 480.dp
 
@@ -32,8 +32,8 @@ internal data class SetupForm(val window: DpSize, val top: Dp, val bottom: Dp) {
         else -> 128.dp
     }
 
-    /** On the last page there are two ways on, one under the other. */
-    private val lastInk = if (isLow) ink else ink + 28.dp
+    /** On the last page there are two ways on, one under the other; in a low window beside each other, where the ink falls away. */
+    private val lastInk = ink + 28.dp * if (isLow) fontScale.coerceIn(1f, 2f) else 1f
 
     /** From the edge of the ink to its button. */
     val button = bottom + if (isTyping) 12.dp else if (isLow) 14.dp else if (isNarrow) 24.dp else 32.dp

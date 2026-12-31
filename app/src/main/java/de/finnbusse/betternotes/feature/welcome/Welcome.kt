@@ -90,7 +90,7 @@ internal fun Welcome(
     val bottom = insets.calculateBottomPadding()
     val isLander = state.place == WelcomePlace.LANDER
     val form = remember(window, top, bottom, density.fontScale) { LanderForm(window, top, bottom, density.fontScale) }
-    val steps = remember(window, top, bottom, density.fontScale) { SetupForm(window, top, bottom) }
+    val steps = remember(window, top, bottom, density.fontScale) { SetupForm(window, top, bottom, density.fontScale) }
     val colors = rememberInkColors(ink, if (isLander) null else MaterialTheme.colorScheme.primary)
     val play = remember { LanderPlay(ink, Fountain(ink, Things.all)) }
 
