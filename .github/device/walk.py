@@ -6,7 +6,7 @@ tour     the places of the new version, a line that becomes a shape
 paper    a PDF as paper
 start    only the new version: start, a notebook, ink (for other versions of Android)
 opens    both versions installed afresh: does the library open
-films    films of the news, each on its own, with the memory they need
+films    films of the news, each on its own, with the memory they need; with the word released those of the released version
 dots     dotted paper
 
 Things are found by what is written on them, never by fixed places. The log ends with one line per check.
@@ -565,9 +565,9 @@ def opens():
 
 def films():
     """Films of the news on their own, the old ones first: how much memory does the machine need for each?"""
-    if "versionName=1.5" not in sh(f"dumpsys package {APP}"):
-        say(adb("install", "-r", "new.apk", timeout=300).strip())
-    for name in ("Einkreisen wählt aus", "Auswahl auf andere Seiten", "Aufgeräumte Menüs", "PDF als Papier"):
+    old = "released" in sys.argv
+    say(adb("install", "-r", "old.apk" if old else "new.apk", timeout=300).strip())
+    for name in ("Auswahl auf andere Seiten", "Formen an den Ecken ziehen", "Einkreisen wählt aus") if old else ("PDF als Papier", "Aufgeräumte Menüs", "Auswahl auf andere Seiten"):
         sh(f"am force-stop {APP}")
         start(5)
         in_library()
@@ -587,6 +587,8 @@ def films():
             if n in (2, 8):
                 memory(f"only-{key}-{n + 1}")
         alive(f"film {name}")
+        if "device" not in adb("get-state"):
+            break
 
 
 def dots():
@@ -630,7 +632,7 @@ for _ in range(24):
     time.sleep(5)
 say("load", load)
 watch()
-part(*[{"update": update, "tour": tour, "paper": paper, "start": begin, "opens": opens, "films": films, "dots": dots}[w] for w in (sys.argv[1:] or ["update", "tour"]) if w != "through"])
+part(*[{"update": update, "tour": tour, "paper": paper, "start": begin, "opens": opens, "films": films, "dots": dots}[w] for w in (sys.argv[1:] or ["update", "tour"]) if w not in ("through", "released")])
 
 log = sh("logcat -d", timeout=120)
 found = [l for l in log.splitlines() if re.search(r"FATAL|ANR in|AndroidRuntime.*(Exception|Error)|betternotes_engine|panicked", l) and not re.search(r"nativeloader.*: ok$", l)]
