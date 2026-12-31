@@ -65,8 +65,9 @@ internal object LibraryReading {
 
     /**
      * Goes through all of [index] and finds nothing: none of these columns holds a blob. In the order
-     * of the index, because SQLite before 3.32 (Android 8 to 10) takes an index that narrows nothing
-     * down only for the order, and refuses this question without it ("no query solution").
+     * of the index: an older SQLite (3.31 still, 3.33 not any more, so Android 8 to 11) takes an index
+     * that narrows nothing down only for the order, and refuses the question without it ("no query
+     * solution").
      */
     internal fun throughAll(table: String, index: String, columns: List<String>): String =
         "SELECT 1 FROM `$table` INDEXED BY `$index` WHERE ${columns.joinToString(" OR ") { "typeof(`$it`) = 'blob'" }} ORDER BY ${columns.joinToString { "`$it`" }}"

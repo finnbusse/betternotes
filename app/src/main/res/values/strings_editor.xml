@@ -35,7 +35,7 @@
     <string name="editor_adapt_short">Always readable</string>
     <string name="editor_adapt_off_everywhere">Switched off in the settings</string>
     <string name="editor_pen_adjust">Adjust pen</string>
-    <string name="editor_shape_hold_short">Shapes</string>
+    <string name="editor_shape_hold_short">Hold</string>
     <string name="editor_all_off">All off</string>
     <string name="editor_highlighter_straighten">Draw straight</string>
     <string name="editor_highlighter_straighten_hint">In PDFs, exactly on the line</string>

@@ -32,6 +32,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -429,26 +430,30 @@ private fun Colour(paper: PaperStandards, onChange: (PaperStandards) -> Unit, on
     val tones = if (dark) PaperColors.dark else PaperColors.light
     val own = current !in tones
     FieldLabel(stringResource(R.string.paper_colour))
-    SideChoice(paper, onChange, board = board)
     val ownLabel = stringResource(R.string.paper_own_colour)
-    DotRow(tones.size + 1, ToneSize, least = DotReach, Modifier.padding(top = 4.dp), full = PaperColors.light.size + 1) { index, width ->
-        val tone = tones.getOrNull(index)
-        when {
-            tone != null -> ToneSwatch(tone, tone == current, stringResource(paperColorLabel(tone)), {
-                haptics.tick()
-                onChange(paper.withTone(tone, board))
-            }, Modifier, width)
-            own -> ToneSwatch(current, true, ownLabel, onOwnColour, Modifier, width, editable = true)
-            else -> Box(
-                Modifier.size(width, DotReach).clickable(remember { MutableInteractionSource() }, ripple(bounded = false, radius = 20.dp), role = Role.Button, onClick = onOwnColour)
-                    .semantics { contentDescription = ownLabel },
-                Alignment.Center,
-            ) {
-                Box(Modifier.size(ToneSize).background(BnTheme.card, CircleShape), Alignment.Center) { BnIcon(R.drawable.ms_palette, null, Modifier.size(18.dp), MaterialTheme.colorScheme.onSurfaceVariant) }
-            }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        SideChoice(paper, onChange, Modifier.weight(1f), board)
+        if (own) ToneSwatch(current, true, ownLabel, onOwnColour, Modifier, OwnToneSize, editable = true)
+        else Box(
+            Modifier.size(OwnToneSize, DotReach).clickable(remember { MutableInteractionSource() }, ripple(bounded = false, radius = OwnToneSize / 2), role = Role.Button, onClick = onOwnColour)
+                .semantics { contentDescription = ownLabel },
+            Alignment.Center,
+        ) {
+            Box(Modifier.size(OwnToneSize).background(BnTheme.card, CircleShape), Alignment.Center) { BnIcon(R.drawable.ms_palette, null, Modifier.size(20.dp), MaterialTheme.colorScheme.onSurfaceVariant) }
         }
     }
+    // The dark ones, which are fewer, stand as close as the light ones. A finger on the choice above reaches 4 dp below it.
+    DotRow(tones.size, ToneSize, least = 44.dp, Modifier.padding(top = 4.dp), full = PaperColors.light.size) { index, width ->
+        val tone = tones[index]
+        ToneSwatch(tone, tone == current, stringResource(paperColorLabel(tone)), {
+            haptics.tick()
+            onChange(paper.withTone(tone, board))
+        }, Modifier, width)
+    }
 }
+
+/** The way to a colour of one's own, as high as the choice it stands beside. */
+private val OwnToneSize = 40.dp
 
 /** The next level of a sheet with [PaperSettings]: any colour as the tone of light or, when it is one, of dark paper. */
 @Composable
@@ -471,20 +476,22 @@ private fun Format(paper: PaperStandards, onChange: (PaperStandards) -> Unit) {
     var problem by remember { mutableStateOf<String?>(null) }
     val lying = paper.width > paper.height
     val custom = typing || named == null
+    val chip = Modifier.height(ButtonDefaults.MinHeight)
     ProblemLabel(stringResource(R.string.paper_format), problem.takeIf { custom })
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    // As high as the other choices, and below each other as far apart as beside each other.
+    FlowRow(Modifier.padding(top = 4.dp, bottom = 8.dp), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
         PaperSize.entries.forEach { size ->
             BnChip(stringResource(size.label), selected = !custom && size == named, onClick = {
                 haptics.tick()
                 typing = false
                 val (width, height) = if (lying) size.landscape() else size.width to size.height
                 onChange(paper.copy(width = width, height = height))
-            }, neutral = true)
+            }, chip, neutral = true)
         }
         BnChip(stringResource(R.string.paper_own_format), selected = custom, onClick = {
             haptics.tick()
             typing = true
-        }, neutral = true)
+        }, chip, neutral = true)
     }
     Appearing(custom) {
         SheetSize(
@@ -506,7 +513,6 @@ private fun Format(paper: PaperStandards, onChange: (PaperStandards) -> Unit) {
             options = listOf(false to stringResource(R.string.editor_paper_portrait), true to stringResource(R.string.editor_paper_landscape)),
             selected = lying,
             onSelect = { onChange(paper.copy(width = paper.height, height = paper.width)) },
-            modifier = Modifier.padding(top = 4.dp),
         )
     }
 }

@@ -217,11 +217,12 @@ class ListOptionsTest {
         settle()
         options("Privat")
         assertEquals("in the same window", 1, menus())
-        assertTrue(offered("Verschieben") && offered("Löschen"))
-        option("Umbenennen").performClick()
+        assertTrue(offered("Umbenennen") && offered("Verschieben") && offered("Löschen"))
+        // Not "Umbenennen": in a dialog of a narrow window Compose's text field stays marked as to be laid out, and a test waits for that.
+        option("Löschen").performClick()
         settle()
         assertEquals(0, menus())
-        assertTrue(has("Ordner umbenennen"))
+        assertTrue(has("„Privat“ löschen?"))
     }
 
     private fun tag(name: String) = runBlocking { stage.app.library.observeTags().first().first { it.name == name }.id }

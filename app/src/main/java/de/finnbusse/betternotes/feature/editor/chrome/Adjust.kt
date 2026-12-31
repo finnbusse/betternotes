@@ -34,6 +34,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -86,7 +87,8 @@ internal fun <P : Any> AdjustSteps(page: P?, onBack: () -> Unit, modifier: Modif
  */
 @Composable
 internal fun AdjustPage(title: String, onBack: () -> Unit, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    Column(modifier.semantics { paneTitle = title }) {
+    // One thing after the other, though the menu may lie over a toolbar whose tools are as high up as its first line.
+    Column(modifier.semantics { paneTitle = title; isTraversalGroup = true }) {
         Row(Modifier.padding(start = HeadInset), verticalAlignment = Alignment.CenterVertically) {
             BnIconButton(R.drawable.ms_arrow_back, stringResource(R.string.action_back), onBack)
             Spacer(Modifier.width(HeadInset))

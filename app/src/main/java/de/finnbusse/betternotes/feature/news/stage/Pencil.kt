@@ -5,6 +5,7 @@ import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PathMeasure
+import android.graphics.Rect
 import android.graphics.RectF
 import de.finnbusse.betternotes.core.model.TextFont
 import de.finnbusse.betternotes.feature.editor.render.TextFonts
@@ -23,6 +24,7 @@ internal class Pencil(private val pictures: Pictures, private val space: Space) 
     private val matrix = Matrix()
     private val path = Path()
     private val box = RectF()
+    private val cut = Rect()
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val image = Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
@@ -205,7 +207,17 @@ internal class Pencil(private val pictures: Pictures, private val space: Space) 
         val s = scale / painted.scale
         canvas.scale(s, s)
         image.alpha = ((alpha * fade).coerceIn(0f, 1f) * 255f + .5f).toInt()
-        canvas.drawBitmap(bitmap, -bitmap.width / 2f, -bitmap.height / 2f, image)
+        // only what is on the stage: what goes away beside it may come so near the camera that it would be endless
+        if (canvas.getClipBounds(cut)) {
+            val left = -bitmap.width / 2f
+            val top = -bitmap.height / 2f
+            cut.offset(bitmap.width / 2, bitmap.height / 2)
+            cut.inset(-1, -1)
+            if (cut.intersect(0, 0, bitmap.width, bitmap.height)) {
+                box.set(cut.left + left, cut.top + top, cut.right + left, cut.bottom + top)
+                canvas.drawBitmap(bitmap, cut, box, image)
+            }
+        }
         canvas.restore()
     }
 

@@ -85,10 +85,12 @@ class CanvasReviewItemsE2ETest {
         assertTrue(h.controller.scaleSelectionStrokeWidth(2f))
         assertEquals(2.8f, h.controller.selection.value!!.strokeWidth, 0.01f)
         val steps = generateSequence { h.controller.scaleSelectionStrokeWidth(1f / 1.25f) }.take(60).takeWhile { it }.count()
-        assertTrue("it says when ink cannot be thinner: after $steps steps", steps in 5..40)
         val thinnest = h.controller.selection.value!!.strokeWidth
+        assertTrue("it ends where it can still be seen, as the slider does: $thinnest after $steps steps", steps > 5 && thinnest >= 0.3f && thinnest / 1.25f < 0.3f)
         assertTrue(h.controller.scaleSelectionStrokeWidth(1.25f))
         assertTrue(h.controller.selection.value!!.strokeWidth > thinnest)
+        generateSequence { h.controller.scaleSelectionStrokeWidth(1.25f) }.take(60).takeWhile { it }.count()
+        assertEquals("and as thick as the slider goes", 27f, h.controller.selection.value!!.strokeWidth, 3f)
         h.controller.clearSelection()
 
         val file = File(app.context.cacheDir, "blue.png")

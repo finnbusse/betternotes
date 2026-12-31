@@ -205,18 +205,22 @@ Rules:
   and for paper (30dp, `ToneSwatch`, with a line of `onSurface` 26 % instead of `outlineVariant`): the
   chosen one with a ring of 2dp in `outline`. The first dot, not the room around it, stands under its
   label (`swatchInset`). Paper has names a screen reader can say, ink has its number.
-- A choice of colours that fills a sheet goes from edge to edge in rows that are all full (`DotRow`): one
-  row where the dots have room, else two. Here the ring stays inside of both margins, and the touch area
+- A choice of colours that fills a sheet goes from edge to edge (`DotRow`): one row, two only where a finger
+  could not tell the dots apart. Here the ring stays inside of both margins, and the touch area
   reaches half way to the neighbour.
+- Choices in a sheet have one height, 40dp, whether joined (`ChoiceRow`), single (`BnChip` for the formats) or
+  round (the colour of one's own), and 8dp between them in both directions.
 - **Paper is shown, not named by a symbol** (`PaperPicture`): the painter of the pages draws it, with
   the distance, tone and margin this user has. What is too fine to be seen in small is looked at from
   closer by; tiles beside each other have one scale, so that wide lines look wider than small squares.
   At least four lines are seen all the same (`lineScale`), else lined looks like blank. The paper on the
   last tile has a scale of its own: choosing it changes nothing about the others.
   A small tile is full of its pattern; what a margin does is seen on the sheet. The lines are 1.6
-  times as strong as on a page (1.25 times on the large sheet).
+  times as strong as on a page (1.25 times on the large sheet). Dots are copies of one that is drawn once,
+  whole pixels apart and 1.2dp across, or a third of the way to the next (`PaperDots`): a renderer that places each for itself makes
+  one heavier than the next.
 - **The last place of a row leads on**: "Anpassen" after the papers, "Eigener" or "Eigene" after the distances, the
-  palette after the colours, "Eigenes" after the formats, "PDF als Papier" under the patterns. What lies
+  palette after light and dark, "Eigenes" after the formats, "PDF als Papier" under the patterns. What lies
   behind it is only there once it is chosen.
 - `PaperSettings` are the same everywhere. Under 480dp the sheet with its words stands above them and
   stays while they scroll; from there on it stands beside them. It is only so large that one sees the
@@ -377,12 +381,15 @@ Pressed states morph their shape (comes with the `shapes` parameters of the Mate
 - **The window of the pen** has the kinds of pen, the sample line and the width; what one sets once lies behind
   "Stift anpassen". **The window of the shapes** has two tiles, set square and coordinate system, and the colours and
   widths of the pen in one row, because shapes draw with the pen. That row (`QuickInk`) is the one of the strip,
-  and the pen has it in its window where the strip is missing: its first and last dot stand on the edges of what is above.
+  and the pen has it in its window where the strip is missing: its first and last dot are 20dp from the edge.
 - **"Schwarz und Weiß immer lesbar"** has this one name for the pen, a text and in the settings, in short "Immer
   lesbar". It is a rule about black and white, so it can be set with a coloured pen in the hand. Switched off for everything,
   the pen and a selection do not offer it.
 - Selection shows a contextual pill right above/below the selection bounds. A bar that does not fit
   fades out where it goes on, on both sides.
+- **The windows of the tools** are one family with the menus: what has a field of its own (tiles, rows, the choice, the
+  sample) is 8dp from the edge and from the next, so its corners of 20dp run along with those of 28dp; what has none
+  (slider, label, dots, hint) is 20dp from the edge. One row alone is a pill of 56dp like the bars beside it.
 - **The bar of a selection** is one level deep: behind the colour stand the five colours and, for ink, a step thinner
   and a step thicker. Steps and not widths, because what is selected may have many; each is seen at once on the page,
   and where ink cannot go on that is felt and nothing else happens. "More" has the graph first, then what one makes of

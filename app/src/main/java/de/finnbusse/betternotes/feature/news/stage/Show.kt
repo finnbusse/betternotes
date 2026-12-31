@@ -96,9 +96,6 @@ internal class Show(private val pictures: Pictures, private val width: Float, pr
         false
     }
 
-    /** The first moment, before any film is prepared: the ground and a sheet of paper on it, from which the film then sets off. */
-    fun open(mood: Mood) = begin(bare(mood))
-
     /** Shows [scene]: the first one is just there, … */
     fun begin(scene: Scene, at: Float = 0f) {
         this.scene = scene

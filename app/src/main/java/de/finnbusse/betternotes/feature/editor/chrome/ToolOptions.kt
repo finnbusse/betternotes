@@ -86,10 +86,9 @@ internal fun ToolOptions(
             OptionsPage.Pen -> PenAdjustments(state, onUpdate, onBack = { page = null })
             is OptionsPage.Colour -> PaletteEditor(tool, shown.index, state, onUpdate, onBack = { page = null })
             null -> Column(
-                // One row alone is a pill as high and as round as the bars beside it.
-                if (tool == Tool.SHAPE && stripShown && onSetSquare == null && onAxes == null) Modifier.padding(horizontal = 16.dp, vertical = (ChromeDefaults.PillHeight - QuickRow) / 2)
-                else Modifier.verticalScroll(rememberScrollState()).padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
+                // As in the menus: the corners of what has a field of its own run along with those of the window.
+                Modifier.verticalScroll(rememberScrollState()).padding(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 when (tool) {
                     Tool.PEN -> PenOptions(state, onUpdate, paperColor, stripShown, onEdit, onAdjust = { page = OptionsPage.Pen })
@@ -104,6 +103,13 @@ internal fun ToolOptions(
         }
     }
 }
+
+/**
+ * For what stands in the window without a field of its own: its edges are 20 dp from those of the window, above and
+ * below as well where it is the [first] or the [last].
+ */
+private fun Modifier.bare(first: Boolean = false, last: Boolean = false): Modifier =
+    padding(start = 12.dp, top = if (first) 12.dp else 4.dp, end = 12.dp, bottom = if (last) 12.dp else 4.dp)
 
 /** What lies behind the options of a tool. */
 private sealed interface OptionsPage {
@@ -144,7 +150,7 @@ private fun PenOptions(
         paperColor = paperColor,
     )
     PenWidth(state, onUpdate)
-    if (!stripShown) QuickInk(state, onUpdate, onEdit)
+    if (!stripShown) QuickInk(state, onUpdate, onEdit, Modifier.bare())
     BnListGroup { AdjustRow(stringResource(R.string.editor_pen_adjust), penInWords(state), onAdjust) }
 }
 
@@ -195,7 +201,7 @@ private fun PenAdjustments(state: ToolState, onUpdate: ((ToolState) -> ToolState
 /** Moving the slider while one of the three quick widths is chosen changes that one. */
 @Composable
 private fun PenWidth(state: ToolState, onUpdate: ((ToolState) -> ToolState) -> Unit) {
-    Column {
+    Column(Modifier.bare()) {
         SectionLabel(stringResource(R.string.editor_width_label, formatWidth(state.pen.width)))
         Slider(
             value = state.pen.width,
@@ -214,10 +220,10 @@ private fun PenWidth(state: ToolState, onUpdate: ((ToolState) -> ToolState) -> U
 
 /** The colours and widths of the pen in one row, as in the strip of the toolbar: for where that is missing, and for the shapes, whose strip holds their kinds. */
 @Composable
-private fun QuickInk(state: ToolState, onUpdate: ((ToolState) -> ToolState) -> Unit, onEdit: (Int) -> Unit) {
+private fun QuickInk(state: ToolState, onUpdate: ((ToolState) -> ToolState) -> Unit, onEdit: (Int) -> Unit, modifier: Modifier) {
     val haptics = rememberChromeHaptics()
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        // As wide as they can be with the first and the last dot in line with everything above them.
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        // As wide as they can be with the first and the last dot at the edges.
         val count = state.penPalette.size + state.penWidths.size
         val item = ((maxWidth - QuickDot - QuickLine) / (count - 1)).coerceAtMost(48.dp)
         Row(
@@ -351,7 +357,7 @@ private fun HighlighterOptions(
         modifier = Modifier.fillMaxWidth().height(72.dp),
         paperColor = paperColor,
     )
-    Column {
+    Column(Modifier.bare()) {
         SectionLabel(stringResource(R.string.editor_width_label, formatWidth(state.highlighterWidth)))
         Slider(
             value = state.highlighterWidth,
@@ -359,7 +365,7 @@ private fun HighlighterOptions(
             valueRange = 6f..30f,
         )
     }
-    if (!stripShown) Column {
+    if (!stripShown) Column(Modifier.bare()) {
         SectionLabel(stringResource(R.string.editor_color_label))
         Spacer(Modifier.height(4.dp))
         Row(Modifier.fillMaxWidth().bleed(swatchInset(28.dp, 48.dp)), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -382,12 +388,15 @@ private fun HighlighterOptions(
             }
         }
     }
-    SwitchRow(
-        title = stringResource(R.string.editor_highlighter_straighten),
-        supporting = stringResource(R.string.editor_highlighter_straighten_hint),
-        checked = state.highlighterStraighten,
-        onCheckedChange = { on -> onUpdate { it.copy(highlighterStraighten = on) } },
-    )
+    BnListGroup {
+        MenuSwitch(
+            stringResource(R.string.editor_highlighter_straighten),
+            checked = state.highlighterStraighten,
+            onCheckedChange = { on -> onUpdate { it.copy(highlighterStraighten = on) } },
+            supporting = stringResource(R.string.editor_highlighter_straighten_hint),
+            icon = R.drawable.ms_straighten,
+        )
+    }
 }
 
 // ---------------------------------------------------------------------------------------- eraser
@@ -403,7 +412,7 @@ private fun EraserOptions(state: ToolState, onUpdate: ((ToolState) -> ToolState)
         onSelect = { mode -> onUpdate { it.copy(eraserMode = mode) } },
         modifier = Modifier.fillMaxWidth(),
     )
-    Column {
+    Column(Modifier.bare(first = stripShown)) {
         val outline = MaterialTheme.colorScheme.onSurface
         SectionLabel(stringResource(R.string.editor_eraser_size, formatWidth(state.eraserRadius * 2f))) {
             Canvas(Modifier.size(40.dp)) {
@@ -417,17 +426,23 @@ private fun EraserOptions(state: ToolState, onUpdate: ((ToolState) -> ToolState)
             valueRange = 3f..30f,
         )
     }
-    if (!stripShown) SwitchRow(
-        title = stringResource(R.string.editor_eraser_highlighter_only),
-        supporting = stringResource(R.string.editor_eraser_highlighter_only_hint),
-        checked = state.eraserHighlighterOnly,
-        onCheckedChange = { on -> onUpdate { it.copy(eraserHighlighterOnly = on) } },
-    )
-    SwitchRow(
-        title = stringResource(R.string.gestures_scratch),
-        checked = state.scratchToErase,
-        onCheckedChange = { on -> onUpdate { it.copy(scratchToErase = on) } },
-    )
+    BnListGroup {
+        if (!stripShown) {
+            MenuSwitch(
+                stringResource(R.string.editor_eraser_highlighter_only),
+                checked = state.eraserHighlighterOnly,
+                onCheckedChange = { on -> onUpdate { it.copy(eraserHighlighterOnly = on) } },
+                supporting = stringResource(R.string.editor_eraser_highlighter_only_hint),
+                icon = R.drawable.ms_ink_highlighter,
+            )
+        }
+        MenuSwitch(
+            stringResource(R.string.gestures_scratch),
+            checked = state.scratchToErase,
+            onCheckedChange = { on -> onUpdate { it.copy(scratchToErase = on) } },
+            icon = R.drawable.ms_gesture,
+        )
+    }
 }
 
 // ----------------------------------------------------------------------------------------- lasso
@@ -446,6 +461,7 @@ private fun LassoOptions(state: ToolState, onUpdate: ((ToolState) -> ToolState) 
         )
         Text(
             stringResource(R.string.editor_lasso_hint),
+            Modifier.bare(last = onRoom == null),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -493,7 +509,10 @@ private fun ShapeOptions(
             }
         }
     }
-    QuickInk(state, onUpdate, onEdit)
+    // One row alone is a pill as high and as round as the bars beside it. Under the tiles the first dot is as far from
+    // the edge below as from the one beside it.
+    val alone = stripShown && onSetSquare == null && onAxes == null
+    QuickInk(state, onUpdate, onEdit, if (alone) Modifier.padding(horizontal = 8.dp, vertical = (ChromeDefaults.PillHeight - QuickRow) / 2 - 8.dp) else Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
 }
 
 @Composable
@@ -551,7 +570,7 @@ private fun LaserOptions(state: ToolState, onUpdate: ((ToolState) -> ToolState) 
         onSelect = { mode -> onUpdate { it.copy(laserMode = mode) } },
         modifier = Modifier.fillMaxWidth(),
     )
-    Column {
+    Column(Modifier.bare()) {
         SectionLabel(stringResource(R.string.editor_color_label))
         Spacer(Modifier.height(4.dp))
         Row(Modifier.offset(x = -swatchInset(28.dp, 48.dp)), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -571,11 +590,10 @@ private fun LaserOptions(state: ToolState, onUpdate: ((ToolState) -> ToolState) 
             }
         }
     }
-    Box(Modifier.fillMaxWidth()) {
-        Text(
-            stringResource(R.string.editor_laser_hint),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
+    Text(
+        stringResource(R.string.editor_laser_hint),
+        Modifier.bare(last = true),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }
