@@ -325,7 +325,8 @@ jobs:
         if: always()
         run: |
           mkdir -p out
-          sudo dmesg | tail -60 > out/machine.txt || true
+          sudo dmesg --time-format iso | tail -60 > out/machine.txt || true
+          python3 .github/device/crash.py /tmp/android-runner > out/emulator-crash.txt 2>&1 || true
           timeout 60 adb logcat -d > out/logcat.txt || true
           timeout 60 adb logcat -b crash -d > out/crash.txt || true
           cp emulator.log out/ || true

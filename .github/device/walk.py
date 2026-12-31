@@ -78,6 +78,7 @@ class Node:
     def __init__(self, e):
         self.text, self.desc, self.kind = e.get("text") or "", e.get("content-desc") or "", e.get("class") or ""
         self.app = e.get("package") or ""
+        self.on = "true" in (e.get("checked"), e.get("selected"))
         self.l, self.t, self.r, self.b = map(int, re.findall(r"-?\d+", e.get("bounds")))
         self.x, self.y = (self.l + self.r) // 2, (self.t + self.b) // 2
 
@@ -215,6 +216,11 @@ def name_it(name):
     time.sleep(0.8)
 
 
+def chosen(nodes, what):
+    """Whether the choice that is called [what] is the one that is on: it says so itself or the field around its name."""
+    return any(matches(n, what) and any(f.on and f.l <= n.x < f.r and f.t <= n.y < f.b and f.r - f.l < 600 for f in nodes) for n in nodes)
+
+
 def new_notebook(name, before_create=None):
     find("Neues Heft|Neu erstellen", 40)
     nodes = dump()
@@ -228,6 +234,9 @@ def new_notebook(name, before_create=None):
     if before_create:
         before_create()
     tap("Erstellen", settle=4)
+    # The bar of the launcher sometimes lies over the button and takes the tap.
+    if find("Zeichenfläche", 3) is None and find("Erstellen", 1):
+        tap("Erstellen", settle=4)
 
 
 def back_to_library():
@@ -246,7 +255,8 @@ def data(name):
 # -- the walks -----------------------------------------------------------------------------------
 
 
-# Whether the update goes through the news to their end; otherwise it leaves them at the third step.
+RED = "Farbe #D9483B"
+# Whether the update goes through the news to their end; otherwise it leaves them at the first step.
 THROUGH = "through" in sys.argv
 
 
@@ -259,12 +269,21 @@ def update():
     shot("142-notebook-empty")
     write("Hallo", 1000, 520)
     pen(line(1000, 760, 1500, 760, wobble=5))
+    tap(RED, settle=1)
     pen(line(1000, 800, 1400, 860))
     time.sleep(1.5)
     shot("142-notebook-ink")
-    dump("142-notebook-ink")
+    check("1.4.2: the red pen is on", chosen(dump("142-notebook-ink"), RED))
     back_to_library()
-    time.sleep(4)
+    in_library()
+    tap("Einstellungen", settle=2)
+    tap("Dunkel", settle=2)
+    tap("Lasso", settle=1.5)
+    shot("142-settings")
+    nodes = dump("142-settings")
+    check("1.4.2: Dunkel and Lasso are on", chosen(nodes, "Dunkel") and chosen(nodes, "Lasso"))
+    tap("Start", settle=2)
+    time.sleep(2)
     shot("142-library")
     alive("1.4.2")
     data("data-142")
@@ -288,7 +307,7 @@ def update():
         nodes = dump(f"news-{step + 1}")
         done = next((n for n in nodes if matches(n, "Fertig")), None)
         # The last steps are films, which this emulator does not survive (see films): away before them.
-        away = next((n for n in nodes if matches(n, "Überspringen")), None) if step == 2 and not THROUGH else None
+        away = next((n for n in nodes if matches(n, "Überspringen")), None) if not THROUGH else None
         done = done or away
         go = done or next((n for n in nodes if matches(n, "Weiter")), None)
         if go is None:
@@ -303,7 +322,7 @@ def update():
     check("the notebook is still there", any("Physik" in n.text + n.desc for n in nodes))
     tap(".*Physik.*", settle=4)
     shot("150-notebook-ink")
-    dump("150-notebook-ink")
+    check("the red pen is still on", chosen(dump("150-notebook-ink"), RED))
     alive("the old notebook open")
     write("Ha", 1000, 960)
     time.sleep(1)
@@ -323,6 +342,12 @@ def update():
     shot("150-restart-notebook")
     alive("after two restarts")
     back_to_library()
+    in_library()
+    tap("Einstellungen", settle=2)
+    shot("150-settings")
+    nodes = dump("150-settings")
+    check("Dunkel is still on", chosen(nodes, "Dunkel"))
+    check("Lasso is still on", chosen(nodes, "Lasso"))
 
 
 def tour():
@@ -417,7 +442,7 @@ def tour_settings():
     shot("news-list")
     dump("news-list")
     # Three that one tries and two films: a picture while the hand shows it, and one after trying.
-    for name in ("Formen, die einrasten", "Formen antippen und ändern", "Papier anpassen", "Aufgeräumte Menüs", "PDF als Papier"):
+    for name in ("Formen, die einrasten", "Formen antippen und ändern", "Papier anpassen") + (("Aufgeräumte Menüs", "PDF als Papier") if THROUGH else ()):
         tap(re.escape(name) + "(?s:.*)", settle=1.5)
         key = re.sub(r"\W+", "-", name.lower())
         shot(f"film-{key}-1")
@@ -510,8 +535,26 @@ def letter(name):
     if name == "Briefpapier":
         tap("Seite hinzufügen|Neue Seite", settle=2.5)
         shot(f"pdf-{key}-added")
-        dump(f"pdf-{key}-added")
-    sh("input keyevent BACK")
+        tap("Leere Seite", settle=4)
+        shot(f"pdf-{key}-second")
+        nodes = dump(f"pdf-{key}-second")
+        check("there are two pages", any(matches(n, r"\d / 2") for n in nodes))
+        tap("Als Raster anzeigen", settle=3)
+        shot(f"pdf-{key}-grid")
+        dump(f"pdf-{key}-grid")
+        sh("input keyevent BACK")
+        time.sleep(2)
+        shot(f"pdf-{key}-after-grid")
+        dump(f"pdf-{key}-after-grid")
+        if find("Seite hinzufügen", 2):
+            sh("input keyevent BACK")
+            time.sleep(2)
+        shot(f"pdf-{key}-second-page")
+        write("Ha", 1000, 900)
+        time.sleep(1.5)
+        shot(f"pdf-{key}-second-ink")
+    else:
+        sh("input keyevent BACK")
     time.sleep(1.5)
     if find("Neu erstellen|Neues Heft", 1) is None:
         back_to_library()
