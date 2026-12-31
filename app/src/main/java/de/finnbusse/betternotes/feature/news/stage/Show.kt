@@ -9,7 +9,9 @@ import android.util.Log
 import de.finnbusse.betternotes.core.model.PaperTemplate
 import de.finnbusse.betternotes.feature.news.Scene
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
@@ -19,7 +21,8 @@ import kotlin.random.Random
 /**
  * Plays films on a stage of [width] x [height] px, one after the other. Between two of them, and from the end of one back to its
  * beginning, the layers sort themselves: what is the same thing in both ([Role]) goes from place to place, what is new comes down
- * from above, what is not needed any more rises and is gone. So a film need not lead back to its beginning.
+ * from above, what is not needed any more rises and is gone. Only pages and whatever else lies on the ground come and go below the
+ * others or are pulled aside, so that the ground does not shine through. So a film need not lead back to its beginning.
  */
 internal class Show(private val pictures: Pictures, private val width: Float, private val height: Float, private val density: Float) {
     private val unit = unitOf(width / density, height / density) * density
@@ -43,6 +46,14 @@ internal class Show(private val pictures: Pictures, private val width: Float, pr
     private val pose = Pose()
     private val look = View()
     private var life = 0f
+
+    /** Two sheets with different roles that are one and the same on the way: the one of the film before and the one it becomes. */
+    private var parted: Role? = null
+    private var heir: Role? = null
+
+    /** From this height on all of the old film is pulled aside, by so much; what comes lies below it already. */
+    private var pulled = Float.MAX_VALUE
+    private var aside = 0f
 
     /** The layers are on their way. */
     val isTurning: Boolean get() = turning < 1f
@@ -119,11 +130,74 @@ internal class Show(private val pictures: Pictures, private val width: Float, pr
         from = now
         fromT = min(t, now.seconds)
         gather(now, fromT, before)
+        gather(scene, 0f, after)
+        pair(isBack = scene === now)
         this.scene = scene
         t = 0f
         turning = 0f
         next = null
     }
+
+    /**
+     * The sheet the next film begins with is the one of the film before with the same [Role], or another when that lies there already:
+     * the page behind the one that was turned becomes the first page again, where it is.
+     */
+    private fun pair(isBack: Boolean) {
+        parted = null
+        heir = null
+        pulled = Float.MAX_VALUE
+        val page = nearest(after, after.view.x, after.view.y)
+        if (page >= 0) {
+            val pose = after.poses[page]
+            val own = before.of(after.roles[page]!!)
+            val near = nearest(before, pose.x, pose.y)
+            if (near >= 0 && near != own && (own < 0 || before.poses[own].far(pose.x, pose.y) - before.poses[near].far(pose.x, pose.y) > Sheet.WIDTH / 2f)) {
+                parted = before.roles[near]
+                heir = after.roles[page]
+            }
+        }
+        // A page on top of others, and everything when nothing that lies on the ground stays, goes aside and does not fade: a page
+        // through which something dark shines is grey.
+        val stays = (0 until before.count).any { before.lies(it) && next(it) >= 0 }
+        for (i in 0 until before.count) {
+            val goes = if (before.lies(i)) !stays else before.pictures[i] is PaperTemplate && before.poses[i].scale > .5f && next(i) < 0
+            if (goes && before.alphas[i] > .01f && before.poses[i].z < pulled + LEVEL) pull(i, isBack)
+        }
+    }
+
+    /** [i] goes to the left as a page that is turned, or to the right [isBack], until it is beside the stage. */
+    private fun pull(i: Int, isBack: Boolean) {
+        val pose = before.poses[i]
+        val picture = before.pictures[i]
+        val half = (if (picture is Picture) picture.width else Sheet.WIDTH) * pose.scale / 2f
+        val room = width / unit / 2f + BESIDE
+        val way = if (isBack) max(before.view.x, after.view.x) + room - (pose.x - half) else min(before.view.x, after.view.x) - room - (pose.x + half)
+        if (pulled == Float.MAX_VALUE || abs(way) > abs(aside)) aside = way
+        pulled = min(pulled, pose.z - LEVEL)
+    }
+
+    /** The sheet of [frame] with its middle nearest to ([x], [y]), of two at one place the upper one, or -1. */
+    private fun nearest(frame: Frame, x: Float, y: Float): Int {
+        var best = -1
+        for (i in 0 until frame.count) {
+            if (frame.pictures[i] !is PaperTemplate || frame.alphas[i] < .99f) continue
+            val nearer = if (best < 0) 0f else frame.poses[best].far(x, y) - frame.poses[i].far(x, y)
+            if (best < 0 || nearer > 1f || nearer > -1f && frame.poses[i].z > frame.poses[best].z) best = i
+        }
+        return best
+    }
+
+    private fun Pose.far(x: Float, y: Float) = hypot(this.x - x, this.y - y)
+
+    private fun Role.other(): Role = if (this == parted) heir!! else if (this == heir) parted!! else this
+
+    private fun isPulled(i: Int) = before.poses[i].z >= pulled
+
+    /** What the layer [i] of the film before becomes, or -1. */
+    private fun next(i: Int): Int = if (isPulled(i)) -1 else after.of(before.roles[i]!!.other())
+
+    /** What the layer [i] of the new film was, or -1. */
+    private fun last(i: Int): Int = before.of(after.roles[i]!!.other()).let { if (it >= 0 && isPulled(it)) -1 else it }
 
     private fun gather(scene: Scene, t: Float, into: Frame) = scope.play(scene.draw, t, into = into)
 
@@ -195,20 +269,24 @@ internal class Show(private val pictures: Pictures, private val width: Float, pr
         ground(canvas, look)
         // From the lowest layer to the highest; where two lie at one height the old one is below.
         var count = 0
-        for (i in 0 until before.count) count = sortIn(i, heightOf(before, i, after, u, true), count)
-        for (i in 0 until after.count) count = sortIn(Frame.MOST + i, heightOf(after, i, before, u, false), count)
+        for (i in 0 until before.count) count = sortIn(i, oldHeight(i, u), count)
+        for (i in 0 until after.count) count = sortIn(Frame.MOST + i, newHeight(i, u), count)
         for (k in 0 until count) {
             val i = order[k]
             if (i < Frame.MOST) old(from, i, u, fade) else new(from, scene, i - Frame.MOST, u, fade)
         }
     }
 
-    private fun heightOf(frame: Frame, i: Int, other: Frame, u: Float, isOld: Boolean): Float {
-        val partner = other.of(frame.roles[i]!!)
-        val z = frame.poses[i].z
-        if (partner < 0) return z
-        val w = other.poses[partner].z
-        return if (isOld) mix(z, w, u) else mix(w, z, u)
+    private fun oldHeight(i: Int, u: Float): Float {
+        val z = before.poses[i].z
+        val partner = next(i)
+        return if (isPulled(i)) z + FAR else if (partner >= 0) mix(z, after.poses[partner].z, u) else if (before.lies(i)) z - DEEP * u else z
+    }
+
+    private fun newHeight(i: Int, u: Float): Float {
+        val z = after.poses[i].z
+        val partner = last(i)
+        return if (partner >= 0) mix(before.poses[partner].z, z, u) else if (after.lies(i)) z - DEEP * (1f - u) else z
     }
 
     private fun sortIn(i: Int, z: Float, count: Int): Int {
@@ -224,16 +302,25 @@ internal class Show(private val pictures: Pictures, private val width: Float, pr
     }
 
     private fun old(from: Scene, i: Int, u: Float, fade: Float) {
-        val partner = after.of(before.roles[i]!!)
+        val partner = next(i)
         if (partner >= 0) {
             pose.setMixed(before.poses[i], after.poses[partner], u)
             if (same(before, i, after, partner)) return
             scope.play(from.draw, fromT, i, pose, look, underNew(), 1f - fade)
         } else {
             pose.set(before.poses[i])
-            pose.z += RISE * u
-            pose.y -= RISE * .6f * u
-            val left = 1f - part(turning, 0f, .5f)
+            if (isPulled(i)) {
+                val way = ease(part(turning, .12f, 1f))
+                pose.x += aside * way
+                pose.z += RISE * .4f * way
+                return scope.play(from.draw, fromT, i, pose, look)
+            }
+            val lies = before.lies(i)
+            if (lies) pose.z -= DEEP * u else {
+                pose.z += RISE * u
+                pose.y -= RISE * .6f * u
+            }
+            val left = 1f - if (lies) part(turning, .6f, .95f) else part(turning, 0f, .5f)
             if (left > 0f) scope.play(from.draw, fromT, i, pose, look, left, left)
         }
     }
@@ -242,7 +329,7 @@ internal class Show(private val pictures: Pictures, private val width: Float, pr
     private fun underNew(): Float = 1f - part(turning, FADED, FADED + .3f)
 
     private fun new(from: Scene, scene: Scene, i: Int, u: Float, fade: Float) {
-        val partner = before.of(after.roles[i]!!)
+        val partner = last(i)
         if (partner >= 0) {
             pose.setMixed(before.poses[partner], after.poses[i], u)
             if (same(before, partner, after, i)) {
@@ -255,8 +342,9 @@ internal class Show(private val pictures: Pictures, private val width: Float, pr
             }
         } else {
             pose.set(after.poses[i])
-            pose.z += RISE * (1f - u)
-            val come = part(turning, .3f, .85f)
+            val isUnder = pulled < Float.MAX_VALUE
+            if (after.lies(i)) pose.z -= DEEP * (1f - u) else if (!isUnder) pose.z += RISE * (1f - u)
+            val come = if (isUnder) part(turning, 0f, .2f) else if (after.lies(i)) part(turning, 0f, .3f) else part(turning, .3f, .85f)
             if (come > 0f) scope.play(scene.draw, t, i, pose, look, come, come)
         }
     }
@@ -307,6 +395,15 @@ internal class Show(private val pictures: Pictures, private val width: Float, pr
         /** So much faster they go when the next film waits. */
         private const val HURRY = 2.2f
         private const val RISE = 90f
+
+        /** What lies on the ground does not come from above: it is there early, so far below the other sheets. */
+        private const val DEEP = 14f
+
+        /** What is no higher than this above another layer lies beside it. */
+        const val LEVEL = 1.5f
+
+        /** So far beside the stage nothing of a page is seen, however the camera is turned. */
+        private const val BESIDE = 140f
 
         /** So far the camera goes until the ground has moved as far as it can. */
         private const val FAR = 420f

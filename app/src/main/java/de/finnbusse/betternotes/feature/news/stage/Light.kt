@@ -62,8 +62,8 @@ internal class Light(accent: Int) {
  * What lies far below the pages: a dark cloth in soft folds, on which a little light falls. It is painted once and then only moved, a
  * little with the camera, as what is far away does.
  */
-internal class Cloth(light: Light) {
-    private val folds: Bitmap = Bitmap.createBitmap(paint(light.ground), WIDE, HIGH, Bitmap.Config.ARGB_8888)
+internal class Cloth(tones: IntArray) {
+    private val folds: Bitmap = Bitmap.createBitmap(paint(tones), WIDE, HIGH, Bitmap.Config.ARGB_8888)
     private val place = Matrix()
     private val brush = Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
 

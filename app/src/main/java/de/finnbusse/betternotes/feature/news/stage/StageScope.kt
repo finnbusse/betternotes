@@ -688,6 +688,13 @@ internal class Frame {
         return -1
     }
 
+    /** Nothing else is below the layer [i]: a page, a shelf. */
+    fun lies(i: Int): Boolean {
+        if (pictures[i] == null) return false
+        for (k in 0 until count) if (pictures[k] != null && alphas[k] > .01f && poses[k].z < poses[i].z - Show.LEVEL) return false
+        return true
+    }
+
     companion object {
         const val MOST = 32
     }
