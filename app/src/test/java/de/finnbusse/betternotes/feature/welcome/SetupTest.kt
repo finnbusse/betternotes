@@ -37,6 +37,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.app.LocalAppContainer
 import de.finnbusse.betternotes.core.model.AccentColor
 import de.finnbusse.betternotes.core.model.AppSettings
@@ -231,7 +232,7 @@ class SetupTest {
         state.isLaidOut = false
         compose.mainClock.autoAdvance = false
         compose.mainClock.advanceTimeByFrame()
-        assertEquals("Deine Hefte warten schon.", title()[SemanticsProperties.PaneTitle])
+        assertEquals(compose.activity.getString(R.string.welcome_ready_text), title()[SemanticsProperties.PaneTitle])
         state.isLaidOut = true
         compose.mainClock.advanceTimeBy(1_000)
         assertEquals("Alles bereit", title()[SemanticsProperties.PaneTitle])

@@ -59,7 +59,7 @@ internal class WelcomeState(
     hasBegun: Boolean = false,
     usesPen: Boolean? = null,
     thickness: Float = .5f,
-    own: List<FirstNotebook> = notebooks.filter { it.subject == null },
+    own: List<FirstNotebook> = emptyList(),
 ) {
     var place by mutableStateOf(place)
 
@@ -79,8 +79,10 @@ internal class WelcomeState(
 
     val notebooks = mutableStateListOf<FirstNotebook>().apply { addAll(notebooks) }
 
+    private val typed = mutableStateListOf<FirstNotebook>().apply { addAll(own) }
+
     /** Those with a title of one's own, also when one has tapped them away again: what somebody typed is not gone with one touch. */
-    val own = mutableStateListOf<FirstNotebook>().apply { addAll(own) }
+    val own: List<FirstNotebook> get() = (typed + notebooks.filter { it.subject == null }).distinct()
 
     /** The drop has been pulled out: the opening shows what comes after that. */
     var hasBegun by mutableStateOf(hasBegun)
@@ -90,13 +92,14 @@ internal class WelcomeState(
     }
 
     fun toggle(own: FirstNotebook) {
+        if (own !in typed) typed += own
         if (!notebooks.remove(own)) notebooks += own
     }
 
     /** One with a [title] of one's own. */
     fun add(title: String) {
         val new = FirstNotebook(newId(), null, title)
-        own += new
+        typed += new
         notebooks += new
     }
 
