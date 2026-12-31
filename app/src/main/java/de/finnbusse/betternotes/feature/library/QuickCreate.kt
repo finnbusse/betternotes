@@ -25,7 +25,8 @@ object QuickCreate {
         PaperLimits.fit(if (type == DocumentType.WHITEBOARD) settings.paper.board() else settings.paper.spec(hasPaper))
 
     suspend fun create(app: AppContainer, type: DocumentType): String {
-        val settings = app.settings.settings.value
+        // What is stored, also while a rehearsal shows something else.
+        val settings = app.settings.loaded()
         val title = freeTitle(app, type)
         suspend fun on(spec: PageSpec) = app.library.createDocument(
             type = type,
