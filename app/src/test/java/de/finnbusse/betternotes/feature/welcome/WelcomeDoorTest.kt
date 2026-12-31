@@ -382,8 +382,6 @@ class WelcomeDoorTest {
         pull()
         tap(HAVE)
         waitFor(SETUP)
-        back()
-        waitFor(DEBUGGING)
         compose.onAllNodesWithText("Open-Source-Lizenzen").onFirst().performScrollTo()
         tap("Open-Source-Lizenzen")
         tap("Newsreader")
