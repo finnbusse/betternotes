@@ -251,10 +251,10 @@ internal class StageScope(private val pictures: Pictures) {
                 canvas.clipOutPath(hidden)
             }
             canvas.save()
-            for (j in 0 until groundCount) canvas.clipOutPath(grounds[j].outline)
-            deepShadow(.55f * a)
+            if (!Off.veils) for (j in 0 until groundCount) canvas.clipOutPath(grounds[j].outline)
+            if (!Off.deep) deepShadow(.55f * a)
             canvas.restore()
-            for (j in 0 until groundCount) {
+            if (!Off.veils && !Off.deep) for (j in 0 until groundCount) {
                 if (grounds[j].alpha > .99f) continue
                 canvas.save()
                 canvas.clipPath(grounds[j].outline)
@@ -263,7 +263,7 @@ internal class StageScope(private val pictures: Pictures) {
                 canvas.restore()
             }
             canvas.restore()
-            if (a < 1f) canvas.saveLayerAlpha(0f, 0f, width, height, (255 * a).toInt()) else canvas.save()
+            if (a < 1f && !Off.group) canvas.saveLayerAlpha(0f, 0f, width, height, (255 * a).toInt()) else canvas.save()
             for (i in under downTo 1) {
                 canvas.save()
                 space.plane(pose.x + 1.5f * i, pose.y + 2.4f * i, pose.z - 3.6f * i, cosOf(pose) * pose.scale, sinOf(pose) * pose.scale, 0f, -sinOf(pose) * pose.scale, cosOf(pose) * pose.scale, 0f, matrix)
@@ -284,7 +284,7 @@ internal class StageScope(private val pictures: Pictures) {
                 lampPlace.postTranslate(w, h)
                 ruled.setLocalMatrix(lampPlace)
             }
-            if (!rulings.draw(canvas, paper, spacing, part, if (dark) -0x1 else mood.ruling, if (dark) null else ruled)) {
+            if (!Off.lines && !rulings.draw(canvas, paper, spacing, part, if (dark) -0x1 else mood.ruling, if (dark) null else ruled)) {
                 painter.draw(canvas, paper, spacing, tone, 2 * w, 2 * h, part.left + w, part.top + h, part.right + w, part.bottom + h, unit * view.zoom * pose.scale, drawPaper = false, adaptive = false)
             }
             edge.color = between(tone, -0x1, .7f)
@@ -311,7 +311,7 @@ internal class StageScope(private val pictures: Pictures) {
     internal fun endSheet() {
         pencil.end()
         val a = alphaNow * lampFade
-        if (a <= 0f) return
+        if (a <= 0f || Off.lamp) return
         // The lamp goes with the camera: near it the paper is bright, away from it the shade of the film falls over it.
         val canvas = canvas!!
         canvas.save()
@@ -386,7 +386,7 @@ internal class StageScope(private val pictures: Pictures) {
         val right = nine[Matrix.MPERSP_0] * this.width
         val down = nine[Matrix.MPERSP_1] * this.height
         val near = nine[Matrix.MPERSP_2]
-        if (near * (near + right) <= 0f || near * (near + down) <= 0f || near * (near + right + down) <= 0f) return true
+        if (near * (near + right) <= 0f || near * (near + down) <= 0f || near * (near + right + down) <= 0f) return !Off.horizon
         at.fill(0f)
         at[2] = this.width
         at[4] = this.width
@@ -445,7 +445,7 @@ internal class StageScope(private val pictures: Pictures) {
 
     /** What floats at [pose] throws its shadow on everything below it, softer and further away the higher it floats. */
     private fun shadows(shape: Picture, alpha: Float) {
-        if (!shape.shadow) return
+        if (!shape.shadow || Off.shadows) return
         val painted = pictures[shape]
         val canvas = canvas!!
         canvas.save()
@@ -511,7 +511,7 @@ internal class StageScope(private val pictures: Pictures) {
         return n
     }
 
-    private fun isVeil(j: Int) = grounds[j].alpha < .99f
+    private fun isVeil(j: Int) = !Off.veils && grounds[j].alpha < .99f
 
     private fun isOver(j: Int, i: Int) = grounds[j].alpha > .01f && grounds[j].pose.z >= grounds[i].pose.z
 
@@ -679,4 +679,17 @@ internal class Frame {
     companion object {
         const val MOST = 32
     }
+}
+
+/** For finding what ends the emulator only: `adb shell setprop debug.bn.film vhg...` leaves out one thing for each letter. */
+@android.annotation.SuppressLint("PrivateApi")
+private object Off {
+    private val what = runCatching { Class.forName("android.os.SystemProperties").getMethod("get", String::class.java).invoke(null, "debug.bn.film") as String }.getOrDefault("").also { android.util.Log.i("BnNews", "without '$it'") }
+    val veils = 'v' in what
+    val deep = 'd' in what
+    val group = 'g' in what
+    val lines = 'l' in what
+    val lamp = 'e' in what
+    val horizon = 'h' in what
+    val shadows = 's' in what
 }

@@ -666,6 +666,10 @@ def films():
     old = "released" in sys.argv
     say(adb("install", "-r", "old.apk" if old else "new.apk", timeout=300).strip())
     asked = next((w.split("=")[1].split(",") for w in sys.argv if w.startswith("films=")), None)
+    without = next((w.split("=")[1] for w in sys.argv if w.startswith("without=")), "")
+    if without:
+        sh(f"setprop debug.bn.film {without}")
+        say("without", sh("getprop debug.bn.film").strip())
     for key in asked or (["auswahl", "ecken", "einkreisen"] if old else ["pdfpapier", "menues", "auswahl"]):
         sh(f"am force-stop {APP}")
         start(5)
