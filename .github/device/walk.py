@@ -138,16 +138,29 @@ def watch():
         shot("system-window")
         ours = APP in focus
         check("no window of the system over the app", not ours, focus.strip())
-        for n in dump():
-            if re.fullmatch(r"Warten|Wait|App schließen|Close app", n.text):
-                sh(f"input tap {n.x} {n.y}")
-                time.sleep(1)
-                return
+        # Never the closing first: without its bars and its lock screen the system leaves the picture black.
+        nodes = dump()
+        for name in ("Warten|Wait", "App schließen|Close app"):
+            for n in nodes:
+                if re.fullmatch(name, n.text):
+                    sh(f"input tap {n.x} {n.y}")
+                    time.sleep(1)
+                    return
 
 
 def start(wait=6):
     say(sh(f"am start -W -n {APP}/.MainActivity -a android.intent.action.MAIN -c android.intent.category.LAUNCHER").strip().replace("\n", " | "))
     time.sleep(wait)
+    # Not while the app is still coming up: its first picture is almost empty as well.
+    for n in range(4 if wait >= 5 else 0):
+        picture = subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True, timeout=60).stdout
+        full = not picture or len(picture) > 25000
+        if n and (full or n == 3):
+            check("the screen shows something after the start", full, f"it was empty, and {n} times off and on again")
+        if full or n == 3:
+            break
+        sh("input keyevent SLEEP; sleep 2; input keyevent WAKEUP; sleep 1; wm dismiss-keyguard")
+        time.sleep(5)
 
 
 def alive(where):
@@ -703,7 +716,7 @@ def part(*steps):
 
 keep_log()
 sh("settings put secure immersive_mode_confirmations confirmed; settings put secure stylus_handwriting_enabled 0; cmd notification set_dnd on")
-for _ in range(24):
+for _ in range(36):
     load = float((sh("cat /proc/loadavg").split() or ["9"])[0])
     if load < 4:
         break

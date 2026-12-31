@@ -238,7 +238,10 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Assemble release (minified)
-        run: .github/gradle.sh :app:assembleRelease
+        # The released version is older than that file.
+        run: |
+          run=.github/gradle.sh; [ -f "$run" ] || run=./gradlew
+          "$run" :app:assembleRelease
 
       - uses: actions/upload-artifact@v4
         with:
