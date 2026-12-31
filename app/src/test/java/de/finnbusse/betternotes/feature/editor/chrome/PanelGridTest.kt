@@ -44,9 +44,11 @@ class PanelGridTest : EditorMotionBase() {
 
     private fun showStrip() {
         show { pagePanelOpen = true }
-        if (shown(toStrip)) {
-            button(toStrip).performClick()
+        // What another test has chosen last may only be read now.
+        for (i in 1..5) {
+            if (shown(toStrip)) toggle(toStrip)
             settle()
+            if (columns() == 2) return
         }
         assertEquals(2, columns())
     }
