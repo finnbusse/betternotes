@@ -226,6 +226,9 @@ import de.finnbusse.betternotes.feature.editor.graph.GraphShelf
 import de.finnbusse.betternotes.feature.editor.graph.rememberFormulaKeyboardState
 import de.finnbusse.betternotes.feature.handwriting.HwrModelStatus
 import de.finnbusse.betternotes.feature.share.ShareArrivalNotices
+import de.finnbusse.betternotes.feature.welcome.tour.TourCard
+import de.finnbusse.betternotes.feature.welcome.tour.TourGhost
+import de.finnbusse.betternotes.feature.welcome.tour.rememberTour
 import java.io.IOException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -533,6 +536,9 @@ internal fun EditorScaffold(
 
     // The set square, the graph and making room.
     val pageTools = rememberPageTools(controller, panes, chrome, scope)
+
+    // The tour through somebody's first page, while it runs on this notebook.
+    val tour = rememberTour(controller, docId, remember(panes) { panes.mapTo(HashSet()) { it.docId } }, isSplit, chrome, ::canvasOrigin)
 
     /** The pane showing [id], the active one first (both may show the same document); null when none does. */
     fun paneOf(id: String): SplitPane? = panes.firstOrNull { it.docId == id && it.controller === controller } ?: panes.firstOrNull { it.docId == id }
@@ -988,6 +994,7 @@ internal fun EditorScaffold(
             .pointerInput(panes, lift) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    tour.touched(down.type)
                     // A tap beside a menu closes it and leaves no dot on the page.
                     if (chrome.onRootPress(down.position + origin)) panes.forEach { it.controller.onPressTaken(down.uptimeMillis) }
                     // Whoever touches the editor finds a sheet that is still on its way where it belongs.
@@ -1334,6 +1341,7 @@ internal fun EditorScaffold(
                         onActiveToolBounds = { if (isShown) chrome.activeToolBounds = it },
                         onInsertBounds = { if (isShown) chrome.insertBounds = it },
                         onFullStrip = { chrome.fullStrip = it },
+                        insertInView = chrome.insertInView,
                     )
                 }
                 ToolbarDock(
@@ -1388,6 +1396,19 @@ internal fun EditorScaffold(
                     onAction = { chrome.stylusHint = false },
                 )
             }
+
+            // The tour says what comes next in the place of that hint, and at the top where a page is pulled up from below.
+            for (onTop in TopAndBottom) TourCard(
+                tour, onTop, isNarrow = compact, isLow = windowHeight < LowWindow,
+                if (onTop) {
+                    Modifier.align(Alignment.TopCenter).padding(beside.room).along(beside, HALF).padding(top = topRow + topDock, start = margin, end = margin).below(pillRoom)
+                } else {
+                    Modifier.align(Alignment.BottomCenter).padding(beside.room).along(beside, HALF)
+                        .above(formulaKeyboard, insets, rests = if (anchor == ToolbarAnchor.BOTTOM) messageRoom else margin, clear = margin).padding(horizontal = margin)
+                },
+                strength = ::secondaryAlpha,
+                onClose = { tour.end(onGone = onBack) },
+            )
 
             // Selection / crop bar next to the selection. Its place is read while laying out: a drag, or
             // the page scrolling below it, moves the bar and composes nothing.
@@ -1468,6 +1489,9 @@ internal fun EditorScaffold(
 
             BnSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(beside.room).along(beside, HALF).above(formulaKeyboard, insets, rests = messageRoom, clear = margin))
         }
+
+        // The hand that shows the moves of the tour, over the page and the tools it points at.
+        TourGhost(tour, origin = { canvasOrigin() - origin })
 
         // Page overview as a side panel on wide windows; the chrome above keeps clear of it.
         OwnScope {

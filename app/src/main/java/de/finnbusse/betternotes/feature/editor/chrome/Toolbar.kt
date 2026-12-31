@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
@@ -129,6 +131,8 @@ internal class ToolbarActions(
     val onFullStrip: (Boolean) -> Unit = {},
     /** Starts or continues page text on the current page; null where there are no pages (whiteboards). */
     val onPageText: (() -> Unit)? = null,
+    /** Brings the button for inserting into sight, where the toolbar is longer than its place. */
+    val insertInView: BringIntoViewRequester = BringIntoViewRequester(),
 )
 
 /**
@@ -293,7 +297,7 @@ internal fun ToolPill(
                             icon = R.drawable.ms_add,
                             label = stringResource(R.string.editor_insert),
                             onClick = actions.onInsert,
-                            modifier = Modifier.onGloballyPositioned { actions.onInsertBounds(it.boundsInRoot()) },
+                            modifier = Modifier.bringIntoViewRequester(actions.insertInView).onGloballyPositioned { actions.onInsertBounds(it.boundsInRoot()) },
                             size = buttonSize,
                         )
                     }
