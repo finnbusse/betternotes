@@ -158,16 +158,17 @@ private fun SetupRoom(walk: SetupWalk, form: SetupForm, onBook: (Rect) -> Unit, 
         val pages = seen.mapIndexed { i, place ->
             val foot = height - form.ink(place).roundToPx()
             val room = max(0, foot - top)
-            val question = parts[i + 1].first { it.layoutId == Part.QUESTION }.measure(Constraints(maxWidth = column))
+            val side = form.side.roundToPx()
+            val question = parts[i + 1].first { it.layoutId == Part.QUESTION }.measure(Constraints(maxWidth = if (place == WelcomePlace.READY) width - side * 2 else column))
             val reply = parts[i + 1].first { it.layoutId == Part.REPLY }
-            if (form.isWide) {
+            // The last page has no answers: the question stands over the notebooks.
+            if (form.isWide && place != WelcomePlace.READY) {
                 val between = if (form.isLow) 12.dp.roundToPx() else gap
                 val answers = reply.measure(Constraints(minWidth = column, maxWidth = column, maxHeight = max(0, room - question.height - between - 4.dp.roundToPx())))
                 val whole = question.height + if (answers.height > 0) between + answers.height else 0
                 // In the middle of the right half. The questions all begin at one height, unless there is much to answer.
                 val x = width / 2 + (width / 2 - form.side.roundToPx() - column) / 2
-                val y = top + min((room - whole) * .46f, room * .2f).roundToInt().coerceAtLeast(0)
-                val side = form.side.roundToPx()
+                val y = top + min((room - whole) * .6f, room * .2f).roundToInt().coerceAtLeast(0)
                 rooms[place.ordinal] = Rect(side.toFloat(), top.toFloat(), width / 2f - side / 2f, foot.toFloat())
                 Triple(question to x, answers to x, y to y + question.height + between)
             } else {
@@ -175,7 +176,9 @@ private fun SetupRoom(walk: SetupWalk, form: SetupForm, onBook: (Rect) -> Unit, 
                 val under = head + question.height + gap
                 val answers = reply.measure(Constraints(minWidth = column, maxWidth = column, maxHeight = max(0, foot - under - form.smallestBook.roundToPx() - gap * 2)))
                 val y = foot - answers.height - if (answers.height > 0) gap else 0
-                rooms[place.ordinal] = Rect(0f, under.toFloat(), width.toFloat(), (y - gap).toFloat())
+                // Many beside each other keep as far from the edges as everything else.
+                val aside = if (place >= WelcomePlace.NOTEBOOKS) side / 2f else 0f
+                rooms[place.ordinal] = Rect(aside, under.toFloat(), width - aside, (y - gap).toFloat())
                 Triple(question to (width - question.width) / 2, answers to (width - column) / 2, head to y)
             }
         }

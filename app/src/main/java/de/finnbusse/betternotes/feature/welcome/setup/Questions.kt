@@ -109,7 +109,8 @@ import kotlinx.coroutines.launch
 /** What is asked on the page of [place], and a line that says more about it. */
 @Composable
 internal fun Question(place: WelcomePlace, state: WelcomeState, form: SetupForm, modifier: Modifier = Modifier) {
-    val align = if (form.isWide) Alignment.Start else Alignment.CenterHorizontally
+    // On the last page everything lies on one axis, with the button.
+    val align = if (form.isWide && place != WelcomePlace.READY) Alignment.Start else Alignment.CenterHorizontally
     val quiet = MaterialTheme.typography.bodyLarge.copy(lineBreak = LineBreak.Heading)
     val color = MaterialTheme.colorScheme.onBackground
     val soft = MaterialTheme.colorScheme.onSurfaceVariant
