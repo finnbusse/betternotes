@@ -17,6 +17,7 @@ internal object FigureWords {
         val said = ArrayList<String>()
         for (i in 0 until measures.count) {
             val m = measures[i]
+            if (m.kind == MeasureKind.LENGTH && m.twin != i) continue
             if (m.isSaid || m.isRight || measures.isSingle) said += of(resources, m)
         }
         if (measures.isSingle) {

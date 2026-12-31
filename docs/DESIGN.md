@@ -463,7 +463,7 @@ Pressed states morph their shape (comes with the `shapes` parameters of the Mate
   the angle in its corner under a small arc, a right angle as the mark that is taught for it and without a number, `r` on the
   radius of a circle, both half axes of an ellipse. The numbers are written on the paper in the ink of its lines (13 dp, in the type of the app), quiet,
   and stronger where the hand changes them. They fit together: the angles of a triangle add up to 180°, sides that are the same say the
-  same. A length is said to the millimetre, one that stands still on half of one as it is ("1,25 cm"): what catches between the squares can
+  same, and parallel ones of the same length share one number: a rectangle has two, at the upper and the right side as long as those are free. A length is said to the millimetre, one that stands still on half of one as it is ("1,25 cm"): what catches between the squares can
   be read. What has no room is left out, never made smaller, the angle in the hand last of all; nothing overlaps, nothing is below the hand, and a number keeps its
   place while that is any good. A line and a single arc have one measure, that is in the pill beside the hand ("6,3 cm · 37°").
   Let go, all of it can still be read for a moment, also what the hand had covered, and the bar of the selection comes after it, not over it.

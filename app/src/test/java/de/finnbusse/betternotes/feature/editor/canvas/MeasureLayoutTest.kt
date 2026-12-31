@@ -162,7 +162,105 @@ class MeasureLayoutTest {
             assertFalse(layout[i].isShown)
             assertEquals(MeasureLayout.RIGHT_DP, layout[i].arc, 0f)
         }
-        assertEquals(4, shown().size)
+        assertEquals("one number for each two sides", 2, shown().size)
+    }
+
+    private fun lengths() = shown().filter { measures[it].kind == MeasureKind.LENGTH }
+
+    /** Two sides that are parallel and as long as each other say so with one number; that they are as long alone is not enough. */
+    @Test
+    fun parallelSidesOfOneLengthShareTheirNumber() {
+        begin()
+        lay(FigureStates.closed(300f, 300f, 700f, 300f, 700f, 500f, 300f, 500f))
+        assertEquals("a rectangle: above and on the right", listOf(0, 1), lengths())
+        assertTrue(layout[0].y < 300f && layout[1].x > 700f)
+        begin()
+        lay(FigureStates.closed(300f, 500f, 300f, 300f, 700f, 300f, 700f, 500f))
+        assertEquals("whatever side it begins with", listOf(1, 2), lengths())
+        begin()
+        lay(FigureStates.closed(300f, 300f, 600f, 300f, 600f, 600f, 300f, 600f))
+        assertEquals("a square", 2, lengths().size)
+        begin()
+        lay(FigureStates.closed(300f, 300f, 700f, 300f, 800f, 550f, 400f, 550f))
+        assertEquals("a parallelogram", 2, lengths().size)
+        begin()
+        lay(FigureStates.closed(300f, 600f, 500f, 250f, 700f, 600f))
+        assertEquals("the legs of a triangle", 3, lengths().size)
+        begin()
+        lay(FigureStates.closed(400f, 300f, 600f, 300f, 700f, 550f, 300f, 550f))
+        assertEquals("the legs of a trapezium", 4, lengths().size)
+        begin()
+        lay(FigureStates.path(300f, 300f, 300f, 600f, 600f, 600f))
+        assertEquals("an L", 2, lengths().size)
+        // a hair less long, and it is another number
+        begin()
+        lay(FigureStates.closed(300f, 300f, 700f, 300f, 700f, 500f, 300f, 500.2f))
+        assertEquals(4, lengths().size)
+    }
+
+    @Test
+    fun aSharedNumberGoesToTheOtherSideWhenTheHandComes() {
+        val box = FigureStates.closed(300f, 300f, 700f, 300f, 700f, 600f, 300f, 600f)
+        begin()
+        lay(box)
+        assertEquals(listOf(0, 1), lengths())
+        // a finger on the right side, and what is above of it stays where it is
+        lay(box, hand = 715f to 420f, pen = false)
+        assertEquals(listOf(0, 3), lengths())
+        assertTrue(layout[3].x < 300f)
+        // it has a good place there and stays, also when the hand has gone
+        lay(box)
+        assertEquals(listOf(0, 3), lengths())
+        // and comes back when it has to
+        lay(box, hand = 285f to 420f, pen = false)
+        assertEquals(listOf(0, 1), lengths())
+        // each had its own number until they became the same
+        begin()
+        lay(FigureStates.closed(300f, 300f, 700f, 300f, 690f, 600f, 310f, 590f))
+        assertEquals(4, lengths().size)
+        lay(box)
+        assertEquals(listOf(0, 1), lengths())
+        // the hand that is there from the beginning
+        begin()
+        lay(box, hand = 715f to 420f, pen = false)
+        assertEquals(listOf(0, 3), lengths())
+    }
+
+    /** What had to step aside for the hand goes back when it has gone, and a shared number stays at the side where it is. */
+    @Test
+    fun allStandsWhereItBelongsWhenTheHandHasGone() {
+        val state = FigureStates.closed(300f, 600f, 520f, 600f, 460f, 420f)
+        begin()
+        lay(state)
+        val best = shown().map { layout[it].x to layout[it].y }
+        begin()
+        lay(state, held = 2, hand = 460f to 420f)
+        assertTrue("the hand is in the way", shown().map { layout[it].x to layout[it].y } != best)
+        layout.loosen()
+        lay(state)
+        assertEquals(best, shown().map { layout[it].x to layout[it].y })
+        begin()
+        val box = FigureStates.closed(300f, 300f, 700f, 300f, 700f, 600f, 300f, 600f)
+        lay(box, hand = 715f to 420f, pen = false)
+        layout.loosen()
+        lay(box)
+        assertEquals(listOf(0, 3), lengths())
+    }
+
+    /** A corner is pulled, and a hand that trembles goes with it: the numbers stay at their sides while those have room for them. */
+    @Test
+    fun aSharedNumberStaysWhileThereIsRoom() {
+        val random = Random(5)
+        begin()
+        val first = ArrayList<Int>()
+        for (k in 0..600) {
+            val x = 640f + 160 * sin(k / 90f) + random.nextFloat()
+            val y = 560f + 90 * cos(k / 70f) + random.nextFloat()
+            lay(FigureStates.closed(300f, 300f, x, 300f, x, y, 300f, y), held = 2, hand = x to y)
+            if (k == 0) first += lengths()
+            assertEquals("step $k", first, lengths())
+        }
+        assertEquals(2, first.size)
     }
 
     @Test
@@ -216,8 +314,11 @@ class MeasureLayoutTest {
 
     @Test
     fun aFrameMakesNothingNew() {
+        for (state in listOf(FigureStates.closed(300f, 600f, 700f, 600f, 560f, 300f), FigureStates.closed(300f, 300f, 700f, 300f, 700f, 600f, 300f, 600f))) aFrameOf(state)
+    }
+
+    private fun aFrameOf(state: FloatArray) {
         begin()
-        val state = FigureStates.closed(300f, 600f, 700f, 600f, 560f, 300f)
         repeat(300) { lay(state) }
         val bean = java.lang.management.ManagementFactory.getThreadMXBean() as com.sun.management.ThreadMXBean
         val thread = Thread.currentThread().id
