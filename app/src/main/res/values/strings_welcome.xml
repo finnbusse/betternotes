@@ -13,14 +13,6 @@
     <string name="welcome_claim_spoken">Every thought you have, written by hand, neatly drawn, found in a second.</string>
     <string name="welcome_start">Let’s go</string>
     <string name="welcome_have">I already have notebooks</string>
-    <string name="welcome_have_title">Bring notebooks back</string>
-    <string name="welcome_have_text">Where are your notebooks?</string>
-    <string name="welcome_have_copy">On this device</string>
-    <string name="welcome_have_copy_text">From an earlier installation</string>
-    <string name="welcome_have_file">In a backup file</string>
-    <string name="welcome_have_file_text">A ZIP file made by BetterNotes</string>
-    <string name="welcome_have_server">On a server</string>
-    <string name="welcome_have_server_text">IServ, Nextcloud or WebDAV</string>
 
     <!-- Setting up, one question a page -->
     <string name="welcome_next">Continue</string>
@@ -109,7 +101,7 @@
     <string name="tour_loop_text">Then drag it wherever you like.</string>
     <string name="tour_page">Pull the page all the way up with your finger</string>
     <string name="tour_page_text">A new one appears below.</string>
-    <string name="tour_page_button">Tap the plus below the page</string>
+    <string name="tour_page_button">Tap the plus, then New page</string>
     <string name="tour_undo">Tap the page with two fingers</string>
     <string name="tour_undo_text">This takes back the last stroke.</string>
     <string name="tour_good_1">Just like that</string>

@@ -398,6 +398,8 @@ internal class InkWell {
         }
         guest?.settle()
         frame++
+        // What woke it on the way is part of this one picture; it would draw for ever.
+        touched.tryReceive()
     }
 
     /** Time goes on by [dt] s. False when nothing moves any more. */

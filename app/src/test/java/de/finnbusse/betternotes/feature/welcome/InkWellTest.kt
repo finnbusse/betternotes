@@ -3,8 +3,12 @@ package de.finnbusse.betternotes.feature.welcome
 import de.finnbusse.betternotes.feature.welcome.ink.InkGuest
 import de.finnbusse.betternotes.feature.welcome.ink.InkWell
 import kotlin.math.abs
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -127,6 +131,16 @@ class InkWellTest {
         assertEquals(.7f, ink.height, 0f)
         assertEquals(1, settled)
         assertEquals(0f, ink.swell, 0f)
+    }
+
+    @Test
+    fun withoutAnimationsItRestsAfterOnePicture() = runBlocking<Unit> {
+        ink.place(0f, -.2f, .19f)
+        ink.showFree()
+        ink.settle()
+        assertNull("nobody has to draw", withTimeoutOrNull(50) { ink.sleep() })
+        ink.rise(.7f)
+        assertNotNull("something is new", withTimeoutOrNull(1_000) { ink.sleep() })
     }
 
     private companion object {

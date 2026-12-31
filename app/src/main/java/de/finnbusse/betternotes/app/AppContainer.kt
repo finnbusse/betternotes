@@ -30,6 +30,7 @@ import de.finnbusse.betternotes.feature.handwriting.ContentIndexer
 import de.finnbusse.betternotes.feature.handwriting.HandwritingRecognizer
 import de.finnbusse.betternotes.feature.measure.Measuring
 import de.finnbusse.betternotes.feature.news.UpdateNews
+import de.finnbusse.betternotes.feature.welcome.WelcomeDoor
 import de.finnbusse.betternotes.feature.welcome.tour.WelcomeTour
 import de.finnbusse.betternotes.feature.pdf.DefaultDocumentExporter
 import de.finnbusse.betternotes.feature.pdf.DefaultPdfImporter
@@ -215,6 +216,9 @@ class AppContainer(context: Context, database: AppDatabase? = null) {
 
     /** What is shown once after an update. */
     val news: UpdateNews by lazy { UpdateNews(this.context) }
+
+    /** The welcome once more, over the running app. */
+    val welcome: WelcomeDoor by lazy { WelcomeDoor() }
 
     /** The short tour through the first page of a notebook. */
     val tour: WelcomeTour by lazy { WelcomeTour() }

@@ -221,6 +221,7 @@ internal fun LibraryShell(
         overlay = null
         when (request) {
             is LibraryRequest.Notes -> nav.openFolder(request.folderId)
+            is LibraryRequest.Settings -> nav.openSettings(request.page)
             LibraryRequest.Import -> actions.importFiles(null)
             LibraryRequest.Search -> {
                 nav.searchesAnew = true

@@ -33,6 +33,7 @@ import de.finnbusse.betternotes.app.AppContainer
 import de.finnbusse.betternotes.appContainer
 import de.finnbusse.betternotes.core.model.DocumentType
 import de.finnbusse.betternotes.feature.editor.canvas.CanvasHostView
+import de.finnbusse.betternotes.feature.editor.canvas.configure
 import de.finnbusse.betternotes.feature.editor.canvas.resetSettings
 import de.finnbusse.betternotes.feature.editor.canvas.warmUpNativeGraphics
 import de.finnbusse.betternotes.feature.library.importing.PickedFiles
@@ -211,6 +212,8 @@ class WidgetOpensAppTest {
 
     @Test
     fun theRecentAppsMakeNoNotebookAgainAndAskForNoFiles() {
+        // Somebody who has been in the app: an empty library alone would be somebody new.
+        configure(app, { it.copy(onboardingDone = true) })
         for (action in listOf(MainActivity.ACTION_NEW_NOTEBOOK, MainActivity.ACTION_NEW_WHITEBOARD, MainActivity.ACTION_IMPORT)) {
             fromRecents(tap(action)).use { activity ->
                 activity.waitForLibrary()

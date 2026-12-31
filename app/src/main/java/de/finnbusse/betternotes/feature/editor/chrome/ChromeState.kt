@@ -1,5 +1,6 @@
 package de.finnbusse.betternotes.feature.editor.chrome
 
+import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -115,6 +116,7 @@ internal class EditorChromeState(private val layout: EditorLayoutState = EditorL
     var activeToolBounds by mutableStateOf(Rect.Zero)
     var insertBounds by mutableStateOf(Rect.Zero)
     var dockBounds by mutableStateOf(Rect.Zero)
+    val insertInView = BringIntoViewRequester()
 
     /** The same of the two pills at the top; not observed. */
     var tabsBounds = Rect.Zero
