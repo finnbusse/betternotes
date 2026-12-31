@@ -163,7 +163,7 @@ class WelcomeFinishTest {
         fullStorage(false)
         WelcomeFinish(app).goOn()
         assertEquals(listOf("Mein erstes Heft", "Mathe", "Chor"), library().map { it.title })
-        assertEquals(2, ink("first").first)
+        assertEquals("both lines, and the one they stand on", 3, ink("first").first)
 
         app.library.deleteDocumentsPermanently(listOf("m"))
         WelcomeFinish(app).goOn()

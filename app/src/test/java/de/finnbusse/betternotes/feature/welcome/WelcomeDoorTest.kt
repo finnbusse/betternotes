@@ -419,6 +419,7 @@ class WelcomeDoorTest {
         tap(TOUR)
         compose.waitFor("the tour") { app.tour.docId != null }
         assertTrue(app.tour.isAgain)
+        compose.waitFor("the tour has begun") { runBlocking { app.settings.stored() }.first.scratchExplained }
         val (settings, tools) = runBlocking { app.settings.stored() }
         fun fields(s: AppSettings) = s.toString().split(Regex(", (?=\\w+=)")).toSet()
         // The tour shows itself how one scribbles something away, and keeps the app from explaining it meanwhile.
