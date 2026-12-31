@@ -466,7 +466,7 @@ Pressed states morph their shape (comes with the `shapes` parameters of the Mate
   same, and parallel ones of the same length share one number: a rectangle has two, at the upper and the right side as long as those are free. A length is said to the millimetre, one that stands still on half of one as it is ("1,25 cm"): what catches between the squares can
   be read. What has no room is left out, never made smaller, the angle in the hand last of all; nothing overlaps, nothing is below the hand, and a number keeps its
   place while that is any good. A line and a single arc have one measure, that is in the pill beside the hand ("6,3 cm · 37°").
-  Let go, all of it can still be read for a moment, also what the hand had covered, and the bar of the selection comes after it, not over it.
+  Let go, all of it can still be read for a moment, also what the hand had covered, and the bar of the selection and the turning handle come after it, not over it.
 - **It catches without a word.** What holds a figure is shown by a thin ring at a point or a hairline along a line, in the
   accent colour, three at the most. There is no text for it and no colour of its own.
 - A sheet or a dialog that shows a list or groups keeps its height while one types or changes the group

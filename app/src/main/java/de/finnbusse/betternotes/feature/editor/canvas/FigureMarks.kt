@@ -196,6 +196,7 @@ internal class FigureMarks(private val c: CanvasEditorController) {
         now = since
         handX = Float.NaN
         handY = Float.NaN
+        layout.loosen()
         isLaidOut = false
         place()
         stays = STAYS_MS
@@ -210,6 +211,7 @@ internal class FigureMarks(private val c: CanvasEditorController) {
         if (phase != Phase.STAYS) return
         stays = 0L
         isWritten = false
+        c.host?.invalidateOverlay()
     }
 
     /** Nothing is shown any more. */
@@ -222,6 +224,8 @@ internal class FigureMarks(private val c: CanvasEditorController) {
         phase = Phase.AWAY
         slot = null
         c.host?.ink?.onInkChanged()
+        // the turning handle of the selection comes now
+        c.host?.invalidateOverlay()
     }
 
     /** The pill says the length of a line and how steep it is, or the radius of an arc and how far it is open. */
