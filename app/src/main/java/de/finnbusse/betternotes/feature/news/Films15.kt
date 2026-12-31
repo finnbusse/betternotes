@@ -230,7 +230,7 @@ private fun Painter.letterhead() {
 }
 
 /** A piece of a [paper] as large as it is written on, as the app shows it where one chooses. */
-private fun Painter.piece(paper: PaperTemplate, x: Float, y: Float, width: Float, height: Float, corner: Float) {
+internal fun Painter.piece(paper: PaperTemplate, x: Float, y: Float, width: Float, height: Float, corner: Float) {
     paper(x, y, width, height, corner)
     canvas.save()
     canvas.clipPath(Path().apply { addRoundRect(x - width / 2f, y - height / 2f, x + width / 2f, y + height / 2f, corner, corner, Path.Direction.CW) })

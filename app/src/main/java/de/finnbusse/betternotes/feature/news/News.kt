@@ -50,6 +50,10 @@ internal class Release(
 internal object News {
     val all: List<Release> = listOf(
         Release(
+            Version(1, 5, 1), LocalDate.of(2026, 12, 31),
+            features = listOf(Feature("einstellungen", R.string.news_settings, R.string.news_settings_line, R.string.news_settings_text, R.drawable.ms_settings)),
+        ),
+        Release(
             Version(1, 5), LocalDate.of(2026, 12, 31), also = R.string.news_1_5_also,
             features = listOf(
                 Feature("einrasten", R.string.news_shapes_snap, R.string.news_shapes_snap_line, R.string.news_shapes_snap_text, R.drawable.ms_shapes),
