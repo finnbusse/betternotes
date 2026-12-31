@@ -7,6 +7,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.core.model.PaperTemplate
 import de.finnbusse.betternotes.testing.Devices
+import de.finnbusse.betternotes.testing.FigureStates
 import de.finnbusse.betternotes.testing.Figures
 import java.io.File
 import kotlin.math.abs
@@ -69,6 +70,9 @@ internal class ShapeHandlesE2ETest : SelectionPages() {
     }
 
     private val said get() = c.pill.text
+
+    /** What is said about a figure that was let go goes after a moment. */
+    private fun untilRead() = waitUntil(message = "it has been read") { h.advance(16); !c.marks.isSaid }
 
     private fun feels(what: () -> Unit): Boolean {
         h.view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
@@ -218,6 +222,7 @@ internal class ShapeHandlesE2ETest : SelectionPages() {
         assertEquals("$said", 180, said.filter { it.endsWith(" Grad") }.sumOf { it.removeSuffix(" Grad").toInt() })
 
         // its turning handle, 30 dp above
+        untilRead()
         val top = sel.frame[1] - 30f * c.density / c.viewport.scale
         val middle = (sel.frame[0] + sel.frame[2]) / 2
         assertEquals(SelectionGeometry.ROTATE, sel.hit(h.sx(middle), h.sy(top), pen = true))
@@ -248,9 +253,22 @@ internal class ShapeHandlesE2ETest : SelectionPages() {
         assertTrue("its measures can be read", c.marks.isSaid)
         assertFalse("not with a line through them", isSeen())
         assertFalse("what is not seen is not taken hold of", turns())
-        rest()
-        assertFalse(c.marks.isSaid)
+        untilRead()
         assertTrue("and there it is again", isSeen() && turns())
+    }
+
+    /** The hairline along a side that is continued lies below the dots of the handles. */
+    @Test
+    fun whatIsCaughtLiesBelowTheDots() {
+        openAt()
+        select(shape(NativeEngine.SHAPE_TRIANGLE, 200f, 300f, 400f, 300f, 230f, 400f))
+        val state = FigureStates.closed(200f, 300f, 400f, 300f, 230f, 400f, hints = listOf(floatArrayOf(100f, 300f, 500f, 300f)))
+        c.marks.show(h.slot(), FigureRead().apply { read(state) }, FigureMarks.ALL, h.sx(230f), h.sy(400f), pen = true)
+        settle()
+        val bmp = shot()
+        fun darkest(px: Float) = (-1..1).minOf { Color.green(bmp.getPixel(h.sx(px).toInt(), h.sy(300f).toInt() + it)) }
+        assertTrue("it goes on beyond the corner: ${darkest(450f)}", darkest(450f) < 200)
+        for (px in listOf(200f, 400f)) assertTrue("the dot at $px is whole: ${darkest(px)}", darkest(px) > 240)
     }
 
     /** The tip of a right triangle is pulled up by a hand that does not go straight: the angle at its foot stays right. */

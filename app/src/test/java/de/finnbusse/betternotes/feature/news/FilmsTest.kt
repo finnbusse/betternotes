@@ -18,12 +18,15 @@ import java.lang.management.ManagementFactory
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowLog
 
 /** The films about new features, moment by moment. */
 @RunWith(AndroidJUnit4::class)
@@ -38,6 +41,10 @@ class FilmsTest {
             FilmStrips.strip("film_$id", scene, listOf(0f, .15f, .3f, .5f, .75f, 1f).map { it * scene.seconds }.plus(scene.still).sorted().take(6))
         }
     }
+
+    /** A film that fails gives way to a calmer picture and says so only in the log. */
+    @After
+    fun noFilmFailed() = assertEquals(emptyList<String>(), ShadowLog.getLogsForTag("BnNews").orEmpty().map { "${it.msg}: ${it.throwable}" })
 
     /** The moment that says most in the rooms of a tablet, and in the light theme. */
     @Test

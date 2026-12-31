@@ -2,6 +2,8 @@ package de.finnbusse.betternotes.feature.news
 
 import android.animation.ValueAnimator
 import android.content.Context
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
@@ -16,6 +18,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalConfiguration
@@ -30,6 +33,7 @@ import de.finnbusse.betternotes.feature.news.stage.Show
 import de.finnbusse.betternotes.feature.news.stage.StageColors
 import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
@@ -85,9 +89,9 @@ internal class Backstage {
 
 /**
  * Shows [scene] edge to edge in whatever room it gets, again and again while it is seen and [playing]. When another scene comes the
- * layers sort themselves into it. From the first frame on there is a sheet of paper on its ground; a film that is not painted yet sets
- * off from there. Where animations are switched off it stands still at the moment that says most. It says nothing to a screen reader:
- * the words beside it do.
+ * layers sort themselves into it. The first one, when it is not painted yet, comes softly as soon as it is: until then nothing is here,
+ * for what one sees before must not be darker or lighter than the film. Where animations are switched off it stands still at the moment
+ * that says most. It says nothing to a screen reader: the words beside it do.
  *
  * @param calm what is shown when [scene] cannot be
  * @param ahead what probably comes next: painted while one looks at [scene]
@@ -106,15 +110,18 @@ internal fun Stage(
         val configuration = LocalConfiguration.current
         val colors = stageColors()
         val key = colors.text * 31 + colors.accent
+        var isReady = false
         val show = remember(width, height, density, configuration, key) {
             // Without a stage the words are still there.
             runCatching {
                 Show(backstage.pictures(context, colors, Show.unitOf(width / density, height / density) * density), width, height, density).also {
                     it.calm = calm
-                    if (backstage.isReady(scene)) it.begin(scene, if (moves()) 0f else scene.still) else it.open(scene.mood)
+                    isReady = backstage.isReady(scene)
+                    if (isReady) it.begin(scene, if (moves()) 0f else scene.still)
                 }
             }.getOrNull()
         } ?: return@BoxWithConstraints
+        val seen = remember(show) { Animatable(if (isReady) 1f else 0f) }
         // Read while drawing only: a new frame composes nothing.
         var frame by remember { mutableLongStateOf(0L) }
         LaunchedEffect(show, scene, calm, ahead) {
@@ -123,6 +130,7 @@ internal fun Stage(
             val film = withContext(Dispatchers.Default) { show.prepare(scene, onlyStill = !moves) }
             if (moves) show.turnTo(film) else show.begin(film, film.still)
             frame++
+            if (seen.value < 1f) launch { seen.animateTo(1f, tween(COMES)) }
             if (ahead != null) withContext(Dispatchers.Default) { show.prepare(ahead, onlyStill = !moves) }
         }
         val lifecycle = LocalLifecycleOwner.current
@@ -138,11 +146,14 @@ internal fun Stage(
                 }
             }
         }
-        Canvas(Modifier.fillMaxSize()) {
+        Canvas(Modifier.fillMaxSize().graphicsLayer { alpha = seen.value }) {
             if (frame >= 0L) drawIntoCanvas { show.draw(it.nativeCanvas) }
         }
     }
 }
+
+/** So long the first picture of a stage needs to come (ms). */
+internal const val COMES = 200
 
 /** Movements are not switched off in the system. */
 private fun moves(): Boolean = ValueAnimator.areAnimatorsEnabled()

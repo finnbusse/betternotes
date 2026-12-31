@@ -25,7 +25,7 @@ hw.gpu.enabled=yes
 disk.dataPartition.size=4G
 vm.heapSize=512
 C
-nohup emulator -avd tablet -no-window -no-audio -no-boot-anim -no-snapshot -gpu $gpu -accel on -no-metrics > emulator.log 2>&1 &
+GPU=$gpu nohup bash -c 'emulator -avd tablet -no-window -no-audio -no-boot-anim -no-snapshot -gpu "$GPU" -accel on -no-metrics; echo "the emulator ended with $? at $(date -u +%T)"' > emulator.log 2>&1 &
 up() { for _ in $(seq 1 150); do [ "$(adb shell getprop sys.boot_completed 2> /dev/null | tr -d '\r')" = 1 ] && return; sleep 2; done; tail -40 emulator.log; exit 1; }
 timeout 300 adb wait-for-device
 up

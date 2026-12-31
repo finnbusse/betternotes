@@ -1150,7 +1150,7 @@ internal class SelectionState(private val c: CanvasEditorController) {
                 handleDot(canvas, (tmp[2 * i] + tmp[2 * j]) / 2f, (tmp[2 * i + 1] + tmp[2 * j + 1]) / 2f, paper)
             }
         }
-        drawTurn(canvas, paper, rotateOffset)
+        drawTurn(canvas, paper, rotateOffset, FRAME_DP)
     }
 
     /** How far it is from the turning handle to the line of the figure that [shown] places on the page, px; NaN when it is not on the way. */
@@ -1184,10 +1184,10 @@ internal class SelectionState(private val c: CanvasEditorController) {
         turnY = (tmp[1] + tmp[3]) / 2f + outY * rotateOffset
     }
 
-    /** The turning handle at the end of a stem that is [long] px. */
-    private fun drawTurn(canvas: Canvas, paper: Int, long: Float) {
+    /** The turning handle at the end of a stem that is [long] px and [wide] dp. */
+    private fun drawTurn(canvas: Canvas, paper: Int, long: Float, wide: Float) {
         line.color = c.colors.inkOn(paper)
-        line.strokeWidth = PageHandle.RING_DP * c.density
+        line.strokeWidth = wide * c.density
         canvas.drawLine(turnX - outX * long, turnY - outY * long, turnX, turnY, line)
         handleDot(canvas, turnX, turnY, paper)
     }
@@ -1203,7 +1203,7 @@ internal class SelectionState(private val c: CanvasEditorController) {
         val isHeld = transforming && handle != SelectionGeometry.ROTATE
         if (canTurn && !isHeld && !corners.isAway) {
             val way = wayToLine(ps, shown)
-            drawTurn(canvas, paper, if (way.isNaN()) rotateOffset else way)
+            drawTurn(canvas, paper, if (way.isNaN()) rotateOffset else way, STEM_DP)
         }
         for (i in 0 until n) handleDot(canvas, cornersPx[2 * i], cornersPx[2 * i + 1], paper, corners.held(i))
     }
@@ -1249,6 +1249,9 @@ internal class SelectionState(private val c: CanvasEditorController) {
 
         /** The line of the frame. */
         const val FRAME_DP = 1.25f
+
+        /** The stem of the turning handle of a figure, as thin as what is measured on it. */
+        private const val STEM_DP = 1f
         const val SNAP_DEG = 4f
         const val MIN_SIZE = 4f
         const val MIN_TEXT_WIDTH = 24f

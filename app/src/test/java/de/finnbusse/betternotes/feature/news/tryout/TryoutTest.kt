@@ -9,6 +9,7 @@ import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.ViewGroup
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
@@ -21,7 +22,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.captureToImage
@@ -237,6 +240,35 @@ class TryoutTest {
             compose.waitForIdle()
         }
         assertNotEquals("there is something", 0, middle())
+    }
+
+    /** What is not painted yet is not there: no dark surface before a light picture, whether a film comes first or a try-out. */
+    @Test
+    fun nothingIsSeenBeforeTheFirstPicture() {
+        animate(1f)
+        val features = News.all.flatMap { it.features }
+        var feature by mutableStateOf<Feature?>(null)
+        compose.setContent {
+            TestApp(app, dark = true) {
+                Box {
+                    Box(Modifier.size(384.dp, 316.dp).testTag(PLACE).background(Color.Magenta)) {
+                        key(feature) { feature?.let { FeatureStage(it, Modifier.fillMaxSize(), ahead = features.first { it.id !in Tryouts.ids }) } }
+                    }
+                }
+            }
+        }
+        fun middle(): Int = compose.onNodeWithTag(PLACE).captureToImage().asAndroidBitmap().getPixel(192, 200)
+        compose.mainClock.autoAdvance = false
+        for (first in listOf(features.first { it.id !in Tryouts.ids }, features.first { it.id in Tryouts.ids })) {
+            compose.runOnUiThread { feature = first }
+            compose.mainClock.advanceTimeByFrame()
+            compose.mainClock.advanceTimeByFrame()
+            assertEquals("what is below ${first.id}", Color.Magenta.toArgb(), middle())
+            compose.waitFor("${first.id} is there") {
+                compose.mainClock.advanceTimeBy(300)
+                middle() shr 8 and 0xFF > 40
+            }
+        }
     }
 
     /** Finger and pen, on a phone and in both windows of a tablet: each of them changes what is there, and the window gets nothing of it. */
