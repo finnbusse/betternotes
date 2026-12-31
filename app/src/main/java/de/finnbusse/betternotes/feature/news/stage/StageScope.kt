@@ -240,7 +240,12 @@ internal class StageScope(private val pictures: Pictures) {
         // beside the stage, with all its shadow
         space.lying(pose, 0f, matrix)
         if (!sees(matrix, Sheet.WIDTH, Sheet.HEIGHT, SHADOW)) return null
-        if (sees(matrix, Sheet.WIDTH, Sheet.HEIGHT)) paperSeen.set(seen) else paperSeen.setEmpty()
+        if (!sees(matrix, Sheet.WIDTH, Sheet.HEIGHT)) {
+            // only the shadow of it is left on the stage
+            if (a > 0f) shadows(sheetShape, a * 1.25f)
+            return null
+        }
+        paperSeen.set(seen)
         val part = paperSeen
         if (a > 0f) {
             shadows(sheetShape, a * 1.25f)

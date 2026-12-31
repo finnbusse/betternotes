@@ -21,6 +21,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import java.io.File
+import java.nio.file.Files
 
 /** A library on disk that a test starts, stops and damages like a tablet does. */
 internal class SafeLibrary : AutoCloseable {
@@ -65,6 +66,14 @@ internal class SafeLibrary : AutoCloseable {
         runBlocking { app.pageStore.awaitClosed() }
         app.scope.cancel()
         runCatching { app.db.close() }
+        // A process that ends lets go of the database at once. Here a query that is still on its way holds it a moment longer, and
+        // files that are put in its place meanwhile would be read with what it still knows of the old ones.
+        val until = System.nanoTime() + 5_000_000_000
+        while (isHeld() && System.nanoTime() < until) Thread.sleep(5)
+    }
+
+    private fun isHeld() = File("/proc/self/fd").listFiles().orEmpty().any { file ->
+        runCatching { Files.readSymbolicLink(file.toPath()).toString().startsWith(database.path) }.getOrDefault(false)
     }
 
     override fun close() = stop()

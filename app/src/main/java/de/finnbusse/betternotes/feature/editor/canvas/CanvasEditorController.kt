@@ -1143,6 +1143,9 @@ class CanvasEditorController internal constructor(
 
     // ------------------------------------------------------------------ view state
 
+    /** What is seen is stored, or it has not changed. */
+    internal val isPlaceNoted: Boolean get() = persistJob?.isActive != true
+
     /** Stores the view once it has been left alone for a while: one job waits for that, however often the view changes. */
     private fun schedulePersist() {
         viewChangedAt = SystemClock.uptimeMillis()
