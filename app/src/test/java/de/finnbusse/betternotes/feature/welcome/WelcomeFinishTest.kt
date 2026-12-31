@@ -10,8 +10,8 @@ import de.finnbusse.betternotes.core.model.PaperPattern
 import de.finnbusse.betternotes.core.model.PaperSize
 import de.finnbusse.betternotes.core.model.PaperStandards
 import de.finnbusse.betternotes.core.model.PaperTemplate
-import de.finnbusse.betternotes.feature.editor.canvas.configure
 import de.finnbusse.betternotes.feature.editor.canvas.resetSettings
+import de.finnbusse.betternotes.feature.welcome.setup.coverColors
 import de.finnbusse.betternotes.testing.RealInk
 import de.finnbusse.betternotes.testing.testContainer
 import kotlinx.coroutines.flow.first
@@ -19,6 +19,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -69,7 +70,7 @@ class WelcomeFinishTest {
 
         val library = library()
         assertEquals(listOf("Mein erstes Heft", "Mathe", "Bio", "Chor"), library.map { it.title })
-        assertEquals("the first has the colour of the accent", listOf(3, 5, 2, 9), library.map { it.coverColor })
+        assertEquals("the first has the colour of the accent, the others the one they had", listOf(3) + coverColors(chosen), library.map { it.coverColor })
         assertEquals(listOf(PaperTemplate.DOTTED, PaperTemplate.GRID_MARGIN, PaperTemplate.DOTTED, PaperTemplate.DOTTED), library.map { app.pages.getFirstPage(it.id)!!.template })
         assertTrue("the size one has set", library.all { app.pages.getFirstPage(it.id)!!.width == PaperSize.A5.width })
     }
@@ -102,12 +103,14 @@ class WelcomeFinishTest {
         finish.write(answers(notebooks = chosen))
         app.library.renameDocument("b", "Biologie")
         app.library.trashDocuments(listOf("m"))
+        app.library.setViewState("first", 0, null)
         // another process, after the first one ended before everything was noted
         WelcomeFinish(app).write(answers(notebooks = chosen))
 
         assertEquals(setOf("Mein erstes Heft", "Biologie"), library().map { it.title }.toSet())
         assertEquals(listOf("Mathe"), app.library.observeTrash().first().map { it.title })
         assertEquals(2, ink("first").first)
+        assertNull("one has looked elsewhere since", app.library.getDocument("first")!!.viewState)
     }
 
     @Test
@@ -137,13 +140,6 @@ class WelcomeFinishTest {
         app.settings.update { AppSettings() }
         finish.write(answers(signed = emptyList(), usesPen = null))
         assertEquals("nothing was said about it", AppSettings(onboardingDone = true), app.settings.loaded())
-    }
-
-    @Test
-    fun thePenIsAsWideAsOneOfTheThreeThatAreOffered() {
-        configure(app)
-        assertEquals(app.settings.toolState.value.penWidths, listOf(0f, .5f, 1f).map { (penWidth(it) * 100).toInt() / 100f })
-        assertTrue((0..20).map { penWidth(it / 20f) }.zipWithNext().all { (a, b) -> b > a })
     }
 
     @Test

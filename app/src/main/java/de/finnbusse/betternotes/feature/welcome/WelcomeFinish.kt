@@ -10,19 +10,22 @@ import de.finnbusse.betternotes.core.data.newId
 import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.core.model.AppSettings
 import de.finnbusse.betternotes.core.model.DocumentType
+import de.finnbusse.betternotes.core.model.ElementJson
 import de.finnbusse.betternotes.core.model.PageSpec
 import de.finnbusse.betternotes.core.model.PaperSize
 import de.finnbusse.betternotes.core.model.PenStyle
 import de.finnbusse.betternotes.core.ui.theme.BnPalette
 import de.finnbusse.betternotes.core.ui.theme.colorSchemeOf
+import de.finnbusse.betternotes.feature.editor.canvas.ViewStateJson
 import de.finnbusse.betternotes.feature.library.QuickCreate
 import de.finnbusse.betternotes.feature.library.components.NEUTRAL_COLOR
 import de.finnbusse.betternotes.feature.paper.chosen
 import de.finnbusse.betternotes.feature.paper.with
+import de.finnbusse.betternotes.feature.welcome.setup.coverColors
+import de.finnbusse.betternotes.feature.welcome.setup.signatureWidthOf
 import java.io.IOException
 import kotlin.math.abs
 import kotlin.math.min
-import kotlin.math.pow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
@@ -53,8 +56,8 @@ internal class WelcomeFinish(private val app: AppContainer) {
             make(answers.firstId, app.context.getString(R.string.welcome_first_notebook), settings.cover(), settings.usualPaper(), settings)
             sign(answers, settings)
         }
-        val made = answers.notebooks.mapNotNull { notebook ->
-            attempt("notebook") { make(notebook.id, titleOf(notebook), notebook.cover, settings.paperFor(notebook), settings) }
+        val made = answers.notebooks.zip(coverColors(answers.notebooks)).mapNotNull { (notebook, cover) ->
+            attempt("notebook") { make(notebook.id, titleOf(notebook), cover, settings.paperFor(notebook), settings) }
         }
         // The library puts what was changed last in front: they lie in it as they were chosen, behind the first one.
         attempt("order") {
@@ -100,19 +103,19 @@ internal class WelcomeFinish(private val app: AppContainer) {
 
     /** Writes the signature with the pen one has, where it was written, on a page nobody has written on. */
     private suspend fun sign(answers: WelcomeAnswers, settings: AppSettings) {
-        if (answers.signed.isEmpty()) return
+        if (answers.signed.all { it.size == 0 }) return
         val page = app.pages.getFirstPage(answers.firstId) ?: return
         val tools = app.settings.toolState.value
         // A page of another format shows it as large as fits, at the same place.
         val scale = min(page.width / PaperSize.A4.width, page.height / PaperSize.A4.height)
         val shift = (page.width - PaperSize.A4.width * scale) / 2
-        app.pageStore.withPage(page.docId, page.id) { open ->
-            if (NativeEngine.pageElementCount(open.handle, NativeEngine.KIND_STROKE) > 0) return@withPage
+        val isNew = app.pageStore.withPage(page.docId, page.id) { open ->
+            if (NativeEngine.pageElementCount(open.handle, NativeEngine.KIND_STROKE) > 0) return@withPage false
             val changed = FloatArray(4)
             for (line in answers.signed) {
                 if (line.size == 0) continue
                 val stroke = NativeEngine.strokeBegin(
-                    open.handle, tools.penStyle.brush, tools.pen.color, penWidth(answers.thickness) * scale,
+                    open.handle, tools.penStyle.brush, tools.pen.color, signatureWidthOf(answers.thickness) * scale,
                     if (answers.usesPen == true) settings.pressureSensitivity else 0f,
                     if (tools.adaptInk) 0 else NativeEngine.STROKE_EXACT, System.currentTimeMillis(),
                 )
@@ -121,7 +124,13 @@ internal class WelcomeFinish(private val app: AppContainer) {
             }
             app.pageStore.markChanged(open, 0)
             app.pageStore.flush(page.id)
+            true
         }
+        if (!isNew) return
+        // Where only a part of the page is seen it is this one, with lines to go on writing on below.
+        val heights = answers.signed.flatMap { line -> List(line.size) { line.points[it * 4 + 1] * scale } }
+        val middle = (heights.min() + heights.max()) / 2
+        app.library.setViewState(page.docId, 0, ElementJson.encodeToString(ViewStateJson.serializer(), ViewStateJson(0, page.width / 2, middle + BELOW, 1f, m = true)))
     }
 
     private suspend fun titleOf(notebook: FirstNotebook): String =
@@ -153,6 +162,9 @@ internal class WelcomeFinish(private val app: AppContainer) {
     private companion object {
         /** What the ids of notebooks begin with that are there for the tour only. */
         const val TRIAL = "tour-"
+
+        /** So far below the signature lies the middle of what is seen (pt). */
+        const val BELOW = 70f
     }
 }
 
@@ -166,15 +178,6 @@ private fun AppSettings.afterWelcome(answers: WelcomeAnswers): AppSettings {
     }
     // What a scribble does is still to be said: by the tour, or by the editor when it happens.
     return written.copy(onboardingDone = true)
-}
-
-/** The colour of the notebook in the library. */
-internal val FirstNotebook.cover: Int get() = subject?.color ?: NEUTRAL_COLOR
-
-/** How wide (pt) the pen of somebody is who writes [thickness] bold: through the three widths that every pen offers. */
-internal fun penWidth(thickness: Float): Float {
-    val u = thickness.coerceIn(0f, 1f) * 2
-    return if (u <= 1f) .8f * (1.4f / .8f).pow(u) else 1.4f * (2.6f / 1.4f).pow(u - 1f)
 }
 
 /** What the engine takes: x, y, pressure, the tilt of the pen, ms. */
