@@ -51,6 +51,9 @@ internal class Measure {
     /** The first measure that says the same as this one (its own number when there is none before). */
     var same = 0
 
+    /** The first side that is parallel to this one and as long (its own number when there is none before): one number says both. */
+    var twin = 0
+
     /** What it was when the hand took hold. */
     var before = 0f
 }
@@ -59,7 +62,8 @@ internal class Measure {
  * What there is to measure at a figure, as a drawing in a maths book has it. Everything follows from the handles
  * and the pieces of line between them; no kind of figure is named here.
  *
- * The numbers fit together: the angles of a closed figure add up to what they have to, what is the same says the same.
+ * The numbers fit together: the angles of a closed figure add up to what they have to, what is the same says the same, and
+ * parallel sides of the same length share one number ([Measure.twin]).
  * In whatever has more than [FEW] sides only what the hand changes is said, of all of it each number once, and nothing when
  * that is still more than [MOST].
  *
@@ -199,6 +203,11 @@ internal class FigureMeasures {
                 m.same = all[j].same
                 break
             }
+            m.twin = i
+            for (j in 0 until i) if (isTwin(f, all[j], m)) {
+                m.twin = all[j].twin
+                break
+            }
             if (m.kind == MeasureKind.ANGLE) {
                 m.isRight = abs(m.exact - 90f) <= RIGHT_DEGREES
                 angles++
@@ -229,6 +238,13 @@ internal class FigureMeasures {
     private fun isLike(a: Measure, b: Measure): Boolean =
         a.kind == b.kind && abs(a.exact - b.exact) <= if (a.kind == MeasureKind.ANGLE) SAME_DEGREES else SAME_PT
 
+    /** Two sides that are as long as each other, and so parallel that their ends lie no farther off. */
+    private fun isTwin(f: FigureRead, a: Measure, b: Measure): Boolean {
+        if (a.kind != MeasureKind.LENGTH || !isLike(a, b)) return false
+        val cross = (f.x[a.b] - f.x[a.a]) * (f.y[b.b] - f.y[b.a]) - (f.y[a.b] - f.y[a.a]) * (f.x[b.b] - f.x[b.a])
+        return abs(cross) <= SAME_PT * a.exact
+    }
+
     // ------------------------------------------------------------------ which are said
 
     private fun choose(held: Int) {
@@ -247,6 +263,12 @@ internal class FigureMeasures {
             if (m.isSaid) said++
         }
         if (said > MOST) for (i in 0 until count) all[i].isSaid = false
+        // the hand changes a number when it changes one of the sides that share it
+        for (i in 0 until count) for (j in 0 until i) if (all[i].isSaid && all[j].isSaid && all[i].twin == all[j].twin) {
+            val changes = all[i].changes || all[j].changes
+            all[i].changes = changes
+            all[j].changes = changes
+        }
     }
 
     companion object {

@@ -368,6 +368,8 @@ internal class PenMeanwhileE2ETest : SelectionPages() {
     private fun scribbledOutWhereItLands(moment: While) {
         start(pages = 2)
         val strokes = word("Kraft", 200f, 740f)
+        // as it lies on the page: what is pulled is seen a little paler until there is a sharp picture of it
+        val word = h.countPixels(shot(), 190f, 700f, 210f + width("Kraft"), 760f, 0, ::isDark)
         encircle(188f, 712f, 212f + width("Kraft"), 752f)
         assertEquals("the word is caught", strokes, sel.count)
         val b = sel.bounds.copyOf()
@@ -377,7 +379,6 @@ internal class PenMeanwhileE2ETest : SelectionPages() {
         val dx = c.toPageX(h.slot(1), x) - fromX
         val dy = c.toPageY(h.slot(1), y) - fromY
         fun seen() = h.countPixels(shot(), b[0] + dx - 8f, b[1] + dy - 8f, b[2] + dx + 8f, b[3] + dy + 8f, 1, ::isDark)
-        val word = seen()
         letGo(moment) {
             scribble(b[0] + dx - 1f, b[1] + dy + 5f, b[2] + dx + 1f, b[3] + dy - 3f, 1)
             assertTrue("the word and the scribble are seen until it is decided", seen() > word)
@@ -389,7 +390,7 @@ internal class PenMeanwhileE2ETest : SelectionPages() {
         val now = counts()
         // a hook at the end of a letter may stick out
         assertTrue("the word is gone: $now", now[0] == 0 && now[1] <= 2)
-        assertTrue("and nobody sees it any more", seen() < word / 5)
+        assertTrue("and nobody sees it any more: ${seen()} of $word", seen() < word / 5)
         undo()
         assertEquals("it lies under the scribble", listOf(0, strokes + 1), counts())
         undo()

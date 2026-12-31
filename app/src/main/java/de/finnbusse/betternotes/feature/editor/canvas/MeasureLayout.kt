@@ -14,7 +14,8 @@ import kotlin.math.sin
  * middle of its side, an angle in its corner, a radius beside the line it is measured on. Where that is
  * taken, or lies under the hand, there are second best places; and when all of those are taken the number is left out.
  *
- * A number keeps its place while that is any good, so nothing jumps to and fro while a corner is pulled. One object per
+ * Sides that share a number ([Measure.twin]) have it once, at one of them. A number keeps its place while that is any good, so
+ * nothing jumps to and fro while a corner is pulled. One object per
  * canvas; it makes nothing new for a frame. [density] is px per dp.
  */
 internal class MeasureLayout(private val density: Float) {
@@ -28,6 +29,9 @@ internal class MeasureLayout(private val density: Float) {
         /** Which of its places it has; [NONE] while it is left out. */
         var place = NONE
 
+        /** Of the sides that share its number it is this one that says it. */
+        var holds = false
+
         /** Radius of the arc in the corner of an angle; 0 without one. */
         var arc = 0f
 
@@ -39,6 +43,9 @@ internal class MeasureLayout(private val density: Float) {
     }
 
     private val labels = Array(2 * FigureMeasures.MOST_NODES) { Label() }
+
+    /** Its number has been looked at in this frame. */
+    private val isLaid = BooleanArray(labels.size)
 
     operator fun get(i: Int): Label = labels[i]
 
@@ -121,6 +128,14 @@ internal class MeasureLayout(private val density: Float) {
 
     /** All places are given anew: another figure, another hand. */
     fun forget() {
+        for (l in labels) {
+            l.place = NONE
+            l.holds = false
+        }
+    }
+
+    /** The hand is not in the way any more: every number goes to the best place at the side or corner where it is. */
+    fun loosen() {
         for (l in labels) l.place = NONE
     }
 
@@ -130,6 +145,7 @@ internal class MeasureLayout(private val density: Float) {
      */
     fun lay(f: FigureRead, m: FigureMeasures, widths: FloatArray, height: Float, held: Int) {
         val given = takens
+        isLaid.fill(false)
         for (i in 0 until nodes) if (!f.isSmooth(i)) {
             val r = HANDLE_DP * density
             take(x[i] - r, y[i] - r, x[i] + r, y[i] + r)
@@ -137,18 +153,24 @@ internal class MeasureLayout(private val density: Float) {
         for (pass in 0..2) for (i in 0 until m.count) {
             val measure = m[i]
             if (pass != if (measure.kind == MeasureKind.ANGLE && measure.at == held) 0 else if (measure.changes) 1 else 2) continue
+            if (isLaid[i]) continue
             val l = labels[i]
             l.halfWidth = widths[i] / 2f
             l.halfHeight = height / 2f
             l.arc = 0f
             if (!measure.isSaid) {
                 l.place = NONE
+                l.holds = false
+                continue
+            }
+            if (measure.kind == MeasureKind.LENGTH) {
+                sides(f, m, measure.twin, widths[i] / 2f, height / 2f)
                 continue
             }
             best = NONE
             bestCost = Float.MAX_VALUE
             when (measure.kind) {
-                MeasureKind.LENGTH -> side(f, measure, l)
+                MeasureKind.LENGTH -> Unit
                 MeasureKind.ANGLE -> angle(measure, l)
                 MeasureKind.RADIUS -> if (f.isRound) spokes(l, 0, 1, held) else bow(measure, l)
                 MeasureKind.AXIS_A, MeasureKind.AXIS_B -> spokes(l, measure.a, 2, held)
@@ -158,15 +180,71 @@ internal class MeasureLayout(private val density: Float) {
                 l.arc = if (measure.isRight) l.arc else 0f
                 continue
             }
-            l.x = bestX
-            l.y = bestY
-            val gap = BETWEEN_DP * density
-            take(l.x - l.halfWidth - gap, l.y - l.halfHeight, l.x + l.halfWidth + gap, l.y + l.halfHeight)
+            stand(l, bestX, bestY)
         }
         takens = given
     }
 
+    private fun stand(l: Label, x: Float, y: Float) {
+        l.x = x
+        l.y = y
+        val gap = BETWEEN_DP * density
+        take(x - l.halfWidth - gap, y - l.halfHeight, x + l.halfWidth + gap, y + l.halfHeight)
+    }
+
     // ------------------------------------------------------------------ the places of each kind
+
+    /**
+     * The number of all sides that share one ([Measure.twin] is [twin]), at one of them: where it is already, as long as that is
+     * about as good as the others; at first rather at the upper one or the one on the right.
+     */
+    private fun sides(f: FigureRead, m: FigureMeasures, twin: Int, halfWidth: Float, halfHeight: Float) {
+        var holder = NONE
+        var holders = 0
+        for (i in twin until m.count) if (m[i].twin == twin && m[i].isSaid && labels[i].holds) {
+            holder = i
+            holders++
+        }
+        // they have just become the same: as at first
+        if (holders > 1) holder = NONE
+        var at = NONE
+        var place = NONE
+        var cost = Float.MAX_VALUE
+        var atX = 0f
+        var atY = 0f
+        for (i in twin until m.count) {
+            if (m[i].kind != MeasureKind.LENGTH || m[i].twin != twin || !m[i].isSaid) continue
+            val l = labels[i]
+            isLaid[i] = true
+            l.halfWidth = halfWidth
+            l.halfHeight = halfHeight
+            l.arc = 0f
+            best = NONE
+            bestCost = Float.MAX_VALUE
+            side(f, m[i], l)
+            l.place = NONE
+            l.holds = false
+            if (best == NONE) continue
+            val c = bestCost + if (holder == i) 0f else if (holder != NONE) KEEPS else if (isBehind(m, i)) BEHIND else 0f
+            if (c >= cost) continue
+            at = i
+            place = best
+            cost = c
+            atX = bestX
+            atY = bestY
+        }
+        if (at == NONE) return
+        labels[at].place = place
+        labels[at].holds = true
+        stand(labels[at], atX, atY)
+    }
+
+    /** Another side that shares the number of the side [i] lies more to the top or to the right. */
+    private fun isBehind(m: FigureMeasures, i: Int): Boolean {
+        fun height(k: Int) = 0.9f * (x[m[k].a] + x[m[k].b]) - (y[m[k].a] + y[m[k].b])
+        for (k in 0 until m.count) if (k != i && m[k].kind == MeasureKind.LENGTH && m[k].twin == m[i].twin && m[k].isSaid && height(k) > height(i) + density) return true
+        return false
+    }
 
     /** Beside the side, at its middle or a little off it, on the one side or on the other. */
     private fun side(f: FigureRead, m: Measure, l: Label) {
@@ -503,6 +581,9 @@ internal class MeasureLayout(private val density: Float) {
         /** So many places there are beside the line to one end of an axis; the first one outside of the circle or ellipse. */
         private const val PER_SPOKE = 6
         private const val OUTSIDE = 4 * PER_SPOKE
+
+        /** Of sides that share a number, one that is not the upper or the right one. */
+        private const val BEHIND = 0.5f
 
         /** Another place has to be so much better before a number moves there. */
         private const val KEEPS = 1.4f
