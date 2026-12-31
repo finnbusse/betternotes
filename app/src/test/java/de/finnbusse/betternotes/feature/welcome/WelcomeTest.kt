@@ -107,6 +107,26 @@ class WelcomeTest {
         }
     }
 
+    /** A keyboard comes and goes in many small steps, one with every picture. */
+    @Test
+    @Config(qualifiers = "de-w384dp-h830dp-port-mdpi")
+    fun whatOneTypesInGoesWithTheKeyboardAndNotAfterIt() {
+        show(WelcomeState(WelcomePlace.NAME, hasBegun = true))
+        fun field() = compose.onNode(hasSetTextAction()).fetchSemanticsNode().boundsInRoot
+        fun button() = compose.onNodeWithText("Ohne Namen weiter").fetchSemanticsNode().boundsInRoot
+        val between = button().top - field().bottom
+        for (way in listOf(1..18, 17 downTo 0)) {
+            for (i in way) {
+                keyboard(310 * i / 18)
+                pass(16)
+                assertTrue("over its button at $i of $way: ${field()} ${button()}", field().bottom < button().top)
+                assertTrue("not left behind at $i of $way", button().top - field().bottom < between + 90f)
+            }
+            pass(1_500)
+        }
+        assertEquals("as it was", between, button().top - field().bottom, 1f)
+    }
+
     @Test
     @Config(qualifiers = "de-w412dp-h440dp-port-mdpi")
     fun whatOneTypesIsSeenInHalfAPhone() {

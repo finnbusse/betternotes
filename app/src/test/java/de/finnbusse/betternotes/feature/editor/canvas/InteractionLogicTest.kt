@@ -18,6 +18,8 @@ class InteractionLogicTest {
         var lastScale = 1f
         var second = ClaimPair.IGNORED
         override var keepsClaim = false
+        var staysHeld = false
+        override val holdsLong get() = keepsClaim || staysHeld
         override fun onClaim(x: Float, y: Float, kind: PointerKind): Boolean { if (claim) log += "claim"; return claim }
         override fun onClaimMove(x: Float, y: Float) { log += "claimMove" }
         override fun onClaimEnd(x: Float, y: Float, cancelled: Boolean, tap: Boolean) { log += if (!tap) "claimEnd($cancelled)" else if (cancelled) "claimTakenBack" else "claimTap" }
@@ -241,6 +243,20 @@ class InteractionLogicTest {
         g.move(0, 60f, 10f, 900); g.endMove(900)
         g.up(0, 60f, 10f, 950)
         assertEquals(listOf("claim", "claimMove", "claimEnd(false)"), r.log)
+    }
+
+    /** A finger that rests within a selection opens its menu. One that rests on a corner of it is about to pull. */
+    @Test
+    fun aCornerThatIsHeldOpensNoMenu() {
+        for (staysHeld in listOf(false, true)) {
+            val r = Recorder().apply { claim = true; this.staysHeld = staysHeld }
+            val g = classifier(r)
+            g.down(0, PointerKind.FINGER, 10f, 10f, 1f, 0)
+            g.tick(800)
+            g.move(0, 60f, 10f, 900); g.endMove(900)
+            g.up(0, 60f, 10f, 950)
+            assertEquals("$staysHeld", if (staysHeld) listOf("claim", "claimMove", "claimEnd(false)") else listOf("claim", "claimEnd(true)", "longPress(true)"), r.log)
+        }
     }
 
     /** Input runs hundreds of times a second: classifying it and sharing where the pen is allocates nothing. */

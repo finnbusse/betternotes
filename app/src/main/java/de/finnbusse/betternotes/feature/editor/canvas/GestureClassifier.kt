@@ -34,8 +34,11 @@ interface GestureListener {
     /** Asked right before [onClaimEnd]: a tap on what is claimed is the first of two as well, if another one follows ([onDoubleTap]). */
     val claimTapCounts: Boolean get() = false
 
-    /** What was claimed stays held however long the finger rests on it; otherwise that opens the menu. */
+    /** Something on the page is claimed that has nothing to do with a selection: it stays held, and two fingers may hold it. */
     val keepsClaim: Boolean get() = false
+
+    /** What was claimed stays held however long the finger rests on it; otherwise that opens the menu. */
+    val holdsLong: Boolean get() = keepsClaim
 
     /**
      * Asked right after [onClaim] has said yes: the pointer only may be meant for it. Nothing moves
@@ -690,7 +693,7 @@ class GestureClassifier(private val listener: GestureListener, private val prese
                 listener.onLongPress(px[primaryId], py[primaryId], false)
                 state = State.IGNORE
             }
-            State.CLAIMED, State.UNDECIDED -> if (!claimByStylus && !listener.keepsClaim) {
+            State.CLAIMED, State.UNDECIDED -> if (!claimByStylus && !listener.holdsLong) {
                 longPressFired = true
                 listener.onClaimEnd(px[primaryId], py[primaryId], cancelled = true, tap = false)
                 commit()

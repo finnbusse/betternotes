@@ -14,7 +14,7 @@ internal enum class TourEvent {
     /** Something came to a page: a stroke, in most cases. */
     INK,
 
-    /** A clean shape that is closed. */
+    /** A clean shape with corners. */
     FIGURE,
 
     /** The pen has taken something away without the eraser. */
@@ -105,7 +105,7 @@ internal class TourWatch(private val c: CanvasEditorController) {
             if (now.knobs.size == was.knobs.size && now.knobs != was.knobs) isPulled = true
             if (now.count > was.count) {
                 val newest = c.engineCall { NativeEngine.elementIds(page) }?.lastOrNull() ?: continue
-                if (figure.read(c.engineCall { NativeEngine.figureState(page, newest) }) && figure.isClosed) isFigure = true
+                if (figure.read(c.engineCall { NativeEngine.figureState(page, newest) }) && figure.hasCorners) isFigure = true
                 // one without a letter has no slider, but comes with its axes all at once while the keyboard for it is there
                 if (now.knobs.size > was.knobs.size || c.graphs.pageId == slot.id && now.count - was.count >= AXES) isGraph = true
             } else if (now.count == was.count) {

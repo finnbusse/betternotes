@@ -480,12 +480,14 @@ internal class StageScope(private val pictures: Pictures) {
         for (i in 0 until groundCount) {
             val g = grounds[i]
             val h = pose.z - g.pose.z
-            if (h < .5f) continue
+            // What lies on it throws none. It comes with the first height and not all at once.
+            val lifted = part(h, .5f, 2f)
+            if (lifted <= 0f) continue
             val blur = 1.4f + h * .20f
             var step = 0
             while (step < Pictures.Blurs.size - 2 && Pictures.Blurs[step + 1] < blur) step++
             val u = part(blur, Pictures.Blurs[step], Pictures.Blurs[step + 1])
-            val strength = alpha * g.alpha * (.36f + .12f * part(h, 0f, 20f)) / (1f + h * .004f)
+            val strength = alpha * g.alpha * lifted * (.36f + .12f * part(h, 0f, 20f)) / (1f + h * .004f)
             val x = pose.x + h * LIGHT_X
             val y = pose.y + h * LIGHT_Y
             val places = 1 shl veils(i)

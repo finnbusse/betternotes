@@ -37,9 +37,16 @@ import de.finnbusse.betternotes.app.AppContainer
 import de.finnbusse.betternotes.app.LocalAppContainer
 import de.finnbusse.betternotes.core.model.AccentColor
 import de.finnbusse.betternotes.core.model.PaperStandards
+import de.finnbusse.betternotes.core.model.PaperTemplate
 import de.finnbusse.betternotes.core.model.ThemeMode
 import de.finnbusse.betternotes.core.ui.theme.BetterNotesTheme
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
+import de.finnbusse.betternotes.feature.library.components.NEUTRAL_COLOR
+import de.finnbusse.betternotes.feature.welcome.setup.BookPaper
+import de.finnbusse.betternotes.feature.welcome.setup.BookPlay
+import de.finnbusse.betternotes.feature.welcome.setup.BookSize
+import de.finnbusse.betternotes.feature.welcome.setup.BookTint
+import de.finnbusse.betternotes.feature.welcome.setup.BookWish
 import de.finnbusse.betternotes.feature.welcome.setup.WelcomeBook
 import de.finnbusse.betternotes.feature.welcome.setup.coverColors
 import de.finnbusse.betternotes.testing.testContainer
@@ -87,7 +94,7 @@ class WelcomeBookTest {
             BetterNotesTheme(ThemeMode.LIGHT, dynamicColor = false, accent = AccentColor.INDIGO) {
                 Box(Modifier.fillMaxSize().background(ground ?: BnTheme.backdrop)) {
                     key(state) {
-                        WelcomeBook(state, isOverAnswers = true, modifier = Modifier.offset(room.left, room.top).size(room.right - room.left, room.bottom - room.top))
+                        WelcomeBook(state, foot = 0.dp, isOverAnswers = true, modifier = Modifier.offset(room.left, room.top).size(room.right - room.left, room.bottom - room.top))
                     }
                 }
             }
@@ -168,6 +175,26 @@ class WelcomeBookTest {
             val seen = picture()
             val last = (899 downTo 0).first { seen.getPixel(500, it) != Color.RED }
             assertTrue("in a room of $height its last row is ${Integer.toHexString(seen.getPixel(500, last))}", Color.red(seen.getPixel(500, last)) > 215)
+        }
+    }
+
+    @Test
+    fun nothingIsCutOffWhileAKeyboardComesOrGoes() {
+        val play = BookPlay {}
+        play.show(BookWish(WelcomePlace.NAME, "Finn", emptyList(), BookTint(Color.BLUE, Color.BLUE), false, BookPaper(PaperTemplate.BLANK, 0f, Color.WHITE)), atOnce = true)
+        play.room(60f, 120f, 700f, 760f, 1f, 24f)
+        // upright the question gets shorter with it
+        for ((top, height, foot) in listOf(Triple(90f, 330f, 420f), Triple(120f, 760f, 24f))) {
+            play.room(60f, top, 700f, height, 1f, foot)
+            repeat(80) {
+                play.advance(.016f)
+                val half = BookSize.HEIGHT * .97f / 2f * play.own.pose.scale
+                val middle = play.own.pose.y - play.top
+                assertTrue("over $foot its lower edge after $it frames", middle + half < play.floor + 2f)
+                assertTrue("over $foot its upper edge after $it frames", middle - half > play.ceiling - 2f)
+            }
+            assertEquals(height, play.floor, .5f)
+            assertEquals(0f, play.ceiling, .5f)
         }
     }
 
@@ -278,6 +305,7 @@ class WelcomeBookTest {
         val colors = coverColors(chosen)
         assertEquals(chosen.size, colors.toSet().size)
         assertEquals("what comes later changes nothing", colors.take(7), coverColors(chosen.take(7)))
+        assertEquals("the one without a colour comes last", NEUTRAL_COLOR, colors.last())
         val many = coverColors(List(30) { FirstNotebook("own $it", null, "Title $it") })
         assertFalse(many.zipWithNext().any { (a, b) -> a == b })
     }

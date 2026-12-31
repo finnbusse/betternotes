@@ -13,6 +13,7 @@ import de.finnbusse.betternotes.core.model.PaperColors
 import de.finnbusse.betternotes.core.model.PaperTemplate
 import de.finnbusse.betternotes.core.ui.theme.BnPalette
 import de.finnbusse.betternotes.feature.editor.canvas.SpringAxis
+import de.finnbusse.betternotes.feature.library.components.NEUTRAL_COLOR
 import de.finnbusse.betternotes.feature.welcome.FirstNotebook
 import de.finnbusse.betternotes.feature.welcome.SignedLine
 import de.finnbusse.betternotes.feature.welcome.Subject
@@ -218,6 +219,15 @@ internal class BookPlay(private val onLaid: (Boolean) -> Unit) {
     var density = 1f
         private set
 
+    /** What lies under the room, a keyboard above all. When that comes or goes everything on the page glides, and so do the edges of the room. */
+    private var foot = 0f
+    private val upper = SpringAxis(InkWell.ROOM_STIFFNESS, InkWell.ROOM_DAMPING)
+    private val lower = SpringAxis(InkWell.ROOM_STIFFNESS, InkWell.ROOM_DAMPING)
+
+    /** Where a notebook runs out above and below (px from the upper edge of the room). */
+    val ceiling: Float get() = upper.value
+    val floor: Float get() = height + lower.value
+
     private var wish: BookWish? = null
     private var spilt = 0
 
@@ -234,11 +244,17 @@ internal class BookPlay(private val onLaid: (Boolean) -> Unit) {
 
     suspend fun sleep() = touched.receive()
 
-    /** The room it has in the window (px). The first time it is simply there. */
-    fun room(left: Float, top: Float, width: Float, height: Float, density: Float) {
+    /** The room it has in the window (px), and what is under that. The first time it is simply there. */
+    fun room(left: Float, top: Float, width: Float, height: Float, density: Float, foot: Float) {
         if (width <= 0f || height <= 0f) return
+        val glides = foot != this.foot
+        this.foot = foot
         if (left == this.left && top == this.top && width == this.width && height == this.height && density == this.density) return
         val isFirst = this.width == 0f
+        if (glides && !isFirst) {
+            upper.value += this.top - top
+            lower.value += this.top + this.height - top - height
+        }
         this.left = left
         this.top = top
         this.width = width
@@ -336,6 +352,8 @@ internal class BookPlay(private val onLaid: (Boolean) -> Unit) {
             if (one.advance(dt, height)) moves = true
             if (one.isGoing && one.here < .02f) all.remove()
         }
+        if (upper.step(dt, .1f, 1f)) moves = true
+        if (lower.step(dt, .1f, 1f)) moves = true
         if (cover.step(dt, .05f, .5f)) moves = true
         // It lands on the desk or on the pages, and nothing swings through them.
         if (cover.value > 180f || cover.value < 0f) {
@@ -372,7 +390,7 @@ internal class BookPlay(private val onLaid: (Boolean) -> Unit) {
         own.settle()
         others.removeAll { it.isGoing }
         others.forEach(BookOne::settle)
-        listOf(cover, nightfall).forEach { it.snapTo(it.target) }
+        listOf(cover, nightfall, upper, lower).forEach { it.snapTo(it.target) }
         ruling.settle()
         spills.lastOrNull()?.let { tint = it.tint }
         spills.clear()
@@ -485,14 +503,15 @@ internal class BookPlay(private val onLaid: (Boolean) -> Unit) {
 /**
  * The colours of the notebooks one has chosen, as an index into [BnPalette], in their order: that of the subject, and for one's own
  * titles one that none of the notebooks before it has, first of all those that hardly any subject has: they are least likely to come
- * again beside it.
+ * again beside it. Graphite is the last of all: in the library a notebook of that colour has none.
  */
 internal fun coverColors(notebooks: List<FirstNotebook>): List<Int> {
     val used = ArrayList<Int>()
     for (notebook in notebooks) {
         used += notebook.subject?.color ?: run {
             val from = Math.floorMod(notebook.id.hashCode(), BnPalette.size)
-            val free = (0 until BnPalette.size).map { (from + it * 3) % BnPalette.size }.sortedBy { tone -> Subject.entries.count { it.color == tone } }
+            val free = (0 until BnPalette.size).map { (from + it * 3) % BnPalette.size }
+                .sortedBy { tone -> if (tone == NEUTRAL_COLOR) Int.MAX_VALUE else Subject.entries.count { it.color == tone } }
             free.firstOrNull { it !in used } ?: free.first { it != used.lastOrNull() }
         }
     }

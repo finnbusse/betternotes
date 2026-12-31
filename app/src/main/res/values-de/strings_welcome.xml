@@ -114,7 +114,7 @@
     <string name="tour_end">Mehr brauchst du nicht</string>
     <string name="tour_end_text">Alles andere findest du, wenn du es suchst.</string>
     <string name="tour_end_close">Loslegen</string>
-    <string name="tour_skip">Überspringen</string>
+    <string name="tour_skip">Tour beenden</string>
     <string name="tour_progress">Handgriff %1$d von %2$d</string>
     <string name="tour_notebook">Ausprobieren</string>
     <string name="tour_ghost_write">Hallo</string>

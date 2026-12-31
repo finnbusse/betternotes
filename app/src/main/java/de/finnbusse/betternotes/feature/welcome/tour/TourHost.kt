@@ -38,6 +38,7 @@ import de.finnbusse.betternotes.core.model.PaperPattern
 import de.finnbusse.betternotes.core.model.PenStyle
 import de.finnbusse.betternotes.core.model.ScrollMode
 import de.finnbusse.betternotes.core.model.Tool
+import de.finnbusse.betternotes.core.model.ToolState
 import de.finnbusse.betternotes.core.model.pattern
 import de.finnbusse.betternotes.feature.editor.EditorController
 import de.finnbusse.betternotes.feature.editor.canvas.CanvasEditorController
@@ -52,12 +53,14 @@ import de.finnbusse.betternotes.feature.news.stage.Writing
 import de.finnbusse.betternotes.feature.welcome.ink.inkOf
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -100,6 +103,9 @@ internal class TourHost(private val app: AppContainer, private val chrome: Edito
 
     /** The pen was a pencil, with which nothing can be scribbled away. */
     private var wasPencil = false
+
+    /** What somebody who only sees the tour again had in the hand before; null when that was the pen. */
+    private var hadTool: Tool? = null
 
     /** Nothing up to this id was written for the tour: the signature lies on this page as well. */
     private var older = 0L
@@ -195,13 +201,13 @@ internal class TourHost(private val app: AppContainer, private val chrome: Edito
                 this@TourHost.watch = null
                 watch.close()
             }
+            // Whoever only sees it again closes the last card himself: that leads back out of the notebook.
+            if (run.isAgain) awaitCancellation()
             // Whoever goes on writing has closed it.
-            if (!run.isAgain) {
-                delay(END_STAYS_MS)
-                val before = touches.value
-                touches.first { it != before }
-                end()
-            }
+            delay(END_STAYS_MS)
+            val before = touches.value
+            touches.first { it != before }
+            end()
         } finally {
             isInSight = false
             isTyping = false
@@ -221,6 +227,7 @@ internal class TourHost(private val app: AppContainer, private val chrome: Edito
                     run.next()
                     continue
                 }
+                givePen(move, c)
                 show(move, c)
                 if (!awaitMove(run, move, c, watch)) {
                     passed += move
@@ -246,10 +253,8 @@ internal class TourHost(private val app: AppContainer, private val chrome: Edito
 
     private suspend fun begin(c: CanvasEditorController, docId: String): TourRun {
         val tools = c.tools
-        wasPencil = tools.penStyle == PenStyle.PENCIL
-        if (tools.active != Tool.PEN || wasPencil) {
-            c.updateTools { it.copy(active = Tool.PEN, penStyle = if (wasPencil) PenStyle.BALLPOINT else it.penStyle) }
-        }
+        if (app.tour.isAgain) hadTool = tools.active.takeIf { it != Tool.PEN }
+        givePen(TourMove.WRITE, c)
         if (!app.settings.settings.value.scratchExplained) {
             hushed = true
             app.scope.launch { app.settings.update { it.copy(scratchExplained = true) } }
@@ -260,12 +265,40 @@ internal class TourHost(private val app: AppContainer, private val chrome: Edito
         if (before != null) {
             hushed = before.hushed
             wasPencil = before.wasPencil
+            hadTool = before.tool
             older = before.older
             // what is on the page already may well be a shape
             isOnSquares = true
             chosen = app.library.getDocument(docId)?.paper()
         }
         return TourRun(docId, app.tour.isAgain, TourMove.of(tools, c.viewport.layout.infinite), before?.at ?: 0)
+    }
+
+    /** The hand has a pen for what is written and drawn with one, whatever it has tried before: a pencil scribbles nothing away. */
+    private suspend fun givePen(move: TourMove, c: CanvasEditorController) {
+        if (!move.isByPen) return
+        while (c.isDrawing.value || c.textEdit.value != null) delay(POLL_MS)
+        val tools = c.tools
+        val isPencil = tools.penStyle == PenStyle.PENCIL
+        if (tools.active == Tool.PEN && !isPencil) return
+        if (isPencil) wasPencil = true
+        c.updateTools { it.copy(active = Tool.PEN, penStyle = if (isPencil) PenStyle.BALLPOINT else it.penStyle) }
+    }
+
+    /** What the hand had before is there again, unless it has taken something else meanwhile. */
+    private fun giveBackTool() {
+        val tool = hadTool
+        val isPencil = wasPencil
+        hadTool = null
+        wasPencil = false
+        if (tool == null && !isPencil) return
+        fun back(now: ToolState) = now.copy(
+            active = if (tool != null && now.active == Tool.PEN) tool else now.active,
+            penStyle = if (isPencil && now.penStyle == PenStyle.BALLPOINT) PenStyle.PENCIL else now.penStyle,
+        )
+        controller?.takeIf { it.scope.isActive }?.updateTools(::back)
+        // the editor may be gone already, or go at once
+        app.scope.launch { app.settings.updateToolState(::back) }
     }
 
     // ------------------------------------------------------------------ the paper
@@ -276,8 +309,10 @@ internal class TourHost(private val app: AppContainer, private val chrome: Edito
         val paper = page.paper()
         if (page.isImported || page.isInfinite || paper.own == null && paper.template.pattern == PaperPattern.SQUARED) return
         chosen = paper
-        app.pages.updatePaper(listOf(page.id), docId) { it.paper().with(PaperPattern.SQUARED, margin = false) }
+        app.pages.updatePaper(listOf(page.id), docId) { it.paper().onSquares() }
     }
+
+    private fun PageSpec.onSquares() = with(PaperPattern.SQUARED, margin = false)
 
     /** The paper that was chosen comes back, on the page [id]: a new one has that of the page before it. */
     private suspend fun giveBackPaper(docId: String, id: String) {
@@ -296,8 +331,10 @@ internal class TourHost(private val app: AppContainer, private val chrome: Edito
             if (event == null) {
                 val first = move.first
                 if (first != null && isMissing(move, c)) {
+                    givePen(first, c)
                     run.needed = first
                     if (!awaitMove(run, first, c, watch) { !isMissing(move, c) }) return false
+                    givePen(move, c)
                     run.needed = null
                     show(move, c)
                     continue
@@ -341,7 +378,7 @@ internal class TourHost(private val app: AppContainer, private val chrome: Edito
         val ps = c.tourPage ?: return false
         return when (move) {
             TourMove.SCRIBBLE -> c.wordsOn(ps, older).isEmpty()
-            TourMove.CHANGE -> c.figuresOn(ps).isEmpty()
+            TourMove.CHANGE -> c.corneredOn(ps).isEmpty()
             TourMove.PULL -> c.sliderOn(ps) == null
             else -> false
         }
@@ -402,7 +439,7 @@ internal class TourHost(private val app: AppContainer, private val chrome: Edito
         val ps = c.tourPage ?: return
         val bounds = when (move) {
             TourMove.PULL -> return c.sliderOn(ps)?.let { c.sceneOf(ps, it) }?.let { see(c, ps, it) } ?: Unit
-            TourMove.CHANGE -> c.figuresOn(ps).firstOrNull()?.bounds
+            TourMove.CHANGE -> c.corneredOn(ps).firstOrNull()?.bounds
             else -> c.wordsOn(ps, older).firstOrNull()?.bounds
         }
         if (bounds != null && !bounds.isIn(free(c)) && !c.input.needsStillPage) see(c, ps, c.sceneOf(ps, bounds))
@@ -484,7 +521,7 @@ internal class TourHost(private val app: AppContainer, private val chrome: Edito
             TourMove.WRITE -> write(c, ps, area)
             TourMove.SCRIBBLE -> c.wordsOn(ps, older).firstOrNull { it.bounds.isIn(area) }?.let { ScribbleScene(it, c.tools.pen.width * c.viewport.scale, room = 12f * d) }
             TourMove.SHAPE -> ShapeScene(c.placeTriangle(ps, area))
-            TourMove.CHANGE -> c.figuresOn(ps).firstOrNull { it.bounds.isIn(area) }?.let { figure ->
+            TourMove.CHANGE -> c.corneredOn(ps).firstOrNull { it.bounds.isIn(area) }?.let { figure ->
                 figure.wayOut(area, WAY_DP * d)?.let { (corner, to) -> CornerScene(figure, corner, to) }
             }
             TourMove.PULL -> c.sliderOn(ps)?.let { slider ->
@@ -525,19 +562,23 @@ internal class TourHost(private val app: AppContainer, private val chrome: Edito
         glide = null
         run = null
         stored = null
-        val again = app.tour.docId?.takeIf { app.tour.isAgain }
+        val docId = app.tour.docId
+        val again = docId?.takeIf { app.tour.isAgain }
         app.tour.end()
-        val c = controller
-        if (c != null && wasPencil && c.tools.penStyle == PenStyle.BALLPOINT) c.updateTools { it.copy(penStyle = PenStyle.PENCIL) }
+        giveBackTool()
         if (hushed && was != null && was.at <= was.moves.indexOf(TourMove.SCRIBBLE)) {
             app.scope.launch { app.settings.update { it.copy(scratchExplained = false) } }
         }
         hushed = false
-        wasPencil = false
-        // Nothing is on the squares that would need them: the notebook begins with the paper that was chosen for it.
+        // The notebook has the paper that was chosen for it. Only what was drawn on the squares keeps them, when a page with that paper has come
+        // behind it: a new page has the paper of the one before.
         val paper = chosen
-        if (again == null && was != null && paper != null && !isOnSquares) {
-            app.scope.launch { app.pages.getPages(was.docId).firstOrNull()?.let { page -> app.pages.updatePaper(listOf(page.id), was.docId) { paper } } }
+        val needsSquares = isOnSquares
+        if (again == null && docId != null && paper != null) app.scope.launch {
+            val pages = app.pages.getPages(docId)
+            val first = pages.firstOrNull()?.takeIf { !needsSquares || pages.size == 1 } ?: return@launch
+            // whoever has chosen another one meanwhile keeps that
+            app.pages.updatePaper(listOf(first.id), docId) { if (it.paper() == paper.onSquares()) paper else it.paper() }
         }
         chosen = null
         isOnSquares = false
@@ -548,7 +589,7 @@ internal class TourHost(private val app: AppContainer, private val chrome: Edito
     }
 
     /** What has to be known when the system has ended the app meanwhile. */
-    fun place(): TourPlace? = run?.let { TourPlace(it.docId, it.isAgain, it.at, hushed, wasPencil, older) } ?: stored
+    fun place(): TourPlace? = run?.let { TourPlace(it.docId, it.isAgain, it.at, hushed, wasPencil, older, hadTool) } ?: stored
 
     /** Goes on where it was before the system ended the app. */
     fun resume(docId: String) {
@@ -602,7 +643,7 @@ internal class TourHost(private val app: AppContainer, private val chrome: Edito
 }
 
 /** Where a tour was. */
-internal class TourPlace(val docId: String, val isAgain: Boolean, val at: Int, val hushed: Boolean, val wasPencil: Boolean, val older: Long)
+internal class TourPlace(val docId: String, val isAgain: Boolean, val at: Int, val hushed: Boolean, val wasPencil: Boolean, val older: Long, val tool: Tool?)
 
 /**
  * The tour of the editor that shows [docId] with [controller]; [documents] are all that are in sight. It waits while there are two
@@ -612,8 +653,8 @@ internal class TourPlace(val docId: String, val isAgain: Boolean, val at: Int, v
 internal fun rememberTour(controller: EditorController, docId: String, documents: Set<String>, isSplit: Boolean, chrome: EditorChromeState, origin: () -> Offset): TourHost {
     val app = LocalAppContainer.current
     val saver = Saver<TourHost, ArrayList<Any>>(
-        save = { host -> host.place()?.let { arrayListOf(it.docId, it.isAgain, it.at, it.hushed, it.wasPencil, it.older) } ?: arrayListOf() },
-        restore = { TourHost(app, chrome, if (it.size == 6) TourPlace(it[0] as String, it[1] as Boolean, it[2] as Int, it[3] as Boolean, it[4] as Boolean, it[5] as Long) else null) },
+        save = { host -> host.place()?.let { arrayListOf(it.docId, it.isAgain, it.at, it.hushed, it.wasPencil, it.older, it.tool?.name.orEmpty()) } ?: arrayListOf() },
+        restore = { TourHost(app, chrome, if (it.size == 7) TourPlace(it[0] as String, it[1] as Boolean, it[2] as Int, it[3] as Boolean, it[4] as Boolean, it[5] as Long, toolOf(it[6])) else null) },
     )
     val host = rememberSaveable(saver = saver) { TourHost(app, chrome) }
     SideEffect { host.origin = origin }
@@ -644,6 +685,8 @@ internal fun rememberTour(controller: EditorController, docId: String, documents
     }
     return host
 }
+
+private fun toolOf(name: Any): Tool? = Tool.entries.firstOrNull { it.name == name }
 
 private const val LEFT_MS = 400L
 

@@ -250,6 +250,9 @@ internal class CanvasInput(private val c: CanvasEditorController) : GestureListe
     override var keepsClaim = false
         private set
 
+    /** Who rests on a corner or a handle is about to pull at it. Only within what is selected that asks for the menu. */
+    override val holdsLong: Boolean get() = keepsClaim || c.selectionState.handle != SelectionGeometry.BODY
+
     /** It is held only perhaps: the first way of the pointer decides. */
     override val claimTapCounts: Boolean get() = keepsClaim && c.guests.tapCounts
     override val claimsPerhaps: Boolean get() = keepsClaim && c.guests.isUndecided

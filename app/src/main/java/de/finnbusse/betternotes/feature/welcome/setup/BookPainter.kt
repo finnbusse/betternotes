@@ -88,11 +88,11 @@ internal class BookPainter {
         val soft = BOOK_EDGE * play.density
         val half = BookSize.HEIGHT * .97f / 2f * one.pose.scale
         val middle = one.pose.y - play.top
-        val below = ((middle + half - play.height) / soft).coerceIn(0f, 1f)
-        val above = ((half - middle) / soft).coerceIn(0f, 1f)
+        val below = ((middle + half - play.floor) / soft).coerceIn(0f, 1f)
+        val above = ((play.ceiling - middle + half) / soft).coerceIn(0f, 1f)
         if (!isCut || below == 0f && above == 0f) return draw()
-        val from = soft * (above - 1f)
-        val to = play.height + soft * (1f - below)
+        val from = play.ceiling + soft * (above - 1f)
+        val to = play.floor + soft * (1f - below)
         val saved = canvas.saveLayer(-FAR, if (above > 0f) from else -FAR, FAR, if (below > 0f) to else FAR, null)
         draw()
         if (below > 0f) fade(canvas, to, -soft)
@@ -131,7 +131,7 @@ internal class BookPainter {
 
         // One level is hardly more than a pixel above the one before it, but what lies flat needs none.
         val rise = scale * sin(one.pose.tilt * PI.toFloat() / 180f)
-        val edge = ColorUtils.blendARGB(cover, BLACK, .28f)
+        val edge = ColorUtils.blendARGB(running(cover, spills, play.night), BLACK, .28f)
         fill.color = edge
         val boards = ceil(BookSize.BOARD * rise / 1.2f).toInt().coerceIn(1, 4)
         for (i in 0 until boards) lying(canvas, space, BookSize.BOARD * i / boards) { canvas.drawPath(BookLook.cover, fill) }
@@ -187,7 +187,7 @@ internal class BookPainter {
         }
         canvas.save()
         canvas.concat(space.cover(open, if (isFront) 0f else -BookSize.BOARD, at))
-        if (isFront) front(canvas, one, open, color, ink, spills, night) else inside(canvas, color)
+        if (isFront) front(canvas, one, open, color, ink, spills, night) else inside(canvas, running(color, spills, night))
         // It turns out of the light, and into it again.
         val shade = (if (isFront) .38f else .42f) * leaning
         if (shade > .004f) {
@@ -196,6 +196,10 @@ internal class BookPainter {
         }
         canvas.restore()
     }
+
+    /** The [color] of what the ink that runs over the cover does not touch itself: it goes over with it, and not all at once at its end. */
+    private fun running(color: Int, spills: List<BookSpill>, night: Float): Int =
+        spills.lastOrNull()?.let { ColorUtils.blendARGB(color, it.tint.at(night), it.spread) } ?: color
 
     /** Whether one looks at the outer side: that depends on where the eye is, not only on the angle. */
     private fun isFront(space: BookSpace, open: Float): Boolean {
@@ -231,7 +235,7 @@ internal class BookPainter {
         val gone = (open / BAND_OFF).coerceIn(0f, 1f)
         if (gone >= 1f) return
         val x = 528f + 70f * gone * gone
-        val now = spills.lastOrNull()?.let { ColorUtils.blendARGB(color, it.tint.at(night), it.spread) } ?: color
+        val now = running(color, spills, night)
         val alpha = ((1f - gone * gone) * 255).toInt()
         fill.color = ColorUtils.setAlphaComponent(BLACK, alpha / 7)
         canvas.drawRect(x - 2f, -BookSize.OVER, x + 19f, BookSize.PAGE_HEIGHT + BookSize.OVER, fill)
