@@ -1,0 +1,241 @@
+package de.finnbusse.betternotes.feature.welcome
+
+import android.animation.ValueAnimator
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.os.SystemClock
+import android.view.InputDevice
+import android.view.MotionEvent
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.SaverScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.DpRect
+import androidx.compose.ui.unit.dp
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import de.finnbusse.betternotes.R
+import de.finnbusse.betternotes.app.AppContainer
+import de.finnbusse.betternotes.app.LocalAppContainer
+import de.finnbusse.betternotes.core.model.AccentColor
+import de.finnbusse.betternotes.core.model.ThemeMode
+import de.finnbusse.betternotes.core.ui.theme.BetterNotesTheme
+import de.finnbusse.betternotes.core.ui.theme.BnTheme
+import de.finnbusse.betternotes.feature.welcome.ink.InkWell
+import de.finnbusse.betternotes.feature.welcome.ink.rememberInkColors
+import de.finnbusse.betternotes.feature.welcome.setup.WelcomeBook
+import de.finnbusse.betternotes.feature.welcome.setup.coverColors
+import de.finnbusse.betternotes.testing.testContainer
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/** The notebook of the setup: what one writes on it, what it shows, and that everything is there at once without animations. */
+@RunWith(AndroidJUnit4::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(qualifiers = "w1280dp-h900dp-land-mdpi")
+class WelcomeBookTest {
+    @get:Rule
+    val compose = createAndroidComposeRule<ComponentActivity>()
+
+    private val app: AppContainer = testContainer()
+    private var room by mutableStateOf(DpRect(60.dp, 40.dp, 760.dp, 800.dp))
+    private var state by mutableStateOf(WelcomeState(WelcomePlace.NAME, name = "Finn"))
+
+    private fun animate(scale: Float) = ValueAnimator::class.java.getMethod("setDurationScale", Float::class.javaPrimitiveType).invoke(null, scale)
+
+    @Before
+    fun standStill() {
+        animate(0f)
+    }
+
+    @After
+    fun goOn() {
+        animate(1f)
+    }
+
+    private fun start() = compose.setContent {
+        CompositionLocalProvider(LocalAppContainer provides app) {
+            BetterNotesTheme(ThemeMode.LIGHT, dynamicColor = false, accent = AccentColor.INDIGO) {
+                Box(Modifier.fillMaxSize().background(BnTheme.backdrop)) {
+                    key(state) {
+                        WelcomeBook(
+                            state, rememberInkColors(remember { InkWell() }, MaterialTheme.colorScheme.primary),
+                            Modifier.offset(room.left, room.top).size(room.right - room.left, room.bottom - room.top),
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private fun picture(): Bitmap = compose.onRoot().captureToImage().asAndroidBitmap()
+
+    private fun draw(way: List<Offset>) {
+        compose.onRoot().performTouchInput {
+            down(way.first())
+            way.drop(1).forEach { moveTo(it) }
+            up()
+        }
+        compose.waitForIdle()
+    }
+
+    @Test
+    fun aLineStaysUnderTheFingerAndIsInPointsOfThePage() {
+        state.go(WelcomePlace.PEN)
+        start()
+        // large, for a phone upright where the page runs out below, and low
+        for (it in listOf(DpRect(60.dp, 40.dp, 760.dp, 800.dp), DpRect(30.dp, 100.dp, 414.dp, 420.dp), DpRect(300.dp, 300.dp, 700.dp, 520.dp))) {
+            room = it
+            compose.runOnIdle { state.signed.clear() }
+            compose.waitForIdle()
+            val x = (it.left + it.right).value / 2f + 20f
+            val y = (it.top + it.bottom).value / 2f
+            val before = picture()
+            draw(listOf(Offset(x, y), Offset(x + 20f, y), Offset(x + 60f, y), Offset(x + 80f, y)))
+            val line = state.signed.single()
+            assertEquals(false, state.usesPen)
+            val after = picture()
+            assertNotEquals("no ink under the finger in $it", before.getPixel(x.toInt() + 40, y.toInt()), after.getPixel(x.toInt() + 40, y.toInt()))
+            assertEquals("ink where nobody was in $it", before.getPixel(x.toInt() + 40, y.toInt() + 12), after.getPixel(x.toInt() + 40, y.toInt() + 12))
+            // The page is white from edge to edge: its width on the screen says how large a point is.
+            var left = x.toInt()
+            while (isPaper(before.getPixel(left - 1, y.toInt() + 20))) left--
+            var right = x.toInt()
+            while (isPaper(before.getPixel(right + 1, y.toInt() + 20))) right++
+            val scale = (right - left) / 595f
+            val p = line.points
+            val end = (line.size - 1) * 4
+            assertEquals("length in $it", 80f / scale, p[end] - p[0], 3f)
+            assertEquals("level in $it", p[1], p[end + 1], .5f)
+            assertEquals("place in $it", (x - left) / scale, p[0], 12f)
+            assertTrue(p[2] == .5f && p[3] == 0f)
+        }
+    }
+
+    /** White, or the shade in the fold or the line of the margin, but neither the blue cover nor what lies round it. */
+    private fun isPaper(color: Int): Boolean = Color.blue(color) - Color.red(color) < 20 && Color.red(color) > 100 && !isBackdrop(color)
+
+    /** The page round the notebook, and the shadow on it, are a little yellow. */
+    private fun isBackdrop(color: Int): Boolean = Color.red(color) - Color.blue(color) in 4..12 && Color.red(color) < 246
+
+    @Test
+    fun aPenGoesBeforeTheHand() {
+        state.go(WelcomePlace.PEN)
+        start()
+        compose.waitForIdle()
+        val at = Offset(430f, 380f)
+        val palm = Offset(560f, 520f)
+        event(MotionEvent.ACTION_DOWN, listOf(palm to false))
+        event(MotionEvent.ACTION_POINTER_DOWN or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), listOf(palm to false, at to true))
+        for (i in 1..5) event(MotionEvent.ACTION_MOVE, listOf(palm + Offset(i * 4f, 0f) to false, at + Offset(i * 12f, 0f) to true))
+        event(MotionEvent.ACTION_POINTER_UP or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), listOf(palm to false, at + Offset(60f, 0f) to true))
+        event(MotionEvent.ACTION_UP, listOf(palm to false))
+        compose.waitForIdle()
+        assertEquals(true, state.usesPen)
+        val line = state.signed.single()
+        assertEquals("the pressure of the pen", .8f, line.points[2], .01f)
+        draw(listOf(palm, palm + Offset(30f, 0f)))
+        assertEquals("the hand rests on the page", 1, state.signed.size)
+    }
+
+    private fun event(action: Int, pointers: List<Pair<Offset, Boolean>>) {
+        val now = SystemClock.uptimeMillis()
+        val event = MotionEvent.obtain(
+            now, now, action, pointers.size,
+            Array(pointers.size) { MotionEvent.PointerProperties().apply { id = it; toolType = if (pointers[it].second) MotionEvent.TOOL_TYPE_STYLUS else MotionEvent.TOOL_TYPE_FINGER } },
+            Array(pointers.size) { MotionEvent.PointerCoords().apply { x = pointers[it].first.x; y = pointers[it].first.y; pressure = if (pointers[it].second) .8f else 1f; size = 1f } },
+            0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0,
+        )
+        compose.runOnUiThread { compose.activity.window.decorView.dispatchTouchEvent(event) }
+        event.recycle()
+    }
+
+    @Test
+    fun withoutAnimationsEveryPlaceIsThereAtOnce() {
+        state.toggle(Subject.MATHS)
+        state.toggle(Subject.ART)
+        start()
+        compose.waitForIdle()
+        for (place in WelcomePlace.entries.drop(1) + WelcomePlace.entries.drop(1).reversed()) {
+            compose.runOnIdle { state.go(place) }
+            compose.waitForIdle()
+            assertEquals("$place", place == WelcomePlace.READY, state.isLaidOut)
+            val first = picture()
+            compose.mainClock.advanceTimeBy(2_000)
+            compose.waitForIdle()
+            assertTrue("$place moves", first.sameAs(picture()))
+        }
+    }
+
+    @Test
+    fun whatWasSaidIsThereAgain() {
+        state.go(WelcomePlace.PEN)
+        start()
+        compose.waitForIdle()
+        draw(listOf(Offset(360f, 330f), Offset(400f, 380f), Offset(470f, 300f)))
+        state.toggle(Subject.PHYSICS)
+        state.notebooks += FirstNotebook("own", null, "Gitarre")
+        for (place in listOf(WelcomePlace.PEN, WelcomePlace.READY)) {
+            compose.runOnIdle { state.go(place) }
+            compose.waitForIdle()
+            val before = picture()
+            val saved = with(WelcomeState.Saver) { SaverScope { true }.save(state) }!!
+            compose.runOnIdle { state = WelcomeState.Saver.restore(saved)!! }
+            compose.waitForIdle()
+            assertTrue("$place", before.sameAs(picture()))
+            assertEquals(place == WelcomePlace.READY, state.isLaidOut)
+        }
+    }
+
+    @Test
+    fun itSaysWhatIsSeen() {
+        start()
+        compose.onNodeWithContentDescription("Finn").assertIsDisplayed()
+        compose.runOnIdle { state.go(WelcomePlace.PEN) }
+        compose.onNodeWithContentDescription(compose.activity.getString(R.string.welcome_pen_sheet)).assertIsDisplayed()
+        compose.runOnIdle {
+            state.toggle(Subject.MATHS)
+            state.toggle(Subject.ART)
+            state.go(WelcomePlace.NOTEBOOKS)
+        }
+        compose.onNodeWithContentDescription("2", substring = true).assertIsDisplayed()
+        compose.onNodeWithContentDescription(compose.activity.getString(R.string.subject_art), substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun ownTitlesHaveColoursOfTheirOwn() {
+        val chosen = Subject.entries.take(6).map { FirstNotebook(it.name, it) } + List(4) { FirstNotebook("own $it", null, "Title $it") }
+        val colors = coverColors(chosen)
+        assertEquals(chosen.size, colors.toSet().size)
+        assertEquals("what comes later changes nothing", colors.take(7), coverColors(chosen.take(7)))
+        val many = coverColors(List(30) { FirstNotebook("own $it", null, "Title $it") })
+        assertFalse(many.zipWithNext().any { (a, b) -> a == b })
+    }
+}
