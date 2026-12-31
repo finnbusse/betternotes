@@ -81,9 +81,6 @@ class UpdateNews internal constructor(
         }
     }
 
-    /** Whether this version is the first one that is here. */
-    internal suspend fun wasNeverUpdated(): Boolean = locked { !wasUpdated() }
-
     /** Opens [news]. Should the app end before they are closed, they come once more and then never again. */
     internal suspend fun show(news: List<Release>) {
         locked { note?.let { write(it.copy(begun = it.begun + 1, isNew = false)) } }

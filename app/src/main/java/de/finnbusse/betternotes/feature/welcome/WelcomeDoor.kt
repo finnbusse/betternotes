@@ -67,6 +67,15 @@ class WelcomeDoor {
     internal fun close() {
         isAgain = false
     }
+
+    /** The first notebook has its name before it is there: made twice, or in two windows, it is still one. */
+    internal val firstId = newId()
+}
+
+/** What was gone through once more is over, wherever one was in it: the app is as it was before. */
+internal fun AppContainer.closeWelcome() {
+    if (welcome.isAgain) scope.launch { settings.endRehearsal() }
+    welcome.close()
 }
 
 /**
@@ -85,7 +94,17 @@ internal fun Entrance(nav: NavHostController, split: SplitViewState, isAsked: Bo
     var meetsNew by rememberSaveable { mutableStateOf<Boolean?>(null) }
     val isNew = if (isDone) false else meetsNew
     LaunchedEffect(Unit) {
-        if (isNew == null) meetsNew = !isAsked && container.meetsSomebodyNew()
+        // Whoever comes back into the middle of the welcome ends it there.
+        if (isNew == true) return@LaunchedEffect
+        val comesBack = meetsNew != null
+        if (isDone) meetsNew = false
+        container.scope.async {
+            val finish = WelcomeFinish(container)
+            finish.goOn()
+            // Whoever comes back into a tour goes on with it.
+            if (!comesBack) finish.tidy()
+        }.await()
+        if (meetsNew == null) meetsNew = !isAsked && container.meetsSomebodyNew()
     }
     if (isNew == null) {
         LoadingPane()
@@ -97,17 +116,14 @@ internal fun Entrance(nav: NavHostController, split: SplitViewState, isAsked: Bo
     fun open() {
         isAppThere = true
         meetsNew = false
-        // It ends before the end as well: when something is opened from outside meanwhile.
-        if (door.isAgain) container.scope.launch { container.settings.endRehearsal() }
-        door.close()
+        container.closeWelcome()
     }
-    LaunchedEffect(isAsked) { if (isAsked) open() }
     Box(Modifier.fillMaxSize()) {
         if (isAppThere) Under(isOver, app)
         if (isOver) {
             // Between the app and the welcome: what that lets through ends here.
             Box(Modifier.fillMaxSize().pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } } })
-            Over(nav, split, isAgain = !isNew, onRequest, onApp = { isAppThere = true }, onGone = ::open)
+            Over(nav, split, isAgain = !isNew, isAsked, onRequest, onApp = { isAppThere = true }, onGone = ::open)
         }
     }
 }
@@ -126,11 +142,18 @@ private fun Under(covered: Boolean, app: @Composable () -> Unit) {
 
 /** The welcome, and what it leaves behind. */
 @Composable
-private fun Over(nav: NavHostController, split: SplitViewState, isAgain: Boolean, onRequest: (LibraryRequest) -> Unit, onApp: () -> Unit, onGone: () -> Unit) {
+private fun Over(
+    nav: NavHostController,
+    split: SplitViewState,
+    isAgain: Boolean,
+    isAsked: Boolean,
+    onRequest: (LibraryRequest) -> Unit,
+    onApp: () -> Unit,
+    onGone: () -> Unit,
+) {
     val app = LocalAppContainer.current
-    val state = rememberSaveable(saver = WelcomeState.Saver) { WelcomeState() }
-    // The first notebook has its name before it is there: made twice it is still one.
-    val firstId = rememberSaveable { newId() }
+    val state = rememberSaveable(saver = WelcomeState.Saver) { WelcomeState(name = if (isAgain) "" else app.settings.settings.value.displayName) }
+    val firstId = rememberSaveable { app.welcome.firstId }
     val finish = remember { WelcomeFinish(app) }
     val focus = LocalFocusManager.current
     var tour by remember { mutableStateOf<String?>(null) }
@@ -138,9 +161,17 @@ private fun Over(nav: NavHostController, split: SplitViewState, isAgain: Boolean
         if (isAgain) {
             focus.clearFocus(force = true)
         } else {
+            finish.begin()
             // Noted before the first notebook is there: to somebody new nothing is new.
             app.news.due(isUsed = false)
         }
+    }
+    // Something was opened from outside meanwhile: that comes first. Who has chosen nothing yet is asked the next time.
+    LaunchedEffect(isAsked) {
+        if (!isAsked) return@LaunchedEffect
+        val answers = WelcomeAnswers(firstId, state)
+        if (!isAgain && answers.hasMore) app.scope.launch { finish.write(answers) }
+        onGone()
     }
 
     // In the scope of the app: what was begun is written to the end, whatever becomes of this window.
@@ -151,8 +182,8 @@ private fun Over(nav: NavHostController, split: SplitViewState, isAgain: Boolean
         var id = firstId
         if (!isAgain) {
             val answers = WelcomeAnswers(firstId, state)
-            toTheEnd { if (end == WelcomeEnd.BRING_BACK) finish.leave() else finish.write(answers) }
-            app.showsFirstPages()
+            toTheEnd { if (end == WelcomeEnd.BRING_BACK) finish.leave(answers) else finish.write(answers) }
+            if (app.library.getDocument(firstId) != null) app.showsFirstPages()
         } else {
             app.settings.endRehearsal()
             if (end == WelcomeEnd.TOUR) id = toTheEnd { finish.trialNotebook() }
@@ -207,15 +238,16 @@ private suspend fun SettingsRepository.rehearseAsNew() {
 }
 
 /**
- * Whether somebody opens the app who has never used it: nothing is in the library or in its trash, no older version was here, and it was
- * opened for its own sake. Who has used it is noted, so that an empty library never brings the welcome later.
+ * Whether somebody opens the app who has never used it: nothing is in the library or in its trash, nothing was ever set outside of the
+ * welcome, and it was opened for its own sake. Who has used it is noted, so that an empty library never brings the welcome later.
  */
 internal suspend fun AppContainer.meetsSomebodyNew(): Boolean = try {
+    val stored = settings.loaded()
     when {
-        settings.settings.value.onboardingDone -> false
+        stored.onboardingDone -> false
         // The next start asks again.
         news.isOpenedForSomething || withContext(Dispatchers.IO) { BackupManager.restorePending(context.filesDir) } -> false
-        db.safetyDao().getDocumentIds().isEmpty() && db.folderDao().getAll().isEmpty() && news.wasNeverUpdated() -> true
+        db.safetyDao().getDocumentIds().isEmpty() && db.folderDao().getAll().isEmpty() && (stored == AppSettings() || WelcomeFinish(this).hasBegun()) -> true
         else -> {
             settings.update { it.copy(onboardingDone = true) }
             false

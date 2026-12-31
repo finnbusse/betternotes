@@ -74,6 +74,11 @@ sealed interface IntegrityEvent {
         override val messageRes: Int get() = R.string.ink_page_changes_kept
     }
 
+    /** Notebooks somebody had chosen in the welcome could not be made. They are kept, and the next start makes them (`WelcomeFinish`). */
+    data object NotebooksNotMade : IntegrityEvent {
+        override val messageRes: Int get() = R.string.library_msg_not_created
+    }
+
     /** Free storage is nearly used up ([freeBytes] left); saving may start to fail. */
     data class StorageLow(val freeBytes: Long) : IntegrityEvent {
         override val messageRes: Int get() = R.string.safety_storage_low

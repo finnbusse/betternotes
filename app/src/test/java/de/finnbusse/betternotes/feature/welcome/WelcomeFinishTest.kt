@@ -2,6 +2,7 @@ package de.finnbusse.betternotes.feature.welcome
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.app.AppContainer
+import de.finnbusse.betternotes.core.data.IntegrityEvent
 import de.finnbusse.betternotes.core.data.db.DocumentEntity
 import de.finnbusse.betternotes.core.engine.NativeEngine
 import de.finnbusse.betternotes.core.model.AccentColor
@@ -124,6 +125,41 @@ class WelcomeFinishTest {
     }
 
     @Test
+    fun whatCouldNotBeMadeTheNextStartMakes() = runBlocking {
+        fullStorage(true)
+        finish.write(answers(notebooks = listOf(FirstNotebook("m", Subject.MATHS), FirstNotebook("o", null, "Chor"))))
+        assertEquals(emptyList<String>(), library().map { it.title })
+        assertEquals("it is said", listOf(IntegrityEvent.NotebooksNotMade), app.integrity.pending.value)
+        assertTrue("nobody is asked everything once more", app.settings.loaded().onboardingDone)
+
+        fullStorage(false)
+        WelcomeFinish(app).goOn()
+        assertEquals(listOf("Mein erstes Heft", "Mathe", "Chor"), library().map { it.title })
+        assertEquals(2, ink("first").first)
+
+        app.library.deleteDocumentsPermanently(listOf("m"))
+        WelcomeFinish(app).goOn()
+        assertEquals("done once and for all", listOf("Mein erstes Heft", "Chor"), library().map { it.title })
+    }
+
+    /** The file of the settings is another one: it often still has room. */
+    private fun fullStorage(isFull: Boolean) = app.db.openHelper.writableDatabase.execSQL(
+        if (isFull) "CREATE TRIGGER full BEFORE INSERT ON documents BEGIN SELECT RAISE(FAIL, 'full'); END" else "DROP TRIGGER full",
+    )
+
+    @Test
+    fun theNotebookOfATourThatWasCutOffDoesNotStay() = runBlocking {
+        val trial = finish.trialNotebook()
+        app.tour.begin(trial, isAgain = true)
+        finish.tidy()
+        assertEquals("the tour is still going on", listOf(trial), library().map { it.id })
+        app.tour.end()
+        finish.tidy()
+        assertEquals(emptyList<String>(), library().map { it.id })
+        assertEquals(listOf(trial), app.library.observeTrash().first().map { it.id })
+    }
+
+    @Test
     fun theEditorNeedNotExplainWhatWasSeen() = runBlocking {
         finish.write(answers(usesPen = true))
         app.settings.loaded().run {
@@ -134,8 +170,9 @@ class WelcomeFinishTest {
         app.settings.update { AppSettings() }
         finish.write(answers(usesPen = false))
         app.settings.loaded().run {
-            assertTrue(fingersDraw && fingerChosen && onboardingDone)
+            assertTrue(fingersDraw && onboardingDone)
             assertFalse(stylusSeen || scratchExplained)
+            assertFalse("once a pen comes, the finger turns the pages", copy(stylusSeen = true).fingersDraw)
         }
         app.settings.update { AppSettings() }
         finish.write(answers(signed = emptyList(), usesPen = null))

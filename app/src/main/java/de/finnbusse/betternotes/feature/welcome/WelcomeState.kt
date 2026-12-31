@@ -12,6 +12,7 @@ import androidx.compose.runtime.setValue
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.core.model.PaperPattern
 import de.finnbusse.betternotes.core.data.newId
+import kotlinx.serialization.Serializable
 
 /** The pages of the welcome, in their order. */
 internal enum class WelcomePlace { LANDER, NAME, LOOK, PEN, PAPER, NOTEBOOKS, READY }
@@ -39,12 +40,14 @@ internal enum class Subject(@StringRes val title: Int, val color: Int, val patte
 }
 
 /** A notebook that will be there at the end: one of the [Subject]s or one with a title of one's own. [id] is that of its document. */
+@Serializable
 internal data class FirstNotebook(val id: String, val subject: Subject?, val title: String = "")
 
 /**
  * One line of the signature in pt on the first page of a notebook (A4 upright): x, y, pressure 0..1, and the ms since the line began,
  * one after the other in [points].
  */
+@Serializable
 internal class SignedLine(val points: FloatArray) {
     val size: Int get() = points.size / 4
 }
