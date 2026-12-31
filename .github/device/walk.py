@@ -188,7 +188,7 @@ def alive(where):
     open(f"{OUT}/crash-{re.sub(r'[^a-z0-9]+', '-', where.lower())}.txt", "w").write(crash)
     pid = sh(f"pidof {APP}").strip()
     ours = [line for line in crash.splitlines() if APP in line or "betternotes" in line.lower()]
-    check(f"{where}: runs and has not crashed", pid and not ours, f"pid {pid or 'none'}" + (" " + " / ".join(ours[:3]) if ours else ""))
+    check(f"{where}: runs and has not crashed", re.fullmatch(r"[\d ]+", pid) and not ours, f"pid {pid or 'none'}" + (" " + " / ".join(ours[:3]) if ours else ""))
 
 
 def pen(points, hold=0.0, tool="stylus", between=None, lift=True):
@@ -697,7 +697,7 @@ def films():
             shot(f"only-{key}-{n:02d}")
             if n == 3:
                 memory(f"only-{key}")
-        if "device" not in adb("get-state"):
+        if adb("get-state").strip() != "device":
             check(f"film {key}: the emulator is still there", False)
             break
         alive(f"film {key}")
