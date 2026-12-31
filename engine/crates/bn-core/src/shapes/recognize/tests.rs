@@ -158,6 +158,7 @@ fn a_curve_stays_a_curve_and_a_bend_a_bend() {
             let Found { figure, rough } = recognize(&line, &Asked { always: true, ..asked() }).unwrap_or_else(|| panic!("{name}: nothing"));
             assert!(corners(&figure).len() == 2 && nodes(&figure).len() > 2 && !figure.is_closed(), "{name}, scale {scale} angle {angle}: {figure:?}");
             assert!(rough < 0.02 * scale * wide.max(high), "{name}, scale {scale} angle {angle}: {rough} pt off");
+            assert!(scale < 1.0 || recognize(&line, &asked()).is_some(), "{name}, scale {scale} angle {angle}: not only with the shape tool");
         }
     }
     // As wide and as high with corners, that a hand draws a little round.
@@ -358,6 +359,14 @@ fn writing_stays_writing() {
             assert!(recognize(&line, &with(writing)).is_some(), "{mm} mm, near {writing:?}");
         }
     }
+    // Beside something that was drawn by hand and stayed ink (a line, a box) a figure is one as on an empty page.
+    let square = closed(&[vec2(0.0, 0.0), vec2(1.0, 0.0), vec2(1.0, 1.0), vec2(0.0, 1.0)]);
+    for path in [arc(50.0, 0.0, TAU), square, vec![vec2(0.0, 0.0), vec2(1.0, 0.1)]] {
+        let line = drawn(&scaled(&path, 24.0), 0.004, &mut rng);
+        for drawing in [9.0, 15.0, 17.5] {
+            assert!(recognize(&line, &with(Some(drawing))).is_some(), "beside a drawing {drawing} mm high");
+        }
+    }
     // The size on the glass counts, however large it is on the page.
     let line = drawn(&arc(20.0 * MM, 0.0, TAU), 0.004, &mut rng);
     let far_away = Asked { glass_mm_per_pt: 0.12 / MM, ..asked() };
@@ -377,6 +386,19 @@ fn what_is_no_figure_stays_as_it_is() {
     // Scribbles: filled in with the pen, and round and round.
     let hatched: Vec<Vec2> = (0..40).map(|i| vec2(3.0 * i as f32, if i % 2 == 0 { 0.0 } else { 70.0 })).collect();
     assert!(recognize(&drawn(&hatched, 0.004, &mut rng), &asked()).is_none());
+    // Hatching is no figure of its first runs or of its outline: close and wide, straight and in a circle.
+    for (runs, wide) in [(21, 40.0), (21, 80.0), (31, 60.0)] {
+        for round in [false, true] {
+            let run = |i: usize| {
+                let across = 2.0 * i as f32 / (runs - 1) as f32 - 1.0;
+                let half = if round { (1.05 - across * across).sqrt() } else { 1.0 };
+                vec2(wide * across, half * if i % 2 == 0 { 35.0 } else { -35.0 })
+            };
+            let line = drawn(&(0..runs).map(run).collect::<Vec<_>>(), 0.004, &mut rng);
+            let found = recognize(&line, &asked());
+            assert!(found.is_none(), "{runs} runs, {wide} wide, round {round}: {found:?}");
+        }
+    }
     let scribble = curve(|t| vec2(100.0 + 60.0 * (2.3 * t).sin() + 20.0 * (7.1 * t).cos(), 100.0 + 50.0 * (3.1 * t).cos() + 25.0 * (5.3 * t).sin()), 6.0 * PI);
     assert!(recognize(&scribble, &asked()).is_none());
     // Nor does anything break, however wild or senseless it is.

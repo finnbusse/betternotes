@@ -22,9 +22,10 @@ const FLATTEST: f64 = 0.15;
 const FEWEST: f64 = -1.5;
 
 /// How large (mm on the glass) a figure is at least that takes so many `numbers`, near writing of the height `near`:
-/// 0 when there are only drawings, `None` when there is nothing.
+/// 0 when there are only drawings, `None` when there is nothing. What is higher than writing usually is may as well be
+/// drawn by hand, so it does not ask for more than an empty page does.
 fn least(near: Option<f64>, numbers: f64) -> f64 {
-    near.unwrap_or(LARGE).max(SMALL) * (NUMBER * numbers).exp()
+    near.unwrap_or(LARGE).clamp(SMALL, LARGE) * (NUMBER * numbers).exp()
 }
 
 /// Whether a line of this size (mm on the glass) is writing whatever it looks like.

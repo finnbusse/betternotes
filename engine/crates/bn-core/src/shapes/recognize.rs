@@ -59,6 +59,11 @@ const BENDS: [Option<f64>; 3] = [Some(1.0), Some(0.25), None];
 const OPEN: f64 = 10.0;
 /// An end piece may be this far off the rest, in the same way, and still be drawn over it once more.
 const AGAIN: f64 = 4.0;
+/// Ink that a figure leaves out was meant as well. A drawn line that is so many times as long as its figure and goes this
+/// share of its size away from it is none, and neither is one with more pieces than this: hatching looks like that.
+const LONGER: f32 = 2.5;
+const AWAY: f32 = 0.05;
+const MANY_PIECES: usize = 12;
 
 /// What a stroke was meant to be.
 #[derive(Clone, Debug)]
@@ -99,6 +104,19 @@ struct Guess {
 }
 
 impl Guess {
+    /// Whether the line through `points` is far more than this figure, whose line is `line`.
+    fn leaves_out(&self, points: &[Vec2], line: &[Vec2]) -> bool {
+        let pieces = match &self.figure {
+            Figure::Path { arrow: true, .. } | Figure::Ellipse { .. } => return false, // a head is drawn over its line
+            Figure::Path { nodes, closed, .. } => nodes.len() - usize::from(!closed),
+        };
+        let length = |line: &[Vec2]| line.windows(2).map(|side| side[0].distance(side[1])).sum::<f32>();
+        let size = Rect::from_points(points.iter().copied());
+        let away = AWAY * size.width().hypot(size.height());
+        let is_away = |p: &Vec2| line.windows(2).all(|side| dist_sq_point_segment(*p, side[0], side[1]) > away * away);
+        pieces > MANY_PIECES || length(points) > LONGER * length(line) && points.iter().any(is_away)
+    }
+
     /// What it costs in all.
     fn cost(&self) -> f64 {
         // The hand is e^u times (squared) as rough as usual. What it is off counts less then, but it had more
@@ -301,6 +319,10 @@ pub fn recognize(points: &[Vec2], asked: &Asked) -> Option<Found> {
     };
     let is_wanted = asked.mask & (1 << guess.figure.code()) != 0;
     if !is_wanted || evidence.off > HAND.unlike || !asked.always && evidence.is_writing() {
+        return None;
+    }
+    let all: Vec<Vec2> = drawn.points.iter().map(|p| drawn.on_page(*p)).collect();
+    if !asked.always && guess.leaves_out(&all, &line) {
         return None;
     }
     let own = drawn.points[guess.of].iter().map(|p| drawn.on_page(*p));
