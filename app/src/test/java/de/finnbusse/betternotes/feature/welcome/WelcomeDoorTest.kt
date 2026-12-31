@@ -25,6 +25,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import de.finnbusse.betternotes.BetterNotesApp
 import de.finnbusse.betternotes.MainActivity
+import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.app.AppContainer
 import de.finnbusse.betternotes.appContainer
 import de.finnbusse.betternotes.core.model.AccentColor
@@ -141,6 +142,13 @@ class WelcomeDoorTest {
     }
 
     // ---------------------------------------------------------------- who is new
+
+    /** What the system shows at a start is held until it is known who comes in, and never longer. */
+    @Test
+    fun theWindowIsDrawnAsSoonAsTheOpeningIsThere() = open {
+        waitFor(PULL)
+        onActivity { assertFalse("the first frame is held", it.window.decorView.viewTreeObserver.dispatchOnPreDraw()) }
+    }
 
     @Test
     fun somebodyNewIsMetByTheWelcome() = open {

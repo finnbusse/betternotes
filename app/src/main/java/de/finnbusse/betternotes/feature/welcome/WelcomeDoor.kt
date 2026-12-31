@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -84,9 +85,10 @@ internal fun AppContainer.closeWelcome() {
  *
  * @param isAsked something was opened from outside and is not shown yet. That comes first: the welcome steps aside.
  * @param onRequest asks the library for something, as a widget does
+ * @param onKnown it is known who comes in, and that is what is seen from now on
  */
 @Composable
-internal fun Entrance(nav: NavHostController, split: SplitViewState, isAsked: Boolean, onRequest: (LibraryRequest) -> Unit, app: @Composable () -> Unit) {
+internal fun Entrance(nav: NavHostController, split: SplitViewState, isAsked: Boolean, onRequest: (LibraryRequest) -> Unit, onKnown: () -> Unit, app: @Composable () -> Unit) {
     val container = LocalAppContainer.current
     val door = container.welcome
     // Decided once: behind a file picker or after the end of the process it would look different. Whoever has been through is through.
@@ -110,6 +112,7 @@ internal fun Entrance(nav: NavHostController, split: SplitViewState, isAsked: Bo
         LoadingPane()
         return
     }
+    SideEffect { onKnown() }
 
     val isOver = isNew || door.isAgain
     var isAppThere by remember { mutableStateOf(!isNew) }
