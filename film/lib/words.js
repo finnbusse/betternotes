@@ -97,21 +97,21 @@ WORDS.formula = () => {
 }
 // ================================================================ poem: a fine italic, and the line breaks (the whole sentence, lib/closing.js stair)
 WORDS.poem = () => { const wd = word('poem', { font: 'playfair-italic', size: eq(.529, 1.06) }), pad = 6; return { w: wd.w + 2 * pad, draw(g, o) { drawWord(g, wd, o.x + pad, o.y, { align: 'left', color: INK, letter: (i, n, l) => { const k = prog(o.b, o.from - .15 + i * .045, o.from + .26 + i * .045), v = prog(o.b, o.to - .13, o.to - .01); return { x: spread(l, o.q) - 16 * (1 - ease.out(k)) + 10 * v * v, y: -10 * Math.sin(Math.PI * clamp(k)) * (1 - k), r: -.10 * (1 - ease.out(k)), a: smooth(clamp(k * 1.6)) * (1 - v), blur: 4 * (1 - ease.out(clamp(k * 1.3))) } } }) } } }
-// ================================================================ mistake: typed, wrong; a red pencil says "change places", and they do
-WORDS.mistake = () => {
-  const wd = word('mistkae', { font: 'typewriter', size: eq(.481, .96) }), pad = 2
+// ================================================================ typo: typed as "tpyo"; the red sign for "change places", and the two letters hop past each other
+WORDS.typo = () => {
+  const wd = word('tpyo', { font: 'typewriter', size: eq(.481, .96) }), pad = 2
   return {
     w: wd.w + 2 * pad,
     draw(g, o) {
-      const x = o.x + pad, K = wd.letters[4], A = wd.letters[5], q = o.q, cx = i => x + (wd.letters[i].x + wd.letters[i].w / 2) * q, go = ease.inOut(prog(o.b, o.from + .5, o.from + .74)), after = o.t - beat(o.from + .74), hop = Math.sin(Math.PI * go), out = quick(o, .08)
+      const x = o.x + pad, q = o.q, cx = i => x + (wd.letters[i].x + wd.letters[i].w / 2) * q, go = ease.inOut(prog(o.b, o.from + .5, o.from + .74)), after = o.t - beat(o.from + .74), hop = Math.sin(Math.PI * go), out = quick(o, .08)
       drawWord(g, wd, x, o.y, { align: 'left', color: INK, letter: (i, n, l) => {
-        const s = o.b - (o.from - .10 + i * .034), hit = s > 0 ? 1 : 0, press = Math.exp(-Math.max(0, s) * 26), m = { a: hit * out * (.86 + .14 * hash2(i, 3)), s: 1 + .10 * press, x: spread(l, q) + (hash2(i, 5) - .5) * 1.6, y: (hash2(i, 7) - .5) * 3.4, r: (hash2(i, 9) - .5) * .022 }
-        if (i === 4) { m.x += (cx(5) - cx(4)) * go; m.y += 30 * hop; m.r += .16 * hop }
-        if (i === 5) { m.x -= (cx(5) - cx(4)) * go; m.y -= 50 * hop; m.r -= .28 * hop }
-        if (after > 0 && (i === 4 || i === 5)) m.y -= 5 * Math.exp(-after * 16) * Math.sin(after * 34)
+        const s = o.b - (o.from - .10 + i * .045), hit = s > 0 ? 1 : 0, press = Math.exp(-Math.max(0, s) * 26), m = { a: hit * out * (.86 + .14 * hash2(i, 3)), s: 1 + .10 * press, x: spread(l, q) + (hash2(i, 5) - .5) * 1.6, y: (hash2(i, 7) - .5) * 3.4, r: (hash2(i, 9) - .5) * .022 }
+        if (i === 1) { m.x += (cx(2) - cx(1)) * go; m.y += 30 * hop; m.r += .16 * hop }
+        if (i === 2) { m.x -= (cx(2) - cx(1)) * go; m.y -= 50 * hop; m.r -= .28 * hop }
+        if (after > 0 && (i === 1 || i === 2)) m.y -= 5 * Math.exp(-after * 16) * Math.sin(after * 34)
         return m } })
       // the sign for "change places": over the one, between them, under the other
-      const mid = (cx(4) + cx(5)) / 2, hw = (cx(5) - cx(4)) * 1.02, y1 = o.y - XH - 33, y2 = o.y + 25
+      const mid = (cx(1) + cx(2)) / 2, hw = (cx(2) - cx(1)) * 1.02, y1 = o.y - XH - 30, y2 = o.y + 45
       const P = smoothLine([[mid - hw - 5, y1 + 34], [mid - hw * .93, y1 + 12], [mid - hw * .48, y1 - 3], [mid - hw * .10, y1 + 12], [mid + 1, y1 + 36], [mid + 1, o.y - XH * .5], [mid + 1, y2 - 30], [mid + hw * .16, y2 - 5], [mid + hw * .55, y2 + 6], [mid + hw * .95, y2 - 8], [mid + hw + 6, y2 - 32]], 12)
       const p = ease.inOut(prog(o.b, o.from + .18, o.from + .45)); if (p > 0) { g.save(); g.globalAlpha *= .86 * out; trace(g, P, 0, p, 6.4, RED, u => .82 + .3 * wander(u * 7, 5) + .12 * wander(u * 60, 6)); g.restore() }
     },
@@ -144,11 +144,11 @@ WORDS.secret = () => {
   return {
     w: wd.w + 2 * pad,
     draw(g, o, film) {
-      const k = Math.sin(Math.PI * clamp(prog(o.b, o.from - .04, o.to))) ** .8; if (k <= .01) return
+      const k = smooth(prog(o.b, o.from - .10, o.from - .01)) * (1 - .8 * smooth(prog(o.b, o.to - .22, o.to))); if (k <= .01) return   // the light from the side is there at once; just before the blows it leaves
       const z = g.getTransform().a, bw = Math.ceil((wd.w + 160) * z), bh = Math.ceil(220 * z); one ||= film.canvas(16, 16); two ||= film.canvas(16, 16)
       const make = (c, blur) => { if (c.width !== bw || c.height !== bh) { c.width = bw; c.height = bh } const q = c.getContext('2d'); q.setTransform(1, 0, 0, 1, 0, 0); q.clearRect(0, 0, bw, bh); q.filter = `blur(${blur * z}px)`; q.setTransform(z, 0, 0, z, 0, 0); drawWord(q, wd, 80, 140, { align: 'left', color: '#000', letter: (i, n, l) => ({ x: spread(l, o.q) }) }); q.filter = 'none' }
       make(one, .55); make(two, 2.8)
-      const w = lerp(2.75, 1.75, prog(o.b, o.from - .04, o.to)), c = gl.run(RELIEF, { m: { image: one, slot: 'end-m' }, soft: { image: two, slot: 'end-s' }, l: [Math.cos(w), Math.sin(w)], k: k * 1.0, deep: 1 }, bw, bh)
+      const w = lerp(2.75, 1.75, prog(o.b, o.from - .04, o.to)), c = gl.run(RELIEF, { m: { image: one, slot: 'end-m' }, soft: { image: two, slot: 'end-s' }, l: [Math.cos(w), Math.sin(w)], k: k * 1.32, deep: 1 }, bw, bh)
       g.drawImage(c, o.x + pad - 80, o.y - 140, bw / z, bh / z)
     },
   }
@@ -160,7 +160,7 @@ WORDS.plan = () => {
   return {
     w: w + 6,
     draw(g, o) {
-      const t0 = o.from, d = (a, z) => ease.out(prog(o.b, t0 + a * .85 - .05, t0 + z * .85 - .05)), out = 1 - smooth(prog(o.b, o.to - .05, o.to + .01)); g.save(); g.translate(o.x + 3 + (o.w - this.w) / 2, o.y)
+      const t0 = o.from, d = (a, z) => ease.out(prog(o.b, t0 + a * .66 - .06, t0 + z * .66 - .06)), out = 1 - smooth(prog(o.b, o.to - .05, o.to + .01)); g.save(); g.translate(o.x + 3 + (o.w - this.w) / 2, o.y)
       g.lineCap = 'butt'; g.strokeStyle = BLUE; g.lineWidth = 1.15; g.globalAlpha *= .8 * out
       const circ = (cx, cy, rad, a, z) => { const k = d(a, z); if (k > 0) { g.beginPath(); g.arc(cx, cy, rad, -1.2, -1.2 + 6.2832 * k); g.stroke(); g.beginPath(); g.moveTo(cx - 7 * k, cy); g.lineTo(cx + 7 * k, cy); g.moveTo(cx, cy - 7 * k); g.lineTo(cx, cy + 7 * k); g.stroke() } }
       const pc = x[0] + r, h = LW / 2; circ(pc, -r, r + h, -.12, .14); circ(pc, -r, r - h, -.10, .16); circ(x[2], -r, r + h, -.06, .2); circ(x[2], -r, r - h, -.04, .22); circ(nx + nr, -XH + nr, nr + h, 0, .24); circ(nx + nr, -XH + nr, nr - h, .02, .26)
@@ -175,7 +175,7 @@ WORDS.plan = () => {
 const GAP = 23, MID = -27, NOTES = [2, 0, -3, -2, -4, -2]                 // half steps of the staff from the middle line, down = +
 WORDS.melody = () => {
   const wd = word('melody', { font: 'bodoni', size: eq(.46, .86), track: .045 }), pad = 10
-  return { w: wd.w + 2 * pad, draw(g, o) { drawWord(g, wd, o.x + pad, o.y, { align: 'left', color: INK, letter: (i, n, l) => { const s = o.t - beat(o.from - .07 + i * .042), k = spring(s, 5, .55), v = quick(o, .06); return { x: spread(l, o.q), y: MID + NOTES[i] * GAP / 2 + XH * .43 + 30 * (1 - k), a: clamp(s * 22) * v } } }) } }
+  return { w: wd.w + 2 * pad, draw(g, o) { drawWord(g, wd, o.x + pad, o.y, { align: 'left', color: INK, letter: (i, n, l) => { const s = o.t - beat(o.from - .07 + i * .022), k = spring(s, 5, .55), v = quick(o, .06); return { x: spread(l, o.q), y: MID + NOTES[i] * GAP / 2 + XH * .43 + 30 * (1 - k), a: clamp(s * 22) * v } } }) } }
 }
 /** The fine blue lines from the plan (beat P) to the end of the melody (P + 1): four of the plan, then five of the staff, then they fly out of the picture. */
 export function rules(g, t, y, P) {
@@ -183,7 +183,7 @@ export function rules(g, t, y, P) {
   const k = spring(t - beat(P + .43), 3.4, .62), out = ease.in(prog(b, .90, 1.10)), staff = [-2, -1, 1, 2, 0].map(n => MID + n * GAP); g.save(); g.fillStyle = BLUE
   for (let i = 0; i < 5; i++) {
     const p = i < 4 ? ease.out(prog(b, -.12 + i * .03, .12 + i * .03)) : ease.out(prog(b, .43, .58)), y0 = i < 4 ? lerp(RULES[i], staff[i], k) : staff[4], fly = out * (i < 2 ? -1 : i < 4 ? 1 : 0) * 640
-    g.globalAlpha = .62 * p * (i === 4 ? 1 - out : 1 - .5 * out); const L = W + 80, a = i % 2 ? W + 40 - L * p : -40; g.fillRect(a, y + y0 + fly - .6, L * p, 1.2 + out * 3)
+    g.globalAlpha = .62 * p * (i === 4 ? 1 - smooth(prog(b, .84, .97)) : 1 - .5 * out); const L = W + 80, a = i % 2 ? W + 40 - L * p : -40; g.fillRect(a, y + y0 + fly - .6, L * p, 1.2 + out * 3)
   }
   g.restore()
 }

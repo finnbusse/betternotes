@@ -20,12 +20,13 @@ export function paper(g, { color = [.953, .949, .929], light = [.22, 1.12], move
   if (!tile) { const c = gl.run(FIBRE, {}, 1024, 1024); tile = document.createElement('canvas'); tile.width = tile.height = 1024; const k = tile.getContext('2d'); k.drawImage(c, 0, 0) }
   g.drawImage(gl.run(SHEET, { fibre: { image: tile, still: true, repeat: true }, paper: color, light, move, zoom, rough, dim }), 0, 0, W, H)
 }
-const POST = `uniform sampler2D pic, soft; uniform float grain, vignette, bloom, fringe, fade, warm; uniform vec3 to;
+const POST = `uniform sampler2D pic, soft; uniform float grain, vignette, bloom, fringe, fade, warm, shot; uniform vec3 to;
 vec3 at(vec2 u){ return texture(pic,u).rgb; }
 void main(){ vec2 c=uv-.5; float r=dot(c,c); vec2 s=c*r*fringe*.012; vec3 k=vec3(at(uv+s).r,at(uv).g,at(uv-s).b);
   vec3 b=texture(soft,uv).rgb; k+=max(b-.62,0.)*bloom*1.5*(1.-k); 
   k*=1.-vignette*smoothstep(.12,.62,r*1.35); k*=mix(vec3(1.),vec3(1.03,1.,.955),warm);
-  vec2 q=floor(uv*res/res.y*1080.); float n=hash(q+floor(t*24.)*vec2(37.,17.))+hash(q*1.0+floor(t*24.)*vec2(11.,71.)+5.)-1.; float lum=dot(k,vec3(.3,.6,.1)); k+=n*grain*mix(.55,1.,1.-abs(lum*2.-1.));
+  vec2 q=floor(uv*res/res.y*1080.); float n=hash(q+shot*vec2(37.,17.))+hash(q*1.0+shot*vec2(11.,71.)+5.)-1.; float lum=dot(k,vec3(.3,.6,.1)); k+=n*grain*mix(.55,1.,1.-abs(lum*2.-1.));
   k=mix(k,to,fade); o=vec4(k,1.); }`
 /** The last pass. look: grain .045, vignette .22, bloom .35, fringe 1, warm 0..1, fade 0..1 to the colour `to`. */
-export function finish(out, pic, soft, look, t) { out.drawImage(gl.run(POST, { pic, soft, t, to: [0, 0, 0], ...look }, pic.width, pic.height), 0, 0) }
+/** shot = the number of the grain: a new one 30 times a second of what is seen, however fast the film's own clock runs. */
+export function finish(out, pic, soft, look, t, shot = Math.floor(t * 30 + .01)) { out.drawImage(gl.run(POST, { pic, soft, t, shot: shot % 997, to: [0, 0, 0], ...look }, pic.width, pic.height), 0, 0) }

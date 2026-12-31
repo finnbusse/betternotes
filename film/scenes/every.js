@@ -1,14 +1,14 @@
 // Beats 100-116. FIRST picture (hard cut out of the pupil of `rush`, the last chorus goes on): a white sheet is slapped down, "Every thought you have," on it. LAST picture: "Every thought you have, / written by
 // hand." in the middle, "thought" and the whole second line in his writing, the full stop is a drop of ink. `sign` takes the same sentence from lib/closing.js and goes on without a cut.
 // The gap breathes with the word in it: the rest of the line makes room like something hung on springs, and the line stays in the middle. The words: lib/words.js.
-// Beats: 100 thought, 101 idea (the lamp goes on at 101.47), 102 formula (102.5 simplified), 103 poem (the line breaks), 104 mistake (104.5 corrected), 105 doodle (105.5 opens its eyes), 106 plan, 106.5 melody,
-// 107 bedtime story, 107.5 secret | 108-111.5 the eight blows: with every one a cut a step nearer, another typeface, one more letter in his own hand, the last is the line through the t |
+// Beats: 100 thought, 101 idea (the lamp goes on at 101.47), 102 formula (102.5 simplified), 103 poem (the line breaks), 104 "tpyo" (104.5 corrected), 105 doodle (105.5 opens its eyes), 106 plan, 106.5 melody,
+// 107 secret, a whole beat | 108-111.5 the eight blows: with every one a cut a step nearer, another typeface, one more letter in his own hand, the last is the line through the t |
 // 112 nothing moves, his "thought" alone fills the picture | 112.32 the eye goes back and finds the whole sentence |
-// 112.72-115.3 he writes "written by hand" | 115.5 the drop is the full stop.
+// 112.72-115.3 he writes "written by hand" | 115.5 the drop is the full stop, then the sentence stands (the clock runs slowly till 115.8) and only the light goes over the paper.
 import { W, H, beat, lerp, prog, smooth } from '../lib/base.js'
 import * as c from '../lib/closing.js'
 import { WORDS, rules, blows } from '../lib/words.js'
-const PLAY = [[100, 'thought'], [101, 'idea'], [102, 'formula'], [103, 'poem'], [104, 'mistake'], [105, 'doodle'], [106, 'plan'], [106.5, 'melody'], [107, 'bedtime'], [107.5, 'secret']]
+const PLAY = [[100, 'thought'], [101, 'idea'], [102, 'formula'], [103, 'poem'], [104, 'typo'], [105, 'doodle'], [106, 'plan'], [106.5, 'melody'], [107, 'secret']]
 const APART = [0, 0, 8, 20, 40, 68, 100, 136]                             // the blows drive the rest of the line away from his word
 let words
 export function setUp() {

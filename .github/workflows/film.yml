@@ -14,7 +14,7 @@ jobs:
   part:
     needs: plan
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 25
     strategy: { fail-fast: false, max-parallel: 20, matrix: { film: "${{ fromJSON(needs.plan.outputs.films) }}", part: "${{ fromJSON(needs.plan.outputs.parts) }}" } }
     steps:
       - uses: actions/checkout@v4
@@ -39,9 +39,8 @@ jobs:
       - uses: actions/download-artifact@v4
         with: { pattern: "seg-${{ matrix.film }}-*", path: seg, merge-multiple: true }
       - run: |
-          ls -la seg; cd seg; for f in $(ls *.mkv | sort); do echo "file $f"; done > list.txt; mkdir ../film-out
-          crf=$(node -p 'require("../job.json").crf||17')
-          ffmpeg -v error -y -f concat -safe 0 -i list.txt -c:v libx264 -preset medium -crf $crf -pix_fmt yuv420p -colorspace bt709 -color_primaries bt709 -color_trc bt709 -color_range tv -movflags +faststart ../film-out/film.mp4
-          cat *.log > ../film-out/log.txt; ls -la ../film-out; ffprobe -v error -show_entries stream=nb_frames,r_frame_rate,width,height,duration -of csv ../film-out/film.mp4
+          cd seg; mkdir ../film-out; ls | wc -l
+          for k in g k; do for f in $(ls *$k.mp4 | sort); do echo "file $f"; done > $k.txt; ffmpeg -v error -y -f concat -safe 0 -i $k.txt -c copy -movflags +faststart ../film-out/film-$k.mp4; done
+          cat *.log > ../film-out/log.txt; ls -la ../film-out; for k in g k; do ffprobe -v error -show_entries stream=nb_frames,r_frame_rate,width,height,duration,bit_rate -of csv ../film-out/film-$k.mp4; done
       - uses: actions/upload-artifact@v4
         with: { name: "film-${{ matrix.film }}", path: film-out/, retention-days: 3, compression-level: 0 }

@@ -112,7 +112,7 @@ in vec3 at; out vec4 o; uniform vec4 ball, neck; uniform float px, shake; unifor
 float smin(float a, float b, float k){ float h=max(k-abs(a-b),0.)/k; return min(a,b)-h*h*k*.25; }
 /* a cone with round ends along z, from za (radius ra) to zb (radius rb); exact */
 float cone(vec3 p, float za, float ra, float zb, float rb){ float h=zb-za, b=(ra-rb)/h, a=sqrt(max(1.-b*b,0.)); vec2 q=vec2(length(p.xy),p.z-za); float k=dot(q,vec2(-b,a)); if(k<0.) return length(q)-ra; if(k>a*h) return length(q-vec2(0.,h))-rb; return dot(q,vec2(a,b))-ra; }
-float df(vec3 p){ float up=max(p.z,0.); p.xy+=bend*up*up*.02/(1.+up*.06); vec3 b=p*vec3(1.+shake,1.+shake,1.-1.6*shake); float d=length(b)-1.; d=smin(d,cone(p,.40,neck.x,neck.z,neck.y),.78); return smin(d,cone(p,neck.w,neck.y,neck.w+16.,.34),neck.y*.8+.002); }
+float df(vec3 p){ float up=max(p.z,0.); p.xy+=bend*up*up*.02/(1.+up*.06); vec3 b=p*vec3(1.+shake,1.+shake,1.-1.6*shake); float d=length(b)-1.; d=smin(d,cone(p,.40,neck.x,neck.z,neck.y),.78); return smin(d,cone(p,neck.w,neck.y,neck.w+16.,.34),neck.y*.22+.001); }
 void main(){ vec3 d=normalize(at-eye), a=(eye-ball.xyz)/ball.w; float t0=max(dot(at-eye,d)/ball.w-3.,0.), t=t0, m=9.; for(int i=0;i<60;i++){ float h=df(a+d*t); m=min(m,h); if(h<.0008||t>t0+8.) break; t+=h*.92; }
   float e=px/ball.w; float al=1.-smoothstep(0.,e*1.3,max(m-.0012,0.)); if(al<.004) discard; vec3 p=a+d*t; vec2 k=vec2(.012,-.012); vec3 n=normalize(k.xyy*df(p+k.xyy)+k.yyx*df(p+k.yyx)+k.yxy*df(p+k.yxy)+k.xxx*df(p+k.xxx));
   vec3 r=reflect(d,n); float c=max(dot(-d,n),0.); float fr=.016+.80*pow(1.-c,5.); vec3 L=sun;

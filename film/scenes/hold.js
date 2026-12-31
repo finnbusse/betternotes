@@ -52,7 +52,7 @@ export default {
       const u = t + dt, b = u / beat(1), q = spring(u - beat(69.5), 3.4, .42), fine = prog(b, 69.5, 69.62) * (1 - prog(b, 70.9, 71.25)), v = u - beat(70.55)
       const pull = tip ? .6 * drag(u - .02) + .4 * drag(u - .08) + (v > 0 ? .06 * Math.sin(v * 17) * Math.exp(-v * 5) : 0) : .42 * spring(u - beat(70), 1.5, .62)
       const lean = .84 * pull, tall = 1 + .084 * pull / .426, flat = 1 - ease.inOut(prog(b, 71.1, 71.75)), G = lerp(B, GROUND, 1 - flat)
-      const mv = l => (x, y) => { const h = (B - y) * tall * flat; return [l.x + x + (h - 104 * flat) * lean, G - h] }
+      const mv = l => (x, y) => { const h = (B - y) * tall * flat; return [66 + (l.x + x - 66) * (1 - .036 * pull / .426) + (h - 104 * flat) * lean, G - h] }          // taller = a little narrower: the slanting E keeps its distance from "it."
       if (fine > 0) for (const l of Object.values(L)) { g.save(); g.strokeStyle = '#2F4FC0'; g.globalAlpha = .85 * fine; g.lineWidth = 2.2; const Q = mv(l), grow = ease.out(prog(b, 69.5, 70.0))
         const P = f => { g.beginPath(); for (let k = 0; k <= 60; k++) { const a = f(k / 60 * grow), z = Q(a[0], a[1]); k ? g.lineTo(...z) : g.moveTo(...z) } g.stroke() }
         for (const f of l.fine) f[0] === 'o' ? P(arc(f[1], f[2], f[3], -90, 270)) : f[0] === 'l' ? P(line(f[1], f[2], f[3], f[4])) : P(chain(line(f[1], f[2], f[1] + f[3], f[2]), line(f[1] + f[3], f[2], f[1] + f[3], f[2] + f[4]), line(f[1] + f[3], f[2] + f[4], f[1], f[2] + f[4]), line(f[1], f[2] + f[4], f[1], f[2])))

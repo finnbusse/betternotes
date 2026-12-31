@@ -17,7 +17,7 @@ import { word, drawWord } from './type.js'
 const D0 = { x: W / 2, y: H / 2, z: 0, w: 1200, rx: 0, ry: 0, rz: 0, persp: 2600 }
 
 /** "it." in the app part: the full stop is the drop of the film. x, y, r: the drop; right: where a verb ends; base: the baseline. */
-export const IT = { x: 960, y: 540, r: 17, base: 557, size: 240, right: 742, font: 'serif' }
+export const IT = { x: 960, y: 540, r: 17, base: 557, size: 240, right: 720, font: 'serif' }
 let itLetters
 /** Draws "it." where it always is. dot: colour of the full stop (default: as the letters); a: how much of the letters is there; stop: how much of the full stop. */
 export function drawIt(g, { color = '#171412', dot = color, a = 1, stop = 1, r = IT.r } = {}) {

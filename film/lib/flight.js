@@ -2,9 +2,9 @@
 // beats 0-8 of it, scenes/endless.js beats 8-16. All of it a function of the time alone.
 import { BEAT, prog, lerp, clamp, ease, spring, wander, smooth } from './base.js'
 import * as sea from './sea.js'
-// Every word has another typeface; in each of them the drop is a round part of the word: the ball of the a, the dot of the i, the end of the r, the dot of the question.
+// Every word has another typeface; in each of them the drop is a round part of the word: the full stop after What, the dot of the i, the end of the r, the dot of the question.
 export const WORDS = {
-  what: { text: 'What', font: 'bodoni', size: 2.9, ball: [1.75, -.365], bleed: .008 },
+  what: { text: 'What', font: 'bodoni', size: 2.9, ball: [2.625, -.062], bleed: .008 },
   if: { text: 'if', font: 'playfair-italic', size: 3.0, ball: [.255, -.697], bare: true },
   paper: { text: 'paper', font: 'typewriter', size: 2.65, ball: [.726, -.368] },
   never: { text: 'never', font: 'instrument', size: 4.1, ball: [1.833, -.468] },
@@ -34,11 +34,13 @@ export const flown = b => { const x = clamp((b - 7) * 100, 0, 999.9), i = Math.f
 const S10 = flown(10) - 9.5, S12 = flown(12) - 9.5, WAVE = 2 * Math.PI / (S12 - S10), START = -S10 * WAVE
 const RING = 2 * Math.PI / .42 // from ring to ring in the tube; one flies past us on every half beat from 13 on, faster towards the end
 const T0 = 44 * Math.PI / 180
+/** How large the sun is on the screen (radius, units of the picture) from beat 14 to 16. */
+export const sunR = b => 46 * (300 / 46) ** (prog(b, 14, 16) ** 2.6)
 /** voiced: the spoken sentence came before; it still lies there when the drop lands and runs into it. */
 export function shot(t, voiced = false) {
   const p = take(t, voiced), v = t - BEAT + HIT; if (!voiced || v > HIT + .72) return p
   // the eye of the three seconds before still holds the whole sentence when the drop lands, and only then goes over to the drop
-  const c = eyeOf(v), k = ease.inOut(prog(v, HIT + .10, HIT + .72)), E = c.eye.map((a, i) => lerp(a, p.cam.eye[i], k)), L = c.look.map((a, i) => lerp(a, p.lookAt[i], k)), far = Math.hypot(...E.map((a, i) => a - lerp([-2.2, 2.2, 0][i], p.ball[i], k)))
+  const c = eyeOf(v), k = ease.inOut(prog(v, HIT + .26, HIT + .72)), E = c.eye.map((a, i) => lerp(a, p.cam.eye[i], k)), L = c.look.map((a, i) => lerp(a, p.lookAt[i], k)), far = Math.hypot(...E.map((a, i) => a - lerp([-2.2, 2.2, 0][i], p.ball[i], k)))
   p.cam = sea.camera({ eye: E, look: L, roll: c.roll * (1 - k), f: sea.FOCAL }); p.dof = [lerp(far, p.dof[0], k), lerp(7, p.dof[1], k), lerp(18, p.dof[2], k)]; p.rough = lerp(.36, p.rough, k); p.lampFall = lerp(.013, p.lampFall, k)
   return p
 }
@@ -81,7 +83,7 @@ function take(t, voiced) {
   else {
     const sq = spring(s, 4.2, .30); flat = lerp(.18, .62, sq); R = .17 * lerp(1.55, 1, spring(s, 4.2, .34))
     for (const [, at] of SAY) R *= 1 + .16 * bump((b - at) * BEAT + .11, .11, 9)
-    if (voiced) R *= 1 + .42 * smooth(prog(s, .14, .46)) * (1 - smooth(prog(s, .60, .86))) // the drop has drunk the sentence; the first word empties it again
+    if (voiced) R *= 1 + .42 * smooth(prog(s, .32, .58)) * (1 - smooth(prog(s, .66, .90))) // the drop has drunk the sentence; the first word empties it again
     flat = lerp(flat, 1, smooth(prog(b, 6.7, 7.1)))
     ball = [ahead, 0, 0]; if (b > 9) ball[0] = ex + (b < 11 ? 1800 : px < 46.1 ? dfar : 100 * 46 / px * (1 + 0 * px))
   }
@@ -89,8 +91,9 @@ function take(t, voiced) {
   const look = s < 0 ? [0, 0, .1] : [...ball]
   const slope = (sea.hillAt(ex + 4, 0, land) - sea.hillAt(ex - 2, 0, land)) / 6; if (s >= 0 && b > 7.5) look[2] += Math.hypot(ball[0] - ex, 1) * .22 * slope * (1 - curl)
   const roll = sk * (1 - curl * .5) * (.055 * Math.sin(t * 1.1 + 1.9) + .012 * wander(t * 2.2, 9)) + .10 * Math.sin(Math.PI * swoop)
+  const aside = 3.7 * smooth(prog(b, 1, 1.9)) * (1 - ease.inOut(prog(b, 2.5, 3.1))); eye[0] -= aside; look[0] -= aside // "What" lies to the left of its full stop: the whole of it is in the middle, then the drop is again
   p.cam = sea.camera({ eye, look, roll, f: foc }); p.lookAt = look
-  if (voiced && s >= 0 && s < .62) p.say = { id: 'saying', now: HIT + .03 + s, since: s, drain: 95 * prog(s, .07, .60) ** 1.9 }
+  if (voiced && s >= 0 && s < .65) p.say = { id: 'saying', now: HIT + .03 + s, since: s, drain: 105 * prog(s, .27, .635) ** 1.9 }
   // ---- light: a lamp from the upper left over the page, then the low light behind the drop
   const day = smooth(prog(b, 6.9, 8.6)), end = smooth(prog(b, 14.6, 15.9))
   p.sun = norm(mix3([-.62, .60, .40], [1, 0, .15], day)); const on = lerp(.70, .50, day) / Math.max(p.sun[2], .12); p.lampCol = mix3([1.03, 1, .93], [1.04, 1, .89], day).map(v => v * on); p.skyCol = mix3([.30, .315, .34], [.345, .385, .455], day)

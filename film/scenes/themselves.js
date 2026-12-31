@@ -6,7 +6,7 @@
 // go: "touch" stands where it was, the string swings, the bead flies up and is the moon. The eye rises out of the plane of the line: it was a sea seen
 // edge-on. It goes on rising until it looks straight down: the lines of the sea are lines of handwriting. LAST PICTURE (beat 32): the wall of lib/wall.js,
 // from which `lost` starts.
-import { W, H, C, beat, prog, lerp, ease, smooth, clamp, wander, rgb } from '../lib/base.js'
+import { W, H, C, beat, prog, lerp, ease, smooth, clamp, wander, rgb, mixc } from '../lib/base.js'
 import { word, bent } from '../lib/type.js'
 import { drawHand, hand, cutHand } from '../lib/hand.js'
 import * as gl from '../lib/gl.js'
@@ -40,7 +40,7 @@ function water(x, s) {
 }
 const SEA_V = `layout(location=0) in vec2 corner; layout(location=1) in vec4 a; layout(location=2) in vec4 b;
 // a = kind (0 water below a line, 1 the line, 2 handwriting lying on the water), middle x, depth z, half length;  b = number of the writing, light, rank, length in units
-uniform vec3 eye, right, up, fwd; uniform vec4 lens; uniform vec4 main_; uniform float front, more, calm, T, open, asText, high, body; uniform float pl[24], swings, clear; uniform vec4 wave[5]; uniform vec2 wmore[5]; ${VERT}
+uniform vec3 eye, right, up, fwd; uniform vec4 lens; uniform vec4 main_; uniform float front, more, calm, T, open, asText, high, body; uniform float pl[24], swings, clear, pull, grow; uniform vec4 wave[5]; uniform vec2 wmore[5]; ${VERT}
 out vec2 uv; out vec3 at; out vec2 slope; out vec4 bend; flat out float kind; out float v, half_, soft, lit, dist, down;
 vec4 see(vec3 p){ vec3 d=p-eye; float z=max(dot(d,fwd),1.); return vec4(dot(d,right)*lens.x, dot(d,up)*lens.y+lens.w*z, 0., z); }
 vec2 curl; // how the slope changes with the depth
@@ -56,7 +56,8 @@ void main(){ kind=a.x; float seg=2.*a.w/${SEG}.; float x=a.y+corner.x*2.*a.w, z=
   vec3 p; 
   if(kind<.5){ down=(1.-corner.y)*.5*(a.z==0.?high*2.2:high)*smoothstep(0.,300.,a.z-eye.z); p=vec3(x,s.x-down,a.z); lit=o; }
   else if(kind<1.5){ p=vec3(x,s.x,a.z); lit=o*there*(1.-asText*nigh); }
-  else { float q=corner.y*13.; z=a.z-(q-3.)*${K}; s=sea(x,z,seg); p=vec3(x,s.x+1.,z); uv=uvOf(b.x,vec2((corner.x+.5)*b.w-5.,q-3.)); lit=o*asText*nigh*b.y*mix(there,1.,smoothstep(.5,.9,asText)); vec2 m=vec2(x/470.,(z-70.)/190.); float mm=dot(m,m); lit*=1.-.82*clear*exp(-mm*mm); }
+  else { float q=corner.y*13.; z=a.z-(q-3.)*${K}*(a.z==0.?grow:1.); s=sea(x,z,seg); p=vec3(x,s.x+1.,z); uv=uvOf(b.x,vec2((corner.x+.5)*b.w-5.,q-3.)); lit=o*asText*nigh*b.y*mix(there,1.,smoothstep(.5,.9,asText)); vec2 m=vec2(x/470.,(z-70.)/190.); float mm=dot(m,m); lit*=1.-.82*clear*exp(-mm*mm); }
+  if(pull>0.){ float w_=pull*exp(-dot(p.xz,p.xz)/230000.); p.xz*=1.-.36*w_; p.y-=300.*w_; }   // the wall is drawn in towards the middle
   slope=s.yz; bend=vec4(curl,0.,0.); at=p; vec4 c=see(p);
   if(kind>.5&&kind<1.5){ vec4 c2=see(vec3(x+4.,s.x+4.*s.y,a.z)); vec2 t=(c2.xy/c2.w-c.xy/c.w)*vec2(960.,540.); vec2 n=normalize(vec2(-t.y,t.x)+1e-6); float k=lens.z/c.w; half_=.5*clamp(a.z==0.?2.7:2.1*k,.95,3.4); soft=a.z<-200.?min((-a.z-200.)*.006*k,10.):min(max(a.z-1400.,0.)*.0001,.7); v=corner.y*(half_+soft*1.6+1.2); c.xy+=n*v/vec2(960.,540.)*c.w; }
   if(kind>1.5) soft=a.z<-200.?(-a.z-200.)*.0022*(1.-smoothstep(.4,.95,-fwd.y)):max(dist-1750.,0.)*.0007;
@@ -86,7 +87,7 @@ function build() {
 function drawSea(g, part, cam, s, o) {
   const { gl: G, canvas } = st.stage(g.canvas.width, g.canvas.height), p = st.program(SEA_V, SEA_F), m = sea[part][o.asText > 0 ? 1 : 0]
   G.clearColor(0, 0, 0, 0); G.clear(G.COLOR_BUFFER_BIT); G.enable(G.BLEND); G.blendFunc(G.ONE, G.ONE_MINUS_SRC_ALPHA)
-  st.uniforms(p, { ...notes().u, eye: cam.eye, right: cam.right, up: cam.up, fwd: cam.fwd, lens: [cam.f / 960, cam.f / 540, cam.f, (540 - cam.cy) / 540], main_: [s.amp, MAIN, SIDE, s.ph], front: s.front, more: s.more, calm: s.calm, T: s.T, wave: WAVES.flatMap(w => [w[0], w[1], w[2], w[3]]), wmore: WAVES.flatMap(w => [w[4], w[5]]), high: 330, night: NIGHT, pl: s.pl || PLUCK, swings: s.pl ? 1 : 0, clear: clamp(Math.hypot(cam.fwd[0], cam.fwd[2]) * 4 - 1), ...o })
+  st.uniforms(p, { ...notes().u, eye: cam.eye, right: cam.right, up: cam.up, fwd: cam.fwd, lens: [cam.f / 960, cam.f / 540, cam.f, (540 - cam.cy) / 540], main_: [s.amp, MAIN, SIDE, s.ph], front: s.front, more: s.more, calm: s.calm, T: s.T, wave: WAVES.flatMap(w => [w[0], w[1], w[2], w[3]]), wmore: WAVES.flatMap(w => [w[4], w[5]]), high: 330, night: NIGHT, pl: s.pl || PLUCK, swings: s.pl ? 1 : 0,  ...o })
   G.bindVertexArray(m.vao); G.drawArraysInstanced(G.TRIANGLE_STRIP, 0, (SEG + 1) * 2, m.n); G.bindVertexArray(null); G.disable(G.BLEND)
   g.drawImage(canvas, 0, 0, W, H)
 }
@@ -121,15 +122,17 @@ function stand(g, l, x0, s, cam, { gap, k, up }) {
 function boats(g, w, s, cam, { gap, k, high, up }) {
   const at_ = x => { const [h, d] = water(x, s), q = Math.hypot(1, d * k); return [x, h, d * k / q, 1 / q] }, spot = x => { const [X, h, sn, cs] = at_(x); return [X - sn * high, h + cs * high] }
   const walk = far => { const dir = Math.sign(far); let x = 0, a = spot(0), left = Math.abs(far); for (let i = 0; i < 400 && left > 0; i++) { const b = spot(x + dir * 5), l = Math.hypot(b[0] - a[0], b[1] - a[1]), st_ = Math.min(1, left / l); x += dir * 5 * st_; left -= l; a = b } return x }
-  for (const l of w.letters) { const u = up(l); if (u <= .01) continue; const [X, h, sn, cs] = at_(walk(l.x + l.w / 2 - w.w / 2)); g.fill(bent(l, (x, y) => { const a = x - l.w / 2, b = (gap - y) * u, p = cam.see([X + a * cs - b * sn, h + a * sn + b * cs, 0]); return [p[0], p[1]] })) }
+  for (const l of w.letters) { const u = up(l); if (u <= .004) continue; const [X, h, sn, cs] = at_(walk(l.x + l.w / 2 - w.w / 2)); g.fill(bent(l, (x, y) => { const a = x - l.w / 2, b = (gap - y) * u, p = cam.see([X + a * cs - b * sn, h + a * sn + b * cs, 0]); return [p[0], p[1]] })) }
 }
 function words(g, t, s, cam) {
-  const upright = Math.hypot(cam.fwd[0], cam.fwd[2]); g.fillStyle = C.paper; g.globalAlpha = clamp(upright * 4 - 1)
+  g.fillStyle = C.paper; g.globalAlpha = 1
   if (t < beat(29.2)) {
     const w = word(TEXT, { font: 'serif', size: 84 }), touch = w.letters[18], x0 = TOUCH - (touch.x + w.w) / 2; let n = 0
     for (const l of w.letters) { if (l.ch === ' ') { n++; continue } const born = t - beat(BORN[n]), i = l.i - TEXT.lastIndexOf(' ', l.i) - 1, up = spring(born + .02 - i * .012, 5.2, .55) * (1 - ease.in(prog(t, beat(28.6) + l.i * .007, beat(28.74) + l.i * .007))); stand(g, l, x0, s, cam, { gap: 9, k: .92, up }) }
   }
-  if (t >= beat(LAST) - .07) boats(g, word('math?', { font: 'math-italic', size: 236, track: .015 }), s, cam, { gap: 14, k: .8, high: 70, up: l => spring(t - beat(LAST) + .07 - Math.abs(l.i - 2) * .018, 3.1, .5) })
+  // at the end it is pressed flat, letter after letter, into the line it stands on; out of the same line his writing gets up
+  const press = i => ease.in(prog(t, beat(30.8) + i * .014, beat(31.42) + i * .014)); g.fillStyle = mixc(C.paper, '#8791A8', smooth(prog(t, beat(31.36), beat(31.52))))
+  if (t >= beat(LAST) - .07 && t < beat(31.6)) boats(g, word('math?', { font: 'math-italic', size: 236, track: .015 }), s, cam, { gap: 14, k: .8, high: 70, up: l => spring(t - beat(LAST) + .07 - Math.abs(l.i - 2) * .018, 3.1, .5) * (1 - press(l.i)) })
   g.globalAlpha = 1
 }
 // ---- the finger, seen from the other side of the glass -------------------------------------------------------------------------------------------
@@ -161,7 +164,7 @@ export function camAt(t) {
 }
 export default {
   load() { sea = build() },
-  blur: t => t > LET - .005 && t < beat(28.4) ? 9 : t > beat(27.2) && t < beat(27.9) ? 3 : t > beat(30.55) && t < beat(31.75) ? 6 : 1,
+  blur: t => t > LET - .005 && t < beat(28.4) ? 9 : t > beat(27.2) && t < beat(27.9) ? 3 : t > beat(30.55) && t < beat(31.75) ? 6 : t > beat(31.75) ? 4 : 1,
   shutter: 1 / 100,
   draw(g, t, film) {
     const s = at(t), cam = camAt(t), open = prog(t, beat(28.15), beat(29.6)), pw = g.canvas.width
@@ -180,11 +183,11 @@ export default {
     }
     const moon = () => { const box = 760, pxs = Math.round(box * pw / W); g.drawImage(gl.run(MOON, { r: mr * pw / W, k: smooth(prog(q, .35, .95)), soft: .9 }, pxs, pxs), sky[0] - box / 2, sky[1] - box / 2, box, box) }
     if (q >= .5 && sky[1] > -400) moon()
-    const asText = smooth(prog(t, beat(30.3), beat(31.2))), o = { open, wet: 1 - smooth(prog(open, 0, .35)), body: smooth(prog(t, beat(24.05), beat(25.2))), asText, moon: md, shine: smooth(prog(q, .55, .98)) * (1 - smooth(prog(cam.pitch, 25, 60))), first }
+    const asText = smooth(prog(t, beat(30.3), beat(31.2))), o = { open, wet: 1 - smooth(prog(open, 0, .35)), body: smooth(prog(t, beat(24.05), beat(25.2))), asText, clear: 1 - smooth(prog(t, beat(31.15), beat(31.6))), grow: ease.out(prog(t, beat(31.5), beat(31.82))), pull: prog(t, beat(31.56), beat(32)) ** 2.2, moon: md, shine: smooth(prog(q, .55, .98)) * (1 - smooth(prog(cam.pitch, 25, 60))), first }
     drawSea(g, 'back', cam, s, o)
     if (t < beat(28.8)) finger(g, t, t < LET ? here : start, pw)
     formula(g, t, cam)
-    if (cam.pitch < 88.5) words(g, t, s, cam)
+    if (t < beat(31.7)) words(g, t, s, cam)
     if (q < .5) { // the light of the line runs together into it
       const k = smooth(prog(t, beat(24.3), beat(26))) * (1 + .25 * smooth(prog(t, beat(27.1), beat(27.9)))); if (k > 0) { const R = 120 * (q > 0 ? 1 + q : 1), a = g.createRadialGradient(sky[0], sky[1], 0, sky[0], sky[1], R); a.addColorStop(0, `rgba(255,244,224,${.34 * k})`); a.addColorStop(.18, `rgba(255,236,210,${.13 * k})`); a.addColorStop(1, 'rgba(255,230,200,0)'); g.fillStyle = a; g.fillRect(sky[0] - R, sky[1] - R, 2 * R, 2 * R); g.fillStyle = '#FFFBF1'; g.beginPath(); g.arc(sky[0], sky[1], mr * Math.min(k, 1), 0, 7); g.fill() }
     }

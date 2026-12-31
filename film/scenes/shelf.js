@@ -23,27 +23,45 @@ function eyeAt(b) {
   return { z, f, right, up, a, h, eye: [-f[0] * z, EY - f[1] * z, -f[2] * z] }
 }
 const seen = (c, x, y, z) => { const X = x - c.eye[0], Y = y - c.eye[1], Z = z - c.eye[2], d = v => X * v[0] + Y * v[1] + Z * v[2]; return [d(c.right), d(c.up), d(c.f)] }
+const fr = v => v - Math.floor(v)
+/** Large pages quite near the lens, out of focus, in the last beat: [beat, from x, y, to x, y (parts of the half picture), distance, page, turned, rolled] */
+const CLOSE = [[94.7, -1.62, .95, -1.13, .60, 1.7, 'maths', .34, .10], [95.0, .36, -2.3, .18, -1.34, 1.9, 'travel', -.12, -.09]]
 function hall() {
-  const r = [], light = F.names.map((n, i) => i).filter(i => F.names[i] !== 'astronomy')
-  for (let k = 5; k > -9; k--) { const z = k * DZ, d = ZEND + 1 - z, nx = Math.ceil((.376 * 1.78 * d + 1) / DX), ny = Math.ceil((.376 * d + 1) / DY), ex = Math.ceil(Math.abs(z) * YAW / DX) + 1, ey = Math.ceil(Math.abs(z) * PITCH / DY) + 1
-    for (let i = -nx - (z > 0 ? ex : 1); i <= nx + (z > 0 ? 1 : ex); i++) for (let j = -ny - (z > 0 ? 1 : ey); j <= ny + (z > 0 ? ey : 1); j++) { if (!i && !j) continue; const n = (k + 40) * 1e4 + (i + 50) * 100 + j + 50
-      const tex = hash(n + 9e5) < .025 ? F.names.indexOf('astronomy') : light[(((k * 5 + i * 7 + j * 3) % light.length) + light.length) % light.length]
-      r.push({ x: i * DX + (hash(n) - .5) * .55, y: EY + j * DY + (hash(n + 1e5) - .5) * .4, z: z + (hash(n + 2e5) - .5) * 1.2, tex, spine: F.spines[tex], h: hash(n + 4e5), h2: hash(n + 5e5), h3: hash(n + 6e5) }) } }
-  // a page comes into the picture where its edge crosses the frame
-  NEAR.forEach(([b, x, y, name, yaw], i) => { const tex = Math.max(0, F.names.indexOf(name)), d = Math.max((Math.abs(x) - .45) / .668, (Math.abs(y) - .6) / .376); const c = eyeAt(b), at = n => c.eye[n] + x * c.right[n] + y * c.up[n] + d * c.f[n]; r.push({ x: at(0), y: at(1), z: at(2), tex, spine: F.spines[tex], h: hash(i + 77), h2: hash(i + 78), h3: hash(i + 79), yaw }) })
+  const r = [], T = Array.from({ length: 34 }, (_, i) => eyeAt(92 + i * .1213)), all = F.names.map((n, i) => i), night = F.names.indexOf('astronomy')
+  // near ones first, they are placed by hand: a page comes into the picture where its edge crosses the frame
+  NEAR.forEach(([b, x, y, name, yaw], i) => { const tex = Math.max(0, F.names.indexOf(name)), d = Math.max((Math.abs(x) - .45) / .668, (Math.abs(y) - .6) / .376); const c = eyeAt(b), at = n => c.eye[n] + x * c.right[n] + y * c.up[n] + d * c.f[n]; r.push({ x: at(0), y: at(1), z: at(2), tex, spine: F.spines[tex], h: hash(i + 77), h2: hash(i + 78), h3: hash(i + 79), yaw, s: 1 }) })
+  // every layer is shifted against the others and every page has nearly its whole cell to itself: no rows, no lanes; what comes too near to another page is left out
+  for (let k = 5; k > -10; k--) { const z = k * DZ, d = ZEND + 1 - z, nx = Math.ceil((.376 * 1.78 * d + 1) / DX) + 1, ny = Math.ceil((.376 * d + 1) / DY) + 1, ex = Math.ceil(Math.abs(z) * YAW / DX) + 1, ey = Math.ceil(Math.abs(z) * PITCH / DY) + 1, ox = (fr(k * .618) - .5) * DX, oy = (fr(k * .382 + .2) - .5) * DY
+    for (let i = -nx - (z > 0 ? ex : 1); i <= nx + (z > 0 ? 1 : ex); i++) for (let j = -ny - (z > 0 ? 1 : ey); j <= ny + (z > 0 ? ey : 1); j++) { const n = (k + 40) * 1e4 + (i + 50) * 100 + j + 50
+      const o = { x: ox + (i + (hash(n) - .5) * .94) * DX, y: EY + oy + (j + (hash(n + 1e5) - .5) * .94) * DY, z: z + (hash(n + 2e5) - .5) * .9 * DZ, h: hash(n + 4e5), h2: hash(n + 5e5), h3: hash(n + 6e5), s: .86 + .36 * hash(n + 8e5) }
+      if (noise2(o.x * .085 + 3 + k * .13, o.y * .11 + k * .31, 9) < .265 - .10 * o.h) continue        // they hang in banks, with light between them
+      if (r.some(q => Math.hypot(q.x - o.x, (q.y - o.y) * .8, (q.z - o.z) * .8) < 1.75) || Math.hypot(o.x, (o.y - EY) * .8, o.z * .8) < 1.9) continue
+      // the way of the eye and its look at the first page stay free
+      if (T.some(c => { const [cx, cy, d] = seen(c, o.x, o.y, o.z); return d > -1.5 && d < 3.6 && Math.abs(cx) < .7 * d + 1.4 && Math.abs(cy) < .39 * d + 1.6 || d > 0 && d < c.z && Math.abs(cx) < 1.15 && Math.abs(cy) < 1.35 })) continue
+      r.push(o) } }
+  // which page: the one whose like is farthest away in the picture, looked at on three beats
+  const L = [93.4, 94.6, 95.9].map(eyeAt), used = all.map(() => []); r.forEach(o => { o.at = L.map(c => { const [x, y, d] = seen(c, o.x, o.y, o.z); return d > .3 ? [x / d, y / d, d] : [9, 9, 9] }) })
+  r.forEach((o, i) => { if (o.tex != null) used[o.tex].push(o) }); used[F.names.indexOf('physics')].push({ at: L.map(c => [0, 0, c.z]) })
+  for (const o of r.filter(o => o.tex == null).sort((a, b) => a.at[2][2] - b.at[2][2])) { let best = -1, B = -1
+    for (const x of all) { if (x === night && o.h3 > .22) continue; let m = 9; for (const q of used[x]) for (let v = 0; v < 3; v++) { const a = o.at[v], c = q.at[v], e = Math.hypot(a[0] - c[0], a[1] - c[1]) * (1 + .06 * Math.abs(a[2] - c[2])); if (e < m) m = e } m *= .8 + .4 * hash(o.h * 977 + x * 13); if (m > B) { B = m; best = x } }
+    o.tex = best; o.spine = F.spines[best]; used[best].push(o) }
   return r
 }
+/** In the very last picture all pages turn a little towards the light, one after the other from the depth on. */
+const greet = (b, d) => ease.inOut(clamp((b - 95.05 - .35 * clamp(1 - d / 60)) / .62))
 function pages(b, cam) {
   const t = b * .667, ph = F.names.indexOf('physics'), out = [{ p: [0, 0, 0], q: [0, 0, 0, 1], s: 1, tex: -1, near: 2, spine: F.spines[ph] }]
   for (const o of sheets) {
     const [cx, cy, d] = seen(cam, o.x, o.y, o.z); if (d < .3 || Math.abs(cx) > .7 * d + 1.6 || Math.abs(cy) > .39 * d + 1.6) continue
-    const flow = noise2(o.x * .05 + t * .13, o.z * .04 + o.y * .03, 5), yaw = (o.yaw ?? flow * .5 + (o.h - .5) * .3) + .05 * Math.sin(t * 1.1 + o.h2 * 8)
-    const q = qmul(qmul(quat([0, 1, 0], yaw), quat([1, 0, 0], (o.h2 - .5) * .2 + .07 * Math.sin(t * 1.3 + o.h * 9))), quat([0, 0, 1], (o.h3 - .5) * .1 + .03 * Math.sin(t + o.h2 * 9)))
-    out.push({ p: [o.x, o.y + .05 * Math.sin(t * .8 + o.h2 * 50), o.z], q, s: 1, bend: .7 * (o.h - .35), dir: 1.2 + o.h2 * .8, wave: .25 + .4 * o.h3, phase: t * 1.6 + o.h * 20, tex: o.tex, spine: o.spine, near: d < 12 ? 2 : d < 26 ? 1 : 0 })
+    const flow = noise2(o.x * .05 + t * .13, o.z * .04 + o.y * .03, 5), turn = greet(b, d), yaw = lerp(o.yaw ?? flow * .6 + (o.h - .5) * .7, -.42, turn * .75) + .05 * Math.sin(t * 1.1 + o.h2 * 8)
+    const q = qmul(qmul(quat([0, 1, 0], yaw), quat([1, 0, 0], (o.h2 - .5) * .3 - .16 * turn + .07 * Math.sin(t * 1.3 + o.h * 9))), quat([0, 0, 1], (o.h3 - .5) * .24 + .03 * Math.sin(t + o.h2 * 9)))
+    out.push({ p: [o.x, o.y + .05 * Math.sin(t * .8 + o.h2 * 50), o.z], q, s: o.s, bend: .7 * (o.h - .35), dir: 1.2 + o.h2 * .8, wave: .25 + .4 * o.h3, phase: t * 1.6 + o.h * 20, tex: o.tex, spine: o.spine, lit: 1 + .30 * turn, near: d < 12 ? 2 : d < 26 ? 1 : 0 })
   }
   return out.sort((a, b) => b.p[2] - a.p[2])
 }
-const DAY = { sunSize: 9, sunColor: [1.10, 1.06, .98], sunWide: 30, sunDeep: 70, deep: .92, sky: [.20, .28, .42], ground: [.12, .17, .28], key: [0, 0, 1], keyColor: [0, 0, 0], through: .3, airAt: [-.02, .03, -1], airPow: [9, 90], haze: [.42, .42, .38], farColor: [.34, .46, .64], nearColor: [.080, .145, .285], thick: .023, shaft: 0, disc: 0, expo: 1, glow: .05, contrast: .4 }
+function close(b, c) { return CLOSE.filter(q => b > q[0]).map(([b0, x0, y0, x1, y1, d, name, yaw, roll], i) => { const k = 1 - Math.exp(-1.9 * (b - b0)), X = lerp(x0, x1, k) * .668 * d, Y = lerp(y0, y1, k) * .376 * d, at = n => c.eye[n] + X * c.right[n] + Y * c.up[n] + d * c.f[n], tex = F.names.indexOf(name)
+  return { p: [at(0), at(1), at(2)], q: qmul(quat([0, 1, 0], yaw - c.a - .2 * greet(b, 1)), quat([0, 0, 1], roll + .05 * k)), s: 1, bend: .5, dir: 1.3, wave: .3, phase: b + i, tex, spine: F.spines[tex], near: 2, lit: .95 } }) }
+const DAY = { sunSize: 9, sunColor: [1.10, 1.06, .98], sunWide: 30, sunDeep: 70, deep: .92, sky: [.23, .28, .37], ground: [.13, .165, .24], key: [0, 0, 1], keyColor: [0, 0, 0], through: .3, airAt: [-.02, .03, -1], airPow: [16, 90], haze: [.50, .47, .40], farColor: [.45, .52, .62], nearColor: [.085, .116, .170], thick: .0225, shaft: 0, disc: 0, expo: 1, glow: .05, contrast: .4 }
 // ---------------------------------------------------------------- the tablet, and what rises from it
 const quatOf = m => { const t = m[0] + m[4] + m[8]; if (t > 0) { const s = Math.sqrt(t + 1) * 2; return [(m[7] - m[5]) / s, (m[2] - m[6]) / s, (m[3] - m[1]) / s, s / 4] } if (m[0] > m[4] && m[0] > m[8]) { const s = Math.sqrt(1 + m[0] - m[4] - m[8]) * 2; return [s / 4, (m[1] + m[3]) / s, (m[2] + m[6]) / s, (m[7] - m[5]) / s] } if (m[4] > m[8]) { const s = Math.sqrt(1 + m[4] - m[0] - m[8]) * 2; return [(m[1] + m[3]) / s, s / 4, (m[5] + m[7]) / s, (m[2] - m[6]) / s] } const s = Math.sqrt(1 + m[8] - m[0] - m[4]) * 2; return [(m[2] + m[6]) / s, (m[5] + m[7]) / s, s / 4, (m[3] - m[1]) / s] }
 // the pictures on the cards of the library, in parts of the screen; the clip says where they are (marks.start, px of 2560 x 1600); the lowest row looks over the edge
@@ -56,18 +74,18 @@ const EYE = 2.6
 const at3 = (sx, sy, D) => [(sx - 960) / 1000 * D / EYE, (540 - sy) / 1000 * D / EYE, EYE - D]
 function rising(b, pose, aspect) {
   const m = matrix({ rx: 0, ry: 0, rz: 0, ...pose }), q0 = quatOf(m), w = pose.w, out = [], shades = []
-  const go = (c, i, from, to, n) => {
-    const k = clamp((b - from) / (to - from)); if (k <= 0 || k >= 1 && n > 0) return
-    const u = c.u + c.w / 2, v = c.v + c.w * c.asp * aspect / 2, a = (u - .5) * w, h = (.5 - v) * w / aspect, P = [(pose.x - 960 + m[0] * a + m[1] * h) / 1000, (540 - pose.y + m[3] * a + m[4] * h) / 1000, (m[6] * a + m[7] * h) / 1000]
-    const D0 = EYE - P[2], sx = 960 + P[0] * 1000 * EYE / D0, sy = 540 - P[1] * 1000 * EYE / D0, s = c.w * w / 1000, tex = F.names.indexOf(c.name), hero = i === 0 && n === 0
-    const e = hero ? ease.in(k) * .35 + ease.inOut(k) * .65 : k ** 1.7, D1 = hero ? s * EYE / 1.95 : .30 + .2 * hash(i * 7 + n), D = D0 * Math.exp(Math.log(D1 / D0) * e)
-    const ang = -2.05 + 3.3 * ((i * .618 + n * .37) % 1), ex = hero ? 960 - (U0 - .5) * 1950 : 1200 + 1900 * Math.cos(ang), ey = hero ? 540 - (V0 - .5) * ASP * 1950 : 560 + 1500 * Math.sin(ang), asp = lerp(c.asp, ASP, smooth(clamp(k * 2.2)))
-    const mx = lerp(sx, ex, e), my = lerp(sy, ey, e), p = at3(mx, my, D), un = smooth(clamp(k * 1.7))
-    const q1 = hero ? [0, 0, 0, 1] : qmul(quat([0, 1, 0], .9 * (hash(i * 3 + n) - .5)), quat([0, 0, 1], .7 * (hash(i * 5 + n) - .5))), q = qmix(q0, q1, un)
-    out.push({ p, q, s, bend: (hero ? 1.6 : 2.2) * Math.sin(Math.PI * clamp(k * 1.15)) * (hero ? 1 - k : 1), dir: 1.35 + .4 * hash(i + n * 9), wave: Math.sin(Math.PI * k) * .8, phase: b * 5 + i, tex: hero ? -1 : tex, spine: F.spines[tex], near: 2, asp })
-    if (k < .5) shades.push([sx + 30 * k, sy + 420 * k * k, s * 1000, k])
+  // the page of physics comes to us; three others only lift themselves off their cards behind it, small, and stay where they are
+  const go = (c, i, from, to) => {
+    const k = clamp((b - from) / (to - from)); if (k <= 0) return
+    const hero = i === 0, u = c.u + c.w / 2, v = c.v + c.w * c.asp * aspect / 2, a = (u - .5) * w, h = (.5 - v) * w / aspect, P = [(pose.x - 960 + m[0] * a + m[1] * h) / 1000, (540 - pose.y + m[3] * a + m[4] * h) / 1000, (m[6] * a + m[7] * h) / 1000]
+    const D0 = EYE - P[2], sx = 960 + P[0] * 1000 * EYE / D0, sy = 540 - P[1] * 1000 * EYE / D0, s = c.w * w / 1000, tex = F.names.indexOf(c.name)
+    const e = hero ? ease.in(k) * .35 + ease.inOut(k) * .65 : ease.out(k), D1 = hero ? s * EYE / 1.95 : D0 * .80, D = D0 * Math.exp(Math.log(D1 / D0) * e)
+    const ex = hero ? 960 - (U0 - .5) * 1950 : sx - 34 + 26 * i, ey = hero ? 540 - (V0 - .5) * ASP * 1950 : sy - 58 - 12 * i, asp = lerp(c.asp, ASP, smooth(clamp(k * 2.2)))
+    const mx = lerp(sx, ex, e), my = lerp(sy, ey, e), p = at3(mx, my, D), un = smooth(clamp(k * 1.5)) * (hero ? 1 : .55), q = qmix(q0, hero ? [0, 0, 0, 1] : quat([0, 0, 1], .16 * (i - 2)), un)
+    out.push({ p, q, s, bend: (hero ? .7 : .9) * Math.sin(Math.PI * clamp(k * 1.1)) * (hero ? 1 - k : .6), dir: 1.45, wave: hero ? .35 * Math.sin(Math.PI * k) : .4, phase: b * 5 + i, tex: hero ? -1 : tex, spine: F.spines[tex], near: 2, asp })
+    const px = s * 1000 * EYE / D, up = clamp(1 - D / D0) * 2.2; shades.push([mx + px * (.03 + .16 * up), my + px * (.05 + .30 * up), px, px * asp, lerp(pose.rz, 0, un), clamp(k * 6) * (hero ? .46 : .34) / (1 + 1.2 * up), 5 + 60 * up])
   }
-  CARDS.forEach((c, i) => { if (i === 0) go(c, 0, 91.26, LAND, 0); else for (let n = 0; n < 2; n++) { const f = 91.0 + .034 * ((i * 5) % 14) + n * .34; go(c, i, f, f + .78, n) } })
+  ;[['physics', 91.02, LAND], ['travel', 91.22, 91.95], ['biology', 91.32, 92], ['music', 91.40, 92]].forEach(([n, from, to], i) => { const c = CARDS.find(c => c.name === n); if (c) go(c, i, from, to) })
   return { list: out.sort((a, b) => b.p[2] - a.p[2]), shades }
 }
 // ---------------------------------------------------------------- the word: letters like books that have just been put on the shelf
@@ -80,17 +98,18 @@ export default {
   async prepare(t) { await app.need(0); await open.need(frame(t)) },
   blur: () => 1,
   draw(g, t, film) {
-    const b = t / beat(1), w = g.canvas.width, h = g.canvas.height, n = film.fast ? 4 : b > 91.45 && b < LAND ? 15 : 9
+    const b = t / beat(1), w = g.canvas.width, h = g.canvas.height, n = film.fast ? 4 : b > 91.45 && b < LAND ? 13 : 9
     film.look = { ...film.look, vignette: .14, bloom: .12, fringe: .5, grain: .035 }
     if (b < LAND) {
       const p = poseAt(b), asp = app.aspect, R = rising(b, p, asp)
       device(g, open.at(frame(t), []), p, { blur: 30, table: { lift: 0, color: [.80, .795, .785], sun: 1.1 }, focus: [.5, .4] })
-      for (const [x, y, s, k] of R.shades) { g.save(); g.globalAlpha = .22 * Math.sin(Math.PI * Math.min(1, k * 2)); g.filter = `blur(${8 + 90 * k}px)`; g.fillStyle = '#10131c'; g.beginPath(); g.ellipse(x, y, s * .5, s * .42, p.rz, 0, 7); g.fill(); g.restore() }
-      if (R.list.length) g.drawImage(F.shoot(w, h, { n, cam: k => ({ eye: [0, 0, EYE], at: [0, 0, -9], fov: 2 * Math.atan(.54 / EYE), focus: Math.max(.1, EYE - (R.list.find(q => q.tex === -1)?.p[2] ?? 0)), lens: .0035, near: .05, far: 30 }), sheets: k => (b < 91 ? R : rising(b + (k - .5) * .011, p, asp)).list, ...DAY, sun: [-3, 4.2, 6], sunSize: .6, sunAt: [.3, 0, .6], sunWide: 2.4, sunDeep: 4, thick: 0, clear: true, expo: 1.075, heroInk: lerp(2.6, 1, prog(b, 91.3, 91.95)) }), 0, 0, W, H)
+      for (const [x, y, sw, sh, rot, al, soft] of R.shades) { g.save(); g.globalAlpha = al; g.filter = `blur(${(soft * g.getTransform().a).toFixed(1)}px)`; g.fillStyle = '#141824'; g.translate(x, y); g.rotate(rot); g.fillRect(-sw / 2, -sh / 2, sw, sh); g.restore() }
+      if (R.list.length) g.drawImage(F.shoot(w, h, { n, cam: k => ({ eye: [0, 0, EYE], at: [0, 0, -9], fov: 2 * Math.atan(.54 / EYE), focus: Math.max(.1, EYE - (R.list.find(q => q.tex === -1)?.p[2] ?? 0)), lens: .0009, near: .05, far: 30 }), sheets: k => (b < 91 ? R : rising(b + (k - .5) * .0035, p, asp)).list, ...DAY, sun: [-3, 4.2, 6], sunSize: .6, sunAt: [.3, 0, .6], sunWide: 2.4, sunDeep: 4, thick: 0, clear: true, expo: 1.075, heroInk: lerp(2.4, 1, prog(b, 91.3, 91.95)) }), 0, 0, W, H)
       keep(g, b, '#171412'); drawIt(g, { color: '#171412' }); return
     }
     const c = eyeAt(b), z = c.z, list = pages(b, c), c0 = eyeAt(b - .0055), c1 = eyeAt(b + .0055), mix = (u, n) => lerp(c0.eye[n], c1.eye[n], u), k1 = prog(b, 93.4, 96)
-    g.drawImage(F.shoot(w, h, { n, cam: u => ({ eye: [mix(u, 0), mix(u, 1), mix(u, 2)], at: [0, EY, 0], fov: .72, focus: Math.min(z, 9), lens: lerp(.002, .012, prog(b, 92, 93)), near: .15, far: 700 }), sheets: () => list, ...DAY, sun: [-70, 80, 110], sunAt: [0, 0, z - 20], expo: lerp(1.075, 1, prog(b, 92.2, 93.4)), heroInk: lerp(1, 2.2, prog(b, 92.2, 94)), airPow: [lerp(9, 5.5, k1), lerp(90, 60, k1)], haze: [lerp(.42, .56, k1), lerp(.42, .53, k1), lerp(.38, .45, k1)], ...window.P }), 0, 0, W, H)
+    g.drawImage(F.shoot(w, h, { n, cam: u => ({ eye: [mix(u, 0), mix(u, 1), mix(u, 2)], at: [0, EY, 0], fov: .72, focus: Math.min(z, 9), lens: lerp(.002, .012, prog(b, 92, 93)), near: .15, far: 700 }), sheets: () => list, ...DAY, sun: [-70, 80, 110], sunAt: [0, 0, z - 20], expo: lerp(1.075, 1, prog(b, 92.2, 93.4)), heroInk: lerp(1, 2.2, prog(b, 92.2, 94)), airPow: [lerp(16, 11, k1), lerp(90, 60, k1)], haze: [lerp(.50, .72, k1), lerp(.47, .66, k1), lerp(.40, .55, k1)], ...window.P }), 0, 0, W, H)
+    const near = close(b, c); if (near.length) { const px = F.shoot(w, h, { n: 2, cam: () => ({ eye: c.eye, at: [0, EY, 0], fov: .72, focus: 9, lens: 0, near: .05, far: 60 }), sheets: () => near, ...DAY, sun: [-70, 80, 110], sunAt: [0, 0, z - 4], sunWide: 8, clear: true, expo: 1, heroInk: 1 }); g.save(); g.filter = `blur(${(19 * w / W).toFixed(1)}px)`; g.drawImage(px, 0, 0, W, H); g.restore() }
     const k = Z0 / z, f = Math.exp(-((z * DAY.thick) ** 1.35)); g.save(); g.translate(IT.x, IT.y); g.scale(k * Math.cos(c.a), k * Math.cos(c.h)); g.translate(-IT.x, -IT.y); g.globalAlpha = f; keep(g, b, '#171412'); drawIt(g, { color: '#171412' }); g.restore()
   },
 }

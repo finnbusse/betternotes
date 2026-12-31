@@ -10,9 +10,12 @@ import { drawHand, hand, tipOf, ribbon } from '../lib/hand.js'
 import { paper } from '../lib/look.js'
 import { junk } from '../lib/junk.js'
 import * as st from '../lib/stage.js'
+import * as gl from '../lib/gl.js'
 import { drop } from '../lib/drop.js'
+// The clock of the film goes from 48 straight to 48.3 (the music): the last picture here is that of `breath` a little before that.
+const AHEAD = .3 * BEAT - .001
 const cx = W / 2, cy = H / 2, INK = '#1B3488', T44 = beat(44), T48 = beat(48)
-let things, grains
+let things, grains, breath, theirs, pens
 
 // ---- the mess ------------------------------------------------------------------------------------------------------------------------------
 // [beat, what, middle x, y, turn, size]. In time with the sixteenths, from 42 on twice as fast.
@@ -51,8 +54,8 @@ function drawStroke(g, s, t, n) {
 }
 const penAt = t => { for (const s of strokes) if (t >= s.a - .10 && t < s.z + .12) { const k = along(s, t), i = Math.min(s.pts.length - 1, Math.floor(k * (s.pts.length - 1))), p = s.pts[i], up = t < s.a ? (s.a - t) / .10 : t > s.z ? (t - s.z) / .12 : 0; return { x: p[0], y: p[1], up } } return null }
 
-// all of it is there on the frame of its beat, not half of it: the shutter opens half a frame before
-const at = b => Math.round(beat(b) * 60) / 60 - .0095
+// there on the first picture of its beat
+const at = b => beat(b) - .004
 function drawThing(g, [b, what, x, y, turn, size], t) {
   const s = t - at(b); if (s < 0) return; const c = things[what], k = Math.min(1, s / .055), pop = 1 + .10 * Math.exp(-s * 26) * Math.cos(s * 60) - .16 * (1 - k)
   let dy = 0, sc = pop; if (what === 'cookie') { dy = 160 * (1 - ease.out(Math.min(1, s / .09))); sc = 1 } if (what === 'trial') { dy = -140 * (1 - ease.out(Math.min(1, s / .09))); sc = 1 }
@@ -68,7 +71,7 @@ function drawBig(g, t) {
 /** Everything that lies on the sheet, in the order in which it came. */
 function mess(g, t) {
   const line = 'line44', k = 3.45, x0 = cx - hand(line).w * k / 2
-  if (t >= beat(40)) drawHand(g, line, { x: x0, y: 746, scale: k, width: 1.5, color: INK, p: .10 + .62 * prog(t, beat(39.9), beat(41.9)) })
+  if (t >= beat(40)) drawHand(g, line, { x: x0, y: 746, scale: k, width: 1.5, color: INK, p: t < beat(40.1) ? 0 : .012 + .70 * prog(t, beat(40.1), beat(41.9)) })
   const all = [...PILE.map(p => [p[0], () => drawThing(g, p, t)]), [41, () => drawBig(g, t)], ...strokes.map((s, n) => [s.a / BEAT + .001 * n, () => drawStroke(g, s, t, n), 1])].filter(e => t >= at(e[0]))
   // a stroke lies over what was there when it began, what comes later lies over it; the last one lies over everything
   all.sort((a, b) => (Math.abs(a[0] - 43.5) < .01 && a[2] ? 44 : a[0]) - (Math.abs(b[0] - 43.5) < .01 && b[2] ? 44 : b[0])).forEach(e => e[1]())
@@ -97,19 +100,19 @@ function makeDust(film) {
   for (let i = 0; n < n1 + N2 && i < N2 * 60; i++) { const x = left - 6 + hash2(i, 21) * (wd.w + 12), y = wordAt.y - 70 + hash2(i, 22) * 92, o = ((y | 0) * W + (x | 0)) * 4; if (px[o + 3] < 90 || Math.hypot(x - grains.dot[0], y - grains.dot[1]) < m.r + 2) continue
     const li = wd.letters.findLastIndex(l => left + l.x - 1 <= x); at[3 * n] = x; at[3 * n + 1] = y; look.set([.42 + .5 * hash2(i, 23), hash2(i, 24), hash2(i, 25), 1], 4 * n); tint.set([24, 22, 30, 255], 4 * n); go[n] = letterGoes(li) + (y - wordAt.y + 62) / 62 * .16 + .12 * hash2(i, 26); n++ }
   const count = n, air = wind(), o = [0, 0]
-  for (let i = 0; i < count; i++) end[i] = T48 - .07 - .56 * hash2(i, 31) + (hash2(i, 32) > .985 ? .32 : 0)
+  for (let i = 0; i < count; i++) end[i] = beat(47.95) - .30 * hash2(i, 31) ** 1.7
   for (let k = 0; k < KEYS; k++) {
     for (let i = 0; i < count * 3; i++) { const f = at[i] * 6; keys[k * N * 3 + i] = f > 32000 ? 32000 : f < -32000 ? -32000 : f }
     for (let e = 0; e < EACH; e++) {
-      const s = (k * EACH + e) * STEP, t = T44 + s, b = t / BEAT, curl = 1 + 2.6 * Math.exp(-s * 1.6), blow = 700 * Math.exp(-(((s - .30) / .30) ** 2)) * Math.min(1, s / .1), suck1 = smooth(prog(b, 45.8, 46.55)), suck2 = smooth(prog(b, 46.35, 47.2)), calm = 1 - .75 * suck1
+      const s = (k * EACH + e) * STEP, t = T44 + s, b = t / BEAT, curl = 1 + 2.6 * Math.exp(-s * 1.6), blow = 700 * Math.exp(-(((s - .30) / .30) ** 2)) * Math.min(1, s / .1), suck1 = smooth(prog(b, 45.7, 46.35)), suck2 = smooth(prog(b, 46.35, 47.2)), calm = 1 - .75 * suck1
       for (let i = 0; i < count; i++) {
         if (t < go[i]) continue; const j = 3 * i, late = i >= n1, suck = late ? suck2 : suck1, tau = late ? .10 : .055 + .16 * look[4 * i + 1]; let ux, uy, uz = 0
         if (late) { const age = t - go[i]; air((at[j] - cx) * 4.6 + cx, (at[j + 1] - cy) * 3.4 + cy + age * 300, s * 1.3, o); const w = Math.min(1, age * 4); ux = (o[0] * 1.5 + 120 * (look[4 * i + 1] - .5) + 60) * w; uy = (o[1] * 1.0 - 130 - 330 * look[4 * i + 2] * look[4 * i + 2]) * (.12 + .88 * w) }
         else { // out of the picture with all of it; what stays are a few grains at the rim
           air(at[j], at[j + 1], s, o); const dx = at[j] - cx, dy = at[j + 1] - cy, d = Math.sqrt(dx * dx + dy * dy) + 1, stays = look[4 * i + 1] > .994, goal = stays ? 800 + 500 * look[4 * i + 2] : 1330 + 620 * look[4 * i + 2], top = stays ? 1500 : 2100 + 3600 * look[4 * i + 1], out = clamp((goal - d) / .13, -300, top) * (1 - suck) / d
           ux = o[0] * calm * curl + dx * out + blow * (.4 + look[4 * i + 2]); uy = o[1] * calm * curl + dy * out - blow * .2 }
-        if (suck > 0) { const dx = at[j] - cx, dy = at[j + 1] - cy, left_ = Math.max(end[i] - t, .012), r = Math.sqrt(dx * dx + dy * dy) + 1, vr = -2.1 / left_, w = Math.min(11, 1.5 + 2.1 / (left_ + .16)) * (.8 + .4 * look[4 * i + 2]); const sx = dx * vr - dy * w, sy = dy * vr + dx * w, cap = 5200 / Math.max(5200, Math.hypot(sx, sy)); ux = ux * (1 - suck) + sx * suck * cap; uy = uy * (1 - suck) + sy * suck * cap; uz = -at[j + 2] * 2.5 / left_ * suck }
-        const f = 1 - Math.exp(-STEP / (tau * (1 - .72 * suck))); v[j] += (ux - v[j]) * f; v[j + 1] += (uy - v[j + 1]) * f; v[j + 2] += (uz - v[j + 2]) * f * .6
+        if (suck > 0) { const dx = at[j] - cx, dy = at[j + 1] - cy, left_ = Math.max(end[i] - t, .012), r = Math.sqrt(dx * dx + dy * dy) + 1, near = 150 + 260 * hash2(i, 34) ** 2, vr = -(1.5 + 1.3 * look[4 * i + 1]) * (1 - near / Math.max(r, near + .01)) / left_ - (left_ < .1 && r > 92 ? 30 * (1 - left_ / .1) : 0), w = Math.min(11, 1.5 + 2.1 / (left_ + .16)) * (.8 + .4 * look[4 * i + 2]); const sx = dx * vr - dy * w, sy = dy * vr + dx * w, cap = 5200 / Math.max(5200, Math.hypot(sx, sy)); ux = ux * (1 - suck) + sx * suck * cap; uy = uy * (1 - suck) + sy * suck * cap; uz = -at[j + 2] * 2.5 / left_ * suck }
+        const f = 1 - Math.exp(-STEP / (tau * (1 - .72 * suck) * (suck > .9 ? clamp((end[i] - t) / .22, .10, 1) : 1))); v[j] += (ux - v[j]) * f; v[j + 1] += (uy - v[j + 1]) * f; v[j + 2] += (uz - v[j + 2]) * f * .6
         at[j] += v[j] * STEP; at[j + 1] += v[j + 1] * STEP; at[j + 2] += v[j + 2] * STEP
       }
     }
@@ -143,54 +146,71 @@ function drawDust(g, t, night, drop, shade) {
 
 export default {
   shutter: 1 / 60,
-  blur: t => { const b = t / BEAT; return b < 40.9 ? 1 : b < 42 ? 3 : t < T44 - .0085 ? 6 : 1 },
+  blur: t => 1,                // the windows are sharp and exact; the pen (drawPen) and the dust carry their own open shutter
   async load(film, scene) {
-    things = junk(film); makeDust(film)
+    things = junk(film); makeDust(film); pens = [film.canvas(PEN, PEN)]
+    try { breath = (await import('./breath.js')).default; theirs = film.canvas(film.w || W, H) } catch (e) { breath = null }
   },
   draw(g, t, film) {
     const b = t / BEAT, L = film.look; L.bloom = .12; L.vignette = .20; L.grain = .04; L.fringe = .3; if (t >= T44) { L.vignette = lerp(.20, .08, prog(t, T44, T44 + .3)); L.bloom = .05 }
     // ---- the shake: every thing that lands, every turn of the pen
-    let jx = 0, jy = 0; for (const [q, , x, y] of PILE) { const s = t - beat(q); if (s > 0 && s < .5) { const a = 5 * Math.exp(-s * 14) * Math.sin(s * 70); jx += a * (x - cx) / 900; jy += a * (y - cy + 200) / 700 } }
+    let jx = 0, jy = 0; for (const [q, , x, y] of PILE) { const s = t - beat(q); if (s >= -.004 && s < .0293) { const a = (s < .0127 ? 12 : -5) * (q >= 43 ? .7 : 1), d = Math.hypot(x - cx, y - cy) || 1; jx = a * (x - cx) / d; jy = a * (y - cy) / d } }
     const pen = penAt(t); if (pen) { const w = smooth(1 - pen.up); jx += w * (pen.x - cx) * .012; jy += w * (pen.y - cy) * .014 }
     const hit = t - T44, kick = hit > 0 ? 1 + .035 * Math.exp(-hit * 9) : 1 + .02 * ease.in(prog(b, 43.5, 44))
-    const dark = ease.inOut(prog(b, 46, 47.75)), night = smooth(prog(b, 46.7, 47.7)), full = smooth(prog(b, 47.55, 48))
-    g.save(); g.translate(cx + jx, cy + jy); g.scale(kick, kick); g.translate(-cx, -cy); g.save(); g.scale(1.02, 1.02); g.translate(-19, -11)
+    const dark = ease.inOut(prog(b, 46, 47.75)), night = smooth(prog(b, 46.7, 47.7)), full = smooth(prog(b, 47.35, 47.94))
+    g.save(); g.translate(cx + jx, cy + jy); g.scale(kick, kick); g.translate(-cx, -cy); g.save(); g.scale(1.06, 1.06); g.translate(-54, -31)
     paper(g, { color: [.965, .962, .945], light: [.2 + .3 * dark, 1.12 - .5 * dark], rough: .55, zoom: 1.2, dim: 0 }); g.restore()
     // the rules of the sheet, hardly there
     g.fillStyle = 'rgba(30,58,143,.13)'; for (let y = 26; y < H; y += 90) g.fillRect(-60, y, W + 120, 1.4)
+    // the light from `lost` goes down to daylight; what is written is ink from the first picture on
+    const flash = 1 - ease.out(prog(t, beat(40), beat(40) + .22)); if (flash > 0) { g.fillStyle = `rgba(255,253,247,${flash})`; g.fillRect(-90, -90, W + 180, H + 180) }
     if (t < T44) mess(g, t)
     g.restore()
     if (t < beat(41)) drawWord(g, word('What if', { size: 60 }), cx + jx, 557 + jy, { color: C.ink })
-    // the light from `lost` goes down to daylight
-    const flash = 1 - ease.out(prog(t, beat(40), beat(40) + .22)); if (flash > 0) { g.fillStyle = `rgba(255,253,247,${flash})`; g.fillRect(0, 0, W, H) }
-    if (t < T44) { if (pen) drawPen(g, pen, t); return }
+    if (t < T44) { drawPen(g, t); return }
     // ---- silence
-    const R = lerp(0, 128, Math.cbrt(smooth(prog(b, 46.55, 47.86)))), way = ease.inOut(prog(b, 46.25, 47.1)), D = grains.dot, dr = Math.max(D[2] * smooth(prog(b, 45, 45.12)), R), ang = 2.2 * way, dx = (D[0] - cx) * (1 - way), dy = (D[1] - cy) * (1 - way), X = cx + dx * Math.cos(ang) - dy * Math.sin(ang), Y = cy + dx * Math.sin(ang) + dy * Math.cos(ang), hole = [X, Y, R > D[2] ? R : 0]
+    const R = lerp(0, 128, Math.cbrt(smooth(prog(b, 46.55, 47.9)))), way = ease.inOut(prog(b, 46.25, 47.1)), D = grains.dot, dr = Math.max(D[2] * smooth(prog(b, 45, 45.12)), R), ang = 2.2 * way, dx = (D[0] - cx) * (1 - way), dy = (D[1] - cy) * (1 - way), X = cx + dx * Math.cos(ang) - dy * Math.sin(ang), Y = cy + dx * Math.sin(ang) + dy * Math.cos(ang), hole = [X, Y, R > D[2] ? R : 0]
     const white = Math.exp(-hit * 11); if (white > .01) { g.fillStyle = `rgba(255,254,250,${.8 * white})`; g.fillRect(0, 0, W, H) }
     if (dark < .98) { g.save(); g.globalCompositeOperation = 'multiply'; g.filter = 'blur(6px)'; drawDust(g, t, 0, hole, 1 - dark); g.restore() }
     // the light goes out from the edges, the last of it lies round the drop
     if (dark > 0) { const r = lerp(1900, 330, dark), q = g.createRadialGradient(cx, cy, 0, cx, cy, r); q.addColorStop(0, `rgba(5,6,10,${.99 * dark ** 3.6})`); q.addColorStop(.35, `rgba(5,6,10,${lerp(dark ** 1.9, 1, dark ** 4) * .98})`); q.addColorStop(1, `rgba(4,5,8,${Math.min(1, dark * 1.12)})`); g.fillStyle = q; g.fillRect(0, 0, W, H) }
-    // the night of `breath`
-    const its = { grain: .06, vignette: .1, bloom: 0, fringe: .6 }; for (const k in its) L[k] = lerp(L[k], its[k], full)
+    // the night of `breath`, as it stands in its first picture: ground, haze, dust and drop
+    if (full > 0) {
+      const mine = { ...L }; let its = { grain: .06, vignette: .1, bloom: 0, fringe: .6 }
+      if (breath) { const q = theirs.getContext('2d'); q.setTransform(1, 0, 0, 1, 0, 0); q.globalAlpha = 1; q.globalCompositeOperation = 'source-over'; q.filter = 'none'; q.fillStyle = '#000'; q.fillRect(0, 0, W, H); q.save(); breath.draw(q, Math.min(t + AHEAD, beat(48.3) - .001), film); q.restore(); its = { ...film.look }; g.globalAlpha = full; g.drawImage(theirs, 0, 0, W, H); g.globalAlpha = 1 }
+      for (const k of ['grain', 'vignette', 'bloom', 'fringe']) L[k] = lerp(mine[k], its[k], full)
+    }
     if (b < 45) drawWord(g, word('just', { size: 60 }), cx, 557, { color: C.ink, a: smooth(prog(hit, .05, .16)) * (1 - smooth(prog(b, 44.86, 45))) })
     else if (b < 47.2) { // the letters that are still there; each goes from the top
       const wd = word('vanished?', SAY), left = wordAt.x - wd.w / 2, up = smooth(prog(b, 45, 45.2))
       for (const l of wd.letters) { const k = clamp((t - letterGoes(l.i)) / .28); if (k >= 1) continue; g.save(); g.globalAlpha = up * (1 - smooth(prog(k, .55, 1))); g.translate(left + l.x, wordAt.y); g.beginPath(); if (l.i === 8) { g.rect(-20, -90, l.w + 40, 90 + D[1] - wordAt.y - D[2] - 2) } else g.rect(-20, -90, l.w + 40, 130); g.clip()
         g.beginPath(); const y = lerp(-72, 24, k); g.moveTo(-20, 40); g.lineTo(-20, y); for (let x = -20; x <= l.w + 20; x += 4) g.lineTo(x, y + 9 * wander(x * .09 + l.i * 7, 5) * (k > 0 ? 1 : 0)); g.lineTo(l.w + 20, 40); g.clip(); g.fillStyle = C.ink; g.fill(l.path); g.restore() }
     }
-    drawDust(g, t, night, hole)
+    if (b < 47.96) drawDust(g, t, night, hole)
     // ---- the drop: at first the dot of the question mark
     if (dr > 0 && b >= 45) {
       if (dark < .9 && dr > 13) { const q = g.createRadialGradient(X + dr * .35, Y + dr * .55, dr * .5, X + dr * .35, Y + dr * .55, dr * 1.7 + 6); q.addColorStop(0, `rgba(10,14,36,${.5 * (1 - dark)})`); q.addColorStop(1, 'rgba(10,14,36,0)'); g.fillStyle = q; g.fillRect(X - 400, Y - 400, 800, 800) }
-      if (dr > 12) drop(g, t, { x: X, y: Y, r: dr, a: 1, light: smooth(prog(b, 46.6, 47.2)) })
+      const close = smooth(prog(b + .3, 48, 52.4)); if (dr > 12 && (b < 47.96 || !breath)) drop(g, t + AHEAD, { x: X, y: Y - 34 * close, r: dr * (1 + .84 * close), a: 1, light: smooth(prog(b, 46.6, 47.2)) })
       if (dr <= 26) { g.globalAlpha = 1 - smooth(prog(dr, 12, 26)); g.fillStyle = '#0d1120'; g.beginPath(); g.arc(X, Y, dr, 0, 7); g.fill(); g.globalAlpha = 1 }
     }
   },
 }
-/** The pen: only its shadow and its dark barrel, out of focus towards the eye. */
-function drawPen(g, p, t) {
-  const h = p.up * 60, x = p.x + h * .4, y = p.y - h, a = .62 + .10 * wander(t * 7, 3), ux = Math.cos(a), uy = Math.sin(a), nx = -uy, ny = ux
-  g.save(); g.globalAlpha = .26 * (1 - .6 * p.up); g.filter = 'blur(16px)'; g.fillStyle = '#0a0e1e'; g.beginPath(); g.moveTo(p.x + 6 + h, p.y + 8 + h); g.lineTo(p.x + 900, p.y + 760); g.lineTo(p.x + 820, p.y + 860); g.fill(); g.restore()
-  const seg = [[0, 3, 0], [46, 15, 1.2], [150, 30, 3], [420, 46, 7], [900, 74, 13], [1700, 120, 20]]
-  for (let i = seg.length - 2; i >= 0; i--) { const [l0, w0, b0] = seg[i], [l1, w1, b1] = seg[i + 1]; g.save(); g.filter = `blur(${(b0 + b1) / 2}px)`; const q = g.createLinearGradient(x + ux * l0 + nx * w1, y + uy * l0 + ny * w1, x + ux * l0 - nx * w1, y + uy * l0 - ny * w1); q.addColorStop(0, '#07080c'); q.addColorStop(.55, '#15171f'); q.addColorStop(.8, '#4d5263'); q.addColorStop(1, '#15171f'); g.fillStyle = q; g.beginPath(); g.moveTo(x + ux * l0 + nx * w0, y + uy * l0 + ny * w0); g.lineTo(x + ux * (l1 + 4) + nx * w1, y + uy * (l1 + 4) + ny * w1); g.lineTo(x + ux * (l1 + 4) - nx * w1, y + uy * (l1 + 4) - ny * w1); g.lineTo(x + ux * l0 - nx * w0, y + uy * l0 - ny * w0); g.fill(); g.restore() }
+/** The pen: its shadow and its dark barrel, out of focus towards the eye. It is painted once a picture and laid along its way while the shutter is open. */
+const PEN = 1500, TIP = 60, SHUT = 1 / 90
+const SWEEP = `uniform sampler2D pen; uniform float way[34]; uniform float seed;
+void main(){ vec2 p=vec2(uv.x*1920.,(1.-uv.y)*1080.); vec4 c=vec4(0.); float j=hash(gl_FragCoord.xy+seed*vec2(17.,31.));
+  for(int i=0;i<40;i++){ float q=(float(i)+j)/40.*16.; int k=min(int(q),15); vec2 a=mix(vec2(way[2*k],way[2*k+1]),vec2(way[2*k+2],way[2*k+3]),q-float(k)), m=((p-a)*.75+60.)/1500.; if(m.x>0.&&m.y>0.&&m.x<1.&&m.y<1.) c+=texture(pen,vec2(m.x,1.-m.y)); }
+  o=c/40.; }`
+function paintPen(up, a) {
+  const g = pens[0].getContext('2d'); g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, PEN, PEN); g.translate(TIP, TIP); g.scale(.75, .75)
+  const h = up * 60, x = h * .4, y = -h, ux = Math.cos(a), uy = Math.sin(a), nx = -uy, ny = ux
+  g.save(); g.globalAlpha = .26 * (1 - .6 * up); g.filter = 'blur(12px)'; g.fillStyle = '#0a0e1e'; g.beginPath(); g.moveTo(6 + h, 8 + h); g.lineTo(900, 760); g.lineTo(820, 860); g.fill(); g.restore()
+  const seg = [[0, 3, 0], [46, 15, 1.2], [150, 30, 3], [420, 46, 7], [900, 74, 13], [1700, 120, 20], [2300, 150, 24]]
+  for (let i = seg.length - 2; i >= 0; i--) { const [l0, w0, b0] = seg[i], [l1, w1, b1] = seg[i + 1]; g.save(); g.filter = `blur(${(b0 + b1) * .375}px)`; const q = g.createLinearGradient(x + ux * l0 + nx * w1, y + uy * l0 + ny * w1, x + ux * l0 - nx * w1, y + uy * l0 - ny * w1); q.addColorStop(0, '#07080c'); q.addColorStop(.55, '#15171f'); q.addColorStop(.8, '#4d5263'); q.addColorStop(1, '#15171f'); g.fillStyle = q; g.beginPath(); g.moveTo(x + ux * l0 + nx * w0, y + uy * l0 + ny * w0); g.lineTo(x + ux * (l1 + 4) + nx * w1, y + uy * (l1 + 4) + ny * w1); g.lineTo(x + ux * (l1 + 4) - nx * w1, y + uy * (l1 + 4) - ny * w1); g.lineTo(x + ux * l0 - nx * w0, y + uy * l0 - ny * w0); g.fill(); g.restore() }
+}
+function drawPen(g, t) {
+  const now = penAt(t) || penAt(t - SHUT / 2) || penAt(t + SHUT / 2); if (!now) return; paintPen(now.up, .62 + .10 * wander(t * 7, 3))
+  // where the pen goes while the shutter is open; every point of the picture looks along this way beginning somewhere else, so that no copies are seen
+  const way = new Float32Array(34); let last = now; for (let i = 0; i < 17; i++) { last = penAt(t + SHUT * (i / 16 - .5)) || last; way[2 * i] = last.x; way[2 * i + 1] = last.y }
+  g.drawImage(gl.run(SWEEP, { pen: pens[0], way, seed: Math.floor(t * 60) % 97 }, g.canvas.width, g.canvas.height), 0, 0, W, H)
 }

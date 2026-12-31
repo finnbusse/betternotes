@@ -18,7 +18,7 @@ const film_t = clock.map ? t => { const m = clock.map.find(m => t < m[1] - 1e-6)
 let next = first, done = 0; const t0 = Date.now(), name = i => `${out}/${String(i).padStart(5, '0')}.jpg`
 await Promise.all(Array.from({ length: +helpers }, async () => {
   const o = await open(`w=${w}` + (only === 'all' ? '' : `&only=${only}`))
-  while (next < last) { const i = next++; if (fs.existsSync(name(i))) continue; const b = await o.page.evaluate(t => film.jpeg(t, .97), film_t(i / fps)); fs.writeFileSync(name(i) + '.part', Buffer.from(b, 'base64')); fs.renameSync(name(i) + '.part', name(i)); if (++done % 60 === 0) console.log(`${done}/${last - first} ${((Date.now() - t0) / done / 1000).toFixed(2)} s a frame`) }
+  while (next < last) { const i = next++; if (fs.existsSync(name(i))) continue; const b = await o.page.evaluate(([t, n]) => film.jpeg(t, .97, n), [film_t(i / fps), Math.floor(i / fps * 30 + .01)]); fs.writeFileSync(name(i) + '.part', Buffer.from(b, 'base64')); fs.renameSync(name(i) + '.part', name(i)); if (++done % (process.env.EVERY || 60) == 0) console.log(`${done}/${last - first} ${((Date.now() - t0) / done / 1000).toFixed(2)} s a frame`) }
   await o.close()
 }))
 console.log('done', done)

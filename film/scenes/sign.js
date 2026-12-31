@@ -1,7 +1,8 @@
 // Beats 116-127. FIRST picture: exactly the last one of `every` (the sentence with its full stop). LAST picture: the round of the app's icon with the "b" across it, "BetterNotes", small below it "For Android."
 // The ink of the whole sentence runs back into the full stop; it grows heavy, rolls to the middle and on its way turns its other side up: clay. There it lies down flat, a round cut out of paper; the b is drawn
 // across it in one stroke of a pen (data/end_icon.json, from the icon of the app itself). 120-121.75, eight tones: with each the name is drawn out a notch from under the round, the last letters first: "Notes" is
-// there on 121, "Better" comes before it; the round makes room and the whole stays in the middle. 122: the last drop is the full stop behind "For Android". Then nothing moves; the drop dries.
+// there on 121, "Better" comes before it; the round makes room and the whole stays in the middle. 122: the last drop is the full stop behind "For Android". Then the eye goes nearer very slowly and the light goes over the
+// paper; 125.32-126.3 the light goes, the full stop is the last thing one sees.
 import { W, H, beat, clamp, lerp, prog, smooth, ease, spring, wander } from '../lib/base.js'
 import * as c from '../lib/closing.js'
 import * as gl from '../lib/gl.js'
@@ -35,7 +36,8 @@ void main(){ vec2 p=(uv*2.-1.)*1.02; float d=length(p), px=1.02*2./res.x; float 
 // ---------------------------------------------------------------- the last lines
 const NAME = 170, SUB = 58
 let name, sub, L
-function lay() { name = word('BetterNotes', { font: 'serif', size: NAME }); sub = word('For Android', { font: 'serif-text', size: SUB, track: .012 })
+function lay() { const as = word('BetterNotes', { font: 'serif', size: NAME }), air = .035 * NAME   // the ball of the r and the serif of the N need air between them (the same in title.js)
+  name = { ...as, w: as.w + air, letters: as.letters.map(l => l.i < 6 ? l : { ...l, x: l.x + air }) }; sub = word('For Android', { font: 'serif-text', size: SUB, track: .012 })
   const left = (MID[0] - 22.2) * U, right = (84.8 - MID[0]) * U, gap = 50, all = left + right + gap + name.w, x0 = (W - all) / 2; L = { disc: x0 + left, name: x0 + left + right + gap, base: 552, sub: 552 + 84 }; END[1] = L.name - L.disc + name.w }
 // the notches: with each of the eight tones so many letters more, counted from the end
 const TONES = [[120, 1], [120.25, 2], [120.5, 3], [120.75, 4], [121, 5], [121.25, 7], [121.5, 9], [121.75, 11]]
@@ -73,7 +75,7 @@ export default {
     const size = r / R, dx = b < 119.8 ? CX : discX(t), show = smooth(prog(b, 117.98, 118.10)), shape = roundAt(smooth(prog(b, 117.95, 118.4)))
     if (b > 119.8) { // the name comes out from under the round
       g.save(); g.beginPath(); g.rect(dx, 0, W, H); g.clip(); g.globalCompositeOperation = 'multiply'
-      const x = dx + end(t) - name.w; for (const q of [0, 1]) { g.save(); if (!q) { g.globalCompositeOperation = 'source-over'; g.globalAlpha = .75; g.translate(1.3, 1.6) } drawWord(g, name, x, L.base, { align: 'left', color: q ? c.INK : '#fff' }); g.restore() } g.restore()
+      const x = dx + end(t) - name.w; for (const q of [0, 1]) { g.save(); if (!q) { g.globalCompositeOperation = 'source-over'; g.globalAlpha = .75; g.translate(1.3, 1.6) } drawWord(g, name, x, L.base, { align: 'left', color: q ? c.INK : '#fff', a: 1 - smooth(prog(b, ...SINK)) }); g.restore() } g.restore()
     }
     g.save(); g.translate(dx, CY); g.scale(U * size, U * size)
     g.save(); g.globalAlpha = .26 * show; g.filter = `blur(${(3.2).toFixed(1)}px)`; g.translate(.55, .75); g.fillStyle = '#3a2a20'; g.fill(shape); g.restore()
@@ -84,9 +86,19 @@ export default {
       const out = new Path2D(); ribbon(out, pts.map(q => [q[0], q[1], q[2] + (p < 1 ? .16 : .6)]), 1)
       g.save(); g.clip(out); g.fillStyle = '#171412'; g.fill(bPath, 'evenodd'); const dry = 1 - prog(b, 119.6, 120.6), m = pts.length; if (dry > 0) { g.filter = 'blur(1.6px)'; for (let j = 0; j < 4; j++) { const a = Math.max(0, m - 14 * (j + 1)), z = m - 14 * j; if (z - a < 2) break; const sh = new Path2D(); ribbon(sh, pts.slice(a, z).map(q => [q[0] - q[2] * .34, q[1] - q[2] * .36, .22]), 1); g.globalAlpha = .34 * (1 - j / 4) * dry; g.fillStyle = '#E9E4DA'; g.fill(sh) } } g.restore() }
     g.restore()
-    if (b > 121.6) drawWord(g, sub, L.name + 6, L.sub, { align: 'left', color: '#4A443E', letter: i => { const q = ease.out(prog(b, 121.62 + i * .018, 121.84 + i * .018)); return { a: smooth(clamp(q * 1.3)), blur: 5 * (1 - q), y: 4 * (1 - q) } } })
-    drop(g, t)
+    if (b > 121.6 && b < SINK[1]) drawWord(g, sub, L.name + 6, L.sub, { a: 1 - smooth(prog(b, ...SINK)), align: 'left', color: '#4A443E', letter: i => { const q = ease.out(prog(b, 121.62 + i * .018, 121.84 + i * .018)); return { a: smooth(clamp(q * 1.3)), blur: 5 * (1 - q), y: 4 * (1 - q) } } })
+    drop(g, t); out(g, t)
   },
+}
+// ---------------------------------------------------------------- the light goes (the last 0.9 s of the music, the film ends at 126.67): it closes around the full stop like an iris, the name sinks into the dark with it; at last there is
+// only the point in a little light, alone for some pictures; then it is dark.
+const DIM = [125.28, 126.30], SINK = [125.98, 126.24], OUT = [126.44, 126.56]
+function out(g, t) {
+  const b = c.beats(t); if (b <= DIM[0]) return
+  const p = prog(b, ...DIM), x = L.name + 6 + sub.w + SUB * .115, y = L.sub - SUB * .057, R = 2300 * Math.pow(74 / 2300, smooth(p) * .55 + p * .45) * (1 - .12 * prog(b, DIM[1], OUT[1])), on = 1 - smooth(prog(b, ...OUT)), m = g.createRadialGradient(x, y, 0, x, y, 2000), pw = lerp(2.2, 4.4, p)
+  const soft = smooth(prog(b, DIM[0], DIM[0] + .30)), at = r => on * lerp(1, 1 / (1 + (r / R) ** pw) ** 1.6, soft), deep = lerp(.12, 0, p) * (1 - p)
+  for (let i = 0; i <= 48; i++) { const k = (i / 48) ** 3, v = at(k * 2000); m.addColorStop(k, `rgb(${[1, .985, .95].map((w, j) => Math.round(255 * clamp(v * lerp(1, w, p) + deep * p * j * .1))).join(',')})`) }
+  g.save(); g.globalCompositeOperation = 'multiply'; g.fillStyle = m; g.fillRect(-60, -60, W + 120, H + 120); g.restore()
 }
 /** The last thing: a drop falls and is the full stop. */
 function drop(g, t) {

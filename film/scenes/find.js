@@ -21,7 +21,7 @@ export default {
   async load() { app = await appClip('find', (c, now) => standIn(c, 9, 1), { turns: true }); if (app.clip?.marks?.touch) KEYS = keys(app.clip.marks) },
   prepare: t => app.need(frame(t)),
   shutter: 1 / 80,
-  blur: t => { const b = t / beat(1); return t > beat(80) - 1 / 170 ? 1 : b > 79.6 ? 10 : b > 79.0 ? 5 : 1 },
+  blur: t => { const b = t / beat(1); return b > 79.6 ? 10 : b > 79.0 ? 5 : 1 },
   draw(g, t, film) {
     film.look.fringe = .5; film.look.vignette = .14
     const b = t / beat(1)

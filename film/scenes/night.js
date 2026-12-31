@@ -6,10 +6,10 @@ import { drawIt, IT } from '../lib/device.js'
 import { appClip } from '../lib/appclip.js'
 import { word, drawWord } from '../lib/type.js'
 let light, dark, A, B
-const MIX = `uniform sampler2D day, night; uniform float r, wide, low, moon, gone;
-void main(){ vec2 p=vec2(uv.x*1920.,(1.-uv.y)*1080.), q=p-vec2(960.,540.); float d=length(q); float a=atan(q.y,q.x);
+const MIX = `uniform sampler2D day, night; uniform float r, r1, wide, low, moon, gone; uniform vec2 page;
+void main(){ vec2 p=vec2(uv.x*1920.,(1.-uv.y)*1080.), q=p-vec2(960.,540.); float d=length(q); vec2 a=q/max(d,1.);
   // the edge of the day breathes a little, it is light and not a hole
-  float n=noise(vec2(a*1.3+4.,t*1.1))*.6+noise(vec2(cos(a)*2.+7.,sin(a)*2.+t*.7))*.4; float R=r*(1.+.045*(n-.5)*2.); float e=smoothstep(R+wide,R-wide*.6,d);
+  float n=noise(a*1.5+vec2(4.,t*1.1+30.))*.6+noise(a*2.+vec2(17.,t*.7))*.4; float paper=smoothstep(page.x-1.,page.x+1.,p.x)*smoothstep(page.y+1.,page.y-1.,p.x); float R=mix(r1,r,paper)*(1.+.045*(n-.5)*2.); float e=smoothstep(R+wide,R-wide*.6,d);
   vec3 L=texture(day,uv).rgb, N=texture(night,uv).rgb; L=pow(L,vec3(2.2)); N=pow(N,vec3(2.2));
   // sun through the window on the glass: panes and leaves, wandering as the day goes
   vec2 s=p-vec2(1130.-260.*low,470.+90.*low); s=mat2(.93,-.37,.37,.93)*s; s.x+=s.y*.42; vec2 w=abs(s)-vec2(700.,470.); float pane=smoothstep(46.,-46.,max(w.x,w.y)); float bar=smoothstep(12.,60.,abs(mod(s.x+350.,700.)-350.))*smoothstep(10.,52.,abs(s.y+40.));
@@ -25,15 +25,17 @@ export default {
   async load(film) { light = await appClip('night_light', c => c || film.canvas(1280, 800)); dark = await appClip('night_dark', c => c || film.canvas(1280, 800)) },
   async prepare() { await light.need(0); await dark.need(0) },
   draw(g, t, film) {
-    const b = t / beat(1), w = g.canvas.width, h = g.canvas.height, k = w / W; film.look = { ...film.look, vignette: lerp(.12, .3, prog(b, 87.5, 88.5)), bloom: .15, fringe: .4, grain: .035 }
+    const b = t / beat(1), w = g.canvas.width, h = g.canvas.height, k = w / W; film.look = { ...film.look, vignette: lerp(.12, .3, prog(b, 87.5, 88.5)), bloom: .15, fringe: .15, grain: .035 }
     if (!A || A.width !== w) { A = film.canvas(w, h); B = film.canvas(w, h) }
     const z = 1.03 + .02 * prog(b, 87, 90), wd = word('Dim', { font: 'bodoni', size: 250 })
-    const paint = (c, app, color, letter, itA) => { const q = c.getContext('2d'); q.setTransform(k, 0, 0, k, 0, 0); q.imageSmoothingQuality = 'high'; const iw = W * z, ih = iw / app.aspect; q.fillStyle = '#111'; q.fillRect(0, 0, W, H); q.drawImage(app.at(0, []).image, IT.x - iw * .5, 494 - ih * .4485, iw, ih); drawWord(q, wd, IT.right, IT.base, { color, align: 'right', letter }); drawIt(q, { color, a: itA }) }
+    const paint = (c, app, color, letter, itA) => { const q = c.getContext('2d'); q.setTransform(k, 0, 0, k, 0, 0); q.imageSmoothingQuality = 'high'; const iw = W * z, ih = iw / app.aspect; q.fillStyle = '#111'; q.fillRect(0, 0, W, H); q.drawImage(app.at(0, []).image, IT.x - iw * .5, 436 - ih * .4485, iw, ih); q.drawImage(c, 1824 * k, 940 * k, 96 * k, 70 * k, 1824, 1010, 96, 70);        // without the little number of the page
+      drawWord(q, wd, IT.right, IT.base, { color, align: 'right', letter }); drawIt(q, { color, a: itA }) }
     // the letters go out one after the other, a flicker each
     const off = i => { const a = (b - [89.0, 89.25, 89.5][i]) / .22; return a <= 0 ? 1 : a >= 1 ? 0 : (1 - a) * (hash(i * 9 + Math.floor(a * 7)) < .4 ? .5 : 1) }
     paint(A, light, '#171412', null, 1); paint(B, dark, '#F1EFE8', i => ({ a: lerp(.0, 1, off(i)) }), lerp(1, .55, prog(b, 89.5, 90)))
-    const s = prog(b, 87.4, 88.5), r = lerp(1330, 0, ease.inOut(s) * .5 + .5 * s * s), wide = lerp(230, 10, s ** .7), low = smooth(prog(b, 87.3, 88.3))
-    g.drawImage(gl.run(MIX, { day: { image: A, slot: 'day' }, night: { image: B, slot: 'night' }, t, r: s >= 1 ? -99 : r, wide, low, moon: smooth(prog(b, 88.3, 88.5)) * (1 + .5 * Math.exp(-6 * Math.max(0, b - 88.5))), gone: prog(b, 88.35, 88.6) }, w, h), 0, 0, W, H)
+    // two settings, two rings: first the app round the page goes dark (87.35-87.85), then the paper itself (from 87.7 on)
+    const s = prog(b, 87.7, 88.5), r = lerp(1280, 0, ease.inOut(s) * .5 + .5 * s * s), r1 = lerp(1400, 560, ease.inOut(prog(b, 87.3, 87.85))), wide = lerp(230, 10, s ** .7), low = smooth(prog(b, 87.3, 88.3)), iw = W * z, page = [IT.x + (.1266 - .5) * iw + 2, IT.x + (.9279 - .5) * iw - 2]
+    g.drawImage(gl.run(MIX, { day: { image: A, slot: 'day' }, night: { image: B, slot: 'night' }, t, r: s >= 1 ? -99 : r, r1: s >= 1 ? -99 : Math.min(r1, r), page, wide, low, moon: smooth(prog(b, 88.3, 88.5)) * (1 + .5 * Math.exp(-6 * Math.max(0, b - 88.5))), gone: prog(b, 88.35, 88.6) }, w, h), 0, 0, W, H)
     if (b > 89.4) { g.fillStyle = `rgba(4,5,8,${.55 * smooth(prog(b, 89.4, 90))})`; g.globalCompositeOperation = 'source-over'; const q = g.createRadialGradient(960, 540, 30, 960, 540, 700); q.addColorStop(0, 'rgba(4,5,8,0)'); q.addColorStop(1, `rgba(4,5,8,${.8 * smooth(prog(b, 89.4, 90))})`); g.fillStyle = q; g.fillRect(0, 0, W, H) }
   },
 }

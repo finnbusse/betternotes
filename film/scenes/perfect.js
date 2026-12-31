@@ -22,7 +22,7 @@ const when = (() => { const a = []; let t = DOWN; for (let i = 0; i < N; i++) { 
 const click = (s, f = 8.5, d = .42) => { if (s <= 0) return 0; const w = TAU * f, wd = w * Math.sqrt(1 - d * d); return 1 - Math.exp(-d * w * s) * (Math.cos(wd * s) + d * w / wd * Math.sin(wd * s)) }
 
 // ink on paper, analytically: the line (as radii round the middle), a disc, the shadow of pen and hand, the jolt that goes through the sheet
-const INK = `uniform vec4 view, disc; uniform float a0, all, upto, rc[${N}], hw[${N}], wet[${N}], line, pool, poolWet; uniform vec2 tip, dir; uniform float lift, pen, jolt, joltA, dry, dusk;
+const INK = `uniform vec4 view, disc; uniform float a0, all, upto, rc[${N}], hw[${N}], wet[${N}], line, pool, poolWet; uniform vec2 tip, dir; uniform float lift, pen, shade, jolt, joltA, dry, dusk;
 float curve(float s, int w){ float x=clamp(s/all,0.,1.)*${N - 1}.; int i=int(min(floor(x),${N - 2}.)); float f=x-float(i); int b=max(i-1,0), d=min(i+2,${N - 1});
   if(w==1) return mix(hw[i],hw[i+1],f); if(w==2) return mix(wet[i],wet[i+1],f);
   float p0=rc[b],p1=rc[i],p2=rc[i+1],p3=rc[d]; return p1+.5*f*(p2-p0+f*(2.*p0-5.*p1+4.*p2-p3+f*(3.*(p1-p2)+p3-p0))); }
@@ -49,12 +49,12 @@ void main(){ vec2 q=view.xy+vec2(uv.x,1.-uv.y)*view.zw; vec2 p=vec2(q.x-960.,540
     vec3 nn=normalize(vec3(e*clamp(side,-1.,1.)*1.15,1.)); vec3 hv=normalize(normalize(vec3(-.52,.66,.62))+vec3(0.,0.,1.)); float most=sqrt(1.-pow(dot(hv.xy,vec2(-e.y,e.x)),2.)); float sp=max(dot(nn,hv),0.)/most*mix(.985,1.,smoothstep(.88,.99,most));
     ink+=wt*(smoothstep(.976,.996,sp)*vec3(.93,.96,1.)*(.35+.75*smoothstep(.3,.7,noise(p*.035)))+pow(max(dot(nn,normalize(vec3(.5,-.6,.75))),0.),26.)*vec3(.10,.17,.42)*.5);
     float sh=.26*wt*exp(-pow(max(sd-2.,0.)/9.,2.))*(.6+.4*dot(e*sign(side),vec2(.6,-.8))); c=mix(c,vec4(vec3(.05,.07,.14)*sh,sh)+c*(1.-sh),1.-k); c=vec4(mix(c.rgb,ink,k),mix(c.a,1.,k)); }
-  if(disc.z>.3){ float d=length(p-disc.xy)-disc.z; float ed=d+grainy*disc.w; float k=1.-smoothstep(-1.,1.,ed); vec3 ink=mix(vec3(.052,.092,.225),vec3(.040,.074,.190),smoothstep(0.,40.,-d)); ink=mix(ink,vec3(.0125,.0150,.0300),dusk*dusk); float sh=.22*exp(-pow(max(length(p-disc.xy-vec2(6.,-9.))-disc.z,0.)/16.,2.))*(1.-k); c=vec4(ink*k+c.rgb*(1.-k)*(1.-sh)+vec3(.05,.07,.14)*sh*(1.-k),k+(1.-k)*(c.a+sh*(1.-c.a))); }
+  if(disc.z>.3){ float d=length(p-disc.xy)-disc.z; float ed=d+grainy*disc.w; float k=1.-smoothstep(-1.,1.,ed); vec3 ink=vec3(.0471,.0863,.2157); ink=mix(ink,vec3(.0125,.0150,.0300),dusk*dusk); float sh=.22*shade*exp(-pow(max(length(p-disc.xy-vec2(6.,-9.))-disc.z,0.)/16.,2.))*(1.-k); c=vec4(ink*k+c.rgb*(1.-k)*(1.-sh)+vec3(.05,.07,.14)*sh*(1.-k),k+(1.-k)*(c.a+sh*(1.-c.a))); }
   o=c; }`.replaceAll('R0', R + '.')
 // the sheet seen by a camera that is held by hand: rolled, leaning, sharp only where one looks
-const VIEW = `uniform sampler2D pic, s1, s2; uniform float roll, zoom, over, blurK, px; uniform vec2 lean, off, focus;
+const VIEW = `uniform sampler2D pic, s1, s2, says; uniform vec2 box; uniform float roll, zoom, over, blurK, px; uniform vec2 lean, off, focus;
 void main(){ vec2 p=(uv-.5)*vec2(1920.,1080.); float w=1.+dot(lean,p); float c=cos(roll), s=sin(roll); vec2 q=mat2(c,s,-s,c)*p/w/zoom+off; vec2 u=q*over/vec2(1920.,1080.)+.5;
-  float z=dot(lean,p-focus)*blurK; float b=abs(z); vec3 a=texture(pic,u).rgb, m=texture(s1,u).rgb, l=texture(s2,u).rgb; o=vec4(b<1.?mix(a,m,smoothstep(.08,1.,b)):mix(m,l,smoothstep(1.,3.2,b)),1.); }`
+  float z=dot(lean,p-focus)*blurK; float b=abs(z); vec3 a=texture(pic,u).rgb, m=texture(s1,u).rgb, l=texture(s2,u).rgb; o=vec4(b<1.?mix(a,m,smoothstep(.08,1.,b)):mix(m,l,smoothstep(1.,3.2,b)),1.); vec2 z2=q/box+.5; if(z2.x>0.&&z2.x<1.&&z2.y>0.&&z2.y<1.){ vec4 k=texture(says,z2); o.rgb=o.rgb*(1.-k.a)+k.rgb; } }`
 // totality: light from behind the disc rakes over the paper; farther in, a planet's edge; at the end one line
 const RIM = `uniform sampler2D sheet; uniform vec2 c; uniform float r0, hgt, flare, thin, bead, tex, mag, lineA, below;
 void main(){ vec2 p=vec2(uv.x*1920.-c.x,c.y-(1.-uv.y)*1080.); float y=(1.-uv.y)*1080.; float r=length(p), e=r-r0; if(r0>20000.) e=y-(c.y+r0)+p.x*p.x/(2.*r0); vec2 d=p/max(r,1.);
@@ -66,7 +66,7 @@ void main(){ vec2 p=vec2(uv.x*1920.-c.x,c.y-(1.-uv.y)*1080.); float y=(1.-uv.y)*
   k+=lineA*vec3(.95,.96,.98)*(1.-smoothstep(thin*.5-.7,thin*.5+.7,abs(e-thin*.5)));
   k+=flare*.10*exp(-max(-e,0.)/5.)*(1.-edge)*vec3(.5,.6,.9)*below; vec3 ink=vec3(.0125,.0150,.0300); k=ink*(1.-edge)+vec3(.030,.034,.048)*edge*(1.-exp(-x))*below*tex+k; k=mix(k,vec3(.043,.047,.063),(1.-below)*(1.-min(1.,dot(k,vec3(1.))))); o=vec4(1.-exp(-k*1.25),1.); }`
 
-let flat, f1, f2, sheet
+let flat, f1, f2, says, sheet
 const size = (c, w, h) => { if (c.width !== w || c.height !== h) { c.width = w; c.height = h } return c }
 /** Where the disc and its light are at the moment t (from beat 23 on). */
 export function rimAt(t) {
@@ -109,14 +109,14 @@ function lay(g, t, film, over) {
   const wet = Float32Array.from({ length: N }, (_, i) => clamp(1.12 - (t - when[i]) / 1.25) * (1 - smooth(prog(t, SNAP + .1, SNAP + .5))))
   const tipR = lerp(crooked(s), R, snap), tip = [Math.cos(a) * tipR + tremble * 1.3 * wander(tf * 11, 1), Math.sin(a) * tipR + tremble * 1.3 * wander(tf * 12, 2)]
   // the disc of `endless` runs together into the point where the pen begins; later one like it comes back and fits
-  let disc = [0, 0, 0, 0]; const q = ease.inOut(prog(t, beat(16.12), beat(16.66))), a1 = [Math.cos(from) * crooked(0), Math.sin(from) * crooked(0)]
-  if (t < beat(16.7)) disc = [a1[0] * q, a1[1] * q, lerp(R + 40 * (1 - Math.exp(-(t - beat(16)) / .04)), 8, q), .5]
-  const come = moon(t); if (t >= beat(22)) disc = [come[0], come[1], R + 6.6, .35]
+  const grown = smooth(prog(t, beat(16), beat(16.4))); let disc = [0, 0, 0, 0]; const q = ease.inOut(prog(t, beat(16.12), beat(16.66))), a1 = [Math.cos(from) * crooked(0), Math.sin(from) * crooked(0)]
+  if (t < beat(16.7)) disc = [a1[0] * q, a1[1] * q, lerp(R + 40 * (1 - Math.exp(-(t - beat(16)) / .04)), 8, q), .5 * grown]
+  const come = moon(t); if (t >= IN) disc = [come[0], come[1], R + 6.6, .35]
   const lift = ease.in(prog(t, SNAP + .02, beat(21.72))) * 620 + (1 - ease.out(prog(t, beat(16.2), beat(16.7)))) * 420, away = [lift * .55, -lift * .5]
   // what was drawn stays for a moment as a pale trace beside what was meant
   const gone = prog(t, SNAP, beat(21.8)); if (t >= SNAP && gone < 1) { g.save(); g.globalAlpha = .30 * (1 - gone) ** 1.4; g.strokeStyle = '#6F7FB4'; g.lineWidth = 11; g.lineCap = 'round'; g.beginPath(); for (let i = 0; i < N; i++) { const z = all * i / (N - 1), n = from + z, r = crooked(z); g[i ? 'lineTo' : 'moveTo'](cx + Math.cos(n) * r, cy - Math.sin(n) * r) } g.stroke(); g.restore() }
   const js = t - SNAP
-  g.drawImage(gl.run(INK, { view: [-ex, -ey, W * over, H * over], disc, a0: from, all, upto: t > SNAP + .3 ? TAU : s, rc, hw, wet, line: t > DOWN ? 1 : 0, pool: t < DOWN || t > SNAP ? 0 : 7.6 + 3.6 * ease.out(tremble), poolWet: 1, tip: [tip[0] + away[0], tip[1] + away[1]], dir: [.872, -.489], lift, pen: t < beat(22) ? 1 : 0, jolt: js > 0 ? R + 2600 * js : 0, joltA: js > 0 ? .42 * Math.exp(-js * 8) : 0, dry: lerp(1, .10, clamp(snap)), dusk: t > beat(22) ? .96 * prog(t, beat(22.05), beat(22.97)) ** 1.8 : 0 }, pw, ph), -ex, -ey, W * over, H * over)
+  g.drawImage(gl.run(INK, { view: [-ex, -ey, W * over, H * over], disc, a0: from, all, upto: t > SNAP + .3 ? TAU : s, rc, hw, wet, line: t > DOWN ? 1 : 0, pool: t < DOWN || t > SNAP ? 0 : 7.6 + 3.6 * ease.out(tremble), poolWet: 1, tip: [tip[0] + away[0], tip[1] + away[1]], dir: [.872, -.489], lift, shade: grown, pen: t < beat(22) ? smooth(prog(t, beat(16), beat(16.3))) : 0, jolt: js > 0 ? R + 2600 * js : 0, joltA: js > 0 ? .42 * Math.exp(-js * 8) : 0, dry: lerp(1, .10, clamp(snap)), dusk: t > beat(22) ? .96 * prog(t, beat(22.05), beat(22.97)) ** 1.8 : 0 }, pw, ph), -ex, -ey, W * over, H * over)
   // what the app says about a circle: the hairline to the rim, its middle, its measure; and the line the letters stand on
   const say = prog(t, SNAP + .07, beat(21.62)), leave = 1 - prog(t, beat(22.3), beat(22.7)); if (say > 0 && leave > 0) {
     const l = ease.outExpo(clamp(say * 1.15)), n = -.72, x = cx + Math.cos(n) * R * l, y = cy - Math.sin(n) * R * l
@@ -126,7 +126,11 @@ function lay(g, t, film, over) {
     const m = word('r 2.5', { font: 'math', size: 33 }), u = word('cm', { font: 'math', size: 33 }), c = clamp(say * 2.2 - .7), mx = cx + Math.cos(n) * R * .5 - 128, my = cy - Math.sin(n) * R * .5 + 34
     g.globalAlpha = leave * c; drawWord(g, m, mx, my, { color: '#171A30', align: 'left' }); drawWord(g, u, mx + m.w + 10, my, { color: '#171A30', align: 'left', a: .62 }); g.restore()
   }
-  // the words: ink on the paper, paper on the ink
+  return disc
+}
+/** The words, ink on the paper, paper on the ink of the disc. */
+function say_(g, t, disc) {
+  const snap = click(t - SNAP), ex = W, ey = H
   const inside = disc[2] > 9, write = color => {
     const b = t / beat(1), i = WORDS.findLastIndex(w => b >= w[1])
     if (b < 20.3) { const [text, n] = WORDS[i], w = word(text, { size: 64 }), e = 1 - click(t - beat(n), 1.7, .82), kap = text === 'circle' ? e * TAU / (w.w * 1.08) : 0
@@ -134,12 +138,16 @@ function lay(g, t, film, over) {
     perfect(g, t, snap, (g, path, l, al) => { g.globalAlpha = al; g.fillStyle = color; g.fill(path) })
   }
   if (!inside) write(C.ink)
-  else for (const on of [0, 1]) { g.save(); g.beginPath(); if (!on) g.rect(-ex, -ey, W * over, H * over); g.moveTo(cx + disc[0] + disc[2], cy - disc[1]); g.arc(cx + disc[0], cy - disc[1], disc[2], 0, 7); g.clip('evenodd'); write(on ? C.paper : C.ink); g.restore() }
+  else for (const on of [0, 1]) { g.save(); g.beginPath(); if (!on) g.rect(-ex, -ey, 3 * W, 3 * H); g.moveTo(cx + disc[0] + disc[2], cy - disc[1]); g.arc(cx + disc[0], cy - disc[1], disc[2], 0, 7); g.clip('evenodd'); write(on ? C.paper : C.ink); g.restore() }
 }
-const moon = t => { const q = prog(t, beat(22), beat(23)), e = q < 1 ? (1 - (1 - q) ** 2.1) * .55 + smooth(q) * .45 : 1; return [-(2 * R + 40) * (1 - e), -(2 * R + 40) * .16 * (1 - e)] }
+/** The disc's way: it shoots in from outside the picture, touches the ring on beat 22 and fits on 23; one line, one movement (the speed at 22 is the same from both sides). */
+const IN = beat(21.6), D = (2 * R + 6.6 + 6.6) / Math.hypot(1, .16)
+const moon = t => { const q = prog(t, beat(22), beat(23)), e = q < 1 ? (1 - (1 - q) ** 2.1) * .55 + smooth(q) * .45 : 1; let x = D * (1 - e)
+  if (t < beat(22)) { const s = (beat(22) - t) / beat(1), v = 1.155 * D; x = D + v * s + (W / 2 + R + 50 - D - v * .4) / .16 * s * s }
+  return [-x, -x * .16] }
 
 export default {
-  blur: t => t >= SNAP && t < SNAP + .12 ? 10 : t > beat(16.1) && t < beat(16.7) ? 5 : t > beat(23.36) && t < beat(23.76) ? 12 : 1,
+  blur: t => t >= SNAP && t < SNAP + .12 ? 10 : t > IN - .006 && t < beat(22.06) ? 12 : t > beat(16.1) && t < beat(16.7) ? 5 : t > beat(23.36) && t < beat(23.76) ? 12 : 1,
   draw(g, t, film) {
     if (t >= beat(23)) {
       rim(g, t, film); film.look.bloom = .5; film.look.vignette = .3
@@ -149,13 +157,15 @@ export default {
     if (Math.abs(wild) > .004 || t < SNAP && t > beat(16.05)) {
       flat ||= film.canvas(8, 8); f1 ||= film.canvas(pw >> 1, ph >> 1); f2 ||= film.canvas(pw >> 2, ph >> 2)
       const fw = Math.round(pw * 1.16), fh = Math.round(ph * 1.16); size(flat, fw, fh); size(f1, pw >> 1, ph >> 1); size(f2, pw >> 2, ph >> 2)
-      const over = 1.36, k = flat.getContext('2d'); k.setTransform(fw / W / over, 0, 0, fw / W / over, fw / 2 * (1 - 1 / over), fh / 2 * (1 - 1 / over)); lay(k, t, film, over)
+      const over = 1 + .36 * Math.min(1, Math.abs(wild) * 10), k = flat.getContext('2d'); k.setTransform(fw / W / over, 0, 0, fw / W / over, fw / 2 * (1 - 1 / over), fh / 2 * (1 - 1 / over)); const disc = lay(k, t, film, over)
+      const bw = 900, bh = 440, bs = 1.6 * pw / 1920; says ||= film.canvas(8, 8); size(says, Math.round(bw * bs), Math.round(bh * bs)); const ws = says.getContext('2d'); ws.setTransform(1, 0, 0, 1, 0, 0); ws.clearRect(0, 0, says.width, says.height); ws.setTransform(bs, 0, 0, bs, (bw / 2 - cx) * bs, (bh / 2 - cy) * bs); say_(ws, t, disc)
       const q1 = f1.getContext('2d'), q2 = f2.getContext('2d'); q1.filter = `blur(${1.7 * pw / 1920}px)`; q1.drawImage(flat, 0, 0, pw >> 1, ph >> 1); q2.filter = `blur(${2.6 * pw / 1920}px)`; q2.drawImage(flat, 0, 0, pw >> 2, ph >> 2)
       const creep = .035 * prog(tf, beat(16.5), beat(21)) + .03 * ease.inOut(prog(tf, REST, STOP)), kick = t > SNAP ? .045 * Math.exp(-(t - SNAP) * 13) * Math.cos((t - SNAP) * 34) : 0
-      g.drawImage(gl.run(VIEW, { pic: flat, s1: f1, s2: f2, over: 1 / over, zoom: 1 + (creep + .02) * wild + kick, roll: (-.058 + .010 * wander(tf * .9, 21)) * wild, lean: [(-.000085 + .00002 * wander(tf * .7, 22)) * wild, (.00021 + .00003 * wander(tf * .8, 23)) * wild], off: [(-14 + 9 * wander(tf * 1.1, 24)) * wild, (4 + 8 * wander(tf * 1.3, 25)) * wild], focus: eye(tf), blurK: 17 * Math.abs(wild) }, pw, ph), 0, 0, W, H)
-    } else lay(g, t, film, 1)
+      g.drawImage(gl.run(VIEW, { pic: flat, s1: f1, s2: f2, says, box: [bw, bh], over: 1 / over, zoom: 1 + (creep + .02) * wild + kick, roll: (-.058 + .010 * wander(tf * .9, 21)) * wild, lean: [(-.000085 + .00002 * wander(tf * .7, 22)) * wild, (.00021 + .00003 * wander(tf * .8, 23)) * wild], off: [(-14 + 9 * wander(tf * 1.1, 24)) * wild, (4 + 8 * wander(tf * 1.3, 25)) * wild], focus: eye(tf), blurK: 17 * Math.abs(wild) }, pw, ph), 0, 0, W, H)
+    } else say_(g, t, lay(g, t, film, 1))
     // the sun goes: daylight sinks, last of all where the disc is
     const q = prog(t, beat(22.1), beat(23))
-    film.look.vignette = .22 + .1 * q; film.look.warm = .25 * (1 - q); film.look.bloom = .3 + .6 * q
+    const own = smooth(prog(t, beat(16), beat(16.4)))
+    film.look.vignette = lerp(.16, .22, own) + .1 * q; film.look.warm = .25 * own * (1 - q); film.look.bloom = lerp(.2, .3, own) + .6 * q
   },
 }

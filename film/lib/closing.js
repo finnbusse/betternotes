@@ -15,19 +15,22 @@ export const come = (b, at, d = .16) => smooth(prog(b, at - d * .55, at + d * .4
 // ---------------------------------------------------------------- the paper: the colour of the icon's paper, light from the upper left; made once and kept
 let sheet = null
 // The same paper as in lib/look.js, but with the fibres worked out for every point and not taken from its tile: that tile has short straight seams in the middle of its edges, and here the eye rests on the sheet for seconds.
-const PAPER = `uniform vec3 paper; uniform vec2 light, move; uniform float rough, zoom;
+const PAPER = `uniform vec3 paper; uniform vec2 light, move; uniform float rough, zoom; uniform vec3 pool;
 float sheet(vec2 q){ float f=0.; for(int i=0;i<4;i++){ float a=float(i)*.83+.3; mat2 m=mat2(cos(a),-sin(a),sin(a),cos(a)); vec2 z=m*q; f+=noise(vec2(z.x*.018,z.y*.33)+float(i)*31.)*.25; }
   float c=noise(q*.045)*.5+noise(q*.11)*.3+noise(q*.6)*.2; float v=.5+(f-.5)*.55+(c-.5)*.5, near=smoothstep(1.2,2.6,zoom);
   if(near>0.){ float h=0.; for(int i=0;i<3;i++){ float a=float(i)*1.21+.7; mat2 m=mat2(cos(a),-sin(a),sin(a),cos(a)); vec2 z=m*q; h+=noise(vec2(z.x*.06,z.y*1.1)+float(i)*17.)/3.; } v+=near*((h-.5)*.30+(noise(q*1.9)-.5)*.10); } return v; }   // near the eye: the single hairs of the paper
 void main(){ vec2 q=(uv-.5)*res/zoom+move+4096.; float a=sheet(q), dx=sheet(q+vec2(1.3,0.))-a, dy=sheet(q+vec2(0.,1.3))-a;
   vec2 l=uv-light; float far=length(l*vec2(res.x/res.y,1.)); vec2 d=normalize(l+1e-4);
-  float relief=dot(vec2(dx,dy),d)*rough*2.4; float fall=1.055-.13*smoothstep(0.,1.5,far);
+  float relief=dot(vec2(dx,dy),d)*rough*2.4; float fall=1.055-.13*smoothstep(0.,1.5,far); vec2 g=(uv-pool.xy)*vec2(res.x/res.y,1.); fall-=pool.z*(1.-exp(-dot(g,g)*1.9));
   vec3 c=paper*(fall+relief*.42+(a-.5)*rough*.07); c=mix(c,c*vec3(.972,.976,1.),smoothstep(.2,1.6,far)); o=vec4(c,1.); }`
 /** the sheet as it was drawn last (a canvas) */
 export const paperNow = () => sheet.c
-export function ground(g, film, t, light = [.24, 1.1]) {
-  const w = g.canvas.width, k = w / W, q = cam(t).sheet, up = rise(t), move = [(q.x - X) * k, (H / 2 - q.y + up) * k], key = [w, q.z, ...move].map(v => v.toFixed(3)).join()
-  if (!sheet || sheet.key !== key) { const c = sheet?.c && sheet.c.width === w ? sheet.c : film.canvas(w, w * 9 / 16), o = c.getContext('2d'); o.setTransform(k, 0, 0, k, 0, 0); o.drawImage(gl.run(PAPER, { paper: [.957, .949, .921], light, rough: .40, zoom: q.z, move }), 0, 0, W, H); sheet = { key, c } }
+/** The light on the sheet. It is still until the full stop has fallen; while the sentence stands (115.5-115.8, there the clock runs slowly) it goes a hand's width over the paper, and again under the name (122 to the end). */
+export const lightAt = t => { const b = beats(t), a = smooth(prog(b, 115.5, 115.8)), e = prog(b, 121.6, 126.4) ** 1.15; return { light: [.24 + .10 * a + .20 * e, 1.1], pool: [.30 + .24 * a + .26 * e, .74 - .06 * a - .16 * e, .075 * smooth(prog(b, 115.5, 115.66)) * (1 - .35 * smooth(prog(b, 116.4, 118)) ) + .055 * smooth(prog(b, 121.4, 123.5))] } }
+export function ground(g, film, t) {
+  const { light, pool } = lightAt(t)
+  const w = g.canvas.width, k = w / W, q = cam(t).sheet, up = rise(t), move = [(q.x - X) * k, (H / 2 - q.y + up) * k], key = [w, q.z, ...move, ...light, ...pool].map(v => v.toFixed(4)).join()
+  if (!sheet || sheet.key !== key) { const c = sheet?.c && sheet.c.width === w ? sheet.c : film.canvas(w, w * 9 / 16), o = c.getContext('2d'); o.setTransform(k, 0, 0, k, 0, 0); o.drawImage(gl.run(PAPER, { paper: [.957, .949, .921], light, pool, rough: .40, zoom: q.z, move }), 0, 0, W, H); sheet = { key, c } }
   g.drawImage(sheet.c, q.x - W / 2 / q.z, q.y - H / 2 / q.z, W / q.z, H / q.z)
 }
 // ---------------------------------------------------------------- the gap: [beat, width, swings a second, damping, beats earlier]
@@ -54,6 +57,7 @@ const side = t => { const i = Math.floor((beats(t) - 108) * 2); return i < 0 || 
 // ---------------------------------------------------------------- the eye. 100-108 a slow way towards the sheet; every one of the eight blows cuts a step nearer to the word, until on 112 his "thought" alone fills the picture;
 // it stands; then the eye goes back while he writes, and has the whole sentence before the full stop falls.
 const Z0 = 1, Z1 = 1.030, Z2 = 1.034, NEAR = 2.9, BACK = 112.32
+const RIM = [1, 1, .945, 1.05, 1, 1, 1, 1]                                // the third blow leaves the comma free, the fourth clearly cuts through the first letter
 const push = b => lerp(Z0, Z1, 1 - (1 - prog(b, 100, 108)) ** 2)
 const mid = () => X - (Y.w - E.w) / 2                                    // the middle of the word in the gap: always the same place, however wide it is
 /** 0 -> 1: the way back; sets off softly, comes to rest softly. */
@@ -61,8 +65,8 @@ const back = b => { const u = Math.max(0, b - BACK) / .335; return 1 - (1 + u) *
 export function cam(t) {
   const b = beats(t); let z, x = X, y = H / 2, s = null
   if (b < 108) { z = push(b); s = { z: 1, x: X, y: H / 2 } }
-  else if (b < BACK) { const i = Math.min(7, Math.floor((b - 108) * 2 + 1e-6)), u = (i + 1) / 8, zi = Z1 * (NEAR / Z1) ** u; z = zi * (1 + .010 * (prog(b, 108 + i / 2, 108.5 + i / 2) - 1)); x = mid() + (X - mid()) * (1 - u) / zi; y = lerp(H / 2, EYE, u); s = { z: zi * .985, x, y } }
-  else { const p = back(b), k = (z = Math.exp(lerp(Math.log(NEAR), Math.log(Z2), p)), (1 / z - 1 / NEAR) / (1 / Z2 - 1 / NEAR)); x = lerp(mid(), X, k); y = lerp(EYE, H / 2, k); if (b > 115.45) { x = X; y = H / 2; s = { z: Z2, x, y }; z = Z2 + .012 * smooth(prog(b, 116.2, 120.5)) } }
+  else if (b < BACK) { const i = Math.min(7, Math.floor((b - 108) * 2 + 1e-6)), u = (i + 1) / 8, zi = Z1 * (NEAR / Z1) ** u * RIM[i]; z = zi * (1 + .010 * (prog(b, 108 + i / 2, 108.5 + i / 2) - 1)); x = mid() + (X - mid()) * (1 - u) / zi + (i === 2 ? 24 : 0); y = lerp(H / 2, EYE, u); s = { z: zi * .985, x, y } }
+  else { const p = back(b), k = (z = Math.exp(lerp(Math.log(NEAR), Math.log(Z2), p)), (1 / z - 1 / NEAR) / (1 / Z2 - 1 / NEAR)); x = lerp(mid(), X, k); y = lerp(EYE, H / 2, k); if (b > 115.45) { x = X; y = H / 2; s = { z: Z2, x, y }; z = (Z2 + .012 * smooth(prog(b, 116.2, 120.5)) + .006 * smooth(prog(b, 115.5, 115.8))) * (1 + .018 * prog(b, 122, 126.67)) } }
   return { z, x, y, sheet: s || { z, x, y } }
 }
 const EYE = 548                                                        // the height of the middle of his "thought"
@@ -81,9 +85,11 @@ export const base1 = t => BASE + rise(t)
 const LINE2 = 'byhand1', PARTS = [['wr_', 0, 9, 112.72, 113.92, 0], ['by_', 10, 11, 114.12, 114.44, 35], ['hand_', 12, 15, 114.55, 115.30, 30]]
 export const line2 = t => { const y = base1(t) + LEAD; let x = 0; const at = PARTS.map(q => { x += q[5]; const a = x; x += hand(q[0]).w * HW; return a }), all = x + 20, x0 = X - all / 2; return { at: at.map(v => v + x0), y, stop: x0 + all - 4 } }
 export const STOP = 8.6, STOPB = 115.5
+/** Seconds since the full stop has landed, as the eye counts them: from 115.5 to 115.8 the clock of the film runs about 6.5 times slower than the beats, and a blow must not become jelly. */
+export const landed = t => { const s = t - beat(STOPB), slow = beat(.3); return s <= 0 ? s : s < slow ? s * 6.5 : slow * 6.5 + s - slow }
 export const stopAt = t => { const l = line2(t); return [l.stop, l.y - STOP * .72] }
 /** A gentle blow that runs through the lines when the drop lands . */
-const shock = (t, x, y) => { const [sx, sy] = stopAt(t), d = Math.hypot(x - sx, y - sy), s = t - beat(STOPB) - d / 5200; return s <= 0 ? 0 : 3.4 * Math.exp(-s * 13) * Math.sin(s * 62) * Math.exp(-d / 620) }
+const shock = (t, x, y) => { const [sx, sy] = stopAt(t), d = Math.hypot(x - sx, y - sy), s = landed(t) - d / 5200; return s <= 0 ? 0 : 3.4 * Math.exp(-s * 13) * Math.sin(s * 62) * Math.exp(-d / 620) }
 /** The outline of a letter with every point sent through move(x, y); lines and curves are cut into pieces of a few pixels, so that they can be bent and drawn out. */
 export function flow(cmds, move, x0 = 0, y0 = 0, piece = 5) {
   const p = new Path2D(); let ax = 0, ay = 0, sx = 0, sy = 0
@@ -170,7 +176,7 @@ export function written(g, t, { move = null } = {}) {
 }
 /** The full stop: falls from near the eye (large, out of focus), lands on 115.5, spreads, settles. */
 export function stop(g, t) {
-  const s = t - beat(STOPB), [x, y] = stopAt(t)
+  const s = landed(t), [x, y] = stopAt(t)
   if (s < -.24) return
   if (s < 0) { // in the air: h = how near to the eye
     const k = 1 + s / .24, h = 1 - k * k, z = 1 / (1 - h * .86), px = X + (x - X) * z, py = H / 2 + (y - H / 2) * z, r = STOP * .92 * z, bl = 15 * h * z ** .6
