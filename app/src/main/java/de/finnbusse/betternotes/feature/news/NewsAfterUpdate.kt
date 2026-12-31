@@ -79,6 +79,13 @@ internal fun NewsAfterUpdate(isUsed: Boolean?, quiet: Boolean, onAll: () -> Unit
             onAll()
         },
         backstage = backstage,
+        // Noted as seen before anything else: whoever goes there has seen it.
+        onGo = {
+            scope.launch {
+                news.close()
+                it.go(app)
+            }
+        },
         onClose = ::close,
     )
 }

@@ -108,6 +108,8 @@ internal class Painter(val canvas: Canvas, val colors: StageColors, val context:
 
     private fun type(size: Float, weight: Int, font: TextFont) {
         paint.typeface = TextFonts.typeface(font)
+        // The paint takes the same weight twice for already set, although the typeface that was just given to it has none.
+        paint.fontVariationSettings = null
         paint.fontVariationSettings = "'wght' $weight"
         paint.textSize = size
     }

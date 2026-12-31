@@ -668,6 +668,9 @@ badge, no dot, no banner, no notification says that there is something new.
   with the stage in the upper half or a little less; wide, a window in the middle with the stage beside the
   words, or above them where the room is higher than wide. It does not change its size from step to
   step. One step says one thing: the version as a chip, the name in the serif, the text.
+- A feature that one can go through oneself has a `Way`: its word is the one filled button then, and the quiet one
+  leads on ("Weiter"), to the whole list ("Alle Neuerungen") or out ("Fertig"); to skip the rest there is the cross.
+  The window is closed first, the steps after an update are noted as seen, and only then does the app go there.
 - After an update the steps come once, by themselves (`UpdateNews`, `NewsAfterUpdate`): what has not
   been shown yet, the newest version first, whole versions within about six steps. They wait until the
   library is in front and nobody has touched anything for a second, and they never come after the

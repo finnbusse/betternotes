@@ -365,6 +365,58 @@ class NewsWindowTest {
         picture("update_lying")
     }
 
+    /** The welcome in every form of the window: its own word on the filled button, and beside it what leads on. */
+    @Test
+    fun aWayOnThePhone() {
+        showList("1.6")
+        picture("list_16_phone")
+        node(R.string.news_welcome).performClick()
+        node(R.string.news_welcome_go).assertIsDisplayed()
+        node(R.string.action_done).assertIsDisplayed()
+        picture("way_phone")
+    }
+
+    @Test
+    fun aWayAfterAnUpdateOnThePhone() {
+        openAfter("1.5", dark = false, accent = AccentColor.INK)
+        node(R.string.news_welcome_go).assertIsDisplayed()
+        node(R.string.news_next).assertIsDisplayed()
+        picture("way_phone_light")
+    }
+
+    @Test
+    @Config(qualifiers = TABLET)
+    fun aWayOnTheTablet() {
+        openAfter("1.5.1")
+        node(R.string.news_welcome_go).assertIsDisplayed()
+        node(R.string.news_all).assertIsDisplayed()
+        picture("way_tablet")
+    }
+
+    @Test
+    @Config(qualifiers = SMALL, fontScale = 2f)
+    fun aWayWithLargeLetters() {
+        openAfter("1.5")
+        node(R.string.news_welcome_go).assertIsDisplayed()
+        node(R.string.news_next).assertIsDisplayed()
+        picture("way_small_large")
+    }
+
+    @Test
+    @Config(qualifiers = LYING)
+    fun aWayOnAPhoneThatLies() {
+        openAfter("1.5.1")
+        node(R.string.news_welcome_go).assertIsDisplayed()
+        node(R.string.news_all).assertIsDisplayed()
+        picture("way_lying")
+    }
+
+    private fun openAfter(seen: String, dark: Boolean = true, accent: AccentColor = AccentColor.OCEAN) {
+        File(folder.root, "news-seen").writeText("$seen 0")
+        start("1.6", dark = dark, accent = accent)
+        awaitNews()
+    }
+
     companion object {
         const val PHONE = "de-w384dp-h832dp-port-xxhdpi"
         const val SMALL = "de-w360dp-h740dp-port-xxhdpi"

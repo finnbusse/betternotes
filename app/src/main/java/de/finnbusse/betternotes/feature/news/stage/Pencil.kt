@@ -267,10 +267,19 @@ internal class Pencil(private val pictures: Pictures, private val space: Space) 
         unclip()
     }
 
-    fun place(x: Float, y: Float, scale: Float) {
+    /** What [content] draws is so much wider and higher: a drop that falls or lands. */
+    inline fun stretched(wide: Float, high: Float, content: Pencil.() -> Unit) {
+        place(0f, 0f, wide, high)
+        content()
+        unclip()
+    }
+
+    fun place(x: Float, y: Float, scale: Float) = place(x, y, scale, scale)
+
+    fun place(x: Float, y: Float, wide: Float, high: Float) {
         canvas.save()
         canvas.translate(x, y)
-        canvas.scale(scale, scale)
+        canvas.scale(wide, high)
     }
 
     /** The four places to pull at of what is selected. */

@@ -4,6 +4,7 @@ import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import de.finnbusse.betternotes.BuildConfig
 import de.finnbusse.betternotes.R
+import de.finnbusse.betternotes.app.AppContainer
 import java.time.LocalDate
 
 /** The number of a version of the app. "1.4" and "1.4.0" are the same one, said the short way. */
@@ -31,7 +32,12 @@ internal class Feature(
     @StringRes val line: Int,
     @StringRes val text: Int,
     @DrawableRes val icon: Int,
+    /** Where one can go through it oneself, for what is not in the film alone. */
+    val way: Way? = null,
 )
+
+/** A way out of the news to what they tell of: the [word] on its button, and how the app goes there once they are closed. */
+internal class Way(@StringRes val word: Int, val go: (AppContainer) -> Unit)
 
 /** What one [version] brought: its [features], the most important ones first, and in one quiet line what there was [also]. */
 internal class Release(
@@ -49,6 +55,15 @@ internal class Release(
  */
 internal object News {
     val all: List<Release> = listOf(
+        Release(
+            Version(1, 6), LocalDate.of(2026, 12, 31),
+            features = listOf(
+                Feature(
+                    "willkommen", R.string.news_welcome, R.string.news_welcome_line, R.string.news_welcome_text, R.drawable.ms_book,
+                    Way(R.string.news_welcome_go) { it.welcome.again() },
+                ),
+            ),
+        ),
         Release(
             Version(1, 5, 1), LocalDate.of(2026, 12, 31),
             features = listOf(Feature("einstellungen", R.string.news_settings, R.string.news_settings_line, R.string.news_settings_text, R.drawable.ms_settings)),
