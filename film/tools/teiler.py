@@ -21,4 +21,11 @@ for f in sorted(glob.glob(f'data/app/{n}/[0-9]*.jpg')):
     l = x; x = round(d)
     while x < w - 1 and px[x, round(520 * k)][0] > 90: x += 1
     out['d'].append(round(d / w, 5)); out['l'].append(round(l / w, 5)); out['r'].append(round(x / w, 5))
-json.dump(out, open(f'data/{n}_x.json', 'w')); print(out)
+# one lost picture is filled in; both edges lie at a fixed distance from the middle (measured while it stands still), so a stroke of ink beside them cannot fool us
+D = out['d']
+for i in range(1, len(D) - 1):
+    if D[i] is None and D[i - 1] and D[i + 1]: D[i] = round((D[i - 1] + D[i + 1]) / 2, 5)
+med = lambda a: sorted(a)[len(a) // 2]
+for k_ in 'lr':
+    o = med([v - d for v, d in zip(out[k_], D) if v is not None and d is not None]); out[k_] = [None if d is None else round(d + o, 5) for d in D]
+json.dump(out, open(f'data/{n}_x.json', 'w')); print(n, len(D), 'pictures, narrowest', min(d for d in D if d))

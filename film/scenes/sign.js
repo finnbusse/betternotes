@@ -57,7 +57,7 @@ export default {
     const b = c.beats(t); film.look = { ...film.look, grain: .04, vignette: .05, bloom: .10, fringe: .35 }
     c.view(g, t); c.ground(g, film, t)
     // ---- the ink of the sentence
-    if (b < THERE) { g.save(); g.globalCompositeOperation = 'multiply'; const mv = b > GO ? run(t) : null; c.line(g, t, { move: mv }); c.written(g, t, { move: mv }); g.restore() }
+    if (b < THERE) { g.save(); g.globalCompositeOperation = 'multiply'; const mv = b > GO ? run(t) : null; c.line(g, t, { move: mv }); g.restore(); c.ink(g, film, t, q => c.written(q, t, { move: mv })) }
     if (b < GO) { c.stop(g, t); return }
     const flat = smooth(prog(b, 117.80, 118.06)), lie = spring(t - beat(117.82), 2.4, .60), [bx, by] = ball(b), r = radius(b) + (R - radius(118)) * lie
     if (b < 118.14) { // ---- it rolls

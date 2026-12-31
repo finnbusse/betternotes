@@ -1,1 +1,1 @@
-{"films": {"1982": {"from": 0, "to": 81.71, "clock": "zeit_1982.json"}, "orch": {"from": 0, "to": 78.54, "clock": "zeit_orch.json"}}, "fps": 30, "width": 1280, "parts": 30, "helpers": 3, "crf": 19}
+{"films": {"anth": {"from": 0, "to": 72.0, "clock": "zeit_anth.json"}}, "fps": 30, "width": 1920, "parts": 24, "helpers": 3, "crf": 18}

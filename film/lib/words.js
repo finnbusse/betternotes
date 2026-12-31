@@ -4,7 +4,7 @@ import { W, H, beat, clamp, lerp, prog, smooth, ease, spring, wander, hash2 } fr
 import { word, drawWord, bent } from './type.js'
 import { ribbon, hand, cutHand } from './hand.js'
 import * as gl from './gl.js'
-import { S, INK, BLUE, DEEP, RED, XH, HW, HX, serif, come, beats, wetHand } from './closing.js'
+import { S, INK, BLUE, DEEP, RED, XH, HW, HX, serif, come, beats, thought, ownAt } from './closing.js'
 /** The size at which a typeface has the same small letters as the serif of the line. */
 const eq = (xh, k = 1) => XH / xh * k
 const spread = (l, q) => (l.x + l.w / 2) * (q - 1)
@@ -36,6 +36,10 @@ export const WORDS = {}
 // ================================================================ thought: as quiet as the line itself, the whole sentence is read once
 WORDS.thought = () => { const wd = serif('thought'); return { w: wd.w, draw(g, o) { drawWord(g, wd, o.x, o.y, { align: 'left', color: INK, letter: (i, n, l) => { const k = 1, v = prog(o.b, o.to - .14 + i * .008, o.to - .02 + i * .008); return { x: spread(l, o.q), a: smooth(clamp(k * 1.5)) * (1 - v), blur: 7 * (1 - ease.out(k)), y: 5 * (1 - ease.out(k)) } } }) } } }
 // ================================================================ idea: the light in the room goes down, somebody presses the switch, and the dot of the i is the lamp. Everything on the sheet throws its shadow away from it
+let shade = null
+const SHADE = `uniform sampler2D mask; uniform vec2 lamp; uniform float on;
+void main(){ float jit=hash(gl_FragCoord.xy+17.), sum=0.; const int N=40; for(int i=0;i<N;i++){ float k=(float(i)+jit)/float(N), s=1.+.85*pow(k,1.5); sum+=texture(mask,lamp+(uv-lamp)/s).a*pow(1.-k,1.3); }
+  float a=1.-exp(-sum*(34./float(N))*.092*on); o=vec4(0.,0.,0.,a); }`
 WORDS.idea = () => {
   const text = 'ıdea', size = eq(.51), full = word(text, { font: 'sans-medium', size }), pad = 3, iW = word('i', { font: 'sans-medium', size }).letters[0]
   let top = 0; for (const c of iW.cmds) if (c.type !== 'Z') top = Math.min(top, c.y)
@@ -53,8 +57,12 @@ WORDS.idea = () => {
       const c = r => { const f = on * .84 / (1 + (r / 235) ** 2) ** .95, w = [1.0, .90, .72].map((v, i) => { const s = dusk[i] + f * v * d * 1.0; return s < .82 ? s : .82 + .18 * (1 - Math.exp(-(s - .82) / .18)) }); return `rgb(${w.map(v => Math.round(v * 255)).join(',')})` }
       const m = g.createRadialGradient(x, y, 0, x, y, 1500); for (let i = 0; i <= 40; i++) { const k = (i / 40) ** 2; m.addColorStop(k, c(k * 1500)) }
       g.fillStyle = m; g.fillRect(-60, -60, W + 120, H + 120)
-      // shadows: the letters stand a little above the paper, so each is drawn again and again, farther and farther from the lamp, fainter and fainter
-      if (on > .01) { const n = 34; for (let i = n; i >= 1; i--) { const k = i / n, s = 1 + .85 * k ** 1.5; g.save(); g.globalAlpha *= .085 * on * (1 - k) ** 1.3; g.translate(x, y); g.scale(s, s); g.translate(-x, -y); all(g); g.restore() } }
+      // shadows: the letters stand a little above the paper; from every point of it a way is gone towards the lamp, and what stands in it takes light away, the farther the less
+      if (on > .01) {
+        const w = g.canvas.width, h = g.canvas.height, m4 = g.getTransform(); if (!shade || shade.canvas.width !== w) { const c = document.createElement('canvas'); c.width = w; c.height = h; shade = c.getContext('2d') }
+        shade.setTransform(1, 0, 0, 1, 0, 0); shade.clearRect(0, 0, w, h); shade.setTransform(m4); all(shade)
+        const l = [(m4.a * x + m4.c * y + m4.e) / w, 1 - (m4.b * x + m4.d * y + m4.f) / h]; g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(gl.run(SHADE, { mask: { image: shade.canvas, slot: 'end-shade' }, lamp: l, on }, w, h), 0, 0); g.setTransform(m4)
+      }
       g.restore()
       if (on > .01) { g.save(); g.globalCompositeOperation = 'lighter'; const z = g.createRadialGradient(x, y, 0, x, y, 210); for (let i = 0; i <= 16; i++) { const k = i / 16; z.addColorStop(k, `rgba(255,206,120,${(.20 * on * Math.exp(-k * 5) * (1 - k)).toFixed(4)})`) } g.fillStyle = z; g.fillRect(x - 210, y - 210, 420, 420); g.restore() }
     },
@@ -188,14 +196,13 @@ WORDS.bedtime = () => {
 const COATS = [['anton', .733, 1.36], ['fraktur', .52, 1.14], ['bodoni', .46, 1.04], ['typewriter', .481, 1], ['round-heavy', .539, 1.06], ['wide', .526, .92]]
 const UPTO = [1, 2, 3, 4, 5, 6, 7, 8]                                    // the last of his strokes that is written with each blow (stroke 1 and 8 are the lines through the two t)
 export function blows() {
-  const h = hand('thought'), left = i => { const s = h.strokes[i]; let m = 1e9; for (let j = 0; j < s.length; j += 2) m = Math.min(m, s[j]); return m }, first = i => i === 0 ? 0 : UPTO[i - 1] + 1, full = h.w * HW
-  h.strokes.forEach((_, i) => cutHand('thought', i, i, 'thought#' + i)); const x0 = h.strokes.map((_, i) => left(i))
+  const h = hand('thought'), first = i => i === 0 ? 0 : UPTO[i - 1] + 1, full = h.w * HW
   return UPTO.map((last, i) => {
-    const rest = i < 6 ? word('thought'.slice(i + 1), { font: COATS[i][0], size: eq(COATS[i][1], COATS[i][2]) }) : null, at = i < 6 ? x0[last + 1] * HW - (i === 0 ? 4 : 0) : full
+    const rest = i < 6 ? word('thought'.slice(i + 1), { font: COATS[i][0], size: eq(COATS[i][1], COATS[i][2]) }) : null, at = i < 6 ? ownAt(last + 1) - (i === 0 ? 4 : 0) : full
     return { id: 'blow' + i, from: 108 + i / 2, w: HX + (rest ? at + rest.w + 6 : full + 7), draw(g, o) {
       const X0 = o.x + HX, hits = o.t - beat(o.from), jolt = Math.exp(-Math.max(0, hits) * 15)
       if (rest) { g.save(); g.translate(X0 + at, o.y); drawWord(g, rest, 0, 0, { align: 'left', color: INK, letter: (n, m, l) => ({ y: -9 * jolt * (hash2(i, n) - .2), r: (hash2(n, i + 9) - .5) * .12 * jolt, s: 1 + .13 * jolt }) }); g.restore() }
-      for (let k = 0; k <= last; k++) { const f = first(i), mine = k >= f, n = last - f + 1, p = mine ? ease.out(prog(o.b, o.from - .06 + (k - f) * .10, o.from + .11 + (k - f) * .10)) : 1; wetHand(g, 'thought#' + k, { x: X0 + x0[k] * HW, y: o.y + 1, p, dry: mine ? 0 : prog(o.b, o.from - .5, o.from + .6) }) }
-    } }
+    }, hand(q, o) { const f = first(i); thought(q, o.x + HX, o.y, o.b, { upTo: last, p: k => k < f ? 1 : ease.out(prog(o.b, o.from - .06 + (k - f) * .10, o.from + .11 + (k - f) * .10)) }) }
+    }
   })
 }

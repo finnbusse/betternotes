@@ -95,14 +95,15 @@ static void project(Vel&q,int cycles){Lev&l=L[0];
 // ---- the grains ------------------------------------------------------------------------
 static F px,py,pz,qx,qy,qz; static vector<uint32_t> pid,qid; static size_t np=0;
 static F rho; // part of ink in every cell
-static void deposit(float n0){static vector<F> loc;int T=omp_get_max_threads();loc.resize(T);float ih=1/hh;
+// counted in whole numbers: the sum is the same whatever the order of the grains, so two runs of one flow stay alike to the last bit
+static void deposit(float n0){static vector<vector<int32_t>> loc;int T=omp_get_max_threads();loc.resize(T);float ih=1/hh;const float Q=524288.f;
   #pragma omp parallel
-  {int me=omp_get_thread_num();F&g=loc[me];g.assign(N,0);
+  {int me=omp_get_thread_num();vector<int32_t>&g=loc[me];g.assign(N,0);
    #pragma omp for schedule(dynamic,65536)
    for(size_t a=0;a<np;a++){float x=px[a]*ih-.5f,y=py[a]*ih-.5f,z=pz[a]*ih-.5f;int i=(int)x,j=(int)y,k=(int)z;if(!(x>=0&&y>=0&&z>=0)||i>=NX-1||j>=NY-1||k>=NZ-1)continue;x-=i;y-=j;z-=k;size_t o=ID(i,j,k),s=(size_t)NX*NY;
-     float x0=1-x,y0=1-y,z0=1-z;g[o]+=x0*y0*z0;g[o+1]+=x*y0*z0;g[o+NX]+=x0*y*z0;g[o+NX+1]+=x*y*z0;g[o+s]+=x0*y0*z;g[o+s+1]+=x*y0*z;g[o+s+NX]+=x0*y*z;g[o+s+NX+1]+=x*y*z;}
+     float x0=(1-x)*Q,y0=1-y,z0=1-z;x*=Q;g[o]+=(int)(x0*y0*z0);g[o+1]+=(int)(x*y0*z0);g[o+NX]+=(int)(x0*y*z0);g[o+NX+1]+=(int)(x*y*z0);g[o+s]+=(int)(x0*y0*z);g[o+s+1]+=(int)(x*y0*z);g[o+s+NX]+=(int)(x0*y*z);g[o+s+NX+1]+=(int)(x*y*z);}
    #pragma omp for schedule(dynamic,16)
-   for(size_t o=0;o<N;o+=4096){size_t e=min(N,o+4096);float s=1/(n0*hh*hh*hh);for(size_t q=o;q<e;q++){float r=0;for(int t=0;t<T;t++)r+=loc[t][q];rho[q]=r*s;}}}}
+   for(size_t o=0;o<N;o+=4096){size_t e=min(N,o+4096);float s=1/(n0*hh*hh*hh)/Q;for(size_t q=o;q<e;q++){int64_t r=0;for(int t=0;t<T;t++)r+=loc[t][q];rho[q]=(float)r*s;}}}}
 static void moveGrains(const Vel&q,float dt){V ih=S1(1/hh);float hi[3]={LX-.01f,LY-.01f,LZ-.01f};
   #pragma omp parallel for schedule(dynamic,4096)
   for(size_t a=0;a<np;a+=16){V x=_mm512_loadu_ps(&px[a]),y=_mm512_loadu_ps(&py[a]),z=_mm512_loadu_ps(&pz[a]),u,v,w,u2,v2,w2;V hs=S1(.5f*dt),fs=S1(dt);
