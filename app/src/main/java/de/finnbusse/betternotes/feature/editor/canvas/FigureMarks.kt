@@ -2,6 +2,7 @@ package de.finnbusse.betternotes.feature.editor.canvas
 
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import android.os.SystemClock
 import androidx.compose.runtime.getValue
@@ -120,6 +121,7 @@ internal class FigureMarks(private val c: CanvasEditorController) {
     }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val box = RectF()
+    private val dots = Path()
     private val area = RectF()
 
     /** Something is shown. */
@@ -424,7 +426,7 @@ internal class FigureMarks(private val c: CanvasEditorController) {
             if (isSpoke(measures[i])) unite(min(layout.centreX, l.endX), min(layout.centreY, l.endY), max(layout.centreX, l.endX), max(layout.centreY, l.endY))
         }
         if (hinting() > 0f) for (i in 0 until figure.hintCount) {
-            val r = (LARGEST_RING_DP + RING_LINE_DP) * dp
+            val r = (LARGEST_RING_DP + LINE_DP) * dp
             val x0 = c.toScreenX(ps, figure.hints[4 * i])
             val y0 = c.toScreenY(ps, figure.hints[4 * i + 1])
             val x1 = c.toScreenX(ps, figure.hints[4 * i + 2])
@@ -467,7 +469,7 @@ internal class FigureMarks(private val c: CanvasEditorController) {
         val s = seen[i]
         val a = alpha * s.alpha.value.coerceIn(0f, 1f) * strength(s, HELP_QUIET, HELP_STRONG)
         if (a <= 0f) return
-        line.strokeWidth = HELP_LINE_DP * dp
+        line.strokeWidth = LINE_DP * dp
         line.color = PageGuide.faded(ink, a)
         if (isSpoke(m) && l.isShown) {
             // where the number glides to another one, that comes with it
@@ -529,21 +531,35 @@ internal class FigureMarks(private val c: CanvasEditorController) {
     private fun drawHints(canvas: Canvas, ps: PageSlot, accent: Int) {
         val a = hinting()
         if (a <= 0f) return
+        canvas.save()
+        leaveOutDots(canvas)
         for (i in 0 until figure.hintCount) {
             val x0 = c.toScreenX(ps, figure.hints[4 * i])
             val y0 = c.toScreenY(ps, figure.hints[4 * i + 1])
             val x1 = c.toScreenX(ps, figure.hints[4 * i + 2])
             val y1 = c.toScreenY(ps, figure.hints[4 * i + 3])
             if (figure.hints[4 * i] == figure.hints[4 * i + 2] && figure.hints[4 * i + 1] == figure.hints[4 * i + 3]) {
-                line.strokeWidth = RING_LINE_DP * dp
+                line.strokeWidth = LINE_DP * dp
                 line.color = PageGuide.faded(accent, a)
                 canvas.drawCircle(x0, y0, ring(x0, y0), line)
             } else {
-                line.strokeWidth = HAIR_DP * dp
+                line.strokeWidth = LINE_DP * dp
                 line.color = PageGuide.faded(accent, a * HAIR_ALPHA)
                 canvas.drawLine(x0, y0, x1, y1, line)
             }
         }
+        canvas.restore()
+    }
+
+    /** What is caught lies below the dots of the handles, whoever paints them. */
+    private fun leaveOutDots(canvas: Canvas) {
+        val corners = c.selectionState.corners
+        if (!corners.isOn || corners.count != figure.count) return
+        dots.rewind()
+        for (i in 0 until min(figure.count, FigureMeasures.MOST_NODES)) {
+            dots.addCircle(layout.x[i], layout.y[i], (PageHandle.radius(PageHandle.REST_DP, corners.held(i)) + PageHandle.RING_DP / 2) * dp, Path.Direction.CW)
+        }
+        canvas.clipOutPath(dots)
     }
 
     /** How large the ring at the point ([x], [y]) (px) is: around the dot of a handle that lies there. */
@@ -587,18 +603,17 @@ internal class FigureMarks(private val c: CanvasEditorController) {
         private const val HELP_STRONG = 0.55f
         private const val UNIT = 0.62f
 
-        private const val HELP_LINE_DP = 1.1f
+        /** Every line that is no ink: arcs, the line a radius is measured on, rings and hairlines. */
+        private const val LINE_DP = 1f
         private const val CENTRE_DP = 2f
         private const val DOT_DP = 1.6f
         private const val DOT_AT = 0.6f
         private const val SQUARE = 0.72f
 
         private const val RING_DP = 5f
-        private const val RING_LINE_DP = 1.5f
 
         /** The ring around the dot of a handle, also when that is in the hand. */
         private val LARGEST_RING_DP = PageHandle.radius(PageHandle.REST_DP, 1f) + 3.5f
-        private const val HAIR_DP = 1f
         private const val HAIR_ALPHA = 0.75f
 
         private const val REST = 0.004f

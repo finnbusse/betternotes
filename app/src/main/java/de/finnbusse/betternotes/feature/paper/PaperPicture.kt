@@ -3,6 +3,7 @@ package de.finnbusse.betternotes.feature.paper
 import android.graphics.Bitmap
 import android.graphics.BitmapShader
 import android.graphics.Canvas
+import android.graphics.Color as AndroidColor
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Rect
@@ -39,6 +40,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.ColorUtils
 import de.finnbusse.betternotes.app.AppContainer
 import de.finnbusse.betternotes.app.LocalAppContainer
 import de.finnbusse.betternotes.core.model.OwnPaper
@@ -50,6 +52,7 @@ import de.finnbusse.betternotes.core.model.pattern
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
 import de.finnbusse.betternotes.feature.editor.render.PaperGeometry
 import de.finnbusse.betternotes.feature.editor.render.PaperPainter
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -149,9 +152,14 @@ internal class PaperDots {
         canvas.drawRect(left, top, left + across * apart, top + down * apart, paint)
     }
 
-    private fun one(dot: Dot): Bitmap = Bitmap.createBitmap(dot.step, dot.step, Bitmap.Config.ARGB_8888).also {
-        val middle = dot.step / 2f
-        Canvas(it).drawCircle(middle, middle, dot.size / 2, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = dot.color })
+    /** Each pixel is as strong as the dot covers it, so it is the same from all sides. */
+    private fun one(dot: Dot): Bitmap {
+        val middle = (dot.step - 1) / 2f
+        val pixels = IntArray(dot.step * dot.step) {
+            val covered = (dot.size / 2 + 0.5f - hypot(it % dot.step - middle, it / dot.step - middle)).coerceIn(0f, 1f)
+            ColorUtils.setAlphaComponent(dot.color, (AndroidColor.alpha(dot.color) * covered).roundToInt())
+        }
+        return Bitmap.createBitmap(pixels, dot.step, dot.step, Bitmap.Config.ARGB_8888)
     }
 }
 

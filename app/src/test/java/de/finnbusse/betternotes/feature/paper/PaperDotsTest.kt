@@ -84,8 +84,7 @@ class PaperDotsTest {
         assertEquals("$what: nothing between them", ground, dot[step - 1])
         val strongest = dot.maxOf { abs(Color.red(it) - Color.red(ground)) }
         assertTrue("$what: grey and not lost, $strongest", strongest in 40..130)
-        // As far as edges are smoothed: across a line that is a little finer than down.
-        for (y in 0 until step) for (x in 0 until step) assertEquals("$what: round", Color.red(dot[y * step + x]).toFloat(), Color.red(dot[x * step + y]).toFloat(), 10f)
+        for (y in 0 until step) for (x in 0 until step) assertEquals("$what: round", dot[y * step + x], dot[x * step + y])
         assertTrue("$what: more than a point", dot.count { it != ground } >= 4)
     }
 }
