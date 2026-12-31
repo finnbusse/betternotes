@@ -213,7 +213,7 @@ internal class FigureMarks(private val c: CanvasEditorController) {
         if (phase != Phase.STAYS) return
         stays = 0L
         isWritten = false
-        c.host?.invalidateOverlay()
+        turnComes()
     }
 
     /** Nothing is shown any more. */
@@ -226,8 +226,12 @@ internal class FigureMarks(private val c: CanvasEditorController) {
         phase = Phase.AWAY
         slot = null
         c.host?.ink?.onInkChanged()
-        // the turning handle of the selection comes now
-        c.host?.invalidateOverlay()
+        turnComes()
+    }
+
+    /** What is selected has its turning handle from now on; without a selection the layer it lies in stays as it is. */
+    private fun turnComes() {
+        if (c.selectionState.slot != null) c.host?.invalidateOverlay()
     }
 
     /** The pill says the length of a line and how steep it is, or the radius of an arc and how far it is open. */
