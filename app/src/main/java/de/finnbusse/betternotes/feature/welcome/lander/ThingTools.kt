@@ -13,9 +13,12 @@ import com.materialkolor.hct.Hct
 import de.finnbusse.betternotes.feature.news.stage.Painter
 import de.finnbusse.betternotes.feature.news.stage.StageScope
 import de.finnbusse.betternotes.feature.news.stage.Writing
+import de.finnbusse.betternotes.feature.news.stage.mix
 import de.finnbusse.betternotes.feature.news.stage.write
 import de.finnbusse.betternotes.feature.welcome.ink.inkOf
+import kotlin.math.abs
 import kotlin.math.ceil
+import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
@@ -142,48 +145,59 @@ internal fun Painter.paper(shape: Path, height: Float, color: Int, seed: Int, on
 private fun Painter.fibres(size: Float, seed: Int) {
     val chance = Random(seed)
     val r = size * .75f
-    repeat((size * size / 95f).toInt()) {
+    repeat((size * size / 34f).toInt()) {
         val x = (chance.nextFloat() * 2f - 1f) * r
         val y = (chance.nextFloat() * 2f - 1f) * r
         val a = chance.nextFloat() * 6.28f
-        val l = 1.2f + chance.nextFloat() * 2.6f
-        val bend = (chance.nextFloat() - .5f) * 1.6f
-        val dx = sin(a + 1.57f) * l
-        val dy = sin(a) * l
-        stroke(path { moveTo(x - dx, y - dy); quadTo(x - dy * bend * .5f, y + dx * bend * .5f, x + dx, y + dy) }, .26f, if (it % 3 == 0) 0x40FFFFFF else 0x17504A3A)
+        val l = .35f + chance.nextFloat() * .75f
+        line(x, y, x + cos(a) * l, y + sin(a) * l, .3f, if (it % 3 == 0) 0x38FFFFFF else 0x12504A3A)
     }
 }
 
 /**
- * A line of a pen through [points] (x, y, x, y …): round where they turn, thin where it is set down and lifted, and never quite as
- * wide as before. [lively] 0 is a line along a ruler.
+ * A line of a pen through [points] (x, y, x, y …): round where they turn, and with the character of a nib, that is broad across its
+ * slit and fine along it. [lively] 0 is a line along a ruler. It is as thin as [ends] where it is set down and lifted; the way from
+ * there to its full width is [run] of the whole line.
  */
-internal fun Painter.draw(vararg points: Float, width: Float, color: Int, closed: Boolean = false, lively: Float = .22f, ends: Float = .55f) {
+internal fun Painter.draw(vararg points: Float, width: Float, color: Int, lively: Float = 1f, ends: Float = .6f, run: Float = .1f) {
     val n = points.size / 2
-    fun x(i: Int) = points[2 * (if (closed) (i + n) % n else i.coerceIn(0, n - 1))]
-    fun y(i: Int) = points[2 * (if (closed) (i + n) % n else i.coerceIn(0, n - 1)) + 1]
-    val xs = ArrayList<Float>()
-    val ys = ArrayList<Float>()
-    val last = if (closed) n else n - 1
-    for (i in 0 until last) {
-        val steps = ceil(hypot(x(i + 1) - x(i), y(i + 1) - y(i)) / .9f).toInt().coerceIn(1, 60)
+    fun x(i: Int) = points[2 * i.coerceIn(0, n - 1)]
+    fun y(i: Int) = points[2 * i.coerceIn(0, n - 1) + 1]
+    val line = ArrayList<FloatArray>()
+    for (i in 0 until n - 1) {
+        val steps = ceil(hypot(x(i + 1) - x(i), y(i + 1) - y(i)) / .7f).toInt().coerceIn(1, 90)
         for (k in 0 until steps) {
             val u = k / steps.toFloat()
-            xs += curve(x(i - 1), x(i), x(i + 1), x(i + 2), u)
-            ys += curve(y(i - 1), y(i), y(i + 1), y(i + 2), u)
+            line += floatArrayOf(curve(x(i - 1), x(i), x(i + 1), x(i + 2), u), curve(y(i - 1), y(i), y(i + 1), y(i + 2), u))
         }
     }
-    xs += x(last)
-    ys += y(last)
-    val m = xs.size
-    val at = FloatArray(m) { it / max(1f, m - 1f) }
-    val phase = points[0] * .7f + points[1]
-    val wide = FloatArray(m) {
-        val begins = min(1f, ends + it / 7f)
-        val stops = min(1f, ends * .7f + (m - 1 - it) / 11f)
-        width * (1f + lively * sin(phase + it * .11f) * sin(phase * 1.7f + it * .047f)) * if (closed) 1f else min(begins, stops)
+    line += floatArrayOf(x(n - 1), y(n - 1))
+    nib(FloatArray(line.size) { line[it][0] }, FloatArray(line.size) { line[it][1] }, color, lively, .7f) { i ->
+        val u = i / (line.size - 1f)
+        width * mix(ends, 1f, min(1f, min(u, 1f - u) / run))
     }
-    fill(Writing.Stroke(xs.toFloatArray(), ys.toFloatArray(), wide, at).whole, color)
+}
+
+/** A line through ([x], [y]) with the [wide] of a pen at every point, broader and finer as it turns. */
+private fun Painter.nib(x: FloatArray, y: FloatArray, color: Int, lively: Float, step: Float, wide: (Int) -> Float) {
+    val n = x.size
+    val reach = max(1, (2.6f / step).toInt())
+    // which way it goes, looked at over a little distance: so its width changes softly
+    val widths = FloatArray(n) { i ->
+        val a = max(0, i - reach)
+        val b = min(n - 1, i + reach)
+        val dx = x[b] - x[a]
+        val dy = y[b] - y[a]
+        val across = abs(dx * NIB_Y - dy * NIB_X) / hypot(dx, dy).coerceAtLeast(1e-3f)
+        wide(i) * mix(1f, .70f + .46f * across, lively)
+    }
+    val even = FloatArray(n) { i ->
+        var sum = 0f
+        for (k in -reach..reach) sum += widths[(i + k).coerceIn(0, n - 1)]
+        sum / (2 * reach + 1)
+    }
+    fill(Writing.Stroke(x, y, even, FloatArray(n) { it / max(1f, n - 1f) }).whole, color)
+    for (i in intArrayOf(0, n - 1)) canvas.drawCircle(x[i], y[i], even[i] / 2f, paint)
 }
 
 private fun curve(a: Float, b: Float, c: Float, d: Float, u: Float): Float =
@@ -195,3 +209,48 @@ internal fun wide(words: String, size: Float): Float = Writing(words, 0f, 0f, si
 /** Words by hand, on a line that begins at ([x], [y]), or has its middle there. */
 internal fun Painter.words(words: String, x: Float, y: Float, size: Float, color: Int = ink, thick: Float = 1f, centred: Boolean = false) =
     write(Writing(words, if (centred) x - wide(words, size) / 2f else x, y, size, color, thick))
+
+/**
+ * A few large words with a broad nib: the letters of the hand, but even along their line, where one would see from near that they were
+ * made for small writing. [y] is their baseline and [x] their middle.
+ */
+internal fun Painter.large(words: String, x: Float, y: Float, size: Float, color: Int, thick: Float) {
+    // broad letters need more room between them
+    val apart = size * .035f
+    var at = x - (wide(words, size) + apart * (words.length - 1)) / 2f
+    for (letter in words) {
+        val writing = Writing(letter.toString(), at, y, size)
+        at = writing.end + apart
+        for (stroke in writing.strokes) {
+            if (stroke.x.size < 6) {
+                fill(path { addCircle(stroke.x[0], stroke.y[0], size * .052f * thick, Path.Direction.CW) }, color)
+            } else {
+                nib(even(stroke.x), even(stroke.y), color, 1f, size * .012f) { size * .082f * thick }
+            }
+        }
+    }
+}
+
+/** The same line without its small tremble; it begins and ends where it did. */
+private fun even(line: FloatArray): FloatArray {
+    var from = line
+    repeat(6) {
+        val to = from.copyOf()
+        for (i in 1 until from.size - 1) to[i] = (from[i - 1] + 2f * from[i] + from[i + 1]) / 4f
+        from = to
+    }
+    return from
+}
+
+/** Printed letters, sharp and evenly spaced however small they are: their middle is ([x], [y]). */
+internal fun Painter.printed(words: String, x: Float, y: Float, size: Float, color: Int, weight: Int = 600) {
+    canvas.save()
+    canvas.translate(x, y)
+    canvas.scale(.05f, .05f)
+    text(words, 0f, 0f, size * 20f, color, weight, Paint.Align.CENTER)
+    canvas.restore()
+}
+
+/** The way the slit of the nib points: up to the right. */
+private const val NIB_X = .77f
+private const val NIB_Y = -.64f

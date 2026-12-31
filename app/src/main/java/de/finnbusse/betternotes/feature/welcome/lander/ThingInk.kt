@@ -5,6 +5,7 @@ import de.finnbusse.betternotes.feature.news.stage.Painter
 import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.min
 import kotlin.math.sin
 
@@ -13,9 +14,9 @@ internal object ThingInk {
     /** The word one says when one has understood something. */
     val aha = Thing("aha", 120f, 76f, -7f) {
         val word = string(R.string.welcome_thing_aha)
-        val size = min(62f, 104f / wide(word, 1f))
-        words(word, 0f, 12f, size, freeInk, 1.35f, centred = true)
-        draw(-52f, 27f, -22f, 22.5f, 14f, 21f, 50f, 22f, 22f, 25.5f, -8f, 30f, 6f, 30.6f, 24f, 29.6f, width = 2.5f, color = freeInk, ends = .4f)
+        large(word, -2f, 14f, min(61f, 98f / wide(word, 1f)), freeInk, 1.02f)
+        draw(-54f, 29.5f, -24f, 24.4f, 12f, 22.6f, 52f, 24.6f, width = 3.2f, color = freeInk, ends = .22f, run = .4f)
+        draw(-14f, 33.4f, 8f, 30.6f, 34f, 31.4f, width = 2.6f, color = freeInk, ends = .22f, run = .4f)
     }
 
     /** The circle of Thales over a side of a triangle, drawn with a pair of compasses and a ruler. */
@@ -27,17 +28,17 @@ internal object ThingInk {
         val cx = r * cos(c)
         val cy = y + r * sin(c)
         // the compasses begin and end at the same place, and go a little too far
-        draw(*FloatArray(2 * 65) { val a = -2.2f + (2f * PI.toFloat() + .16f) * (it / 2) / 64f; if (it % 2 == 0) r * cos(a) else y + r * sin(a) }, width = 1.15f, color = ink, lively = .12f, ends = .3f)
+        draw(*FloatArray(2 * 65) { val a = -2.2f + (2f * PI.toFloat() + .16f) * (it / 2) / 64f; if (it % 2 == 0) r * cos(a) else y + r * sin(a) }, width = 1.2f, color = ink, lively = .5f, ends = .4f, run = .05f)
         fun side(x1: Float, y1: Float, x2: Float, y2: Float) {
             val dx = (x2 - x1) * .035f
             val dy = (y2 - y1) * .035f
-            draw(x1 - dx, y1 - dy, (x1 + x2) / 2f, (y1 + y2) / 2f, x2 + dx, y2 + dy, width = 2.1f, color = ink, lively = .08f, ends = .6f)
+            draw(x1 - dx, y1 - dy, (x1 + x2) / 2f, (y1 + y2) / 2f, x2 + dx, y2 + dy, width = 2.2f, color = ink, lively = .4f, ends = .7f, run = .05f)
         }
         side(-r, y, r, y)
         side(-r, y, cx, cy)
         side(cx, cy, r, y)
         // the way from the middle to the corner
-        for (i in 0 until 6) {
+        for (i in 0 until 5) {
             val u = .06f + i * .155f
             line(cx * u, y + (cy - y) * u, cx * (u + .085f), y + (cy - y) * (u + .085f), .95f, ink)
         }
@@ -47,15 +48,15 @@ internal object ThingInk {
             var by2 = atan2(by - y, bx - x) - from
             if (by2 > PI) by2 -= 2f * PI.toFloat()
             if (by2 < -PI) by2 += 2f * PI.toFloat()
-            draw(*FloatArray(2 * 9) { val a = from + by2 * (it / 2) / 8f; if (it % 2 == 0) x + radius * cos(a) else y + radius * sin(a) }, width = 1.15f, color = ink, ends = .8f)
+            draw(*FloatArray(2 * 9) { val a = from + by2 * (it / 2) / 8f; if (it % 2 == 0) x + radius * cos(a) else y + radius * sin(a) }, width = 1.2f, color = ink, lively = .5f, ends = .8f)
         }
         angle(-r, y, 17f, r, y, cx, cy)
         angle(r, y, 12f, -r, y, cx, cy)
         angle(r, y, 14.6f, -r, y, cx, cy)
         angle(cx, cy, 12f, -r, y, r, y)
         // the right angle has a dot
-        val mx = (-r - cx) / kotlin.math.hypot(-r - cx, y - cy) + (r - cx) / kotlin.math.hypot(r - cx, y - cy)
-        val my = (y - cy) / kotlin.math.hypot(-r - cx, y - cy) + (y - cy) / kotlin.math.hypot(r - cx, y - cy)
+        val mx = (-r - cx) / hypot(-r - cx, y - cy) + (r - cx) / hypot(r - cx, y - cy)
+        val my = (y - cy) / hypot(-r - cx, y - cy) + (y - cy) / hypot(r - cx, y - cy)
         round(cx + mx * 4.6f, cy + my * 4.6f, 2.4f, 2.4f, 1.2f, ink)
         words("A", -r - 13f, y + 5f, 15f, ink, 1.2f)
         words("B", r + 5f, y + 5f, 15f, ink, 1.2f)
@@ -78,7 +79,7 @@ internal object ThingInk {
             val bend = if (i % 2 == 0) 1.1f else -.8f
             val mx = (x1 + x2) / 2f + (y2 - y1) / r * bend
             val my = (y1 + y2) / 2f - (x2 - x1) / r * bend
-            draw(x1, y1, mx, my, x2 + if (i == 4) 1.5f else 0f, y2, width = 2.7f, color = freeInk, ends = if (i == 0) .5f else .95f, lively = .15f)
+            draw(x1, y1, mx, my, x2 + if (i == 4) 1.5f else 0f, y2, width = 3f, color = freeInk, ends = if (i == 0 || i == 4) .5f else .9f)
         }
     }
 }

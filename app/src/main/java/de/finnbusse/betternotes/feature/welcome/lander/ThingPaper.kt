@@ -8,8 +8,6 @@ import android.graphics.RectF
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.feature.news.stage.Painter
 import de.finnbusse.betternotes.feature.news.stage.StageScope
-import de.finnbusse.betternotes.feature.news.stage.mix
-import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.sin
@@ -56,7 +54,7 @@ internal object ThingPaper {
         // the band goes round both covers
         val band = path { addRect(35f, -h - .7f, 39.6f, h + 3.9f, Path.Direction.CW) }
         inside(cover(0f, 0f)) { shade(band, 1.6f, .5f, 1.2f, 0f) }
-        fill(band, blue(60.0, 50.0), fall(35f, 0f, 39.6f, 0f, blue(58.0, 60.0), blue(62.0, 50.0), blue(58.0, 40.0)))
+        fill(band, Color.BLACK, fall(35f, 0f, 39.6f, 0f, blue(48.0, 60.0), blue(54.0, 49.0), blue(50.0, 38.0)))
         for (i in 1..4) line(35f + i * .92f, -h, 35f + i * .92f, h + 3f, .16f, 0x40000030)
     }
 
@@ -84,8 +82,8 @@ internal object ThingPaper {
             stroke(path { addRoundRect(-width / 2f + 3.6f, -height / 2f + 3.6f, width / 2f - 3.6f, height / 2f - 3.6f, 1f, 1f, Path.Direction.CW) }, .25f, blue(50.0, 42.0))
             line(-width / 2f + 7f, 7.6f, width / 2f - 7f, 7.6f, .3f, blue(24.0, 60.0))
         }
-        val size = min(23f, 42f / wide(title, 1f))
-        words(title, 0f, 5.6f, size, thick = 1.15f, centred = true)
+        val size = min(21f, 38f / wide(title, 1f))
+        words(title, -.8f, 5.6f, size, thick = 1.15f, centred = true)
     }
 
     /** A squared sheet, torn off its spiral, with a parabola. */
@@ -115,31 +113,26 @@ internal object ThingPaper {
             close()
         }
         val square = 6.6f
-        val x0 = -13f
-        val y0 = 25f
+        val unit = 2 * square
+        val x0 = -6f
+        val y0 = 28f
         paper(shape, 2 * h, white, 2) {
-            var at = x0 - 20 * square
-            while (at < w) { line(at, -h, at, h, .32f, blue(26.0, 66.0).seen(.62f)); at += square }
-            at = y0 - 20 * square
-            while (at < h) { line(-w, at, w, at, .32f, blue(26.0, 66.0).seen(.62f)); at += square }
+            val lines = blue(26.0, 66.0).seen(.62f)
+            for (i in -8..9) line(x0 + i * square, -h, x0 + i * square, h, .32f, lines)
+            for (i in -14..5) line(-w, y0 + i * square, w, y0 + i * square, .32f, lines)
             // the axes along a ruler, the curve by hand
-            val unit = 2 * square
-            line(x0 - 40f, y0, x0 + 52f, y0, .95f, GRAPHITE)
-            line(x0, y0 + 34f, x0, y0 - 56f, .95f, GRAPHITE)
-            arrow(x0 + 52f, y0, 1f, 0f)
-            arrow(x0, y0 - 56f, 0f, -1f)
-            for (i in -2..3) if (i != 0) line(x0 + i * unit, y0 - 1.5f, x0 + i * unit, y0 + 1.5f, .7f, GRAPHITE)
+            line(x0 - 3.4f * unit, y0, x0 + 4f * unit, y0, .95f, GRAPHITE)
+            line(x0, y0 + 2.45f * unit, x0, y0 - 4.2f * unit, .95f, GRAPHITE)
+            arrow(x0 + 4f * unit, y0, 1f, 0f)
+            arrow(x0, y0 - 4.2f * unit, 0f, -1f)
+            for (i in -3..3) if (i != 0) line(x0 + i * unit, y0 - 1.5f, x0 + i * unit, y0 + 1.5f, .7f, GRAPHITE)
             for (i in -2..3) if (i != 0) line(x0 - 1.5f, y0 - i * unit, x0 + 1.5f, y0 - i * unit, .7f, GRAPHITE)
-            words("x", x0 + 47f, y0 + 9.5f, 12f, GRAPHITE)
-            words("y", x0 + 4f, y0 - 50f, 12f, GRAPHITE)
-            words("1", x0 + unit - 2.2f, y0 + 9.5f, 9.5f, GRAPHITE)
-            words("1", x0 - 6.4f, y0 - unit + 3.2f, 9.5f, GRAPHITE)
-            draw(
-                *FloatArray(2 * 25) { val u = -2.42f + 4.84f * (it / 2) / 24f; if (it % 2 == 0) x0 + u * unit else y0 - (u * u - 2f) * unit },
-                width = 1.9f, color = ink, lively = .16f,
-            )
-            words("f(x) = x² - 2", x0 + 14f, y0 - 40f, 14.5f, thick = 1.1f)
-            draw(x0 + 14.5f, y0 - 35.6f, x0 + 36f, y0 - 36.6f, x0 + 60f, y0 - 36f, width = .8f, color = ink)
+            words("x", x0 + 3.6f * unit, y0 + 9.4f, 12f, GRAPHITE)
+            words("y", x0 + 4f, y0 - 3.8f * unit, 12f, GRAPHITE)
+            words("2", x0 + 2f * unit - 2f, y0 + 9f, 9.5f, GRAPHITE)
+            words("2", x0 - 7f, y0 - 2f * unit + 3f, 9.5f, GRAPHITE)
+            draw(*FloatArray(2 * 25) { val u = -2.34f + 4.68f * (it / 2) / 24f; if (it % 2 == 0) x0 + u * unit else y0 - (u * u - 2f) * unit }, width = 2f, color = ink, run = .04f)
+            words("f(x) = x² - 2", -w + 10f, -h + 25f, min(20f, 76f / wide("f(x) = x² - 2", 1f)), thick = 1.15f)
         }
         ear(w, h, 11f)
     }
@@ -173,7 +166,7 @@ internal object ThingPaper {
         fill(shape, yellow)
         inside(shape) {
             // where it sticks
-            fill(outline(-r, -r, r, -r, r, -r + 17f, -r, -r + 17f), Color.BLACK, fall(0f, -r, 0f, -r + 17f, 0x20804A00, 0x0C804A00))
+            fill(outline(-r, -r, r, -r, r, -r + 17f, -r, -r + 17f), Color.BLACK, fall(0f, -r, 0f, -r + 17f, 0x18804A00, 0x08804A00))
             fill(shape, Color.BLACK, fall(0f, -r, 0f, r, 0x00A86A00, 0x00A86A00, 0x16A86A00))
             // the corner bends up into the light and then away from it
             val loose = outline(-14f, 46f, 46f, -14f, 48f, 48f)
@@ -187,14 +180,14 @@ internal object ThingPaper {
             stroke(shape, 1.1f, Color.BLACK, fall(0f, -r, 0f, r, 0x8CFFFFFF.toInt(), 0x33FFFFFF, 0x3D7A4A00))
         }
         val lines = string(R.string.welcome_thing_note).split(' ')
-        val size = min(25f, 70f / lines.maxOf { wide(it, 1f) })
+        val size = min(24f, 63f / lines.maxOf { wide(it, 1f) })
         val apart = size * .98f
         val top = -(lines.size - 1) * apart / 2f + size * .22f - 1f
         canvas.save()
         canvas.rotate(-4f)
         lines.forEachIndexed { i, line -> words(line, -34f + i * 1.5f, top + i * apart, size, thick = 1.2f) }
         val y = top + (lines.size - 1) * apart + size * .42f
-        draw(-31f, y + .8f, -10f, y - .6f, 14f, y - .2f, 30f, y - 1.8f, width = 1.5f, color = ink)
+        draw(-31f, y + .8f, -10f, y - .6f, 10f, y - .2f, 25f, y - 1.6f, width = 1.7f, color = ink, ends = .3f, run = .3f)
         canvas.restore()
     }
 
@@ -221,40 +214,60 @@ internal object ThingPaper {
         canvas.restore()
     }
 
-    /** Mountains behind a lake in five washes of the same ink, 79 x 77 round the origin. */
+    /** A lake with a sailing boat: a few washes of thinned ink, and over them a pen. 79 x 77 round the origin. */
     private fun Painter.lake() {
-        fun wash(chroma: Double, tone: Double) = blue(chroma, tone)
-        val shore = 11f
-        fill(outline(-40f, -39f, 40f, -39f, 40f, 39f, -40f, 39f), Color.BLACK, fall(0f, -39f, 0f, shore, wash(26.0, 82.0), wash(10.0, 95.0)))
-        round(15f, -19f, 13f, 13f, 6.5f, 0xFFFFFDF6.toInt())
-        ring(15f, -19f, 8.6f, .5f, 0x55FFFFFF)
-        fun range(color: Int, vararg p: Float) = fill(outline(-41f, shore, *p, 41f, shore), color)
-        range(wash(24.0, 78.0), -41f, -8f, -30f, -14f, -22f, -10f, -9f, -21f, 1f, -12f, 9f, -15f, 20f, -5f, 31f, -10f, 41f, -5f)
-        range(wash(40.0, 60.0), -41f, -1f, -33f, -5f, -26f, -2f, -14f, -12f, -5f, -3f, 3f, 0f, 14f, -7f, 24f, 1f, 33f, -2f, 41f, 3f)
-        // snow on the middle one
-        fill(outline(-14f, -12f, -9.4f, -7.4f, -11.6f, -7.8f, -13f, -5.6f, -15f, -8f, -17.6f, -6.4f, -18.4f, -8.3f), 0xDDFFFFFF.toInt())
-        range(wash(52.0, 40.0), -41f, 4f, -31f, 2f, -20f, 6f, -8f, 5f, 2f, 8f, 13f, 6.5f, 25f, 4f, 34f, 6f, 41f, 5f)
-        // the water: the same tones upside down, paler, with a few strokes of light
-        fill(outline(-41f, shore, 41f, shore, 41f, 39f, -41f, 39f), Color.BLACK, fall(0f, shore, 0f, 39f, wash(38.0, 66.0), wash(30.0, 80.0)))
-        fill(outline(-41f, shore, 41f, shore, 41f, 14f, 25f, 15.6f, 13f, 13.8f, -8f, 15f, -20f, 14f, -31f, 16.6f, -41f, 15.4f), wash(50.0, 44.0).seen(.6f))
-        for ((x, y, l) in listOf(Triple(15f, 15.5f, 8f), Triple(14f, 18.4f, 12f), Triple(16f, 21.4f, 7f), Triple(13.6f, 24.6f, 10f), Triple(15.6f, 28f, 5f), Triple(-22f, 22f, 7f), Triple(-15f, 26.5f, 11f), Triple(-27f, 31f, 8f)))
-            line(x - l / 2f, y, x + l / 2f, y + .1f, .8f, 0xCCFFFFFF.toInt())
-        // firs on the near shore, with the pure ink
-        val near = wash(34.0, 16.0)
-        fill(path { moveTo(-41f, 39f); lineTo(-41f, 25f); quadTo(-30f, 25f, -19f, 32f); quadTo(-9f, 36.5f, 3f, 39f); close() }, near)
-        fir(-32f, 28f, 27f, near)
-        fir(-23.6f, 31.5f, 20f, near)
-        fir(-38.5f, 28f, 19f, near)
-    }
-
-    private fun Painter.fir(x: Float, y: Float, height: Float, color: Int) {
-        line(x, y, x, y - height, .8f, color)
-        val rows = 7
-        for (i in 0 until rows) {
-            val at = y - height * .12f - height * .82f * i / rows
-            val half = height * .24f * (1f - i / (rows + .6f))
-            fill(path { moveTo(x, at - height * .17f); quadTo(x + half * .4f, at - height * .03f, x + half, at); quadTo(x, at - height * .035f, x - half, at); quadTo(x - half * .4f, at - height * .03f, x, at - height * .17f); close() }, color)
+        val pen = blue(40.0, 20.0)
+        fun wash(color: Int, vararg p: Float) {
+            // a wash dries darker at its edge
+            val shape = path {
+                moveTo(p[0], p[1])
+                for (i in 2 until p.size - 2 step 2) quadTo(p[i], p[i + 1], (p[i] + p[i + 2]) / 2f, (p[i + 1] + p[i + 3]) / 2f)
+                lineTo(p[p.size - 2], p[p.size - 1]); lineTo(42f, 40f); lineTo(-42f, 40f); close()
+            }
+            fill(shape, color)
+            stroke(shape, .55f, StageScope.between(color, pen, .25f).seen(.55f))
         }
+        val shore = 4f
+        fill(outline(-40f, -39f, 40f, -39f, 40f, 39f, -40f, 39f), Color.BLACK, fall(0f, -39f, 0f, shore, blue(30.0, 78.0), blue(18.0, 90.0), blue(6.0, 96.0)))
+        // the sun is the paper that was left free
+        round(17f, -19f, 13.6f, 13.6f, 6.8f, 0xFFFFFDF7.toInt())
+        wash(blue(22.0, 80.0), -42f, -6f, -30f, -17f, -17f, -8f, -4f, -10f, 12f, -19f, 27f, -5f, 42f, -12f)
+        wash(blue(36.0, 62.0), -42f, -9f, -29f, -7f, -18f, 1f, -3f, 1f, 9f, 3f, 24f, 0f, 42f, -4f)
+        draw(-41f, -9.6f, -29f, -7.2f, -17f, -.8f, -3f, 1.2f, 6f, 2f, width = .8f, color = pen, ends = .3f, run = .3f)
+        draw(14f, 1.4f, 26f, -1.2f, 41f, -4.6f, width = .8f, color = pen, ends = .3f, run = .3f)
+        for (i in 0 until 7) line(-38f + i * 2.9f, -6.6f + i * .8f, -40.4f + i * 2.9f, -.6f + i * .5f, .42f, pen.seen(.7f))
+        for (i in 0 until 5) line(39f - i * 3f, -1.8f + i * .5f, 37f - i * 3f, 1.8f + i * .2f, .42f, pen.seen(.7f))
+        // the water, its light under the sun
+        fill(outline(-41f, shore, 41f, shore, 41f, 39f, -41f, 39f), Color.BLACK, fall(0f, shore, 0f, 39f, blue(36.0, 72.0), blue(22.0, 86.0)))
+        line(-41f, shore, 41f, shore, .6f, pen)
+        val chance = Random(12)
+        for (i in 0 until 12) {
+            val y = shore + 1.8f + i * 1.7f + i * i * .1f
+            val half = 1.6f + i * .42f + chance.nextFloat() * 1.6f
+            val x = 17f + (chance.nextFloat() - .5f) * (2f + i * .5f)
+            draw(x - half, y, x, y + .3f, x + half, y, width = 1.15f, color = 0xF2FFFDF7.toInt(), lively = 0f, ends = .3f, run = .4f)
+        }
+        for (i in 0 until 22) {
+            val y = shore + 1.8f + chance.nextFloat() * 32f
+            val x = -40f + chance.nextFloat() * 78f
+            if (x in 4f..27f) continue
+            val l = 4f + chance.nextFloat() * 7f
+            draw(x, y, x + l * .5f, y + .5f, x + l, y, width = .6f, color = pen.seen(.75f), ends = .2f, run = .4f)
+        }
+        // the boat
+        val sail = 0xFFFFFDF7.toInt()
+        fill(path { moveTo(-15.6f, -15f); quadTo(-9f, -4f, -6f, 6.4f); lineTo(-15.2f, 7.2f); close() }, sail)
+        fill(path { moveTo(-17f, -11f); quadTo(-20.6f, -1f, -24.6f, 6f); lineTo(-17f, 6.8f); close() }, blue(30.0, 80.0))
+        draw(-15.6f, -15f, -9.6f, -4.6f, -6f, 6.4f, -15.2f, 7.2f, width = .8f, color = pen, ends = .8f)
+        draw(-17f, -11f, -20.4f, -1.4f, -24.6f, 6f, -17f, 6.8f, width = .8f, color = pen, ends = .8f)
+        line(-16f, -17f, -16f, 9f, .9f, pen)
+        fill(path { moveTo(-27f, 9f); lineTo(-3f, 8.6f); quadTo(-5.6f, 14f, -9f, 14.2f); lineTo(-21f, 14.4f); quadTo(-25f, 13.4f, -27f, 9f); close() }, pen)
+        for ((x, y, l) in listOf(Triple(-24f, 16.6f, 17f), Triple(-21f, 19.4f, 12f), Triple(-18.6f, 22.4f, 7f))) draw(x, y, x + l / 2f, y + .5f, x + l, y - .1f, width = 1f, color = pen, ends = .3f, run = .3f)
+        // reeds in front
+        for ((x, top, lean) in listOf(Triple(26f, 14f, -3f), Triple(29f, 6f, 1f), Triple(32f, 11f, 3.4f), Triple(35f, 17f, 5f), Triple(23f, 23f, -5f), Triple(38f, 8f, 1.4f))) {
+            draw(x, 41f, x + lean * .3f, (41f + top) / 2f, x + lean, top, width = 1f, color = pen, ends = .5f)
+        }
+        for ((x, y) in listOf(30f to 5.6f, 35.2f to 10.8f, 39.3f to 7.6f)) draw(x, y, x + .2f, y + 3f, x + .1f, y + 6f, width = 2.4f, color = pen, ends = .7f)
     }
 
     /** A test that went well, held by a paper clip. */
@@ -268,22 +281,30 @@ internal object ThingPaper {
             while (y < h) { line(-w, y, w, y, .32f, blue(26.0, 62.0).seen(.6f)); y += 10.4f }
             line(w - 17f, -h, w - 17f, h, .4f, 0x80D5352B.toInt())
         }
-        val left = -w + 8f
+        val left = -w + 7f
         fun row(i: Int) = -h + 27f + 10.4f * i - .6f
-        words(string(R.string.subject_maths), left + 11f, row(0), 17f, GRAPHITE, 1.1f)
-        val rows = listOf(string(R.string.welcome_thing_formula), "3² + 4² = c²", "c = 5", string(R.string.welcome_thing_energy))
-        rows.forEachIndexed { i, line -> words("${i + 1})  $line".takeIf { i == 0 || i == 3 }?.replace("4)", "2)") ?: line, if (i == 0 || i == 3) left else left + 12.6f, row(5 + i + if (i == 3) 1 else 0), 12.6f) }
+        val title = string(R.string.subject_maths)
+        words(title, left + 10f, row(0), min(17f, 36f / wide(title, 1f)), GRAPHITE, 1.1f)
+        val small = 13f
+        val under = left + wide("1)  ", small)
+        words("1)", left, row(5), small)
+        words(string(R.string.welcome_thing_formula), under, row(5), small, thick = 1.1f)
+        words("3² + 4² = 25", under, row(6), small, thick = 1.1f)
+        words("c = 5", under, row(7), small, thick = 1.1f)
+        for (i in 0..1) draw(under, row(7) + 2.2f + i * 1.5f, under + 11f, row(7) + 1.7f + i * 1.5f, under + 22f, row(7) + 1.9f + i * 1.5f, width = .7f, color = ink)
+        words("2)", left, row(9), small)
+        words("x² = 9", under, row(9), small, thick = 1.1f)
+        words("x₁ = 3, x₂ = -3", under, row(10), 12f, thick = 1.1f)
         // the red pen
         val grade = string(R.string.welcome_thing_grade)
-        val size = min(44f, 44f / wide(grade, 1f))
         canvas.save()
-        canvas.rotate(-7f, 22f, -36f)
-        words(grade, 22f, -28f, size, RED, 1.3f, centred = true)
-        draw(-1f, -21f, 14f, -23f, 30f, -22.5f, 46f, -25f, 30f, -20.5f, 8f, -17.6f, width = 1.7f, color = RED)
+        canvas.rotate(-8f, 23f, -28f)
+        large(grade, 23f, -22f, min(46f, 46f / wide(grade, 1f)), RED, 1.15f)
+        draw(1f, -14.6f, 18f, -17f, 34f, -17.4f, 47f, -19.4f, width = 2f, color = RED, ends = .3f, run = .3f)
+        draw(12f, -10f, 25f, -12.2f, 40f, -13.2f, width = 1.8f, color = RED, ends = .3f, run = .3f)
         canvas.restore()
-        check(w - 13f, row(5) - 1f, 1f)
-        check(w - 12f, row(7) - 1f, .92f)
-        check(w - 13.4f, row(9) - 1f, 1.06f)
+        check(w - 12.6f, row(7), 1f)
+        check(w - 13.4f, row(9) + 1f, 1.06f)
         canvas.save()
         canvas.translate(-w + 13f, -h + 7f)
         canvas.rotate(3f)
@@ -292,7 +313,7 @@ internal object ThingPaper {
     }
 
     private fun Painter.check(x: Float, y: Float, size: Float) =
-        draw(x - 3f * size, y - 3f * size, x - .6f * size, y + .4f * size, x + 3.4f * size, y - 6.4f * size, x + 8f * size, y - 11.4f * size, width = 1.6f * size, color = RED, lively = .1f)
+        draw(x - 3f * size, y - 4f * size, x - .4f * size, y + .2f * size, x + 3.6f * size, y - 7f * size, x + 9f * size, y - 13f * size, width = 2.2f * size, color = RED, ends = .5f, run = .2f)
 
     /** A paper clip of steel wire: what lies behind the sheet is not seen. */
     private fun Painter.clip() {
@@ -302,7 +323,6 @@ internal object ThingPaper {
             lineTo(3.2f, -8.4f)
             arcTo(RectF(-5f, -12.5f, 3.2f, -4.3f), 0f, -90f)
         }
-        shade(path { addPath(wire); }, .1f, 0f)
         for ((dx, width, color) in listOf(Triple(.5f, 1.5f, 0x380B1026), Triple(0f, 1.45f, 0xFF71767F.toInt()), Triple(-.12f, .95f, 0xFFB4BAC3.toInt()), Triple(-.26f, .35f, 0xFFF7FAFF.toInt()))) {
             canvas.save()
             canvas.translate(dx, if (dx > .4f) .7f else dx)
@@ -312,45 +332,69 @@ internal object ThingPaper {
     }
 
     /** A paper aeroplane folded from a page of a writing pad; one still reads what was on it. */
-    val plane = Thing("plane", 128f, 84f, -10f) {
-        val turn = .34f
-        val lift = .5f
-        fun p(x: Float, y: Float, z: Float): FloatArray {
-            val a = x * cos(turn) - y * sin(turn)
-            val b = x * sin(turn) + y * cos(turn)
-            return floatArrayOf(a - 2f, -(b * sin(lift) + z * cos(lift)) + 6f)
-        }
-        val nose = p(64f, 0f, 0f)
-        val keel = p(-50f, 0f, -21f)
-        val farRoot = p(-52f, 2f, 2f)
-        val nearRoot = p(-52f, -2f, 2f)
-        val farTip = p(-56f, 46f, 9f)
-        val nearTip = p(-56f, -46f, 9f)
-        fun three(a: FloatArray, b: FloatArray, c: FloatArray) = outline(a[0], a[1], b[0], b[1], c[0], c[1])
-        fun between(a: FloatArray, b: FloatArray, u: Float) = floatArrayOf(mix(a[0], b[0], u), mix(a[1], b[1], u))
-        fun facet(a: FloatArray, b: FloatArray, c: FloatArray, dark: Float, skew: Float = 1f, on: Painter.() -> Unit = {}) {
-            val shape = three(a, b, c)
+    val plane = Thing("plane", 136f, 74f, -6f) {
+        // the way it is looked at: from behind, from above and a little from its side
+        val turn = .42f
+        val lift = .82f
+        fun p(x: Float, y: Float, z: Float) = floatArrayOf(
+            x * cos(turn) - y * sin(turn) + 5f,
+            -((x * sin(turn) + y * cos(turn)) * sin(lift) + z * cos(lift)) - 10f,
+        )
+        val length = 122f
+        val back = -58f
+        val span = 45f
+        val nose = p(back + length, 0f, 0f)
+        val root = p(back + 4f, 0f, 2f)
+        val keel = p(back + 5f, 0f, -19f)
+
+        /** One wing: [side] 1 is the far one, -1 the near one. Its height goes up a little to its tip. */
+        fun wing(side: Int, dark: Float, on: Painter.() -> Unit) {
+            fun at(x: Float, y: Float) = p(x, side * y, 2f * (back + length - x) / length + y * .17f)
+            fun front(y: Float) = back + length * (1f - y / span)
+            val tip = at(back, span)
+            val shape = outline(nose[0], nose[1], root[0], root[1], tip[0], tip[1])
             fill(shape, StageScope.between(white, 0xFF27304F.toInt(), dark))
             inside(shape) {
-                for (i in 1..15) {
-                    val u = i / 14.2f
-                    val from = between(a, b, u)
-                    val to = between(a, c, u * skew)
-                    line(from[0], from[1], to[0], to[1], .34f, blue(30.0, 58.0).seen(.55f))
+                // the outer half is the edge that was folded over
+                val fold = at(back, span * .52f)
+                val over = outline(nose[0], nose[1], fold[0], fold[1], tip[0], tip[1])
+                var y = 5f
+                while (y < span) {
+                    val a = at(back - 2f, y)
+                    val b = at(front(y), y)
+                    line(a[0], a[1], b[0], b[1], .34f, blue(28.0, 60.0).seen(.6f))
+                    y += 6.4f
                 }
                 on()
-                stroke(shape, 1f, 0x8CFFFFFF.toInt())
+                shade(over, 1.6f, .22f, 0f, if (side > 0) 1.4f else -1.2f)
+                fill(over, StageScope.between(white, 0xFF27304F.toInt(), dark + if (side > 0) -.0f else .05f))
+                // seen from behind, its lines run across
+                for (i in 1..17) {
+                    val u = i / 17.6f
+                    val far = at(front(span * u), span * u)
+                    val near = at(back + length * (1f - u) + 9f * u, span * .52f * u)
+                    line(near[0], near[1], far[0], far[1], .3f, blue(28.0, 60.0).seen(.42f))
+                }
+                line(nose[0], nose[1], fold[0], fold[1], .5f, 0xD9FFFFFF.toInt())
+                stroke(shape, 1f, 0xA6FFFFFF.toInt())
             }
             stroke(shape, .3f, if (colors.dark) 0x30FFFFFF else 0x4D2A3050)
         }
-        facet(nose, farRoot, farTip, .02f) {
-            // the hand that wrote on it, lying in the plane of the wing
+        val body = outline(nose[0], nose[1], root[0], root[1], keel[0], keel[1])
+        wing(1, .02f) {
             canvas.save()
-            canvas.concat(Matrix().apply { setPolyToPoly(floatArrayOf(0f, 0f, 60f, 0f, 0f, 40f), 0, floatArrayOf(*between(farTip, farRoot, .16f), *between(nose, farRoot, .30f), *between(farTip, farRoot, .98f)), 0, 3) })
-            words(string(R.string.welcome_thing_hello), 8f, 27f, 21f, thick = 1.1f)
+            canvas.concat(Matrix().apply {
+                val o = p(back + 5f, 5f, 3f)
+                val x = p(back + 65f, 5f, 2f)
+                val y = p(back + 5f, 45f, 9f)
+                setPolyToPoly(floatArrayOf(0f, 0f, 60f, 0f, 0f, -40f), 0, floatArrayOf(*o, *x, *y), 0, 3)
+            })
+            words(string(R.string.welcome_thing_hello), 0f, 0f, 21f, thick = 1.15f)
             canvas.restore()
         }
-        facet(nose, nearRoot, keel, .30f)
-        facet(nose, nearRoot, nearTip, .10f)
+        fill(body, StageScope.between(white, 0xFF27304F.toInt(), .34f))
+        stroke(body, .3f, if (colors.dark) 0x30FFFFFF else 0x4D2A3050)
+        wing(-1, .09f) {}
+        line(nose[0], nose[1], root[0], root[1], .5f, 0xE6FFFFFF.toInt())
     }
 }
