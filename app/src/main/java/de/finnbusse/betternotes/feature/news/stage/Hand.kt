@@ -1,6 +1,7 @@
 package de.finnbusse.betternotes.feature.news.stage
 
 import android.graphics.Path
+import android.util.Log
 import kotlin.math.PI
 import kotlin.math.ceil
 import kotlin.math.cos
@@ -180,7 +181,8 @@ internal object Letters {
 
     fun has(c: Char): Boolean = c in letters
 
-    operator fun get(c: Char): Letter = letters[c] ?: letters.getValue(' ')
+    /** What the hand cannot write is a gap. `FilmsTest` fails for every line under this tag. */
+    operator fun get(c: Char): Letter = letters[c] ?: letters.getValue(' ').also { Log.w("BnNews", "the hand cannot write $c") }
 
     private fun read(code: String): Letter {
         val parts = code.split(' ')

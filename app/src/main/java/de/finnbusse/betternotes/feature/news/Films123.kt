@@ -176,7 +176,7 @@ private fun coordinates(): Scene {
     val slope = Curve()
     val black = StageScope.INK
     val first = hand("f", 1.95f * unit, -2.25f * unit, 34f, Pencil.COLOURED)
-    val second = hand("f'", -1.35f * unit, -2.1f * unit, 34f, black)
+    val second = hand("f’", -1.35f * unit, -2.1f * unit, 34f, black)
     val shots = arrayOf(
         Shot(0f, 0f, x = 8f, y = 10f, zoom = 1.04f, tilt = 42f, turn = 9f),
         Shot(1.9f, 3f, x = 6f, y = -10f, zoom = 1.10f, tilt = 41f, turn = -7f),
