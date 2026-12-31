@@ -32,8 +32,9 @@ internal data class SetupForm(val window: DpSize, val top: Dp, val bottom: Dp) {
         else -> 128.dp
     }
 
-    /** On the last page there are two ways on, one under the other. */
-    private val lastInk = if (isLow) ink else ink + 28.dp
+    /** On the last page there are two ways on, one under the other; beside each other where it is low, and wide enough for both. */
+    val isBeside = isLow && !isNarrow
+    private val lastInk = if (isBeside) ink else ink + if (isLow) 36.dp else 28.dp
 
     /** From the edge of the ink to its button. */
     val button = bottom + if (isTyping) 12.dp else if (isLow) 14.dp else if (isNarrow) 24.dp else 32.dp
@@ -55,8 +56,8 @@ internal data class SetupForm(val window: DpSize, val top: Dp, val bottom: Dp) {
     /** From one page to the next: the finger moves them by this, and no two lie on top of each other. */
     val stride = if (isNarrow) window.width else column + 72.dp
 
-    /** The notebook is not made smaller than this, what is under it scrolls instead. */
-    val smallestBook = if (isTyping) 96.dp else 132.dp
+    /** The notebook is not made smaller than this, what is under it scrolls instead. Where one signs it needs the room. */
+    fun smallestBook(place: WelcomePlace): Dp = if (isTyping || isLow && place != WelcomePlace.PEN) 96.dp else 132.dp
 
     /** Between the question, the notebook and the answers. */
     val gap = if (isLow || isTyping) 12.dp else if (isNarrow) 16.dp else 28.dp
