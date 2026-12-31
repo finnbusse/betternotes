@@ -249,7 +249,7 @@ Motion explains, it never decorates: it says where something came from, where it
 2. **Nobody waits.** Input is taken during every movement. A second touch catches what moves and sends it on from where it is, with the speed it has. What is leaving takes no touches: they go to what lies under it.
 3. **The finger owns what it holds:** 1:1, from the point where it was gripped (no jump at the touch slop). What it lets go keeps its speed.
 4. **The pen owns the page.** From the moment it touches, the page stands still to the pixel. While a stroke runs nothing moves near it and no loop asks for frames.
-5. **One reason, one movement; the same kind of change moves the same way everywhere** (table below). No stagger, no second bounce, no movement that starts by itself. The only things that run on their own are a loading indicator and the recording dot.
+5. **One reason, one movement; the same kind of change moves the same way everywhere** (table below). No stagger, no second bounce, no movement that starts by itself. The only things that run on their own are a loading indicator and the recording dot. (The welcome is a stage of its own, see there.)
 6. **Never two contents on top of each other.** The old one goes, then the new one comes.
 7. **Cheap.** Animated values are read only while laying out or drawing (`graphicsLayer {}`, `offset {}`, `drawBehind {}`, `Modifier.layout {}`). A movement composes its content once, not once per frame. Content whose room changes size is measured once at its final size and uncovered.
 8. **"Remove animations": everything arrives at once and nothing is lost.** Compose does this by itself; loops of our own (the canvas) ask `ValueAnimator.areAnimatorsEnabled()` when a movement begins.
@@ -632,6 +632,17 @@ Two sheets of paper on one desk, not two windows.
   "New page in …" on the "+".
 - An empty widget says in one line how it fills, and does it on a tap. Someone without a notebook
   gets the button for the first one, in the widget and in the sheet that asks for one.
+
+## The welcome
+
+Somebody who opens the app for the first time gets three things: an opening, a few questions, and a short tour. Whoever has the app already never meets them, and finds them in the settings under "Einführung".
+
+- **One idea: ink.** One body of liquid ink lies at the lower edge from the first frame to the last. It is what one touches first, the ground the one button lies on, and the way from one part to the next: it floods the window, and when it drains the next thing is there. It takes the colour one chooses. Everything else is paper and quiet.
+- **Touch it before you read it.** The opening does nothing but wait until somebody pulls the ink up. The notebook of the questions answers everything one does: one's name stands on its label, one's signature on its first page. The tour happens on a real page, with one's own hand.
+- **One question a page,** few large answers, always a good one chosen already. The chosen answer turns to ink, unfolds and says one sentence. The page slides, the notebook and the button stay.
+- **Here things may move by themselves:** the ink swells, the lens wanders, the things float. They stop after a while without a touch, when the app is not in front, and never run anywhere else in the app. Everything of it is drawn by the frame clock of the ink (`InkWell`), without composing.
+- "Remove animations" shows every state finished at once. Before Android 13 the ink is painted (`PaintedInk`) instead of shaded (`InkShader`); it does the same things and bends nothing.
+- Nothing chosen here is lost or made twice: settings are written when one chooses, notebooks at the end, once.
 
 ## What is new
 

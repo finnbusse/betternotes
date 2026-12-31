@@ -10,7 +10,6 @@ import de.finnbusse.betternotes.feature.editor.canvas.SpringAxis
 import de.finnbusse.betternotes.feature.news.stage.Painter
 import de.finnbusse.betternotes.feature.news.stage.StageColors
 import de.finnbusse.betternotes.feature.welcome.ink.InkWell
-import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.cos
@@ -18,6 +17,7 @@ import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
+import kotlin.math.sqrt
 import kotlin.random.Random
 
 /**
@@ -76,38 +76,31 @@ internal class Fountain(private val ink: InkWell, private val things: List<Thing
     }
 
     /**
-     * Gives every thing its place in the room between [top] and [bottom], round the drop at ([dropX], [dropY]): spread as if somebody
-     * had laid them there, none over another where there is room.
+     * Gives every thing its place in the room between [top] and [bottom]: spread as if somebody had laid them there, none over another
+     * where there is room.
      */
-    fun spread(top: Float, bottom: Float, dropX: Float, dropY: Float, dropSize: Float) {
-        val wide = min(ink.halfWide * .94f, 1.62f)
+    fun spread(top: Float, bottom: Float) {
+        val wide = min(ink.halfWide * .95f, 1.70f)
         val chance = Random(5)
-        val n = flying.size
+        val high = (bottom - top).coerceAtLeast(.1f)
+        // As the seeds in a sunflower, stretched over the room: that is even without being a pattern.
         flying.forEachIndexed { i, it ->
-            val a = PI * (1.08 + .84 * (i + .5) / n * if (i % 2 == 0) 1.0 else 1.0)
-            val far = .55f + .45f * chance.nextFloat()
-            it.homeX = dropX + (cos(a) * wide * far).toFloat()
-            it.homeY = dropY + (sin(a) * (dropY - top) * far).toFloat() + chance.nextFloat() * .2f
+            val far = sqrt((i + .6f) / flying.size)
+            val turn = i * 2.39996f + 2.6f
+            it.homeX = cos(turn) * far * wide + (chance.nextFloat() - .5f) * .08f
+            it.homeY = (top + bottom) / 2f + sin(turn) * far * high * .56f + (chance.nextFloat() - .5f) * .08f
         }
-        repeat(140) {
+        repeat(160) {
             for (a in flying) {
                 for (b in flying) if (a !== b) {
                     val dx = a.homeX - b.homeX
                     val dy = a.homeY - b.homeY
                     val d = hypot(dx, dy).coerceAtLeast(1e-3f)
-                    val near = (a.reach + b.reach) * .86f - d
+                    val near = (a.reach + b.reach) * .94f - d
                     if (near > 0f) {
                         a.homeX += dx / d * near * .24f
                         a.homeY += dy / d * near * .24f
                     }
-                }
-                val dx = a.homeX - dropX
-                val dy = a.homeY - dropY
-                val d = hypot(dx, dy).coerceAtLeast(1e-3f)
-                val near = a.reach * .8f + dropSize * 1.25f - d
-                if (near > 0f) {
-                    a.homeX += dx / d * near * .5f
-                    a.homeY += dy / d * near * .5f
                 }
                 a.homeX = a.homeX.coerceIn(-wide + a.reach * .55f, wide - a.reach * .55f)
                 a.homeY = a.homeY.coerceIn(top + a.reach * .7f, max(bottom - a.reach * .8f, top + a.reach * .7f))

@@ -109,6 +109,10 @@ internal class InkWell {
     private var homeX = 0f
     private var homeY = 0f
     private var homeSize = .16f
+    private var wanderX = 0f
+    private var wanderY = 0f
+    private var wander = 0f
+    private var wanders = 0f
     private var awayX = 0f
     private var awayY = 0f
 
@@ -271,8 +275,13 @@ internal class InkWell {
         radius.target = .08f
     }
 
-    /** The drop, once it is free, has its place at ([atX], [atY]) and is [size] large. */
-    fun place(atX: Float, atY: Float, size: Float) {
+    /**
+     * The drop, once it is free, has its place at ([atX], [atY]) and is [size] large. It does not stay there for long: it wanders
+     * slowly over what lies on the page, [farX] and [farY] to each side.
+     */
+    fun place(atX: Float, atY: Float, size: Float, farX: Float = 0f, farY: Float = 0f) {
+        wanderX = farX
+        wanderY = farY
         homeX = atX
         homeY = atY
         homeSize = size
@@ -281,6 +290,8 @@ internal class InkWell {
 
     private fun goTo(atX: Float, atY: Float, size: Float) {
         if (isHeld) return
+        wander = 0f
+        wanders = 0f
         x.target = atX
         y.target = atY
         radius.target = size
@@ -314,7 +325,7 @@ internal class InkWell {
         y.velocity = min(y.velocity, -1.2f)
         clear.target = CLEAR
         level.velocity -= .55f
-        ring(x.value, surface(x.value), 1.2f)
+        ring(x.value, surface(x.value), .8f)
         goTo(homeX, homeY, homeSize)
         onTear()
     }
@@ -433,6 +444,13 @@ internal class InkWell {
                 isMoving = true
             }
             Drop.FREE -> {
+                if (waves > 0f && !isHeld && radius.target > 0f && (wanderX > 0f || wanderY > 0f)) {
+                    // It takes a while to set out, and is slow all the way.
+                    wanders += (waves - wanders) * (1f - exp(-dt * .5f))
+                    wander += dt * wanders
+                    x.target = homeX + sin(wander * .42f) * wanderX * wanders
+                    y.target = homeY + sin(wander * .67f) * wanderY * wanders
+                }
                 isMoving = x.step(dt, .0006f, .002f) || isMoving
                 isMoving = y.step(dt, .0006f, .002f) || isMoving
                 isMoving = radius.step(dt, .0006f, .002f) || isMoving

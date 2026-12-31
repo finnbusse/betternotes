@@ -110,11 +110,23 @@ half4 main(float2 px) {
     float2 p = (px - 0.5 * size) / u;
     float e = 1.5 / u;
     float d = field(p);
-    float2 g = float2(field(p + float2(e, 0.0)) - field(p - float2(e, 0.0)), field(p + float2(0.0, e)) - field(p - float2(0.0, e))) / (2.0 * e);
-    if (d > 1.1) {
-        half4 page = content.eval(px);
-        return page * (1.0 - open);
+    // Most of the window is page: there it is only what lies on it, with the shadow of the ink and the light that has gone through it.
+    float3 outside = float3(0.0);
+    if (d > -e) {
+        half4 page = content.eval(px) * (1.0 - open);
+        if (d > 1.1) return page;
+        float near = max(d, 0.0);
+        float shadow = exp(-near * 7.0) * 0.20;
+        float glow = exp(-near * 4.5) * mix(0.10, 0.20, dark) + exp(-near * 26.0) * mix(0.16, 0.22, dark);
+        // Both end softly where the page begins to be only page.
+        float ends = smoothstep(1.1, 0.7, near);
+        outside = mix(page.rgb, page.rgb * (1.0 - shadow), 1.0 - dark);
+        outside = mix(outside, royal * mix(1.35, 1.0, dark), glow * ends) * (1.0 - open);
+        // So fine that nobody sees it: without it the soft light would lie there in steps.
+        if (d > e) return half4(half3(clamp(outside + (hash(px) - 0.5) * 0.010 * (1.0 - open), 0.0, 1.0)), 1.0 - open);
     }
+
+    float2 g = float2(field(p + float2(e, 0.0)) - field(p - float2(e, 0.0)), field(p + float2(0.0, e)) - field(p - float2(0.0, e))) / (2.0 * e);
     float gl = max(length(g), 1e-4);
     g /= gl;
 
@@ -131,25 +143,27 @@ half4 main(float2 px) {
     // A drop is a ball; the big surface is flat but for its edge, as liquid is that lies on something.
     float flat_ = wg / total;
     float lean = pow(s, mix(1.0, 3.6, flat_));
-    float2 nxy = g * lean;
+    // Where two bodies flow into each other neither side wins, and the surface lies flat.
+    float2 nxy = g * lean * smoothstep(0.15, 0.95, gl);
 
     // Slow swell on the big surface and the ring of a touch.
     float2 q = p * 2.2;
     nxy += float2(sin(q.x * 2.0 + q.y * 1.3 + time * 0.8) + 0.5 * sin(q.y * 4.1 - time * 1.1),
                   sin(q.y * 2.4 - q.x * 1.7 - time * 0.7) + 0.5 * sin(q.x * 3.7 + time * 0.9)) * 0.016 * calm * (1.0 - clear * 0.7);
     float2 toRing = p - ring.xy;
-    float rl = length(toRing);
-    float wave = sin((rl - ring.z * 0.75) * 34.0) * exp(-abs(rl - ring.z * 0.75) * 7.0) * ring.w;
-    nxy += toRing / max(rl, 1e-3) * wave * 0.35;
+    float rl = sqrt(dot(toRing, toRing) + 0.012);
+    float wave = sin((rl - ring.z * 0.75) * 21.0) * exp(-abs(rl - ring.z * 0.75) * 4.5) * ring.w;
+    nxy += toRing / rl * wave * 0.30;
     nxy.x += sway * 0.25 * (1.0 - s);
     float n2 = min(dot(nxy, nxy), 0.985);
     float3 n = float3(nxy * (n2 < dot(nxy, nxy) ? sqrt(n2 / dot(nxy, nxy)) : 1.0), sqrt(1.0 - n2));
 
     // What lies below: the paper with everything on it, bent where one looks through a clear drop.
-    float bend = clear * round_ * 0.85 * s * s * s;
-    float2 off = -g * bend * u;
-    half4 below = content.eval(px);
-    float3 through = float3(content.eval(px + off * 1.05).r, content.eval(px + off).g, content.eval(px + off * 0.95).b);
+    float3 through = float3(0.0);
+    if (clear > 0.0) {
+        float2 off = -g * clear * round_ * (0.85 * s * s * s - 0.34 * (1.0 - s) * s) * u;
+        through = float3(content.eval(px + off * 1.05).r, content.eval(px + off).g, content.eval(px + off * 0.95).b);
+    }
 
     float fresnel = pow(1.0 - n.z, 3.0);
     float3 r = reflect(float3(0.0, 0.0, -1.0), n);
@@ -166,21 +180,12 @@ half4 main(float2 px) {
     float3 drop = ink + light * (0.35 + 0.65 * fresnel);
 
     // A clear one lets the page through and keeps its rim.
-    float3 glass = through * mix(float3(1.0), mix(float3(1.0), royal * 1.6 + 0.35, 0.35), s) + light * (0.10 + 0.75 * fresnel) + film * royal * fresnel * 0.7;
+    float3 glass = through * mix(float3(1.0), mix(float3(1.0), royal * 1.6 + 0.35, 0.35), s) + light * (0.13 + 0.75 * fresnel) + film * royal * fresnel * 0.7 + royal * dark * 0.12 * (0.4 + s * s);
     float3 inside_ = mix(drop, glass, clear);
-
-    // On the paper round it: its shadow, and the light that has gone through the ink.
-    float near = max(d, 0.0);
-    float3 outside = below.rgb;
-    float shadow = exp(-near * 7.0) * 0.20;
-    float glow = exp(-near * 4.5) * mix(0.10, 0.20, dark) + exp(-near * 26.0) * mix(0.16, 0.22, dark);
-    outside = mix(outside, outside * (1.0 - shadow), 1.0 - dark);
-    outside = mix(outside, royal * mix(1.35, 1.0, dark), glow);
 
     float cover = smoothstep(e * 0.8, -e * 0.8, d);
     float there = max(cover, 1.0 - open);
-    float3 c = mix(outside * (1.0 - open), inside_, cover);
-    // So fine that nobody sees it: without it the soft light would lie there in steps.
+    float3 c = mix(outside, inside_, cover);
     c += (hash(px) - 0.5) * 0.010 * there;
     return half4(half3(clamp(c, 0.0, there)), there);
 }
