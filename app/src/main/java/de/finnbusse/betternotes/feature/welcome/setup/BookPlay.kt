@@ -205,12 +205,6 @@ internal class BookPlay(private val onLaid: (Boolean) -> Unit) {
     val space = BookSpace()
     val paper: BookPaper get() = wish?.paper ?: BookPaper(PaperTemplate.BLANK, 0f, PaperColors.WHITE)
 
-    /** So much of what stands over the lower and the upper edge of the room fades away there. */
-    private val below = SpringAxis(120f, 1f)
-    private val above = SpringAxis(120f, 1f)
-    val cutBelow: Float get() = below.value
-    val cutAbove: Float get() = above.value
-
     /** The room in the window. */
     var left = 0f
         private set
@@ -220,7 +214,8 @@ internal class BookPlay(private val onLaid: (Boolean) -> Unit) {
         private set
     var height = 0f
         private set
-    private var density = 1f
+    var density = 1f
+        private set
 
     private var wish: BookWish? = null
     private var spilt = 0
@@ -326,8 +321,6 @@ internal class BookPlay(private val onLaid: (Boolean) -> Unit) {
         for (one in others) if (one.isGoing) {
             one.aim(BookPose(one.pose.x + width * .2f, one.pose.y + height * .5f, one.pose.scale * .9f, 18f, 12f), one.layer, 0f)
         }
-        below.target = if (form.isCutBelow) 1f else 0f
-        above.target = if (form.isCutAbove) 1f else 0f
     }
 
     /** [dt] s have passed. False when everything lies still. */
@@ -349,8 +342,6 @@ internal class BookPlay(private val onLaid: (Boolean) -> Unit) {
             cover.velocity *= -.18f
         }
         if (nightfall.step(dt, .004f, .04f)) moves = true
-        if (below.step(dt, .004f, .04f)) moves = true
-        if (above.step(dt, .004f, .04f)) moves = true
         if (ruling.advance(dt, isSeen = open > 0f)) moves = true
         val spilling = spills.iterator()
         while (spilling.hasNext()) {
@@ -380,7 +371,7 @@ internal class BookPlay(private val onLaid: (Boolean) -> Unit) {
         own.settle()
         others.removeAll { it.isGoing }
         others.forEach(BookOne::settle)
-        listOf(cover, nightfall, below, above).forEach { it.snapTo(it.target) }
+        listOf(cover, nightfall).forEach { it.snapTo(it.target) }
         ruling.settle()
         spills.lastOrNull()?.let { tint = it.tint }
         spills.clear()

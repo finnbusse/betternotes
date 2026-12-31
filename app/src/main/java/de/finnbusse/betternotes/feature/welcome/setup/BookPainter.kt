@@ -7,6 +7,8 @@ import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import android.graphics.RectF
 import android.graphics.Shader
 import androidx.core.graphics.ColorUtils
@@ -59,13 +61,49 @@ internal class BookPainter {
     private val gutter = LinearGradient(0f, 0f, 70f, 0f, intArrayOf(0x3A000000, 0x0E000000, 0x00000000), null, Shader.TileMode.CLAMP)
     private val falling = LinearGradient(0f, 0f, 1f, 0f, intArrayOf(-0x1000000, 0x66000000, 0x00000000), null, Shader.TileMode.CLAMP)
     private val shift = Matrix()
+    private val ending = LinearGradient(0f, 0f, 0f, 1f, 0x00000000, -0x1000000, Shader.TileMode.CLAMP)
+    private val mask = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN) }
 
-    /** Everything on the desk, what lies lowest first. [width] is that of the pen of the signature, [owner] what is printed on the page. */
-    fun draw(canvas: Canvas, play: BookPlay, width: Float, owner: String) {
+    /**
+     * Everything on the desk, what lies lowest first. [width] is that of the pen of the signature, [owner] what is printed on the page.
+     * One's own runs out softly where it is too large for its room, and [isOverAnswers] so do the others.
+     */
+    fun draw(canvas: Canvas, play: BookPlay, width: Float, owner: String, isOverAnswers: Boolean) {
         for (one in play.pile) {
-            if (one === play.own) book(canvas, play, one, play.open, play.tint.at(play.night), play.tint.light, play.spills, width, owner)
-            else if (one.here > .01f) faded(canvas, play, one) { book(canvas, play, one, 0f, one.cover, play.tint.light, emptyList(), width, owner) }
+            if (one === play.own) within(canvas, play, one) { book(canvas, play, one, play.open, play.tint.at(play.night), play.tint.light, play.spills, width, owner) }
+            else if (one.here > .01f) within(canvas, play, one, isOverAnswers) {
+                faded(canvas, play, one) { book(canvas, play, one, 0f, one.cover, play.tint.light, emptyList(), width, owner) }
+            }
         }
+    }
+
+    /**
+     * What of it stands over the lower or the upper edge of the room fades there, the more the farther it does: it itself, on a sheet of
+     * its own, and nothing of the page round it.
+     */
+    private inline fun within(canvas: Canvas, play: BookPlay, one: BookOne, isCut: Boolean = true, draw: () -> Unit) {
+        val soft = BOOK_EDGE * play.density
+        val half = BookSize.HEIGHT * .97f / 2f * one.pose.scale
+        val middle = one.pose.y - play.top
+        val below = ((middle + half - play.height) / soft).coerceIn(0f, 1f)
+        val above = ((half - middle) / soft).coerceIn(0f, 1f)
+        if (!isCut || below == 0f && above == 0f) return draw()
+        val from = soft * (above - 1f)
+        val to = play.height + soft * (1f - below)
+        val saved = canvas.saveLayer(-FAR, if (above > 0f) from else -FAR, FAR, if (below > 0f) to else FAR, null)
+        draw()
+        if (below > 0f) fade(canvas, to, -soft)
+        if (above > 0f) fade(canvas, from, soft)
+        canvas.restoreToCount(saved)
+    }
+
+    /** From nothing at [edge], and beyond it, for a sheet ends on a whole pixel, to everything, [soft] px further inside. */
+    private fun fade(canvas: Canvas, edge: Float, soft: Float) {
+        shift.setScale(1f, soft)
+        shift.postTranslate(0f, edge)
+        ending.setLocalMatrix(shift)
+        mask.shader = ending
+        canvas.drawRect(-FAR, min(edge - soft, edge + soft), FAR, max(edge - soft, edge + soft), mask)
     }
 
     /** One that comes or goes is seen through, all of it at once. */
@@ -385,5 +423,6 @@ internal class BookPainter {
         /** So far the cover is open when the elastic is out of the way (degrees). */
         const val BAND_OFF = 16f
         const val AROUND = 72
+        const val FAR = 1e5f
     }
 }

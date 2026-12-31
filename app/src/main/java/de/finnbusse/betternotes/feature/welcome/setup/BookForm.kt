@@ -7,42 +7,38 @@ import kotlin.math.min
 
 /** Where the notebooks lie in a room of [width] x [height] px. The first one is one's own. */
 internal class BookForm(val width: Float, val height: Float, private val density: Float) {
-    /** What does not fit runs out softly at the lower or at the upper edge of the room. */
-    var isCutBelow = false
-        private set
-    var isCutAbove = false
-        private set
-
     /** The poses at [place], one's own first and then [others] in their order. */
     fun lay(place: WelcomePlace, others: Int): List<BookPose> {
-        isCutBelow = false
-        isCutAbove = false
         val all = List(others + 1) { BookPose() }
         when (place) {
-            WelcomePlace.LANDER, WelcomePlace.NAME, WelcomePlace.LOOK -> closed(all[0])
-            WelcomePlace.PEN, WelcomePlace.PAPER -> open(all[0])
+            WelcomePlace.LANDER, WelcomePlace.NAME -> closed(all[0], least = LEAST_LABEL)
+            WelcomePlace.LOOK -> closed(all[0])
+            WelcomePlace.PEN, WelcomePlace.PAPER -> open(all[0], isSigned = place == WelcomePlace.PEN)
             WelcomePlace.NOTEBOOKS -> if (others == 0) closed(all[0], .84f) else group(all)
             WelcomePlace.READY -> if (others == 0) closed(all[0], .84f) else rows(all)
         }
         return all
     }
 
-    private fun closed(own: BookPose, part: Float = 1f) {
+    private fun closed(own: BookPose, part: Float = 1f, least: Float = LEAST_BOOK) {
         own.turn = -5f
         own.tilt = 26f
         val whole = min(width * .84f / (BookSize.WIDTH * 1.12f), height * .9f / (BookSize.HEIGHT * .97f))
-        val scale = min(max(whole, min(LEAST_BOOK * density, width * .7f) / BookSize.WIDTH), MOST * density) * part
+        val scale = min(max(whole, min(least * density, width * .7f) / BookSize.WIDTH), MOST * density) * part
         // what one writes on is the label: that is what stays in sight in a low room
         place(own, scale, width / 2f, BookSize.LABEL_TOP + BookSize.LABEL_HEIGHT / 2f, .97f)
     }
 
-    private fun open(own: BookPose) {
+    /** While it [isSigned] it is large enough to write on; else it is smaller, so that the signature is in sight as a whole. */
+    private fun open(own: BookPose, isSigned: Boolean) {
         val whole = min(width * .92f / BookSize.WIDTH, height * .95f / BookSize.HEIGHT)
-        val scale = min(max(whole, min(LEAST_PAGE * density, width * .8f) / BookSize.WIDTH), MOST * density)
+        val signed = min(LEAST_PAGE * density, width * .8f) / BookSize.WIDTH
+        val least = if (isSigned) signed else min(signed, (height - (MARGIN + BOOK_EDGE) * density) / UNDER_SIGNATURE)
+        val scale = min(max(whole, least), MOST * density)
         val page = BookSize.WIDTH * scale
         // The open cover lies at the left. As much of it is in the room as the page leaves over.
         val right = min(page / 2f, max(0f, (width * .97f - page) / 2f))
-        place(own, scale, width / 2f + right, (BookSize.OWNER_LINE + BookSize.SIGN_LINE) / 2f, 1f)
+        place(own, scale, width / 2f + right, if (isSigned) (BookSize.OWNER_LINE + BookSize.SIGN_LINE) / 2f else 0f, 1f)
     }
 
     /** In the middle of the room if it fits; else from the upper edge on, and so that the line [focus] of the page is in sight. */
@@ -50,13 +46,8 @@ internal class BookForm(val width: Float, val height: Float, private val density
         own.scale = scale
         own.x = x
         val tall = BookSize.HEIGHT * higher * scale
-        val room = MARGIN * density
         var top = (height - tall) / 2f
-        if (top < 0f) {
-            top = min(room, height * .5f - (focus + BookSize.OVER) * scale)
-            isCutBelow = true
-            isCutAbove = top < 0f
-        }
+        if (top < 0f) top = min(min(MARGIN * density, -top), height * .5f - (focus + BookSize.OVER) * scale)
         own.y = top + tall / 2f
     }
 
@@ -138,11 +129,15 @@ internal class BookForm(val width: Float, val height: Float, private val density
     private companion object {
         const val RATIO = BookSize.WIDTH / BookSize.HEIGHT
 
-        /** Not smaller than this while one writes on it, not larger than this at all (dp, dp per pt). */
-        const val LEAST_BOOK = 214f
+        /** Not smaller than this, and while one writes on it, and not larger than this at all (dp, dp per pt). */
+        const val LEAST_BOOK = 132f
+        const val LEAST_LABEL = 214f
         const val LEAST_PAGE = 300f
         const val MOST = 1.04f
         const val MARGIN = 10f
+
+        /** So far down from its upper edge the first page is seen when it is not to be signed: what hangs under the line is there too (pt). */
+        const val UNDER_SIGNATURE = BookSize.OVER + BookSize.SIGN_LINE + 70f
         const val SMALL_BOOK = 104f
 
         const val LYING = 22f
@@ -158,3 +153,6 @@ internal class BookForm(val width: Float, val height: Float, private val density
         val LOOSE_Y = floatArrayOf(-.6f, .7f, .1f, -1f, .5f, .9f, -.3f)
     }
 }
+
+/** Over so many dp a notebook that is too large for its room fades at the edge of it. */
+internal const val BOOK_EDGE = 40f
