@@ -8,6 +8,11 @@ start    only the new version: start, a notebook, ink (for other versions of And
 opens    both versions installed afresh: does the library open
 films    films of the news, each on its own, with the memory they need; films=korb,menues says which; with the word released in the released version
 dots     dotted paper
+welcome  the welcome of somebody new, with a finger: the opening, every page of the setup, the way into the app, the tour
+wpen     the same with a pen, in the dark, and the page of the tour pulled up
+wbreak   the welcome is ended in the middle by the system and by force, and once without animations
+wagain   the welcome from the page for debugging, over an app that is in use
+half     a word beside them: the same tablet with a quarter of the pixels; phone: a phone that stands
 
 Things are found by what is written on them, never by fixed places. The log ends with one line per check.
 """
@@ -168,13 +173,33 @@ def settle():
     say("load", load)
 
 
+W, H = 2560, 1600
+# px of a dp
+D = 1.5
+
+
+def window():
+    """The size of the screen, or another one for this run."""
+    global W, H, D
+    if "half" in sys.argv:
+        sh("wm size 1280x800; wm density 120")
+    if "phone" in sys.argv:
+        sh("wm size 1080x2340; wm density 420")
+    time.sleep(3)
+    W, H = map(int, re.findall(r"(\d+)x(\d+)", sh("wm size"))[-1])
+    D = int(re.findall(r"\d+", sh("wm density"))[-1]) / 160
+    if "phone" not in sys.argv and W < H:
+        W, H = H, W
+    say("window", W, H, D)
+
+
 def start(wait=6):
     say(sh(f"am start -W -n {APP}/.MainActivity -a android.intent.action.MAIN -c android.intent.category.LAUNCHER").strip().replace("\n", " | "))
     time.sleep(wait)
     # Not while the app is still coming up: its first picture is almost empty as well.
     for n in range(4 if wait >= 5 else 0):
         picture = subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True, timeout=60).stdout
-        full = not picture or len(picture) > 25000
+        full = not picture or len(picture) > 25000 * W * H / 4096000
         if n and (full or n == 3):
             check("the screen shows something after the start", full, f"it was empty, and {n} times off and on again")
         if full or n == 3:
@@ -191,12 +216,12 @@ def alive(where):
     check(f"{where}: runs and has not crashed", re.fullmatch(r"[\d ]+", pid) and not ours, f"pid {pid or 'none'}" + (" " + " / ".join(ours[:3]) if ours else ""))
 
 
-def pen(points, hold=0.0, tool="stylus", between=None, lift=True):
-    """One stroke through [points]; it rests [hold] seconds at its end."""
+def pen(points, hold=0.0, tool="stylus", between=None, lift=True, rest=0.0):
+    """One stroke through [points]; it rests [rest] seconds at its beginning and [hold] seconds at its end."""
     say(f"{tool} stroke, {len(points)} points, hold {hold}")
     if SDK >= 31:
         x, y = points[0]
-        c = [f"input {tool} motionevent DOWN {x} {y}"] + [f"input {tool} motionevent MOVE {a} {b}" for a, b in points[1:]]
+        c = [f"input {tool} motionevent DOWN {x} {y}"] + ([f"sleep {rest}"] if rest else []) + [f"input {tool} motionevent MOVE {a} {b}" for a, b in points[1:]]
         if hold:
             c.append(f"sleep {hold}")
         sh("; ".join(c), timeout=120)
@@ -220,6 +245,17 @@ LETTERS = {
     "l": [[(1, 0), (1, 9), (2, 10)]],
     "o": [[(3, 4), (0, 6), (1, 10), (4, 10), (5, 6), (3, 4)]],
 }
+
+
+def written(word, x, y, size, tool):
+    """The same as [write] without a pause between the strokes, as somebody writes a word."""
+    c = []
+    for letter in word:
+        for stroke in LETTERS[letter]:
+            at = [(round(x + size * a), round(y + size * b)) for a, b in stroke]
+            c += [f"input {tool} motionevent {'MOVE' if i else 'DOWN'} {a} {b}" for i, (a, b) in enumerate(at)] + [f"input {tool} motionevent UP {at[-1][0]} {at[-1][1]}"]
+        x += size * 8
+    sh("; ".join(c), timeout=120)
 
 
 def write(word, x, y, size=12):
@@ -289,6 +325,46 @@ def data(name):
 
 
 RED = "Farbe #D9483B"
+PULL = "Zieh die Tinte nach oben"
+
+
+def install_new():
+    say(adb("install", "-r", "new.apk", timeout=300).strip())
+
+
+def pull_ink(tries=3):
+    """Pulls the ink up until the drop is free: the finger stays up there, for a machine that draws slowly."""
+    for n in range(tries):
+        node = find(PULL, 60)
+        if node is None:
+            break
+        if SDK >= 31:
+            pen(line(W // 2, node.y, W // 2, round(H * .3), 12), hold=2 + 3 * n, tool="touchscreen")
+        else:
+            sh(f"input touchscreen swipe {W // 2} {node.y} {W // 2} {round(H * .3)} {4000 + 3000 * n}")
+        if find("Los geht.s", 60):
+            return True
+    return find("Los geht.s", 5) is not None
+
+
+def greeted():
+    """Somebody new meets the welcome first. The shortest way past it is the one of whoever has notebooks already."""
+    node = find(PULL + "|Neues Heft|Neu erstellen|Einstellungen|Navigation öffnen", 90)
+    if node is None or not matches(node, PULL):
+        return
+    shot("welcome")
+    if not pull_ink():
+        check("past the welcome", False, "the ink could not be pulled up")
+    tap("Ich habe schon Hefte", 60, settle=4)
+    check("past the welcome: the settings where notebooks are brought back", find(r"Backup & Daten(?s:.*)", 60))
+    shot("welcome-past")
+    tap("Start", settle=3)
+
+
+def no_welcome(where):
+    nodes = dump()
+    seen = [n for n in nodes if matches(n, PULL + "|Los geht.s|Ich habe schon Hefte|Wie heißt du.*")]
+    check(f"no welcome {where}", nodes and not seen, str(seen or ""))
 # Whether the update goes through the news to their end; otherwise it leaves them at the first step.
 THROUGH = "through" in sys.argv
 
@@ -310,11 +386,13 @@ def update():
     back_to_library()
     in_library()
     tap("Einstellungen", settle=2)
-    tap("Dunkel", settle=2)
-    tap("Lasso", settle=1.5)
-    shot("old-settings")
-    nodes = dump("old-settings")
-    check("the old version: Dunkel and Lasso are on", chosen(nodes, "Dunkel") and chosen(nodes, "Lasso"))
+    for page, what in (("Darstellung", "Dunkel"), ("Stift & Eingabe", "Lasso")):
+        # Until 1.4 all of them were on one page.
+        if find(what, 2) is None:
+            settings_page(page)
+        tap(what, settle=2)
+        shot(f"old-settings-{what.lower()}")
+        check(f"the old version: {what} is on", chosen(dump(f"old-settings-{what.lower()}"), what))
     tap("Start", settle=2)
     time.sleep(2)
     shot("old-library")
@@ -332,7 +410,8 @@ def update():
     seen = find(r"Neu in .*|Neuerungen", 45, inside=lambda n: n.app == APP)
     shot("new-after-update")
     nodes = dump("new-after-update")
-    check("the news come by themselves after the update", any(matches(n, "Neu in " + re.escape(number)) for n in nodes), str(seen))
+    check("the news come by themselves after the update", any(matches(n, "Neu in " + re.escape(number.removesuffix(".0")) + r"(\.0)?") for n in nodes), str(seen))
+    no_welcome("after the update")
     alive("after the update")
     for step in range(8):
         time.sleep(2.5)
@@ -355,6 +434,7 @@ def update():
     nodes = dump("new-library")
     check("the news are closed", nodes and not any(matches(n, r"Neu in .*|Überspringen") for n in nodes))
     check("the notebook is still there", any("Physik" in n.text + n.desc for n in nodes))
+    no_welcome("behind the news")
     tap(".*Physik.*", settle=4)
     shot("new-notebook-ink")
     check("the red pen is still on", chosen(dump("new-notebook-ink"), RED))
@@ -372,6 +452,7 @@ def update():
         start(0)
         came = find(r"Neu in .*", 22)
         check(f"no news at the {again} start after that", came is None, str(came or ""))
+        no_welcome(f"at the {again} start after that")
     shot("new-restart")
     tap(".*Physik.*", settle=4)
     shot("new-restart-notebook")
@@ -387,10 +468,10 @@ def update():
 
 
 def tour():
-    if "versionName=1.5" not in sh(f"dumpsys package {APP}"):
-        say(adb("install", "-r", "new.apk", timeout=300).strip())
+    install_new()
     sh(f"am force-stop {APP}")
     start(6)
+    greeted()
     in_library()
     shot("library-start")
     dump("library-start")
@@ -530,8 +611,9 @@ def tour_notes():
 
 
 def paper():
-    if "versionName=1.5" not in sh(f"dumpsys package {APP}"):
-        say(adb("install", "-r", "new.apk", timeout=300).strip())
+    install_new()
+    start(6)
+    greeted()
     os.makedirs("papers", exist_ok=True)
     subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "papers.py"), "papers"], check=True)
     for name in ("Briefpapier", "Querformat", "Gedreht"):
@@ -610,8 +692,9 @@ def letter(name):
 
 
 def begin():
-    say(adb("install", "-r", "new.apk", timeout=300).strip())
+    install_new()
     start(8)
+    greeted()
     shot("start")
     dump("start")
     new_notebook("Physik")
@@ -640,6 +723,7 @@ def opens():
         adb("uninstall", APP)
         say(adb("install", "-r", f"{name}.apk", timeout=300).strip())
         start(8)
+        greeted()
         shot(f"opens-{name}")
         check(f"{name}: the library opens", find("Neues Heft|Neu erstellen", 8) is not None, "Android API " + str(SDK))
 
@@ -673,6 +757,7 @@ def films():
     for key in asked or (["auswahl", "ecken", "einkreisen"] if old else ["pdfpapier", "menues", "auswahl"]):
         sh(f"am force-stop {APP}")
         start(5)
+        greeted()
         in_library()
         tap("Einstellungen", settle=2)
         settings_page("Neuerungen")
@@ -704,10 +789,10 @@ def films():
 
 def dots():
     """Dotted paper: the tile, the page near and far, the panel of the pages."""
-    if "versionName=1.5" not in sh(f"dumpsys package {APP}"):
-        say(adb("install", "-r", "new.apk", timeout=300).strip())
+    install_new()
     sh(f"am force-stop {APP}")
     start(6)
+    greeted()
 
     def look():
         tap("Punktiert", settle=1.5)
@@ -719,6 +804,463 @@ def dots():
     tap("Seiten", settle=3)
     shot("dots-panel")
     alive("dotted paper")
+
+
+# -- the welcome of somebody new -----------------------------------------------------------------
+
+
+def said(name):
+    """An answer by its name: the sentence below it is in the same node once it is chosen."""
+    return re.escape(name) + r"(?s:[\n,.].*)?"
+
+
+def record(name):
+    """A film of the screen for at most three minutes, until [recorded]."""
+    w, h = (W // 2, H // 2) if W > 1300 else (W, H)
+    say("film of", name)
+    return name, subprocess.Popen(["adb", "shell", f"screenrecord --size {w // 2 * 2}x{h // 2 * 2} --bit-rate 8000000 --time-limit 180 /sdcard/{name}.mp4"])
+
+
+def recorded(film):
+    name, process = film
+    sh("pkill -INT screenrecord")
+    try:
+        process.wait(30)
+    except subprocess.TimeoutExpired:
+        process.kill()
+    time.sleep(1)
+    adb("pull", f"/sdcard/{name}.mp4", f"{OUT}/film-{name}.mp4")
+    sh(f"rm -f /sdcard/{name}.mp4")
+
+
+def frames(name=None):
+    """Without a [name] the counting begins; with one it says how long the frames took since then."""
+    if name is None:
+        return sh(f"dumpsys gfxinfo {APP} reset > /dev/null")
+    all_of_it = sh(f"dumpsys gfxinfo {APP} framestats")
+    open(f"{OUT}/frames-{name}.txt", "w").write(all_of_it)
+    say(f"frames {name}:", " | ".join(l.strip() for l in all_of_it.splitlines() if re.match(r"\s*(Total frames|Janky frames:|\d+th (gpu )?percentile|Number Missed)", l)))
+
+
+def several(name, n, pause=0.0):
+    for i in range(n):
+        shot(f"{name}-{i + 1}")
+        time.sleep(pause)
+
+
+def fresh():
+    adb("uninstall", APP)
+    say(adb("install", "new.apk", timeout=300).strip())
+
+
+def opening(name, film=True):
+    """From the first picture to the button under the claim, with a finger that pulls the ink slowly."""
+    film = record(f"{name}-opening") if film else None
+    start(0)
+    several(f"{name}-opening", 3)
+    node = find(PULL, 90)
+    check(f"{name}: the opening asks to pull the ink", node is not None)
+    time.sleep(1)
+    shot(f"{name}-opening-rests")
+    dump(f"{name}-opening-rests")
+    if node is None:
+        raise LookupError("no opening")
+    frames()
+    x, half, top = W // 2, round(node.y - 170 * D), round(H * .3)
+    pen(line(x, node.y, x + round(10 * D), half, 14), tool="touchscreen", lift=False)
+    several(f"{name}-pulled", 2)
+    sh("; ".join(f"input touchscreen motionevent MOVE {a} {b}" for a, b in line(x, half, x - round(20 * D), top, 10)))
+    several(f"{name}-pulled-further", 2)
+    sh(f"input touchscreen motionevent UP {x - round(20 * D)} {top}")
+    several(f"{name}-torn", 6, .4)
+    button = find("Los geht.s", 90)
+    if button is None:
+        check(f"{name}: one pull with a finger is enough", False)
+        pull_ink(2)
+        button = find("Los geht.s", 60)
+    check(f"{name}: after the ink there is a button", button is not None)
+    frames(f"{name}-opening")
+    time.sleep(3)
+    shot(f"{name}-claim")
+    dump(f"{name}-claim")
+    alive(f"{name}: the opening")
+    if film:
+        recorded(film)
+
+
+def page(name, title):
+    """Waits for the page called [title] and keeps two pictures of it: as it comes and when it lies still."""
+    node = find(title, 60)
+    check(f"{name}: the page “{title}”", node is not None)
+    time.sleep(2.5)
+    shot(f"{name}-rests")
+    dump(f"{name}-rests")
+    if node is None:
+        raise LookupError(title)
+
+
+def go_on():
+    tap("Weiter", 20, settle=.3)
+
+
+def type_name(name, who):
+    node = next((n for n in dump() if n.kind.endswith("EditText")), None) or find("Wie heißt du.*", 5, last=True)
+    if node:
+        sh(f"input tap {node.x} {node.y}")
+        time.sleep(1)
+    shot(f"{name}-name-cursor")
+    sh(f"input text {who}")
+    time.sleep(1.5)
+    shot(f"{name}-name-typed")
+
+
+def sign(name, tool, tries=2):
+    """A signature on the field for it: one line with loops, as it is written without lifting the pen."""
+    from math import cos, pi, sin
+    field = find("Feld für deine Unterschrift", 20)
+    check(f"{name}: there is a field to sign on", field is not None)
+    if field is None:
+        return
+    say("field", field)
+    w, h = field.r - field.l, field.b - field.t
+    known = "Stift erkannt.*" if tool == "stylus" else "Du schreibst mit dem Finger.*"
+    for y in (.5, .62, .4)[:tries]:
+        pts = []
+        for i in range(56):
+            u = i / 55
+            pts.append((round(field.l + w * (.28 + .42 * u) - w * .03 * sin(u * 10 * pi)), round(field.t + h * y - h * .07 * cos(u * 10 * pi) * (1 - .6 * u))))
+        pen(pts, tool=tool, between=lambda: shot(f"{name}-signing"))
+        time.sleep(1.5)
+        shot(f"{name}-signed")
+        if find("Weiter", 4):
+            break
+    check(f"{name}: the signature is taken", find("Weiter", 4))
+    check(f"{name}: it says what one writes with", find(r"(?s:.*)" + known, 4))
+
+
+def setup(name, who, tool, dark, last):
+    """Every page of the setup, one answer on each, up to the last one."""
+    tap("Los geht.s", 30, settle=0)
+    several(f"{name}-to-name", 3)
+    page(f"{name}-name", "Wie heißt du.*")
+    type_name(name, who)
+    go_on()
+    several(f"{name}-to-look", 1)
+    page(f"{name}-look", "Hell oder dunkel.*")
+    tap(said("Dunkel"), settle=0)
+    several(f"{name}-dark", 3)
+    if not dark:
+        tap(said("Hell"), settle=1.5)
+        shot(f"{name}-light")
+    group = find("Farbe der Tinte", 3)
+    if group:
+        inks = [n for n in dump() if n.desc and not matches(n, "Farbe der Tinte") and group.l <= n.x <= group.r and group.t - 9 <= n.y <= group.b + 9]
+        say("inks", inks)
+        if len(inks) > 2:
+            sh(f"input tap {inks[2].x} {inks[2].y}")
+            time.sleep(1.5)
+            shot(f"{name}-other-ink")
+    else:
+        check(f"{name}: there are inks to choose", False)
+    go_on()
+    page(f"{name}-pen", "Unterschreib mal.*")
+    sign(name, tool)
+    tap("Kräftig", 5, settle=1)
+    shot(f"{name}-bold")
+    alive(f"{name}: signed")
+    go_on()
+    page(f"{name}-paper", "Worauf schreibst du gern.*")
+    tap(said("Punktiert"), settle=1.5)
+    shot(f"{name}-paper-dotted")
+    go_on()
+    page(f"{name}-notebooks", "Was kommt in deine Hefte.*")
+    for subject in ("Mathe", "Physik", "Kunst"):
+        tap(said(subject), settle=.8)
+    shot(f"{name}-notebooks-chosen")
+    tap("Eigenes", settle=1.5)
+    sh("input text Klavier")
+    time.sleep(1)
+    shot(f"{name}-notebooks-own")
+    dump(f"{name}-notebooks-own")
+    tap("Hinzufügen", settle=1.5)
+    shot(f"{name}-notebooks-all")
+    film = record(f"{name}-into-the-app")
+    go_on()
+    several(f"{name}-ready", 4, .5)
+    check(f"{name}: the last page", find(f"Alles bereit, {who}.*", 30))
+    find(last, 40)
+    time.sleep(1.5)
+    shot(f"{name}-ready-rests")
+    dump(f"{name}-ready-rests")
+    alive(f"{name}: the setup")
+    frames()
+    tap(last, 20, settle=0)
+    several(f"{name}-drains", 6)
+    return film
+
+
+def asked(name, title, wait=25):
+    """The card asks for [title] now."""
+    node = find(title, wait)
+    say("asked for", title, node)
+    return node
+
+
+def tour_of_the_welcome(name, tool, to_the_end=True):
+    """The moves of the tour on the first page, each as somebody does it. A move that is not recognised is done again once."""
+    x, y, u = W * .40, H * .52, D / 1.5
+
+    def move(what, act, then):
+        for n in range(3):
+            act(n)
+            time.sleep(1)
+            shot(f"{name}-tour-{what}{'' if n == 0 else f'-again-{n}'}")
+            if asked(name, then, 12):
+                check(f"{name}: the tour takes the move {what}", True, f"at try {n + 1}")
+                return
+        check(f"{name}: the tour takes the move {what}", False)
+        raise LookupError(what)
+
+    def scribble(n):
+        at = []
+        for i in range(11 + 2 * n):
+            at.append((round(x - 12 * u + (330 * u if i % 2 else 0)), round(y - 14 * u + i * 13 * u)))
+        pts = [at[0]]
+        for a, b in zip(at, at[1:]):
+            pts += [(round(a[0] + (b[0] - a[0]) * k / 3), round(a[1] + (b[1] - a[1]) * k / 3)) for k in (1, 2, 3)]
+        pen(pts, tool=tool)
+
+    a, b, c = (round(x), round(y - 150 * u)), (round(x), round(y + 150 * u)), (round(x + 420 * u), round(y + 150 * u))
+
+    def triangle(n):
+        pen(line(*a, *b, 8) + line(*b, *c, 10)[1:] + line(*c, a[0] + 3, a[1] + 3, 10)[1:], hold=1.4, tool=tool, between=lambda: shot(f"{name}-tour-triangle-held"))
+
+    def corner(n):
+        pen([c] + line(*c, round(c[0] + 100 * u), round(c[1] - 90 * u), 10), rest=1.5, hold=.4, tool=tool, between=lambda: shot(f"{name}-tour-corner-held"))
+
+    def pull(n):
+        knob = None
+        for _ in range(4):
+            knob = next((k for k in dump() if re.match(r"Regler ", k.desc)), None)
+            if knob:
+                break
+        dump(f"{name}-tour-slider")
+        if knob is None:
+            return say("the slider is not in the window dump")
+        say("slider", knob)
+        pen(line(knob.x, knob.y, round(knob.x + (90 if n % 2 == 0 else -90) * u), knob.y, 14), hold=.3, tool="touchscreen", between=lambda: shot(f"{name}-tour-slider-held"))
+
+    def new_page(n):
+        shot(f"{name}-tour-new-page-asked")
+        if find("Tipp auf das Plus.*", 1):
+            tap("Einfügen", settle=1.5)
+            shot(f"{name}-tour-plus")
+            tap("Neue Seite", settle=1.5)
+        else:
+            for _ in range(2 + n):
+                pen(line(W // 2, round(H * .8), W // 2, round(H * .2), 14), hold=1, tool="touchscreen", between=lambda: shot(f"{name}-tour-page-held"))
+                time.sleep(1)
+
+    check(f"{name}: the tour begins", asked(name, "Schreib etwas", 60))
+    time.sleep(3)
+    shot(f"{name}-tour-ghost")
+    time.sleep(1)
+    dump(f"{name}-tour")
+    move("word", lambda n: written("Hallo", x, y, 9 * u, tool), "Kritzel es wieder weg")
+    time.sleep(2)
+    move("scribble", scribble, "Zeichne ein Dreieck.*")
+    move("triangle", triangle, "Halt eine Ecke fest.*")
+    alive(f"{name}: the first moves of the tour")
+    move("corner", corner, "Lass eine Funktion zeichnen")
+    move("example", lambda n: tap("Beispiel einsetzen", settle=4), "Zieh mit dem Finger am Regler")
+    move("slider", pull, "Zieh die Seite mit dem Finger.*|Tipp auf das Plus.*")
+    move("page", new_page, "Mehr brauchst du nicht")
+    dump(f"{name}-tour-end")
+    tap("Loslegen", settle=2)
+    shot(f"{name}-tour-over")
+    alive(f"{name}: the tour")
+
+
+def library_of(name, who, *notebooks):
+    """What the welcome has made is in the library, now and after a start, and nobody is asked again."""
+    in_library(30)
+    time.sleep(2)
+    shot(f"{name}-library")
+    nodes = dump(f"{name}-library")
+    for title in (who, *notebooks):
+        check(f"{name}: the notebook {title} is in the library", any(title in n.text + n.desc for n in nodes))
+    sh(f"am force-stop {APP}")
+    start(6)
+    in_library(30)
+    no_welcome(f"at the next start ({name})")
+    shot(f"{name}-library-restart")
+
+
+def welcome():
+    """Everything with a finger, in the light, and the tour."""
+    fresh()
+    opening("finger")
+    film = setup("finger", "Mia", "touchscreen", False, "Zeig mir, wie es geht")
+    find("Zeichenfläche", 90)
+    several("finger-in-the-notebook", 2)
+    frames("finger-drain")
+    recorded(film)
+    part(lambda: tour_of_the_welcome("finger", "touchscreen"))
+    if find("Zeichenfläche", 5):
+        back_to_library()
+    library_of("finger", "Mia", "Mathe", "Physik", "Kunst", "Klavier")
+
+
+def welcome_pen():
+    """The same with a pen and in the dark."""
+    fresh()
+    opening("pen")
+    film = setup("pen", "Jonas", "stylus", True, "Zeig mir, wie es geht")
+    find("Zeichenfläche", 90)
+    several("pen-in-the-notebook", 2)
+    frames("pen-drain")
+    recorded(film)
+    part(lambda: tour_of_the_welcome("pen", "stylus"))
+    if find("Zeichenfläche", 5):
+        back_to_library()
+    library_of("pen", "Jonas", "Mathe", "Physik", "Kunst", "Klavier")
+
+
+def welcome_break():
+    """The setup ends in the middle: the system puts the app away, then somebody ends it, then without animations to the end."""
+    fresh()
+    start(0)
+    find(PULL, 90)
+    pull_ink()
+    tap("Los geht.s", 60, settle=2)
+    page("break-name", "Wie heißt du.*")
+    type_name("break", "Lena")
+    go_on()
+    page("break-look", "Hell oder dunkel.*")
+    tap(said("Dunkel"), settle=2)
+    go_on()
+    page("break-pen", "Unterschreib mal.*")
+    sign("break", "stylus")
+    sh("input keyevent HOME")
+    time.sleep(6)
+    sh(f"am kill {APP}")
+    time.sleep(2)
+    gone = not sh(f"pidof {APP}").strip()
+    check("the system has put the app away in the middle of the setup", gone)
+    start(0)
+    several("break-back", 3, .5)
+    check("it goes on at the page where it was", find("Unterschreib mal.*", 40))
+    check("the signature is still there", find("Weiter", 5))
+    time.sleep(2)
+    shot("break-back-rests")
+    alive("back in the setup")
+    sh(f"am force-stop {APP}")
+    time.sleep(2)
+    start(0)
+    came = find(PULL + "|Neues Heft|Neu erstellen", 90)
+    shot("break-forced")
+    check("ended by force it begins with the opening again", came is not None and matches(came, PULL), str(came))
+    alive("after it was ended by force")
+
+    sh("settings put global animator_duration_scale 0; settings put global transition_animation_scale 0; settings put global window_animation_scale 0")
+    try:
+        sh(f"am force-stop {APP}")
+        time.sleep(1)
+        film = record("still")
+        start(0)
+        node = find(PULL, 60)
+        shot("still-opening")
+        if node is None:
+            raise LookupError("no opening without animations")
+        sh(f"input tap {node.x} {node.y}")
+        check("without animations a tap on the ink is enough", find("Los geht.s", 20))
+        shot("still-claim")
+        tap("Los geht.s", 20, settle=1)
+        page("still-name", "Wie heißt du.*")
+        nodes = dump()
+        check("the name from before is still there", any("Lena" in n.text for n in nodes))
+        tap("Weiter|Ohne Namen weiter", settle=1)
+        page("still-look", "Hell oder dunkel.*")
+        go_on()
+        page("still-pen", "Unterschreib mal.*")
+        tap("Weiter|Ohne Unterschrift weiter", settle=1)
+        page("still-paper", "Worauf schreibst du gern.*")
+        go_on()
+        page("still-notebooks", "Was kommt in deine Hefte.*")
+        tap(said("Mathe"), settle=1)
+        go_on()
+        check("without animations: the last page", find("Direkt loslegen", 30))
+        shot("still-ready")
+        tap("Direkt loslegen", 20, settle=0)
+        several("still-into-the-app", 3)
+        recorded(film)
+        library_of("still", "Lena", "Mathe")
+        alive("without animations")
+    finally:
+        sh("settings put global animator_duration_scale 1; settings put global transition_animation_scale 1; settings put global window_animation_scale 1")
+
+
+def welcome_again():
+    """Over an app that is in use: the number of the version held for three seconds, the page for debugging, the setup, and back."""
+    fresh()
+    start(6)
+    greeted()
+    new_notebook("Physik")
+    write("Ha", W * .4, H * .4)
+    time.sleep(1)
+    back_to_library()
+    in_library()
+    tap("Einstellungen", settle=2)
+    check("the page for debugging is hidden at first", find("Debugging(?s:.*)", 3) is None)
+    point = find(r"Neuerungen(?s:\n.*)?|Version .*", 10)
+    sh(f"input touchscreen swipe {point.x} {point.y} {point.x} {point.y} 3700")
+    time.sleep(1.5)
+    shot("again-held")
+    tap(r"Debugging(?s:\n.*)?", 10, settle=2)
+    shot("again-debugging")
+    dump("again-debugging")
+    film = record("again")
+    tap(r"Einrichtung starten(?s:.*)", settle=0)
+    several("again-comes", 5)
+    check("the welcome comes over the app", find(PULL, 90))
+    time.sleep(1)
+    shot("again-opening")
+    recorded(film)
+    # How long the frames take when nothing else looks at the screen.
+    frames()
+    time.sleep(8)
+    frames("again-rest")
+    node = find(PULL, 5)
+    frames()
+    pen(line(W // 2, node.y, W // 2, round(H * .3), 12), hold=2, tool="touchscreen")
+    time.sleep(8)
+    frames("again-pull")
+    check("the welcome over the app: the ink is pulled", find("Los geht.s", 90))
+    shot("again-claim")
+    tap("Los geht.s", settle=2)
+    page("again-name", "Wie heißt du.*")
+    check("it knows nothing of the name from before", find("Ohne Namen weiter", 5))
+    tap("Ohne Namen weiter", settle=1)
+    page("again-look", "Hell oder dunkel.*")
+    tap(said("Dunkel"), settle=2)
+    film = record("again-back")
+    for n in range(8):
+        sh("input keyevent BACK")
+        time.sleep(4)
+        shot(f"again-back-{n + 1}")
+        nodes = dump()
+        if any(matches(m, r"Einrichtung starten(?s:.*)|Neues Heft|Neu erstellen") for m in nodes):
+            break
+    recorded(film)
+    time.sleep(2)
+    shot("again-over")
+    dump("again-over")
+    no_welcome("after the way back")
+    check("the app is where it was", find(r"Einrichtung starten(?s:.*)|Neues Heft|Neu erstellen", 20))
+    alive("the welcome once more")
+    tap("Start", settle=2)
+    shot("again-library")
+    check("the notebook from before is still there", find(".*Physik.*", 20))
 
 
 def part(*steps):
@@ -735,9 +1277,15 @@ def part(*steps):
 
 
 keep_log()
+sh("logcat -G 16M")
+window()
 sh("settings put secure immersive_mode_confirmations confirmed; settings put secure stylus_handwriting_enabled 0; cmd notification set_dnd on")
 settle()
-part(*[{"update": update, "tour": tour, "paper": paper, "start": begin, "opens": opens, "films": films, "dots": dots}[w.split("=")[0]] for w in (sys.argv[1:] or ["update", "tour"]) if w not in ("through", "released")])
+WALKS = {
+    "update": update, "tour": tour, "paper": paper, "start": begin, "opens": opens, "films": films, "dots": dots,
+    "welcome": welcome, "wpen": welcome_pen, "wbreak": welcome_break, "wagain": welcome_again,
+}
+part(*[WALKS[w.split("=")[0]] for w in (sys.argv[1:] or ["update", "tour"]) if w not in ("through", "released", "half", "phone")])
 
 log = sh("logcat -d", timeout=120)
 found = [l for l in log.splitlines() if re.search(r"FATAL|ANR in|AndroidRuntime.*(Exception|Error)|betternotes_engine|panicked", l) and not re.search(r"nativeloader.*: ok$", l)]
@@ -745,7 +1293,11 @@ open(f"{OUT}/log-found.txt", "w").write("\n".join(found))
 own = [l for l in found if re.search(r"betternotes|panicked", l)]
 check("nothing bad in the log", not own, " / ".join(own[:6]))
 pids = set(re.findall(r"Start proc (\d+):" + re.escape(APP), log))
-open(f"{OUT}/log-app.txt", "w").write("\n".join(l for l in log.splitlines() if (l.split() + [""] * 4)[2] in pids))
+ours = [l for l in log.splitlines() if (l.split() + [""] * 4)[2] in pids]
+open(f"{OUT}/log-app.txt", "w").write("\n".join(ours))
+odd = [l for l in ours if re.search(r"RuntimeShader|SkSL|AGSL|RenderEffect|[Ss]hader.*([Ee]rror|[Ff]ail)|StrictMode|BnWelcome", l)]
+open(f"{OUT}/log-ink.txt", "w").write("\n".join(odd))
+check("nothing about the shader, StrictMode or the welcome in the log", not odd, " / ".join(odd[:6]))
 
 print("\n".join(f"{'OK  ' if ok else 'FAIL'} {name}  {detail}" for ok, name, detail in checks))
 open(f"{OUT}/checks.txt", "w").write("\n".join(f"{'OK  ' if ok else 'FAIL'} {name}  {detail}" for ok, name, detail in checks))
