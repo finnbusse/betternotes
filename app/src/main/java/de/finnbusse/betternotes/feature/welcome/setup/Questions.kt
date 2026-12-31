@@ -4,6 +4,7 @@ import android.view.accessibility.AccessibilityManager
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -234,6 +235,7 @@ private fun NameReply(state: WelcomeState, form: SetupForm, isHere: () -> Boolea
     val question = stringResource(R.string.welcome_name)
     val scheme = MaterialTheme.colorScheme
     val touch = remember { MutableInteractionSource() }
+    val isFocused by touch.collectIsFocusedAsState()
     BasicTextField(
         value = state.name,
         onValueChange = {
@@ -259,7 +261,10 @@ private fun NameReply(state: WelcomeState, form: SetupForm, isHere: () -> Boolea
             visualTransformation = VisualTransformation.None,
             interactionSource = touch,
             placeholder = {
-                Row(Modifier.fillMaxWidth(), if (form.isWide) Arrangement.Start else Arrangement.Center) { FieldPlaceholder(stringResource(R.string.settings_name_hint), style) }
+                // In the middle the cursor would stand in the hint; the question over it says the same.
+                if (form.isWide || !isFocused) Row(Modifier.fillMaxWidth(), if (form.isWide) Arrangement.Start else Arrangement.Center) {
+                    FieldPlaceholder(stringResource(R.string.settings_name_hint), style)
+                }
             },
             shape = RoundedCornerShape(28.dp),
             colors = TextFieldDefaults.colors(
