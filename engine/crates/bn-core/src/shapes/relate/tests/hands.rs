@@ -141,7 +141,9 @@ fn long_paths_do_not_take_long() {
             (0..20).for_each(|k| other.to(at(nodes / 2) + vec2(0.3, 0.2) * k as f32, true));
             let to = (spent_ms() - begin) / 20.0;
             println!("{nodes} nodes, smooth {smooth}: settle {settle:.2} ms, to {to:.3} ms");
-            assert!(settle < 80.0 && to < 10.0, "{nodes} nodes: settle {settle:.2} ms, to {to:.3} ms");
+            // 24 nodes are the most that are compared with each other: 35 to 60 ms in this build here, 90 on the slowest
+            // machine that runs the suite. What this is there to find takes many times as long.
+            assert!(settle < 150.0 && to < 10.0, "{nodes} nodes: settle {settle:.2} ms, to {to:.3} ms");
         }
     }
 }
