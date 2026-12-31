@@ -36,6 +36,7 @@ import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.app.AppContainer
 import de.finnbusse.betternotes.app.LocalAppContainer
 import de.finnbusse.betternotes.core.model.AccentColor
+import de.finnbusse.betternotes.core.model.PaperStandards
 import de.finnbusse.betternotes.core.model.ThemeMode
 import de.finnbusse.betternotes.core.ui.theme.BetterNotesTheme
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
@@ -44,6 +45,7 @@ import de.finnbusse.betternotes.feature.welcome.ink.rememberInkColors
 import de.finnbusse.betternotes.feature.welcome.setup.WelcomeBook
 import de.finnbusse.betternotes.feature.welcome.setup.coverColors
 import de.finnbusse.betternotes.testing.testContainer
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -73,6 +75,7 @@ class WelcomeBookTest {
     @Before
     fun standStill() {
         animate(0f)
+        runBlocking { app.settings.update { it.withPaper(PaperStandards()) } }
     }
 
     @After
