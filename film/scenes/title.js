@@ -8,11 +8,11 @@ import { drawHand } from '../lib/hand.js'
 import * as gl from '../lib/gl.js'
 const cx = W / 2, cy = H / 2, T0 = beat(56), S = (t, b) => t - beat(b)
 let info, m, held = new Map(), page, pageOf, dot
-const WATER = `uniform sampler2D ink, ink2, page, text, shade; uniform float mid; uniform vec2 shake; uniform float zoom, dens, show, front, has, hard, gather;
+const WATER = `uniform sampler2D ink, ink2, page, text, shade; uniform float mid; uniform vec2 shake; uniform float zoom, dens, show, front, has, hard, gather, expo;
 float code(float v){ return -log(max(1.-v,.0035))/.42; }
 vec3 at(sampler2D k, vec2 u){ float a=texture(k,vec2(u.x,.6+u.y*.4)).r, b=texture(k,vec2(u.x,.2+u.y*.4)).r, c=texture(k,vec2(min(u.x,.998)*.5,.0004+u.y*.1992)).r; return vec3(code(a),b*b*2.,code(c)); }
 vec3 atl(vec2 u){ u=clamp(u,vec2(.0006),vec2(.9994)); vec3 a=at(ink,u); return mid>.001?mix(a,at(ink2,u),mid):a; }
-void main(){ vec2 u=(uv-.5)/zoom+.5+shake; vec3 k=atl(u); float d=k.x*dens*has, l=k.y, f=k.z*dens*has;
+void main(){ vec2 u=(uv-.5)/zoom+.5+shake; vec3 k=atl(u); float d=k.x*dens*has, l=k.y*expo, f=k.z*dens*has;
   float m=texture(text,uv).a, sh=texture(shade,uv+vec2(-.0045,.010)).a*has; d+=gather*sh*(.42+.58*smoothstep(0.,1.6,d))*dens;
   // what one sees through: red goes first, then green; a little is always violet, as school ink is
   vec3 SIG=vec3(1.26,.93,.40); vec3 T=exp(-SIG*d);
@@ -56,6 +56,9 @@ export default {
     const [txt, q] = layer('titleText'); q.setTransform(px / W, 0, 0, px / W, 0, 0)
     const breathe = 1 + .030 * ease.out(prog(b, 60, 65)) , hit = S(t, 60), jolt = hit > 0 ? Math.exp(-hit * 9) * Math.sin(hit * 38) : 0
     if (b >= 57 && b < 59.5) { const wd = word('Introducing', { font: 'serif-text', size: 92, track: .055 }), k = ease.out(prog(b, 57, 57.2)) * (1 - smooth(prog(b, 59.1, 59.45))); drawWord(q, wd, cx, 296, { a: k, letter: (i, n) => ({ x: (i - (n - 1) / 2) * 3.2 * prog(b, 57, 59.5), blur: 5 * (1 - k) }) }) }
+    // ink gathers round what is written, so that it stands on dark ground; round his word only once it stands: before, the ink itself leaves its place free
+    const [sh, sq] = layer('titleShade', 480, 270), gatherRound = a => { sq.globalAlpha = a; sq.filter = 'blur(4px)'; sq.drawImage(txt, 0, 0, 480, 270); sq.filter = 'blur(13px)'; sq.drawImage(txt, 0, 0, 480, 270) }
+    if (b < 58.3) gatherRound(1)
     if (b >= 57.86 && b < 59.5) { const sc = 1 + .012 * smooth(prog(b, 58, 59.5)); q.save(); q.translate(cx, cy); q.scale(sc, sc); q.translate(-cx, -cy); drawHand(q, m.hand, { x: m.x, y: m.y, scale: m.scale, width: m.width, color: '#fff', a: smooth(prog(b, 57.86, 58.02)) }); q.restore() }
     const set = word('BetterNotes', { font: 'serif', size: m.size })
     if (b >= 59.5) {
@@ -72,13 +75,13 @@ export default {
         drawWord(q, set, cx, m.base, { a: hit > 0 ? 1 : .25 + .75 * z, letter: i => { if (i < 6) return { a: 0 }; const l = set.letters[i], X = m.left + l.x + l.w / 2 - mid, f = float(i), e = smooth(prog(hit, .1, 1)); return { s: land, x: X * (land - 1) + (hit > 0 ? 0 : 420 * (1 - z)) + f.x * e, y: (hit > 0 ? 0 : 60 * (1 - z)) + f.y * e, r: f.r * e, blur: hit > 0 ? 0 : 26 * (1 - z) } } }) }
       q.restore()
     }
-    const [sh, sq] = layer('titleShade', 480, 270); sq.filter = 'blur(4px)'; sq.drawImage(txt, 0, 0, 480, 270); sq.filter = 'blur(13px)'; sq.drawImage(txt, 0, 0, 480, 270)
+    if (b >= 57.98) gatherRound(prog(b, 57.98, 58.3))
     // ---- the water
     const quake = Math.exp(-s * 7) * .0045 + (hit > 0 ? Math.exp(-hit * 9) * .0035 : 0), [fa, fb, mid] = around(t), any = [...held.values()].at(-1), atlas = held.get(fa) || any
     const gone = smooth(prog(b, 63.45, 63.97)), show = page ? smooth(prog(b, 61.6, 62.6)) : 0
     if (show > 0 && pageOf) for (const k of Object.keys(pageOf)) if (typeof pageOf[k] === 'number' && k !== 'fade') L[k] = lerp(L[k], pageOf[k], smooth(prog(b, 62.6, 63.9)))
     let sheet = page || txt; if (page && b < 63.6) { const [pb, pq] = layer('titlePage', 960, 540); pq.drawImage(page, 0, 0, 960, 540); pq.filter = `blur(${lerp(9, 0, smooth(prog(b, 62, 63.5)))}px)`; pq.drawImage(page, 0, 0, 960, 540); sheet = pb }
-    const c = gl.run(WATER, { ink: { image: atlas, slot: 'title-ink', key: fa }, ink2: { image: held.get(fb) || any, slot: 'title-ink2', key: fb }, mid, page: { image: sheet, slot: 'title-page' }, text: { image: txt, slot: 'title-text' }, shade: { image: sh, slot: 'title-shade' }, shake: [quake * Math.sin(s * 71), quake * Math.cos(s * 57)], zoom: (1 + quake * 2.2) * (1 + 1.1 * prog(b, 62.7, 64) ** 2.4), dens: 1 - gone, show, front: (b < 57.8 ? 0 : b < 59.5 ? .16 : .075) * (1 - gone), has: 1, hard: .5, gather: 2.2 * (1 - smooth(prog(b, 61.9, 62.9))) }, px, px * 9 / 16)
+    const c = gl.run(WATER, { ink: { image: atlas, slot: 'title-ink', key: fa }, ink2: { image: held.get(fb) || any, slot: 'title-ink2', key: fb }, mid, page: { image: sheet, slot: 'title-page' }, text: { image: txt, slot: 'title-text' }, shade: { image: sh, slot: 'title-shade' }, shake: [quake * Math.sin(s * 71), quake * Math.cos(s * 57)], zoom: (1 + quake * 2.2) * (1 + 1.1 * prog(b, 62.7, 64) ** 2.4), dens: 1 - gone, show, front: (b < 57.8 ? 0 : b < 59.5 ? .10 : .075) * (1 - gone), has: 1, hard: .5, expo: lerp(1, .74, smooth(prog(b, 61.4, 62.6))), gather: 2.2 * (1 - smooth(prog(b, 61.9, 62.9))) }, px, px * 9 / 16)
     g.drawImage(c, 0, 0, W, H)
   },
 }

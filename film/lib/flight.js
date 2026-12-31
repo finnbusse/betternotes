@@ -10,6 +10,17 @@ export const WORDS = {
   never: { text: 'never', font: 'instrument', size: 4.1, ball: [1.833, -.468] },
   ended: { text: 'ended?', font: 'serif', size: 2.45, ball: [2.966, -.061], bare: true },
 }
+// The sentence that is spoken before the music (scene `voice`, seconds v of its own): it lies on the sheet, the point of its question mark is missing at 0, 0. The seconds of the words are
+// measured in the sound track. The type follows the voice: "best" is the loudest and highest, then the voice sinks into its creak, and the line sinks with it to the place where the drop falls.
+const run = (a, b, n) => Array.from({ length: n }, (_, i) => a + (b - a) * i / Math.max(n - 1, 1))
+export const HIT = 3.0067, MEAN = [{ text: 'I mean,', font: 'serif-italic', size: 1.62, x: -4.72, y: 2.45, turn: .06, at: [.40, .44, ...run(.47, .66, 4), .70] }], MEANRECT = [-5.8, 1.2, 6.8, 3.6]
+export const SAYING = [
+  { text: 'what\u2019s the', font: 'serif', size: 1.22, x: -5.0, y: 5.12, at: [...run(1.825, 1.93, 6), 1.96, ...run(1.985, 2.05, 3)] },
+  { text: 'best', font: 'serif-black', size: 2.6, x: -5.7, y: 2.98, at: [2.215, 2.25, 2.37, 2.43] },
+  { text: 'that could', font: 'serif', size: 1.22, x: -5.35, y: 1.60, at: [2.53, 2.55, 2.57, 2.60, 2.63, ...run(2.665, 2.76, 5)] },
+  { text: 'happen?', font: 'serif-italic', size: 1.9, dot: true, at: [2.78, 2.805, 2.83, 2.855, 2.88, 2.905, 2.93] }], SAYRECT = [-7.2, -1.9, 8.6, 8.4], TURN = .055
+/** Puts both on the sheet (once). */
+export const speak = () => { sea.setSaying('mean', MEAN, MEANRECT); sea.setSaying('saying', SAYING, SAYRECT, { turn: TURN }) }
 const SAY = [['what', 2], ['if', 3], ['paper', 4], ['never', 5], ['ended', 6]]
 const mix3 = (a, b, k) => a.map((v, i) => lerp(v, b[i], k)), norm = a => { const l = Math.hypot(...a); return a.map(v => v / l) }
 const bump = (s, up = .05, down = 5) => s < 0 ? 0 : s < up ? smooth(s / up) : Math.exp(-(s - up) * down)
@@ -23,7 +34,23 @@ export const flown = b => { const x = clamp((b - 7) * 100, 0, 999.9), i = Math.f
 const S10 = flown(10) - 9.5, S12 = flown(12) - 9.5, WAVE = 2 * Math.PI / (S12 - S10), START = -S10 * WAVE
 const RING = 2 * Math.PI / .42 // from ring to ring in the tube; one flies past us on every half beat from 13 on, faster towards the end
 const T0 = 44 * Math.PI / 180
-export function shot(t) {
+/** voiced: the spoken sentence came before; it still lies there when the drop lands and runs into it. */
+export function shot(t, voiced = false) {
+  const p = take(t, voiced), v = t - BEAT + HIT; if (!voiced || v > HIT + .72) return p
+  // the eye of the three seconds before still holds the whole sentence when the drop lands, and only then goes over to the drop
+  const c = eyeOf(v), k = ease.inOut(prog(v, HIT + .10, HIT + .72)), E = c.eye.map((a, i) => lerp(a, p.cam.eye[i], k)), L = c.look.map((a, i) => lerp(a, p.lookAt[i], k)), far = Math.hypot(...E.map((a, i) => a - lerp([-2.2, 2.2, 0][i], p.ball[i], k)))
+  p.cam = sea.camera({ eye: E, look: L, roll: c.roll * (1 - k), f: sea.FOCAL }); p.dof = [lerp(far, p.dof[0], k), lerp(7, p.dof[1], k), lerp(18, p.dof[2], k)]; p.rough = lerp(.36, p.rough, k); p.lampFall = lerp(.013, p.lampFall, k)
+  return p
+}
+// az, tilt, distance and the place looked at: near the drop; past it down to "I mean,"; the whole question. And when it goes from one to the next.
+const EYE = [[-72, 65, 1.16, -.25, .13, 2.31], [-82, 57, 1.95, -.72, .62, 1.92], [-86, 38, 8.1, -1.85, 2.15, 0]], WHEN = [[-1.2, 1.2], [1.05, 2.12]]
+export function eyeOf(v) {
+  const e = EYE[0].map((a, i) => a + WHEN.reduce((s, [x, y], j) => s + (EYE[j + 1][i] - EYE[j][i]) * ease.inOut(prog(v, x, y)), 0)), q = v - HIT
+  e[0] += 1.0 * wander(v * .8, 21) + 5 * smooth(prog(v, 1.9, 3.4)); e[1] += .8 * wander(v * .7, 22) + 3 * smooth(prog(v, 1.9, 3.4)); e[2] *= (1 - .06 * smooth(prog(v, 1.9, 3.4))) * (1 - .025 * bump(v - 2.215, .06, 6)) * (1 - .035 * bump(q, .035, 9))
+  const az = e[0] * Math.PI / 180, ti = e[1] * Math.PI / 180, look = e.slice(3)
+  return { look, eye: [look[0] + e[2] * Math.cos(az) * Math.sin(ti), look[1] + e[2] * Math.sin(az) * Math.sin(ti), look[2] + e[2] * Math.cos(ti)], roll: .014 * wander(v * .6, 23) + .010 * bump(q, .03, 10) * Math.sin(q * 60) }
+}
+function take(t, voiced) {
   const b = t / BEAT, p = {}
   // ---- the land
   const land = { amp: ease.inOut(prog(b, 8.0, 9.7)) * (1 - smooth(prog(b, 12, 13.5))), time: t * .8, shore: 5, wave: [WAVE, 4.5, START] }
@@ -54,6 +81,7 @@ export function shot(t) {
   else {
     const sq = spring(s, 4.2, .30); flat = lerp(.18, .62, sq); R = .17 * lerp(1.55, 1, spring(s, 4.2, .34))
     for (const [, at] of SAY) R *= 1 + .16 * bump((b - at) * BEAT + .11, .11, 9)
+    if (voiced) R *= 1 + .42 * smooth(prog(s, .14, .46)) * (1 - smooth(prog(s, .60, .86))) // the drop has drunk the sentence; the first word empties it again
     flat = lerp(flat, 1, smooth(prog(b, 6.7, 7.1)))
     ball = [ahead, 0, 0]; if (b > 9) ball[0] = ex + (b < 11 ? 1800 : px < 46.1 ? dfar : 100 * 46 / px * (1 + 0 * px))
   }
@@ -61,14 +89,15 @@ export function shot(t) {
   const look = s < 0 ? [0, 0, .1] : [...ball]
   const slope = (sea.hillAt(ex + 4, 0, land) - sea.hillAt(ex - 2, 0, land)) / 6; if (s >= 0 && b > 7.5) look[2] += Math.hypot(ball[0] - ex, 1) * .22 * slope * (1 - curl)
   const roll = sk * (1 - curl * .5) * (.055 * Math.sin(t * 1.1 + 1.9) + .012 * wander(t * 2.2, 9)) + .10 * Math.sin(Math.PI * swoop)
-  p.cam = sea.camera({ eye, look, roll, f: foc })
+  p.cam = sea.camera({ eye, look, roll, f: foc }); p.lookAt = look
+  if (voiced && s >= 0 && s < .62) p.say = { id: 'saying', now: HIT + .03 + s, since: s, drain: 95 * prog(s, .07, .60) ** 1.9 }
   // ---- light: a lamp from the upper left over the page, then the low light behind the drop
   const day = smooth(prog(b, 6.9, 8.6)), end = smooth(prog(b, 14.6, 15.9))
   p.sun = norm(mix3([-.62, .60, .40], [1, 0, .15], day)); const on = lerp(.70, .50, day) / Math.max(p.sun[2], .12); p.lampCol = mix3([1.03, 1, .93], [1.04, 1, .89], day).map(v => v * on); p.skyCol = mix3([.30, .315, .34], [.345, .385, .455], day)
   p.lampAt = [-2.4, 2.2]; p.lampFall = b < 6.9 ? lerp(.022, .0075, rise) + 1e-5 : .0075 * (1 - smooth(prog(b, 6.9, 7.7))) + 1e-5
   p.haze = mix3([.62, .67, .74], [.9115, .8975, .838], end); p.hazeSun = mix3([1.10, 1.01, .84], [.9115, .8975, .838], end); p.skyUp = 1 - smooth(prog(b, 11.8, 13.2))
   p.fogNear = lerp(26, 0, end); p.fogDen = lerp(lerp(.0105, .016, curl), .22, end ** 3)
-  Object.assign(p, land, { curl, curlR: 47 / (2 * Math.PI), twist: .013 * curl, spin: curl * curl * (.35 * smooth(prog(b, 13.5, 16)) * 2 * Math.PI * .5), pulse: [.85 * smooth(prog(b, 13, 14)) * (1 - smooth(prog(b, 15.2, 15.8))), ex - RING * (.25 + 2 * (b - 13) + 1.0 * Math.max(0, b - 14.5) ** 2)], rough: lerp(1.0, .07, day), sheen: 1 - .8 * day, spat: s < 0 ? 0 : ease.out(prog(s, 0, .12)), matte: smooth(prog(b, 14.2, 15.7)), ball: [...ball, R], flat_: flat, pull, soft: 0, veil: smooth(prog(b, 7.3, 8.8)), gloss: 1 - .6 * smooth(prog(b, 13, 15.5)) })
+  Object.assign(p, land, { curl, curlR: 47 / (2 * Math.PI), twist: .013 * curl, spin: curl * curl * (.35 * smooth(prog(b, 13.5, 16)) * 2 * Math.PI * .5), pulse: [.85 * smooth(prog(b, 13, 14)) * (1 - smooth(prog(b, 15.2, 15.8))), ex - RING * (.25 + 2 * (b - 13) + 1.0 * Math.max(0, b - 14.5) ** 2)], rough: lerp(voiced ? lerp(.72, 1, smooth(prog(b, 6, 7.6))) : 1, .07, day), sheen: 1 - .8 * day, spat: s < 0 ? 0 : ease.out(prog(s, 0, .12)), matte: smooth(prog(b, 14.2, 15.7)), ball: [...ball, R], flat_: flat, pull, soft: 0, veil: smooth(prog(b, 7.3, 8.8)), gloss: 1 - .6 * smooth(prog(b, 13, 15.5)) })
   // ---- the words: the ink runs out of the drop, and back into it before the next one comes
   const said = []; SAY.forEach(([id, at], i) => { const wd = sea.words[id], s = (b - at) * BEAT; if (s < 0) return; const next = i + 1 < SAY.length ? SAY[i + 1][1] : 99; const e = (next - b) * BEAT; if (e < -.05) return
     const out = e < .13 ? ease.in(prog(e, -.03, .13)) : 1; said.push({ id, go: wd.reach * 1.12 * Math.min(ease.out(prog(s, 0, .30)), out), rag: 1.1, wet: 1 - .75 * prog(s, .1, 1.3) }) })

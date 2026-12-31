@@ -36,7 +36,7 @@ vec3 air(vec3 dir){ float c=max(dot(dir,normalize(vec3(sun.x,sun.y,max(sun.z*.0,
 `
 const FS = COMMON + SHADE + `
 in vec2 sheet; in vec3 pos, nor; in float lit; out vec4 o;
-uniform sampler2D fibre, notes, wordA, wordB; uniform vec4 rectA, rectB; uniform vec2 goA, goB; uniform float rough, ruleGo, noteGo, lineGo, lineW, streak, relief; uniform vec4 ball; uniform float flat_; uniform vec3 dof; uniform vec3 fwd; uniform float wetA, wetB, lineFrom, sheen, spat;
+uniform sampler2D fibre, notes, wordA, wordB; uniform vec4 rectA, rectB; uniform vec2 goA, goB; uniform float rough, ruleGo, noteGo, lineGo, lineW, streak, relief; uniform vec4 ball; uniform float flat_; uniform vec3 dof; uniform vec3 fwd; uniform float wetA, wetB, lineFrom, sheen, spat; uniform sampler2D sayPic; uniform vec4 sayRect, sayGo; uniform float sayOut; /* now in s, how much has run into the drop, seconds since the landing, on; sayOut = how far it has soaked away */
 float h1(vec2 p){ uvec2 q=uvec2(ivec2(floor(p)))*uvec2(1597334673u,3812015801u); uint n=(q.x^q.y)*1597334673u; return float(n)*(1./float(0xffffffffu)); }
 float vn(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h1(i),h1(i+vec2(1,0)),f.x),mix(h1(i+vec2(0,1)),h1(i+vec2(1,1)),f.x),f.y); }
 /* where the one line lies: straight at first, then it wanders over the hills */
@@ -75,9 +75,13 @@ void main(){
   vec2 pj=sheet+(f.xy-.5)*.030*rough; vec2 A=vec2(0.),B2=vec2(0.); if(goA.x>0.&&sheet.x<9.&&dist<40.){ float nn=vn(sheet*3.1)*.6+vn(sheet*9.)*.4; A=wordInk(wordA,rectA,goA,pj,dx,dy,nn); B2=wordInk(wordB,rectB,goB,pj,dx,dy,nn); }
   float lw=lineW*(1.+.10*sin(sheet.x*.9)+.07*sin(sheet.x*2.3+1.)); float fl=max(abs(dx.y)+abs(dy.y),.001); float dl=abs(sheet.y+(f.y-.5)*.02*rough-ly); float line=clamp((lw+fl*.5-dl)/fl,0.,1.)*min(1.,2.*lw/fl); line*=(1.-smoothstep(lineGo-.08,lineGo,sheet.x+dl*dl*4.))*smoothstep(lineFrom-.02,lineFrom+.05,sheet.x);
   if(spat>0.&&dot(sheet,sheet)<2.5){ vec3 q[5]=vec3[5](vec3(.66,-.07,.030),vec3(.43,-.41,.017),vec3(-.36,-.50,.021),vec3(.97,.16,.012),vec3(.15,-.66,.011)); for(int i=0;i<5;i++){ vec2 e=normalize(q[i].xy), d=pj-q[i].xy*min(spat,1.); d=vec2(dot(d,e)*.72,dot(d,vec2(-e.y,e.x))); line=max(line,1.-smoothstep(q[i].z-foot*.6,q[i].z+foot*.6,length(d))); } }
-  float ink=max(max(A.x,B2.x),line); float wet=max(max(A.x*wetA,B2.x*wetB),line*.8);
+  /* the spoken sentence. r = ink, g = the second in which it is said. After the landing a ripple runs through it, then all of it runs into the drop like water into a sink:
+     what is seen at r was at sqrt(r*r + Q) before */
+  vec2 S=vec2(0.); if(sayGo.w>0.){ float r=length(pj); vec2 e=pj/max(r,1e-3); float w=(r-13.*sayGo.z)/.60; float Q=sayGo.y*(.62+.76*vn(e*2.6+9.)); float r0=sqrt(r*r+Q)-(sayGo.z>0.?.26*exp(-w*w-sayGo.z*7.):0.);
+    vec2 uv=(e*r0-sayRect.xy)/sayRect.zw, ux=dFdx(uv), uy=dFdy(uv); if(uv.x>0.&&uv.y>0.&&uv.x<1.&&uv.y<1.){ vec2 k=textureGrad(sayPic,uv,ux,uy).rg; float age=sayGo.x-k.g*3.2-(vn(sheet*7.)*.6+vn(sheet*21.)*.4-.5)*.07; S=vec2(k.r*smoothstep(-.004,.028,age)*(1.-smoothstep(0.,.55,sayOut*1.55-clamp((f.z-.5)*1.6+.5,0.,1.)*.45-(vn(sheet.yx*1.9+3.)*.5+vn(sheet*5.3)*.5)*.55)),.78+.22*max(exp(-max(age,0.)*2.4),min(sayGo.y*.2,1.))); } }
+  float ink=max(max(max(A.x,B2.x),line),S.x); float wet=max(max(max(A.x*wetA,B2.x*wetB),line*.8),S.x*S.y);
   vec3 body=mix(vec3(.0060,.0105,.042),vec3(.0125,.024,.118),1.-wet); vec3 ni=normalize(mix(n,N,.55+.4*wet)); vec3 R=reflect(dir,ni); float fr=.04+.96*pow(1.-max(dot(-dir,ni),0.),5.); float sp=pow(max(dot(R,L),0.),mix(18.,90.,wet))*mix(.12,1.,wet)*sheen;
-  vec3 inkc=body*(.30+.70*light)+sp*.34*lampCol*sh+wet*min(fr,.35)*skyCol*.40*sheen; c=mix(c,inkc,ink*(.94+.06*wet));
+  float dry=1.-.95*S.x; vec3 inkc=body*(.30+.70*light)+sp*dry*.34*lampCol*sh+wet*min(fr,.35)*dry*skyCol*.40*sheen; c=mix(c,inkc,ink*(.94+.06*wet));
   /* the air between */
   float fo=1.-exp(-max(dist-fogNear,0.)*fogDen); fo=fo*fo*(1.4-.4*fo); c=mix(c,air(dir),clamp(fo,0.,1.));
   float coc=clamp(dof.y*(1./dof.x-1./max(depth,.05))*dof.x,-dof.z,dof.z); o=vec4(c*exposure,coc); }`.replaceAll('BASE_', `(${BASE.toFixed(4)})`)
@@ -88,7 +92,7 @@ in vec3 dirv; out vec4 o; uniform sampler2D fibre;
 void main(){ vec3 d=normalize(dirv); vec3 c=air(d); 
   float a=atan(d.y,d.x); float f=texture(fibre,vec2(a*1.1,d.z*1.1)).z-.5; c*=1.+f*.035; o=vec4(c*exposure,0.); }`
 const BALLV = `#version 300 es
-in vec2 q; uniform mat4 vp; uniform vec3 right, upv; uniform vec4 ball; out vec3 at; void main(){ vec2 p=(q*2.-1.)*1.5; at=ball.xyz+(right*p.x+upv*p.y)*ball.w; gl_Position=vp*vec4(at,1.); }`
+in vec2 q; uniform mat4 vp; uniform vec3 right, upv, eye; uniform vec4 ball; uniform float flat_; out vec3 at; void main(){ vec2 p=(q*2.-1.)*1.5; at=ball.xyz+(right*p.x+upv*p.y)*ball.w; if(flat_<.999) at+=normalize(eye-ball.xyz)*ball.w*1.7; /* a flattened drop: its plane must not dip into the sheet */ gl_Position=vp*vec4(at,1.); }`
 const BALLF = COMMON + SHADE + `
 in vec3 at; out vec4 o; uniform vec4 ball; uniform float flat_, soft, gloss, veil, px, matte; uniform vec3 fwd; uniform vec4 pull; /* direction and length of the stretch while it falls */
 void main(){ vec3 d=normalize(at-eye), k=vec3(1.,1.,1./flat_); vec3 st=pull.xyz; float stl=1.+pull.w;
@@ -102,18 +106,18 @@ void main(){ vec3 d=normalize(at-eye), k=vec3(1.,1.,1./flat_); vec3 st=pull.xyz;
   vec3 body=vec3(.0045,.0085,.036)+vec3(.012,.028,.16)*pow(1.-c,2.2)*.75; 
   vec3 col=body+env*fr*mix(.55,1.,gloss)+win*lampCol*gloss*1.15*(1.-smoothstep(0.,R*1.2,soft)); col=mix(col,air(d),veil*.012+veil*.22*pow(1.-c,4.)); col=mix(col,vec3(.0037,.0080,.0382),matte); o=vec4(col*exposure,al); }`
 const PENDV = `#version 300 es
-in vec2 q; uniform mat4 vp; uniform vec3 right; uniform vec4 ball; out vec3 at; void main(){ at=ball.xyz+right*(q.x*2.-1.)*ball.w*1.6+vec3(0.,0.,mix(-1.7,26.,q.y))*ball.w; gl_Position=vp*vec4(at,1.); }`
+in vec2 q; uniform mat4 vp; uniform vec3 right; uniform vec4 ball; out vec3 at; void main(){ at=ball.xyz+right*(q.x*2.-1.)*ball.w*2.6+vec3(0.,0.,mix(-2.7,26.,q.y))*ball.w; gl_Position=vp*vec4(at,1.); }`
 const PENDF = COMMON + SHADE + `
-in vec3 at; out vec4 o; uniform vec4 ball, neck; uniform float px; uniform vec3 right, upv, fwd; /* neck: thick at the drop, thick where it is thinnest, up to where the lower part goes, from where the upper part begins */
+in vec3 at; out vec4 o; uniform vec4 ball, neck; uniform float px, shake; uniform vec2 bend; uniform vec3 right, upv, fwd; /* neck: thick at the drop, thick where it is thinnest, up to where the lower part goes, from where the upper part begins */
 float smin(float a, float b, float k){ float h=max(k-abs(a-b),0.)/k; return min(a,b)-h*h*k*.25; }
 /* a cone with round ends along z, from za (radius ra) to zb (radius rb); exact */
 float cone(vec3 p, float za, float ra, float zb, float rb){ float h=zb-za, b=(ra-rb)/h, a=sqrt(max(1.-b*b,0.)); vec2 q=vec2(length(p.xy),p.z-za); float k=dot(q,vec2(-b,a)); if(k<0.) return length(q)-ra; if(k>a*h) return length(q-vec2(0.,h))-rb; return dot(q,vec2(a,b))-ra; }
-float df(vec3 p){ float d=length(p)-1.; d=smin(d,cone(p,.55,neck.x,neck.z,neck.y),.62); return min(d,cone(p,neck.w,neck.y,neck.w+16.,.75)); }
+float df(vec3 p){ float up=max(p.z,0.); p.xy+=bend*up*up*.02/(1.+up*.06); vec3 b=p*vec3(1.+shake,1.+shake,1.-1.6*shake); float d=length(b)-1.; d=smin(d,cone(p,.40,neck.x,neck.z,neck.y),.78); return smin(d,cone(p,neck.w,neck.y,neck.w+16.,.34),neck.y*.8+.002); }
 void main(){ vec3 d=normalize(at-eye), a=(eye-ball.xyz)/ball.w; float t0=max(dot(at-eye,d)/ball.w-3.,0.), t=t0, m=9.; for(int i=0;i<60;i++){ float h=df(a+d*t); m=min(m,h); if(h<.0008||t>t0+8.) break; t+=h*.92; }
   float e=px/ball.w; float al=1.-smoothstep(0.,e*1.3,max(m-.0012,0.)); if(al<.004) discard; vec3 p=a+d*t; vec2 k=vec2(.012,-.012); vec3 n=normalize(k.xyy*df(p+k.xyy)+k.yyx*df(p+k.yyx)+k.yxy*df(p+k.yxy)+k.xxx*df(p+k.xxx));
   vec3 r=reflect(d,n); float c=max(dot(-d,n),0.); float fr=.016+.80*pow(1.-c,5.); vec3 L=sun;
   vec3 pap=PAPER*(skyCol+lampCol*max(L.z,0.)); float gz=smoothstep(-.10,.16,r.z); vec3 env=mix(pap*1.05,skyCol*.55,gz);
-  vec3 Q=normalize(-fwd*1.-right*1.25+upv*.42), lt=normalize(cross(Q,vec3(0.,0.,1.))), lu=cross(lt,Q); vec2 w=vec2(dot(r,lt),dot(r,lu))/max(dot(r,Q),.001); float win=(1.-smoothstep(.40,.43,abs(w.x)))*(1.-smoothstep(.66,.70,abs(w.y)))*step(0.,dot(r,Q)); win*=smoothstep(.020,.036,abs(w.x))*.9+.1; win*=smoothstep(.020,.036,abs(w.y-.12))*.9+.1; win*=.72+.28*smoothstep(-.6,.6,w.y);
+  vec3 Q=normalize(-fwd*1.-right*1.25+upv*.42), lt=normalize(cross(Q,vec3(0.,0.,1.))), lu=cross(lt,Q); vec2 w=vec2(dot(r,lt),dot(r,lu))/max(dot(r,Q),.001); float win=(1.-smoothstep(.40,.43,abs(w.x)))*(1.-smoothstep(.66,.70,abs(w.y)))*step(0.,dot(r,Q)); win*=smoothstep(.020,.036,abs(w.x))*.9+.1; win*=.72+.28*smoothstep(-.6,.6,w.y);
   vec3 body=vec3(.0040,.0075,.032)+vec3(.008,.026,.19)*pow(1.-c,3.)*.7+vec3(.012,.040,.27)*pow(max(dot(n,normalize(right*.62-upv*.78+fwd*.10)),0.),6.); vec3 col=body+env*fr+win*lampCol*1.1; o=vec4(col*exposure,al); }`
 const POSTV = `#version 300 es
 in vec2 q; out vec2 uv; void main(){ uv=q*2.; gl_Position=vec4(q*4.-1.,0.,1.); }`
@@ -189,6 +193,20 @@ function setWord(id, text, { font, size, ball, bleed = .006, track = 0, bare = f
   const x0 = -ball[0] * size - m / px, y1 = -ball[1] * -size; words[id] = { tex: texture(c, { aniso: 8 }), rect: [x0, ball[1] * size - (H - up) / px, W / px, H / px], size, base: ball[1] * size, reach: Math.hypot(Math.max(ball[0], w.w / 1000 - ball[0]) * size, size) + .4 }
   c.width = c.height = 1
 }
+/**
+ * A spoken sentence on the sheet: words [{text, font, size, x, y (left edge and baseline, units), turn, at: [second of each letter], dot}]. dot: the word ends in "?", its point is left out
+ * and the word lies so that the point belongs to 0, 0. rect = [left, bottom, width, height] of the piece of sheet. Shown with p.say = {id, now, drain, since}.
+ */
+export function setSaying(id, list, rect, { px = 180, turn = 0 } = {}) {
+  if (words[id]) return; const W = Math.round(rect[2] * px), H = Math.round(rect[3] * px), pic = f => { const c = canvas(W, H), g = c.getContext('2d', { willReadFrequently: true }); g.fillStyle = f; g.fillRect(0, 0, W, H); return [c, g] }, [c, g] = pic('#000'), [c2, g2] = pic('#fff'), at = {}
+  for (const s of list) { const w = word(s.text, { font: s.font, size: 1000, track: s.track || 0 }), k = s.size * px / 1000; let x = s.x, y = s.y, hole = null
+    if (s.dot) { const l = w.letters.at(-1), parts = []; for (const q of l.cmds) { if (q.type === 'M') parts.push([]); parts.at(-1).push(q) } const box = parts.map(p => { const X = p.filter(q => q.x != null).map(q => q.x), Y = p.filter(q => q.x != null).map(q => q.y); return [Math.min(...X), Math.min(...Y), Math.max(...X), Math.max(...Y)] }), low = box.reduce((a, b, i) => b[1] > box[a][1] ? i : a, 0), b = box[low]; hole = [l.x + (b[0] + b[2]) / 2, (b[1] + b[3]) / 2, (b[2] - b[0]) / 2000 * s.size]; x = -hole[0] / 1000 * s.size; y = hole[1] / 1000 * s.size }
+    at[s.text] = { x, y, w: w.w / 1000 * s.size, hole: hole?.[2] }
+    for (const [q, fat] of [[g2, 46], [g2, 0], [g, 0]]) { q.save(); q.translate(-rect[0] * px, H + rect[1] * px); q.rotate(-turn); q.translate(x * px, -y * px); q.rotate(-(s.turn || 0)); q.scale(k, k); q.lineJoin = 'round'
+      w.letters.forEach((l, i) => { const path = s.dot && i === w.letters.length - 1 ? without(l, [hole[0] / 1000, 0]) : l.path; q.save(); q.translate(l.x, (s.rise?.[i] || 0) * -1000); if (q === g2) { const a = s.at[i], b = a + (s.over ?? .05), v = t => { const u = Math.round(clamp(t / 3.2) * 255); return `rgb(${u},${u},${u})` }, r = q.createLinearGradient(0, 0, l.w, 0); r.addColorStop(0, v(a)); r.addColorStop(1, v(b)); q.fillStyle = q.strokeStyle = r } else q.fillStyle = q.strokeStyle = '#fff'
+        q.lineWidth = (fat || 0) / k + (s.bleed ?? .004) * 2000; q.fill(path); q.stroke(path); q.restore() }); q.restore() } }
+  const a = g.getImageData(0, 0, W, H), b = g2.getImageData(0, 0, W, H).data; for (let i = 0; i < b.length; i += 4) { a.data[i + 1] = b[i]; a.data[i + 2] = 0 } g.putImageData(a, 0, 0); words[id] = { tex: texture(c, { one: false, aniso: 8 }), rect, at }; c.width = c.height = c2.width = c2.height = 1
+}
 export function load(list) {
   if (!ready) {
     cv = canvas(16, 9); gl = cv.getContext('webgl2', { antialias: false, alpha: false, preserveDrawingBuffer: true }); gl.getExtension('EXT_color_buffer_float'); gl.getExtension('OES_texture_float_linear')
@@ -237,6 +255,7 @@ export function draw(p, w = 1920, h = 1080) {
   const vals = { amp: 0, time: 0, curl: 0, curlR: 7, twist: 0, wave: [.2, 3, 0], pulse: [0, 0], spin: 0, matte: 0, shore: 6, eye: cam.eye, vp: cam.m, fwd: cam.fwd, right: cam.r, upv: cam.u, grid: [cam.eye[0] - 40, 420, 2.4, 40], spread: .9,
     sun: [0, 0, 1], lampCol: [1, 1, 1], skyCol: [.3, .3, .3], haze: [.8, .8, .8], hazeSun: [1, 1, 1], inkCol: [0, 0, 0], fogNear: 40, fogDen: .012, lampFall: 0, lampAt: [0, 0], exposure: 1, skyUp: 1,
     fibre: tex.fibre, notes: tex.notes, wordA: A.tex, wordB: B.tex, rectA: A.rect, rectB: B.rect, goA: p.a ? [p.a.go, p.a.rag ?? .8] : [0, 0], goB: p.b ? [p.b.go, p.b.rag ?? .8] : [0, 0], wetA: p.a?.wet ?? 0, wetB: p.b?.wet ?? 0,
+    sayPic: p.say ? words[p.say.id].tex : null, sayRect: p.say ? words[p.say.id].rect : [0, 0, 1, 1], sayGo: p.say ? [p.say.now, p.say.drain, p.say.since, 1] : [0, 0, 0, 0], sayOut: p.say?.out ?? 0, shake: 0, bend: [0, 0],
     rough: 1, relief: 1, ruleGo: -1000, noteGo: -1000, lineGo: -1000, lineFrom: 0, sheen: 1, spat: 0, lineW: .05, streak: 0, ball: [0, 0, 0, 0], flat_: 1, soft: 0, gloss: 1, veil: 0, pull: [0, 0, 1, 0], px: 0, dof: [10, 0, 0], time2: 0, ...p }
   const near = Math.hypot(...sub(vals.ball.slice(0, 3), cam.eye)); vals.px = near / (cam.f * h / 1080)
   gl.bindFramebuffer(gl.FRAMEBUFFER, fbo.ms); gl.viewport(0, 0, w, h); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.disable(gl.BLEND); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT)

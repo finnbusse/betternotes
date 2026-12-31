@@ -3,9 +3,12 @@ import * as gl from './gl.js'
 import { W, H } from './base.js'
 let tile
 const FIBRE = `
-void main(){ vec2 q=uv*res; float f=0.;
+float fib(vec2 q){ float f=0.;
   for(int i=0;i<4;i++){ float a=float(i)*.83+.3; mat2 m=mat2(cos(a),-sin(a),sin(a),cos(a)); vec2 z=m*q; f+=noise(vec2(z.x*.018,z.y*.33)+float(i)*31.)*.25; }
-  float c=noise(q*.045)*.5+noise(q*.11)*.3+noise(q*.6)*.2; float v=.5+(f-.5)*.55+(c-.5)*.5; o=vec4(vec3(v),1.); }`
+  float c=noise(q*.045)*.5+noise(q*.11)*.3+noise(q*.6)*.2; return (f-.5)*.55+(c-.5)*.5; }
+// its edges meet: four sheets run into each other over the whole tile, as strong everywhere
+void main(){ vec2 q=uv*res, n=res*vec2(1.,0.); vec4 w=vec4((1.-uv.x)*(1.-uv.y),uv.x*(1.-uv.y),(1.-uv.x)*uv.y,uv.x*uv.y);
+  float v=dot(w,vec4(fib(q+res),fib(q+n.yx),fib(q+n.xy),fib(q)))/length(w); o=vec4(vec3(.5+v),1.); }`
 const SHEET = `uniform sampler2D fibre; uniform vec3 paper; uniform vec2 light, move; uniform float rough, zoom, dim;
 void main(){ vec2 px=(uv-.5)*res/zoom+move; vec2 q=px/vec2(1024.); vec2 e=vec2(1.3/1024.,0.);
   float a=texture(fibre,q).r, dx=texture(fibre,q+e).r-a, dy=texture(fibre,q+e.yx).r-a;
@@ -14,9 +17,7 @@ void main(){ vec2 px=(uv-.5)*res/zoom+move; vec2 q=px/vec2(1024.); vec2 e=vec2(1
   vec3 c=paper*(fall+relief*.42+(a-.5)*rough*.07); c=mix(c,c*vec3(.972,.976,1.),smoothstep(.2,1.6,far)); o=vec4(c*(1.-dim),1.); }`
 /** Fills the picture with paper: light = where the lamp is (0..1, may lie outside), move = pixels the sheet has moved, zoom = how near, rough 0..2. */
 export function paper(g, { color = [.953, .949, .929], light = [.22, 1.12], move = [0, 0], zoom = 1, rough = 1, dim = 0 } = {}) {
-  if (!tile) { const c = gl.run(FIBRE, {}, 1024, 1024); tile = document.createElement('canvas'); tile.width = tile.height = 1024; const k = tile.getContext('2d'); k.drawImage(c, 0, 0)
-    // make its edges meet: fade in a copy moved by half
-    const m = document.createElement('canvas'); m.width = m.height = 1024; const q = m.getContext('2d'); for (const x of [-512, 512]) for (const y of [-512, 512]) q.drawImage(c, x, y); q.globalCompositeOperation = 'destination-in'; const r = q.createRadialGradient(512, 512, 330, 512, 512, 500); r.addColorStop(0, 'transparent'); r.addColorStop(1, '#000'); q.fillStyle = r; q.fillRect(0, 0, 1024, 1024); k.drawImage(m, 0, 0) }
+  if (!tile) { const c = gl.run(FIBRE, {}, 1024, 1024); tile = document.createElement('canvas'); tile.width = tile.height = 1024; const k = tile.getContext('2d'); k.drawImage(c, 0, 0) }
   g.drawImage(gl.run(SHEET, { fibre: { image: tile, still: true, repeat: true }, paper: color, light, move, zoom, rough, dim }), 0, 0, W, H)
 }
 const POST = `uniform sampler2D pic, soft; uniform float grain, vignette, bloom, fringe, fade, warm; uniform vec3 to;
