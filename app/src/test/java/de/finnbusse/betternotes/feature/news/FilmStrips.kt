@@ -18,11 +18,11 @@ internal object FilmStrips {
     val dark = StageColors(true, 0xFF2D2B29.toInt(), 0xFF383633.toInt(), 0xFF5A5853.toInt(), 0xFFEDEAE4.toInt(), 0xFFB5B1A9.toInt(), 0xFFF3F0EA.toInt(), 0xFF1C1B19.toInt())
     val light = StageColors(false, -0x1, 0xFFF7F5F1.toInt(), 0xFFE4E1DA.toInt(), 0xFF1C1B19.toInt(), 0xFF5F5C56.toInt(), 0xFF1C1B19.toInt(), -0x1)
 
-    /** A stage of [w] x [h] dp. */
-    fun stage(w: Int = 384, h: Int = 330, density: Float = 1.5f, colors: StageColors = dark): Pair<Show, Bitmap> {
+    /** A stage of [w] x [h] dp on a [ground] of these colours. */
+    fun stage(w: Int = 384, h: Int = 330, density: Float = 1.5f, colors: StageColors = dark, ground: IntArray = colors.light.ground): Pair<Show, Bitmap> {
         warmUpNativeGraphics()
         val px = Bitmap.createBitmap((w * density).roundToInt(), (h * density).roundToInt(), Bitmap.Config.ARGB_8888)
-        val pictures = Pictures(ApplicationProvider.getApplicationContext(), colors, Show.unitOf(w.toFloat(), h.toFloat()) * density)
+        val pictures = Pictures(ApplicationProvider.getApplicationContext(), colors, Show.unitOf(w.toFloat(), h.toFloat()) * density, ground)
         return Show(pictures, px.width.toFloat(), px.height.toFloat(), density) to px
     }
 

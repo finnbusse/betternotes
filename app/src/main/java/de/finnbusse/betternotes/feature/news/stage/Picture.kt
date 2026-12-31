@@ -130,8 +130,8 @@ internal class Painter(val canvas: Canvas, val colors: StageColors, val context:
     }
 }
 
-/** What has been painted for the films, for one theme and one size of the stage. Safe on every thread. */
-internal class Pictures(val context: Context, val colors: StageColors, private val unit: Float) {
+/** What has been painted for the films, for one theme and one size of the stage. Safe on every thread. [tones] are those of the ground, from the dark to the light. */
+internal class Pictures(val context: Context, val colors: StageColors, private val unit: Float, tones: IntArray = colors.light.ground) {
     /** A picture with what it throws on the layers below, blurred more and more ([Blurs]). */
     class Painted(val bitmap: Bitmap?, val scale: Float) {
         val shadows = arrayOfNulls<Bitmap>(Blurs.size)
@@ -143,7 +143,7 @@ internal class Pictures(val context: Context, val colors: StageColors, private v
     private val props = IdentityHashMap<Prop<*>, Any>()
     private var round = 0
 
-    private val ground by lazy { Cloth(colors.light) }
+    private val ground by lazy { Cloth(tones) }
 
     /** What lies below the pages, the same for every film. */
     fun cloth(): Cloth = ground

@@ -12,6 +12,11 @@
 
     <!-- What each version brought (feature/news/News.kt): the name, one short line, and what it does and where it is. -->
 
+    <!-- 1.5.1 -->
+    <string name="news_settings">Übersichtliche Einstellungen</string>
+    <string name="news_settings_line">Sieben Punkte statt einer langen Liste</string>
+    <string name="news_settings_text">Unter jedem Punkt steht, was gerade gilt. Tippst du ihn an, öffnet sich eine kurze Seite. Auf dem Tablet bleibt das Menü daneben stehen.</string>
+
     <!-- 1.5 -->
     <string name="news_shapes_snap">Formen, die einrasten</string>
     <string name="news_shapes_snap_line">An Kästchen, an Ecken und aneinander</string>
