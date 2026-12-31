@@ -120,13 +120,11 @@ class WelcomeDoorTest {
     /** Through all questions without an answer, to the last page. */
     private fun throughTheQuestions() {
         tap(START)
-        while (true) {
-            compose.waitForIdle()
-            if (shows(BEGIN)) return
-            val next = NEXT.first(::shows)
-            tap(next)
-            if (!shows(START) && NEXT.none(::shows)) return
+        repeat(5) {
+            compose.waitFor("a question") { NEXT.any(::shows) }
+            tap(NEXT.first(::shows))
         }
+        waitFor(BEGIN)
     }
 
     // ---------------------------------------------------------------- who is new
@@ -232,7 +230,7 @@ class WelcomeDoorTest {
     fun atTheEndTheLibraryIsThereWithTheFirstNotebook() = open {
         pull()
         throughTheQuestions()
-        if (shows(BEGIN)) tap(BEGIN)
+        tap(BEGIN)
         waitFor(LIBRARY)
         waitFor("Mein erstes Heft")
         assertFalse(shows(START))
@@ -242,6 +240,23 @@ class WelcomeDoorTest {
         recreate()
         waitFor("Mein erstes Heft")
         assertEquals(1, documents().size)
+    }
+
+    @Test
+    fun theTourGoesThroughTheFirstNotebook() = open {
+        pull()
+        throughTheQuestions()
+        tap(TOUR)
+        compose.waitFor("the tour") { app.tour.docId != null }
+        val first = documents().single()
+        assertEquals("Mein erstes Heft", first.title)
+        assertEquals(first.id, app.tour.docId)
+        assertFalse(app.tour.isAgain)
+        compose.waitFor("the notebook") { canvas()?.controller?.docId == first.id }
+        assertTrue(isDone())
+        app.tour.end()
+        back()
+        waitFor(LIBRARY)
     }
 
     @Test
@@ -314,6 +329,7 @@ class WelcomeDoorTest {
         const val INTRO = "Einführung"
         const val LIBRARY = "Neues Heft"
         const val BEGIN = "Direkt loslegen"
+        const val TOUR = "Zeig mir, wie es geht"
         val NEXT = listOf("Weiter", "Ohne Namen weiter", "Ohne Unterschrift weiter", "Ohne Hefte weiter")
     }
 }
