@@ -95,7 +95,11 @@ internal class WelcomeFinish(private val app: AppContainer) {
 
     /** Somebody has notebooks already and goes to fetch them: only what was chosen before that is made. */
     suspend fun leave(answers: WelcomeAnswers) {
-        if (answers.hasMore) write(answers) else attempt("settings") { app.settings.update { it.copy(onboardingDone = true) } }
+        if (answers.hasMore) return write(answers)
+        attempt("settings") {
+            app.settings.update { it.copy(onboardingDone = true) }
+            withContext(Dispatchers.IO) { note.delete() }
+        }
     }
 
     /** Makes what an earlier process did not get to. */
