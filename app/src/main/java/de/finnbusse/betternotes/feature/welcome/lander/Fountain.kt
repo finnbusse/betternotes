@@ -25,13 +25,16 @@ import kotlin.random.Random
  * and can be thrown. Lengths are those of the [ink].
  */
 internal class Fountain(private val ink: InkWell, private val things: List<Thing>) {
+    /** How a thing looks in the light and in the size of this window. */
+    private class Look(val picture: Bitmap, val shadow: Bitmap, val scale: Float)
+
     /** One thing on its way. */
-    private inner class Flying(val thing: Thing, val picture: Bitmap, val shadow: Bitmap, val scale: Float, number: Int) {
+    private inner class Flying(val thing: Thing, var look: Look, number: Int) {
         val x = SpringAxis(26f, .55f)
         val y = SpringAxis(26f, .55f)
         val size = SpringAxis(60f, .62f)
         val turn = SpringAxis(22f, .45f)
-        val reach get() = max(thing.width, thing.height) / 2f * scale / ink.unit
+        val reach get() = max(thing.width, thing.height) / 2f * look.scale / ink.unit
         val begins = .05f + number * .075f
         val phase = number * 2.4f
         val depth = .5f + .5f * ((number * 7) % 5) / 4f
@@ -40,6 +43,9 @@ internal class Fountain(private val ink: InkWell, private val things: List<Thing
     }
 
     private var flying: List<Flying> = emptyList()
+
+    /** What has been painted since the things got their places. */
+    private var painted: List<Look>? = null
     private var time = -1f
     private var held: Flying? = null
     private var gone = false
@@ -48,9 +54,9 @@ internal class Fountain(private val ink: InkWell, private val things: List<Thing
 
     val isOut: Boolean get() = time >= 0f
 
-    /** Paints what fits into the room above the words, [scale] px per dp of a thing. Not on the main thread. */
+    /** Paints what fits into the room above the words, [scale] px per dp of a thing. Not on the main thread; [spread] takes it from there. */
     fun prepare(context: Context, colors: StageColors, scale: Float, count: Int) {
-        flying = things.take(count).mapIndexed { i, thing ->
+        painted = things.take(count).map { thing ->
             val edge = 3
             val w = ceil(thing.width * scale).toInt() + 2 * edge
             val h = ceil(thing.height * scale).toInt() + 2 * edge
@@ -59,7 +65,7 @@ internal class Fountain(private val ink: InkWell, private val things: List<Thing
             canvas.translate(w / 2f, h / 2f)
             canvas.scale(scale, scale)
             thing.paint(Painter(canvas, colors, context))
-            Flying(thing, picture, shadowOf(picture, scale), scale, i)
+            Look(picture, shadowOf(picture, scale), scale)
         }
     }
 
@@ -77,9 +83,14 @@ internal class Fountain(private val ink: InkWell, private val things: List<Thing
 
     /**
      * Gives every thing its place in the room between [top] and [bottom]: spread as if somebody had laid them there, none over another
-     * where there is room.
+     * where there is room. Those that are out already only change their looks, and glide there from where they are; what is new
+     * among them comes out of the drop.
      */
     fun spread(top: Float, bottom: Float) {
+        painted?.let { looks ->
+            flying = looks.mapIndexed { i, look -> flying.getOrNull(i)?.also { it.look = look } ?: Flying(things[i], look, i) }
+            painted = null
+        }
         val wide = min(ink.halfWide * .95f, 1.70f)
         val chance = Random(5)
         val high = (bottom - top).coerceAtLeast(.1f)
@@ -110,6 +121,7 @@ internal class Fountain(private val ink: InkWell, private val things: List<Thing
             it.x.target = it.homeX
             it.y.target = it.homeY
         }
+        ink.wake()
     }
 
     /** They come out of the drop. */
@@ -227,17 +239,17 @@ internal class Fountain(private val ink: InkWell, private val things: List<Thing
             val held = it === held
             paint.color = shade
             paint.alpha = ((if (held) 84 else 62) * min(s, 1f)).toInt()
-            matrix.setTranslate(-it.shadow.width / 2f, -it.shadow.height / 2f)
+            matrix.setTranslate(-it.look.shadow.width / 2f, -it.look.shadow.height / 2f)
             matrix.postScale(s * SOFT, s * SOFT)
             matrix.postRotate(turn)
-            matrix.postTranslate(px, py + (if (held) 14f else 7f) * it.scale)
-            canvas.drawBitmap(it.shadow, matrix, paint)
+            matrix.postTranslate(px, py + (if (held) 14f else 7f) * it.look.scale)
+            canvas.drawBitmap(it.look.shadow, matrix, paint)
             paint.color = -0x1
-            matrix.setTranslate(-it.picture.width / 2f, -it.picture.height / 2f)
+            matrix.setTranslate(-it.look.picture.width / 2f, -it.look.picture.height / 2f)
             matrix.postScale(s, s)
             matrix.postRotate(turn)
             matrix.postTranslate(px, py)
-            canvas.drawBitmap(it.picture, matrix, paint)
+            canvas.drawBitmap(it.look.picture, matrix, paint)
         }
     }
 

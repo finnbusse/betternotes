@@ -70,7 +70,7 @@ internal class InkWell {
         FREE,
     }
 
-    /** Waves run over the ink all the time. Otherwise they end some seconds after the last thing that happened. */
+    /** Waves run over the ink for as long as somebody may be there. Otherwise they end some seconds after the last thing that happened. */
     var isAlive = true
         set(value) {
             field = value
@@ -167,10 +167,10 @@ internal class InkWell {
     // Raised by the size of the window: a dp is not known here.
     private var tearPx = 300f
 
-    /** The ink goes to [height] (units above the lower edge). */
-    fun rise(height: Float) {
-        level.stiffness = 90f
-        level.dampingRatio = .72f
+    /** The ink goes to [height] (units above the lower edge). [isRoom]: it makes room on the page, in the same movement as what lies there. */
+    fun rise(height: Float, isRoom: Boolean = false) {
+        level.stiffness = if (isRoom) ROOM_STIFFNESS else 90f
+        level.dampingRatio = if (isRoom) ROOM_DAMPING else .72f
         level.target = height
         wake()
     }
@@ -387,7 +387,10 @@ internal class InkWell {
         invited = -1f
         lean.snapTo(0f)
         when (drop) {
-            Drop.FREE -> showFree()
+            Drop.FREE -> if (radius.target > 0f) showFree() else {
+                drop = Drop.NONE
+                radius.snapTo(0f)
+            }
             Drop.PULLED -> {
                 x.snapTo(x.target)
                 y.snapTo(y.target)
@@ -457,15 +460,15 @@ internal class InkWell {
                 isMoving = y.step(dt, .0006f, .002f) || isMoving
                 isMoving = radius.step(dt, .0006f, .002f) || isMoving
                 isMoving = clear.step(dt, .002f, .004f) || isMoving
-                // Gone when it has become small, or when the ink has come over it.
-                if (radius.target == 0f && radius.value < .004f || y.value - radius.value > surface(x.value) + .34f) {
+                // Gone when it has become small, or when the ink has come over it. Ink that sinks uncovers it.
+                if (radius.target == 0f && radius.value < .004f || level.target >= level.value && y.value - radius.value > surface(x.value) + .34f) {
                     drop = Drop.NONE
                     radius.snapTo(0f)
                 }
             }
         }
         isMoving = guest?.advance(dt) == true || isMoving
-        val wanted = if (isAlive || awake < STAYS_AWAKE) 1f else 0f
+        val wanted = if (awake < if (isAlive) STAYS_ALIVE else STAYS_AWAKE) 1f else 0f
         waves += (wanted - waves) * (1f - exp(-dt * if (wanted > waves) 3f else .9f))
         if (wanted == 0f && waves < .004f) waves = 0f
         frame++
@@ -520,6 +523,10 @@ internal class InkWell {
         /** So near to the ink a finger already has it (units). */
         const val REACH = .10f
 
+        /** The movement in which everything on a page makes room for something else, a keyboard above all: heavy enough for a notebook. */
+        const val ROOM_STIFFNESS = 150f
+        const val ROOM_DAMPING = .8f
+
         /** How clear the free drop gets: a last breath of blue stays. */
         const val CLEAR = .82f
         private const val STEPS = 7
@@ -527,5 +534,8 @@ internal class InkWell {
 
         /** So long after the last thing that happened waves still run (s). */
         private const val STAYS_AWAKE = 2.5f
+
+        /** The same where it is alive: nobody has touched or tilted it for so long, it was put aside. */
+        private const val STAYS_ALIVE = 40f
     }
 }

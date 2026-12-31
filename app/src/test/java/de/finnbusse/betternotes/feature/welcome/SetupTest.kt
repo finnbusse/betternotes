@@ -11,12 +11,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -35,6 +37,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.app.LocalAppContainer
 import de.finnbusse.betternotes.core.model.AccentColor
 import de.finnbusse.betternotes.core.model.AppSettings
@@ -97,6 +100,8 @@ class SetupTest {
         val state = show()
         compose.onNode(hasSetTextAction()).performTextInput(" Finn " + "x".repeat(60))
         assertEquals(40, state.name.length)
+        compose.onNode(hasSetTextAction()).performTextReplacement("x".repeat(39) + "\uD83C\uDF89")
+        assertEquals("no sign is cut in two", "x".repeat(39), state.name)
         compose.onNode(hasSetTextAction()).performTextReplacement(" Finn ")
         written { it.displayName == "Finn" }
         compose.onNode(hasSetTextAction()).performImeAction()
@@ -149,8 +154,11 @@ class SetupTest {
         compose.onNodeWithText("Hinzufügen").performClick()
         compose.onNodeWithText("Theater | AG").assertIsSelected()
         assertEquals(listOf("", "Theater | AG"), state.notebooks.map { it.title })
+        // What one has typed is not gone with one tap, and comes back with the next.
+        compose.onNodeWithText("Theater | AG").performClick().assertIsNotSelected()
+        assertEquals(listOf(""), state.notebooks.map { it.title })
+        compose.onNodeWithText("Theater | AG").performClick().assertIsSelected()
         compose.onNodeWithText("Theater | AG").performClick()
-        compose.onNodeWithText("Theater | AG").assertDoesNotExist()
         compose.onNodeWithText("Mathe").performClick().assertIsNotSelected()
         compose.onNodeWithText("Ohne Hefte weiter").assertIsDisplayed()
     }
@@ -180,6 +188,55 @@ class SetupTest {
         assertEquals(WelcomePlace.NAME, state.place)
         compose.onNode(hasSetTextAction()).assertTextEquals("Finn")
         compose.onNodeWithText("Weiter").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "de-w1280dp-h800dp-land-mdpi")
+    fun aHandBesideTheNotebookTurnsNoPage() {
+        val state = show(WelcomePlace.PEN)
+        compose.onRoot().performTouchInput {
+            down(0, Offset(760f, 560f))
+            down(1, Offset(330f, 400f))
+            repeat(8) { moveBy(1, Offset(8f, 0f)) }
+            up(1)
+            // The pen is away, and the hand follows it.
+            repeat(12) { moveBy(0, Offset(-16f, 0f)) }
+            up(0)
+        }
+        compose.waitForIdle()
+        assertEquals(WelcomePlace.PEN, state.place)
+        // Alone it is a finger again.
+        compose.onRoot().performTouchInput { swipeLeft(startX = 1200f, endX = 700f) }
+        compose.waitForIdle()
+        assertEquals(WelcomePlace.PAPER, state.place)
+    }
+
+    @Test
+    @Config(qualifiers = "de-w412dp-h440dp-port-mdpi")
+    fun bothWaysOnAreWholeInHalfAPhone() {
+        val state = show(WelcomePlace.READY)
+        state.isLaidOut = true
+        compose.waitForIdle()
+        for (word in listOf("Zeig mir, wie es geht", "Direkt loslegen")) {
+            val node = compose.onNodeWithText(word).assertIsDisplayed().fetchSemanticsNode()
+            val laidOut = mutableListOf<TextLayoutResult>()
+            node.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action?.invoke(laidOut)
+            assertTrue("\"$word\" is cut", laidOut.single().isWhole())
+        }
+    }
+
+    @Test
+    fun aVoiceSaysWhatTheLastPageSays() {
+        val state = show(WelcomePlace.READY)
+        fun title() = compose.onNode(isHeading()).fetchSemanticsNode().config
+        state.isLaidOut = false
+        compose.mainClock.autoAdvance = false
+        compose.mainClock.advanceTimeByFrame()
+        assertEquals(compose.activity.getString(R.string.welcome_ready_text), title()[SemanticsProperties.PaneTitle])
+        state.isLaidOut = true
+        compose.mainClock.advanceTimeBy(1_000)
+        assertEquals("Alles bereit", title()[SemanticsProperties.PaneTitle])
+        assertEquals(listOf("Alles bereit"), title()[SemanticsProperties.Text].map { it.text })
     }
 
     @Test
@@ -248,7 +305,7 @@ class SetupTest {
                     val colors = rememberInkColors(ink, null)
                     val form = SetupForm(newsRoom(), 24.dp, 0.dp)
                     Box(Modifier.fillMaxSize()) {
-                        SetupPage(state, ink, colors, form, state::go)
+                        SetupPage(state, ink, colors, form, state::go, onSwipe = state::go)
                         SetupControls(state, form, state::go) { ended = it }
                     }
                 }

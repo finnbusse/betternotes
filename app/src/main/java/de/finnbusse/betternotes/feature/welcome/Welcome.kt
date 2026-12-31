@@ -12,8 +12,11 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.imeAnimationTarget
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -48,6 +51,8 @@ import de.finnbusse.betternotes.feature.welcome.setup.SetupControls
 import de.finnbusse.betternotes.feature.welcome.setup.SetupForm
 import de.finnbusse.betternotes.feature.welcome.setup.SetupPage
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** Where the welcome leads. */
@@ -85,7 +90,8 @@ internal fun Welcome(
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val window = newsRoom()
-    val insets = WindowInsets.safeDrawing.asPaddingValues()
+    // A keyboard counts as there from the moment it sets out: all make room for it once, and not anew with every picture of it.
+    val insets = WindowInsets.systemBars.union(WindowInsets.displayCutout).union(WindowInsets.imeAnimationTarget).asPaddingValues()
     val top = insets.calculateTopPadding()
     val bottom = insets.calculateBottomPadding()
     val isLander = state.place == WelcomePlace.LANDER
@@ -129,10 +135,10 @@ internal fun Welcome(
                 isGoing = false
             } else ink.snapTo(-.35f)
         }
-        ink.rise(rest())
+        ink.rise(rest(), isRoom = !isLander)
     }
     // A keyboard that came while the ink drained is under it now.
-    LaunchedEffect(isGoing) { if (!isGoing && hasRisen) ink.rise(rest()) }
+    LaunchedEffect(isGoing) { if (!isGoing && hasRisen) ink.rise(rest(), isRoom = !isLander) }
     LaunchedEffect(state.hasBegun) { if (state.hasBegun) play.begin() }
     Tilt(ink)
 
@@ -147,6 +153,11 @@ internal fun Welcome(
                 ink.flood()
                 ink.takeDrop()
                 change()
+                // Back on the opening everything is there that had come out of the drop.
+                if (state.place == WelcomePlace.LANDER && state.hasBegun) {
+                    play.showStill()
+                    ink.showFree()
+                }
                 ink.drain(rest())
             } finally {
                 isGoing = false
@@ -154,6 +165,9 @@ internal fun Welcome(
             }
         }
     }
+
+    // While the ink drains off the app, back is the app's again, as every touch is.
+    var hasEnded by remember { mutableStateOf(false) }
 
     fun end(end: WelcomeEnd) {
         if (isGoing) return
@@ -165,10 +179,15 @@ internal fun Welcome(
             ink.takeDrop()
             onEnd(end)
             ink.isOpen = true
+            hasEnded = true
             ink.drain()
             onGone()
         }
     }
+
+    // The second touch of a double tap is not meant for the page that is only just coming.
+    var coming by remember { mutableStateOf<Job?>(null) }
+    fun isMeant() = coming?.isActive != true
 
     fun go(to: WelcomePlace) {
         if (isGoing) return
@@ -176,12 +195,14 @@ internal fun Welcome(
         if (to == WelcomePlace.LANDER || isLander) through { state.go(to) } else {
             state.go(to)
             ink.ring(0f, ink.surface(0f), .9f)
+            coming?.cancel()
+            coming = scope.launch { delay(DOUBLE_TAP) }
         }
         // The steps lie still when nobody does anything.
         ink.isAlive = to == WelcomePlace.LANDER
     }
 
-    BackHandler(enabled = !isLander || isAgain) {
+    BackHandler(enabled = !hasEnded && (!isLander || isAgain)) {
         if (isLander) end(WelcomeEnd.LIBRARY) else go(state.before())
     }
 
@@ -193,7 +214,7 @@ internal fun Welcome(
         },
         page = {
             if (!ink.isOpen) {
-                if (isLander) LanderPage(play, ink, colors, form, window, state.hasBegun) else SetupPage(state, ink, colors, steps, ::go)
+                if (isLander) LanderPage(play, ink, colors, form, window, state.hasBegun) else SetupPage(state, ink, colors, steps, { if (isMeant()) go(it) }, onSwipe = ::go)
             }
         },
         above = {
@@ -206,12 +227,15 @@ internal fun Welcome(
                         onHave = { end(WelcomeEnd.BRING_BACK) },
                     )
                 } else {
-                    SetupControls(state, steps, ::go, ::end)
+                    SetupControls(state, steps, { if (isMeant()) go(it) }, { if (isMeant()) end(it) })
                 }
             }
         },
     )
 }
+
+/** ms in which a second touch belongs to the first. */
+private const val DOUBLE_TAP = 300L
 
 /** The page before this one. */
 internal fun WelcomeState.before(): WelcomePlace = WelcomePlace.entries[(place.ordinal - 1).coerceAtLeast(0)]

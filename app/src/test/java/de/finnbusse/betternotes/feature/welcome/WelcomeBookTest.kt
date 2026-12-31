@@ -204,7 +204,9 @@ class WelcomeBookTest {
         compose.waitForIdle()
         draw(listOf(Offset(360f, 330f), Offset(400f, 380f), Offset(470f, 300f)))
         state.toggle(Subject.PHYSICS)
-        state.notebooks += FirstNotebook("own", null, "Gitarre")
+        state.add("Gitarre")
+        state.add("Theater")
+        state.toggle(state.own.last())
         for (place in listOf(WelcomePlace.PEN, WelcomePlace.READY)) {
             compose.runOnIdle { state.go(place) }
             compose.waitForIdle()
@@ -214,6 +216,8 @@ class WelcomeBookTest {
             compose.waitForIdle()
             assertTrue("$place", before.sameAs(picture()))
             assertEquals(place == WelcomePlace.READY, state.isLaidOut)
+            assertEquals(listOf("", "Gitarre"), state.notebooks.map { it.title })
+            assertEquals("also what is not chosen now", listOf("Gitarre", "Theater"), state.own.map { it.title })
         }
     }
 

@@ -17,6 +17,7 @@ import de.finnbusse.betternotes.feature.welcome.FirstNotebook
 import de.finnbusse.betternotes.feature.welcome.SignedLine
 import de.finnbusse.betternotes.feature.welcome.Subject
 import de.finnbusse.betternotes.feature.welcome.WelcomePlace
+import de.finnbusse.betternotes.feature.welcome.ink.InkWell
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
@@ -43,8 +44,8 @@ internal data class BookWish(
 
 /** One notebook on the desk. It goes from where it is to where it belongs, with the speed it has. */
 internal class BookOne(val id: String) {
-    private val x = SpringAxis(MOVES, .8f)
-    private val y = SpringAxis(MOVES, .8f)
+    private val x = SpringAxis(MOVES, InkWell.ROOM_DAMPING)
+    private val y = SpringAxis(MOVES, InkWell.ROOM_DAMPING)
     private val scale = SpringAxis(MOVES, .86f)
     private val turn = SpringAxis(MOVES, .7f)
     private val tilt = SpringAxis(MOVES, 1f)
@@ -141,7 +142,7 @@ internal class BookOne(val id: String) {
         get() = waits <= 0f && hypot(next.x - x.value, next.y - y.value) < NEAR * BookSize.HEIGHT * next.scale && abs(next.scale / scale.value - 1f) < NEAR && here > .95f
 
     private companion object {
-        const val MOVES = 150f
+        const val MOVES = InkWell.ROOM_STIFFNESS
         const val LIFTED = 110f
         const val NEAR = .012f
     }

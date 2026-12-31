@@ -1,8 +1,12 @@
 package de.finnbusse.betternotes.feature.welcome.lander
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -18,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -25,6 +30,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -45,15 +51,22 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
@@ -83,6 +96,9 @@ internal class LanderForm(window: DpSize, top: Dp, bottom: Dp, fontScale: Float)
     val isNarrow = window.width < 600.dp
     val isLow = window.height < 480.dp
 
+    /** The two ways on stand beside each other where it is low, and wide enough for both. */
+    val isBeside = isLow && !isNarrow
+
     /** What a dp is in the length of the ink. */
     private val unit = minOf(window.width, window.height) / 2
 
@@ -94,7 +110,7 @@ internal class LanderForm(window: DpSize, top: Dp, bottom: Dp, fontScale: Float)
 
     /** How high the ink stands: before it is pulled, and under the button. */
     val inkFirst = bottom + if (isLow) 104.dp else if (isNarrow) 176.dp else 210.dp
-    val inkAfter = bottom + if (isLow) 92.dp else 172.dp
+    val inkAfter = bottom + if (isBeside) 92.dp else if (isLow) 136.dp else 172.dp
     val levelFirst get() = inkFirst / unit
     val levelAfter get() = inkAfter / unit
 
@@ -120,6 +136,7 @@ internal class LanderPlay(private val ink: InkWell, val fountain: Fountain) : In
     /** Seconds since the opening is there. */
     private var here = 0f
     private var invited = 0f
+    private var invitations = 0
 
     /** The button is there and can be touched. */
     var isReady by mutableStateOf(false)
@@ -144,8 +161,12 @@ internal class LanderPlay(private val ink: InkWell, val fountain: Fountain) : In
         here += dt
         if (clock < 0f) {
             invited += dt
+            if (ink.drop != InkWell.Drop.NONE) invitations = 0
+            // Who does not come after some of them is not there.
+            if (invitations == INVITATIONS) return false
             if (here > 2.6f && invited > 4.2f && ink.drop == InkWell.Drop.NONE) {
                 invited = 0f
+                invitations++
                 ink.invite()
             }
             return true
@@ -164,6 +185,7 @@ internal class LanderPlay(private val ink: InkWell, val fountain: Fountain) : In
 
     /** Somebody is there again. */
     fun touched() {
+        invitations = 0
         if (clock > LINES_FROM + 3 * EACH) clock = LINES_FROM + (clock - LINES_FROM) % (3 * EACH)
         ink.wake()
     }
@@ -194,6 +216,7 @@ internal class LanderPlay(private val ink: InkWell, val fountain: Fountain) : In
 
     private companion object {
         const val STILL = 1e6f
+        const val INVITATIONS = 8
         const val WRITES_FROM = 2.1f
         const val WRITES = 1.45f
         const val BUTTON = 2.9f
@@ -216,19 +239,20 @@ internal fun BoxScope.LanderPage(play: LanderPlay, ink: InkWell, colors: InkColo
     val scale = form.things * density.density
     var wordsHeight by remember { mutableFloatStateOf(0f) }
     val unit = with(density) { minOf(window.width, window.height).toPx() / 2f }
-    var isPainted by remember(play) { mutableStateOf(false) }
+    // How often the things were painted: anew for another light and another size of the window.
+    var painted by remember(play) { mutableIntStateOf(0) }
     LaunchedEffect(play, stage.dark, scale) {
         withContext(Dispatchers.Default) { play.fountain.prepare(context, stage, scale, form.count) }
-        isPainted = true
+        painted++
     }
     // The places of the drop and of the things: what is left over the words.
-    LaunchedEffect(play, form, window, wordsHeight, isPainted) {
+    LaunchedEffect(play, form, window, wordsHeight, painted) {
         val words = if (wordsHeight > 0f) wordsHeight / unit else with(density) { 130.dp.toPx() } / unit
         val top = form.y(form.roomTop, window)
         val bottom = form.y(window.height - form.wordsAbove, window) - words
         val dropY = (top + bottom) / 2f
         ink.place(0f, dropY, form.dropSize, ink.halfWide * .46f, (bottom - top) * .20f)
-        if (isPainted) {
+        if (painted > 0) {
             play.fountain.spread(top, bottom)
             if (hasBegun) play.begin()
         }
@@ -388,16 +412,28 @@ private fun lighter(color: Color): Color = androidx.compose.ui.graphics.lerp(col
 internal fun BoxScope.LanderControls(play: LanderPlay, ink: InkWell, form: LanderForm, bottom: Dp, hasBegun: Boolean, other: String, onPull: () -> Unit, onStart: () -> Unit, onHave: () -> Unit) {
     if (!hasBegun) {
         val pull = stringResource(R.string.welcome_pull_action)
+        // For a keyboard it is a button. A finger that begins on it pulls the ink, so it takes no touch.
+        val touch = remember { MutableInteractionSource() }
+        val isFocused by touch.collectIsFocusedAsState()
         Text(
             stringResource(R.string.welcome_pull),
-            Modifier.align(Alignment.BottomCenter).padding(bottom = bottom + (form.inkFirst - bottom) * .36f).padding(horizontal = 24.dp)
+            Modifier.align(Alignment.BottomCenter).padding(bottom = bottom + (form.inkFirst - bottom) * .36f - 12.dp).padding(horizontal = 4.dp)
                 .graphicsLayer { if (ink.frame >= 0) alpha = play.named() * (1f - ink.pull * 1.6f).coerceIn(0f, 1f) }
                 .semantics {
+                    role = Role.Button
                     onClick(pull) {
                         onPull()
                         true
                     }
-                },
+                }
+                .onKeyEvent {
+                    val isMeant = it.key == Key.Enter || it.key == Key.NumPadEnter || it.key == Key.Spacebar || it.key == Key.DirectionCenter
+                    if (isMeant && it.type == KeyEventType.KeyUp) onPull()
+                    isMeant
+                }
+                .focusable(interactionSource = touch)
+                .background(if (isFocused) Color.White.copy(alpha = .16f) else Color.Transparent, CircleShape)
+                .padding(horizontal = 20.dp, vertical = 12.dp),
             color = Color.White.copy(alpha = .92f),
             textAlign = TextAlign.Center,
             style = if (form.isNarrow || form.isLow) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
@@ -410,15 +446,15 @@ internal fun BoxScope.LanderControls(play: LanderPlay, ink: InkWell, form: Lande
         alpha = u
         translationY = (1f - u) * 26.dp.toPx()
     }
-    if (form.isLow) {
+    if (form.isBeside) {
         Row(shown.align(Alignment.BottomCenter).padding(bottom = bottom + 14.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
             InkButton(stringResource(R.string.welcome_start), onStart, enabled = play.isReady)
             InkLink(other, onHave, enabled = play.isReady)
         }
     } else {
-        Column(shown.align(Alignment.BottomCenter).padding(bottom = bottom + 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(shown.align(Alignment.BottomCenter).padding(bottom = bottom + if (form.isLow) 4.dp else 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             InkButton(stringResource(R.string.welcome_start), onStart, enabled = play.isReady)
-            Spacer(Modifier.height(4.dp))
+            if (!form.isLow) Spacer(Modifier.height(4.dp))
             InkLink(other, onHave, enabled = play.isReady)
         }
     }
