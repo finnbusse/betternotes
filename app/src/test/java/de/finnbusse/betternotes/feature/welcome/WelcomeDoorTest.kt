@@ -356,7 +356,8 @@ class WelcomeDoorTest {
         assertTrue(app.tour.isAgain)
         val (settings, tools) = runBlocking { app.settings.stored() }
         fun fields(s: AppSettings) = s.toString().split(Regex(", (?=\\w+=)")).toSet()
-        assertEquals("nothing that was chosen", emptySet<String>(), fields(settings) - fields(before.first))
+        // The tour shows itself how one scribbles something away, and keeps the app from explaining it meanwhile.
+        assertEquals("nothing that was chosen", listOf("scratchExplained=true"), (fields(settings) - fields(before.first)).toList())
         assertEquals(before.second, tools)
         val trial = documents().single { it.id != physics }
         assertEquals("Ausprobieren", trial.title)
@@ -379,7 +380,11 @@ class WelcomeDoorTest {
     @Test
     fun afterItASheetHasItsOwnWayBackAgain() = again {
         pull()
-        tap("Schließen")
+        tap(HAVE)
+        waitFor(SETUP)
+        back()
+        waitFor(DEBUGGING)
+        compose.onAllNodesWithText("Open-Source-Lizenzen").onFirst().performScrollTo()
         tap("Open-Source-Lizenzen")
         tap("Newsreader")
         compose.waitFor("the licence alone") { !shows("Caveat") }
