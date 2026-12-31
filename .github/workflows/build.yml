@@ -332,7 +332,8 @@ jobs:
           python3 .github/device/crash.py /tmp/android-runner > out/emulator-crash.txt 2>&1 || true
           timeout 60 adb logcat -d > out/logcat.txt || true
           timeout 60 adb logcat -b crash -d > out/crash.txt || true
-          cp emulator.log out/ || true
+          for _ in $(seq 1 90); do [ -e emulator-gdb.busy ] || break; sleep 5; done
+          cp emulator.log emulator-gdb.txt out/ || true
 
       - uses: actions/upload-artifact@v4
         if: always()
