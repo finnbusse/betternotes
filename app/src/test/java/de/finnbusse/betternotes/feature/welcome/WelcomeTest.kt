@@ -2,6 +2,7 @@ package de.finnbusse.betternotes.feature.welcome
 
 import android.view.ViewGroup
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
@@ -106,6 +107,21 @@ class WelcomeTest {
         }
     }
 
+    @Test
+    fun backIsTheAppsAsSoonAsItIsSeen() {
+        var backs = 0
+        var isOver = false
+        show(WelcomeState(WelcomePlace.READY, hasBegun = true), onEnd = { isOver = true }, onBack = { backs++ })
+        compose.onNodeWithText("Direkt loslegen").performClick()
+        fun back() = compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        back()
+        assertEquals("the ink still rises", 0, backs)
+        while (!isOver) pass(16)
+        pass(32)
+        back()
+        assertEquals(1, backs)
+    }
+
     private fun twice(at: Offset) = repeat(2) {
         compose.onRoot().performTouchInput {
             down(at)
@@ -120,10 +136,13 @@ class WelcomeTest {
         ViewCompat.dispatchApplyWindowInsets(compose.activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0), insets)
     }
 
-    private fun show(state: WelcomeState): WelcomeState {
+    private fun show(state: WelcomeState, onEnd: () -> Unit = {}, onBack: () -> Unit = {}): WelcomeState {
         compose.setContent {
             CompositionLocalProvider(LocalAppContainer provides app) {
-                BetterNotesTheme(ThemeMode.LIGHT, dynamicColor = false) { Welcome(state, isAgain = false, onEnd = {}, onGone = {}) }
+                BetterNotesTheme(ThemeMode.LIGHT, dynamicColor = false) {
+                    BackHandler(onBack = onBack)
+                    Welcome(state, isAgain = false, onEnd = { onEnd() }, onGone = {})
+                }
             }
         }
         pass(4_000)
