@@ -23,6 +23,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
@@ -33,6 +34,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import de.finnbusse.betternotes.R
+import de.finnbusse.betternotes.feature.news.COMES
 import de.finnbusse.betternotes.feature.news.stage.Pictures
 import de.finnbusse.betternotes.feature.news.stage.Props
 import de.finnbusse.betternotes.feature.news.stage.Words
@@ -157,17 +159,17 @@ internal fun Tryout(
                 }
             }
         }
-        Canvas(Modifier.fillMaxSize().then(touch)) {
-            drawRect(ground)
-            if (frame < 0 || seen.value == 0f) return@Canvas
+        // Until it can be drawn one sees what is below it, not a dark surface.
+        Canvas(Modifier.fillMaxSize().then(touch).graphicsLayer { alpha = seen.value }) {
+            if (frame < 0) return@Canvas
             val place = held.place ?: return@Canvas
+            drawRect(ground)
             drawIntoCanvas {
                 val canvas = it.nativeCanvas
                 val before = canvas.save()
                 held.tried({ breaks(id) }) { place.draw(canvas) }
                 canvas.restoreToCount(before)
             }
-            if (seen.value < 1f) drawRect(ground, alpha = 1f - seen.value)
         }
     }
 }
@@ -199,6 +201,3 @@ private class Held {
 
 /** Movements are not switched off in the system. */
 private fun moves(): Boolean = ValueAnimator.areAnimatorsEnabled()
-
-/** The first one comes out of the ground in this time (ms). */
-private const val COMES = 350

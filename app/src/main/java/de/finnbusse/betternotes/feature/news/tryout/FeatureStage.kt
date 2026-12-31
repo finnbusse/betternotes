@@ -14,6 +14,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import de.finnbusse.betternotes.feature.library.components.rememberHaptics
 import de.finnbusse.betternotes.feature.news.Backstage
@@ -44,9 +45,10 @@ internal fun FeatureStage(
     } else {
         last.film = Scenes.of(feature)
     }
-    // Under a try-out the film before stays, held, until the next one follows it; the first one already waits there.
+    // Under a try-out the film before stays, held, until the next one follows it; the first one already waits there, unseen.
+    if (!isTryout) last.isSeen = true
     last.film?.let {
-        Stage(it, Modifier.fillMaxSize(), playing && !isTryout, calm = Scenes.sign(feature.icon), ahead = coming, backstage = backstage)
+        Stage(it, Modifier.fillMaxSize().drawWithContent { if (last.isSeen) drawContent() }, playing && !isTryout, calm = Scenes.sign(feature.icon), ahead = coming, backstage = backstage)
     }
     val haptics by rememberUpdatedState(rememberHaptics())
     AnimatedVisibility(isTryout, Modifier.fillMaxSize(), enter = fadeIn(tween(OVER)), exit = fadeOut(tween(OVER))) {
@@ -60,6 +62,9 @@ internal fun FeatureStage(
 private class Last {
     var film: Scene? = null
     var tryout: String? = null
+
+    /** A film was already the picture. */
+    var isSeen by mutableStateOf(false)
 }
 
 /** So long a film and a try-out are seen together (ms). */
