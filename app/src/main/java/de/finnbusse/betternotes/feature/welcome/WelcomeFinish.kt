@@ -46,8 +46,8 @@ internal class WelcomeAnswers(
 internal class WelcomeFinish(private val app: AppContainer) {
     private val turn = Mutex()
 
-    /** Everything one has chosen, and the signature on the first page of the first notebook. [explains]: the tour comes next. */
-    suspend fun write(answers: WelcomeAnswers, explains: Boolean) = turn.withLock {
+    /** Everything one has chosen, and the signature on the first page of the first notebook. */
+    suspend fun write(answers: WelcomeAnswers) = turn.withLock {
         val settings = app.settings.loaded()
         attempt("first notebook") {
             make(answers.firstId, app.context.getString(R.string.welcome_first_notebook), settings.cover(), settings.usualPaper(), settings)
@@ -61,7 +61,7 @@ internal class WelcomeFinish(private val app: AppContainer) {
             val first = app.library.getDocument(answers.firstId)?.createdAt ?: return@attempt
             made.forEachIndexed { i, doc -> app.library.updateDocument(doc.copy(modifiedAt = first - i - 1)) }
         }
-        attempt("settings") { app.settings.update { it.afterWelcome(answers, explains) } }
+        attempt("settings") { app.settings.update { it.afterWelcome(answers) } }
         Unit
     }
 
@@ -157,15 +157,15 @@ internal class WelcomeFinish(private val app: AppContainer) {
 }
 
 /** How the app is set once the welcome is over. */
-private fun AppSettings.afterWelcome(answers: WelcomeAnswers, explains: Boolean): AppSettings {
+private fun AppSettings.afterWelcome(answers: WelcomeAnswers): AppSettings {
     val written = when (answers.usesPen) {
         // It was seen here; the canvas need not say so once more.
         true -> copy(stylusSeen = true)
         false -> if (stylusSeen || fingerChosen) this else withFingersDrawing(true)
         null -> this
     }
-    // The tour shows what a scribble does. Without it the editor says so when it happens for the first time.
-    return written.copy(onboardingDone = true, scratchExplained = scratchExplained || explains)
+    // What a scribble does is still to be said: by the tour, or by the editor when it happens.
+    return written.copy(onboardingDone = true)
 }
 
 /** The colour of the notebook in the library. */

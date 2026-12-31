@@ -65,7 +65,7 @@ class WelcomeFinishTest {
     fun whatWasChosenLiesInTheLibraryAsItWasChosen() = runBlocking {
         app.settings.update { it.withPaper(PaperStandards(pattern = PaperPattern.DOTTED, width = PaperSize.A5.width, height = PaperSize.A5.height)).copy(accent = AccentColor.FOREST) }
         val chosen = listOf(FirstNotebook("m", Subject.MATHS), FirstNotebook("b", Subject.BIOLOGY), FirstNotebook("o", null, "Chor "))
-        finish.write(answers(notebooks = chosen), explains = false)
+        finish.write(answers(notebooks = chosen))
 
         val library = library()
         assertEquals(listOf("Mein erstes Heft", "Mathe", "Bio", "Chor"), library.map { it.title })
@@ -76,7 +76,7 @@ class WelcomeFinishTest {
 
     @Test
     fun theSignatureIsInkWhereItWasWritten() {
-        runBlocking { finish.write(answers(), explains = false) }
+        runBlocking { finish.write(answers()) }
         val (strokes, at) = ink("first")
         assertEquals(2, strokes)
         assertEquals(200f, at[0], 3f)
@@ -89,7 +89,7 @@ class WelcomeFinishTest {
     fun aSmallerPageHasAllOfTheSignature() {
         runBlocking {
             app.settings.update { it.withPaper(PaperStandards(width = PaperSize.A5.height, height = PaperSize.A5.width)) }
-            finish.write(answers(), explains = false)
+            finish.write(answers())
         }
         val (strokes, at) = ink("first")
         assertEquals(2, strokes)
@@ -99,11 +99,11 @@ class WelcomeFinishTest {
     @Test
     fun doneTwiceItMakesNothingTwice() = runBlocking {
         val chosen = listOf(FirstNotebook("m", Subject.MATHS), FirstNotebook("b", Subject.BIOLOGY))
-        finish.write(answers(notebooks = chosen), explains = false)
+        finish.write(answers(notebooks = chosen))
         app.library.renameDocument("b", "Biologie")
         app.library.trashDocuments(listOf("m"))
         // another process, after the first one ended before everything was noted
-        WelcomeFinish(app).write(answers(notebooks = chosen), explains = false)
+        WelcomeFinish(app).write(answers(notebooks = chosen))
 
         assertEquals(setOf("Mein erstes Heft", "Biologie"), library().map { it.title }.toSet())
         assertEquals(listOf("Mathe"), app.library.observeTrash().first().map { it.title })
@@ -112,9 +112,9 @@ class WelcomeFinishTest {
 
     @Test
     fun brokenOffInTheMiddleItIsMadeWhole() = runBlocking {
-        finish.write(answers(signed = emptyList()), explains = false)
+        finish.write(answers(signed = emptyList()))
         app.settings.update { it.copy(onboardingDone = false) }
-        finish.write(answers(notebooks = listOf(FirstNotebook("m", Subject.MATHS))), explains = false)
+        finish.write(answers(notebooks = listOf(FirstNotebook("m", Subject.MATHS))))
         assertEquals(listOf("Mein erstes Heft", "Mathe"), library().map { it.title })
         assertEquals(2, ink("first").first)
         assertTrue(app.settings.loaded().onboardingDone)
@@ -122,19 +122,20 @@ class WelcomeFinishTest {
 
     @Test
     fun theEditorNeedNotExplainWhatWasSeen() = runBlocking {
-        finish.write(answers(usesPen = true), explains = true)
+        finish.write(answers(usesPen = true))
         app.settings.loaded().run {
-            assertTrue(stylusSeen && scratchExplained && onboardingDone)
+            assertTrue(stylusSeen && onboardingDone)
+            assertFalse("the tour says that, or the editor", scratchExplained)
             assertFalse("a finger turns the pages beside a pen", fingersDraw)
         }
         app.settings.update { AppSettings() }
-        finish.write(answers(usesPen = false), explains = false)
+        finish.write(answers(usesPen = false))
         app.settings.loaded().run {
             assertTrue(fingersDraw && fingerChosen && onboardingDone)
             assertFalse(stylusSeen || scratchExplained)
         }
         app.settings.update { AppSettings() }
-        finish.write(answers(signed = emptyList(), usesPen = null), explains = false)
+        finish.write(answers(signed = emptyList(), usesPen = null))
         assertEquals("nothing was said about it", AppSettings(onboardingDone = true), app.settings.loaded())
     }
 

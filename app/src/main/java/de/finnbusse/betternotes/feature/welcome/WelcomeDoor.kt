@@ -141,7 +141,7 @@ private fun Over(nav: NavHostController, split: SplitViewState, isAgain: Boolean
         val id = if (trial) runCatching { toTheEnd { finish.trialNotebook() } }.getOrElse { if (it is CancellationException) throw it else return } else firstId
         if (!isAgain) {
             val answers = WelcomeAnswers(firstId, state)
-            toTheEnd { if (end == WelcomeEnd.BRING_BACK) finish.leave() else finish.write(answers, explains = end == WelcomeEnd.TOUR) }
+            toTheEnd { if (end == WelcomeEnd.BRING_BACK) finish.leave() else finish.write(answers) }
             app.showsFirstPages()
         }
         onApp()
