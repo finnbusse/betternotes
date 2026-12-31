@@ -107,10 +107,12 @@ internal fun Entrance(nav: NavHostController, split: SplitViewState, isAsked: Bo
 /** The app. While it is [covered], neither a finger nor a key, the back gesture or TalkBack gets to it. */
 @Composable
 private fun Under(covered: Boolean, app: @Composable () -> Unit) {
-    val back = rememberNavigationEventDispatcherOwner(enabled = !covered)
+    // Only as long as it is covered: a sheet has a window of its own and must find the way back that belongs to that.
+    val deaf = rememberNavigationEventDispatcherOwner(enabled = false)
+    val back = if (covered) arrayOf(LocalNavigationEventDispatcherOwner provides deaf) else emptyArray()
     val shut = if (!covered) Modifier else Modifier.focusProperties { onEnter = { cancelFocusChange() } }.focusGroup().clearAndSetSemantics { }
     Box(Modifier.fillMaxSize().then(shut)) {
-        CompositionLocalProvider(LocalNavigationEventDispatcherOwner provides back, content = app)
+        CompositionLocalProvider(*back, content = app)
     }
 }
 

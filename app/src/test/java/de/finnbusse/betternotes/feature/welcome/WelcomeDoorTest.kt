@@ -4,8 +4,10 @@ import android.animation.ValueAnimator
 import android.content.Context
 import android.content.Intent
 import android.provider.Settings
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.inspector.WindowInspector
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
@@ -35,6 +37,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -320,6 +323,22 @@ class WelcomeDoorTest {
         assertEquals(trial.id, canvas()?.controller?.docId)
         back()
         waitFor(INTRO)
+    }
+
+    /** A sheet is a window of its own: back goes one step in it, and does not close it. */
+    @Test
+    fun afterItASheetHasItsOwnWayBackAgain() = again {
+        pull()
+        tap("Schließen")
+        tap("Open-Source-Lizenzen")
+        tap("Newsreader")
+        compose.waitFor("the licence alone") { !shows("Caveat") }
+        val sheet = WindowInspector.getGlobalWindowViews().last()
+        onActivity { activity ->
+            assertNotSame(activity.window.decorView, sheet)
+            listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP).forEach { sheet.dispatchKeyEvent(KeyEvent(it, KeyEvent.KEYCODE_BACK)) }
+        }
+        waitFor("Caveat")
     }
 
     private companion object {
