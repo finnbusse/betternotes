@@ -525,7 +525,8 @@ internal class StageScope(private val pictures: Pictures) {
 
     private fun isVeil(j: Int) = grounds[j].alpha < .99f
 
-    private fun isOver(j: Int, i: Int) = grounds[j].alpha > .01f && grounds[j].pose.z >= grounds[i].pose.z
+    /** What was drawn later hides what was there, also a page that is pulled aside and has not yet risen above what comes. */
+    private fun isOver(j: Int, i: Int) = j > i && grounds[j].alpha > .01f
 
     private fun shadowAt(shape: Picture, painted: Pictures.Painted, x: Float, y: Float, z: Float, step: Int, alpha: Float) {
         if (alpha < .01f) return
@@ -686,6 +687,13 @@ internal class Frame {
     fun of(role: Role): Int {
         for (i in 0 until count) if (roles[i] == role && alphas[i] > .01f) return i
         return -1
+    }
+
+    /** Nothing else is below the layer [i]: a page, a shelf. */
+    fun lies(i: Int): Boolean {
+        if (pictures[i] == null) return false
+        for (k in 0 until count) if (pictures[k] != null && alphas[k] > .01f && poses[k].z < poses[i].z - Show.LEVEL) return false
+        return true
     }
 
     companion object {

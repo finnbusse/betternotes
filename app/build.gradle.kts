@@ -30,8 +30,8 @@ android {
         minSdk = 26
         targetSdk = 36
         // A new version needs its entry in feature/news/News.kt (docs/DESIGN.md, "What is new"); NewsTest asks for it.
-        versionCode = 11
-        versionName = "1.5.0"
+        versionCode = 12
+        versionName = "1.5.1"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
         // The folder below Documents that keeps the copy on the device: one for each app that can be installed.
         buildConfigField("String", "SHARED_FOLDER", "\"BetterNotes\"")

@@ -18,6 +18,7 @@ import de.finnbusse.betternotes.core.model.PaperTemplate
 import de.finnbusse.betternotes.feature.settings.backup.BackupManager
 import de.finnbusse.betternotes.testing.RealInk
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import java.io.File
@@ -65,6 +66,9 @@ internal class SafeLibrary : AutoCloseable {
         // what the next start finds at this path, instead of the file.
         runBlocking { app.pageStore.awaitClosed() }
         app.scope.cancel()
+        // The system takes back a transaction that was on its way. Closed under it, the database would stay locked for every later start.
+        val writes = System.nanoTime() + 3_000_000_000
+        while (!app.scope.coroutineContext.job.isCompleted && System.nanoTime() < writes) Thread.sleep(2)
         runCatching { app.db.close() }
         // A process that ends lets go of the database at once. Here a query that is still on its way holds it a moment longer, and
         // files that are put in its place meanwhile would be read with what it still knows of the old ones.

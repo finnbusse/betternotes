@@ -84,6 +84,52 @@ class FilmsTest {
         assertTrue(jumps.toString(), jumps.isEmpty())
     }
 
+    /**
+     * Where a page or another surface hides the ground before and after a change, it does so all the while: from the end of every film
+     * to its beginning and to the next one. Only between pages that move the ground may be seen for a moment, which is little of it all.
+     */
+    @Test
+    fun theGroundDoesNotShineThroughAChange() {
+        val scenes = Scenes.ids.map { it to Scenes.of(it)!! }
+        val bare = scenes.flatMapIndexed { i, (name, scene) ->
+            listOf(name to scene, scenes[(i + 1) % scenes.size]).mapNotNull { (to, other) ->
+                val most = shining(scene, other)
+                if (most > SHINES) "$name to $to: ${(100 * most).toInt()} %" else null
+            }
+        }
+        assertTrue(bare.joinToString("\n"), bare.isEmpty())
+    }
+
+    /**
+     * How much of the picture, 0..1, is at most the ground where that is hidden before and after the change from the end of [scene] to
+     * [other]. All is drawn on a black and on a white ground, and what differs is the ground.
+     */
+    private fun shining(scene: Scene, other: Scene): Float {
+        val stages = intArrayOf(Color.BLACK, Color.WHITE).map { FilmStrips.stage(120, 103, 1f, ground = intArrayOf(it)) }
+        for ((show, _) in stages) {
+            show.begin(scene, scene.seconds)
+            if (other !== scene) show.turnTo(other)
+        }
+        val drawn = stages.map { (_, px) -> IntArray(px.width * px.height) }
+        fun ground(): IntArray {
+            stages.forEachIndexed { i, (show, px) ->
+                show.draw(Canvas(px))
+                px.getPixels(drawn[i], 0, px.width, 0, 0, px.width, px.height)
+            }
+            return IntArray(drawn[0].size) { (drawn[1][it] shr 8 and 255) - (drawn[0][it] shr 8 and 255) }
+        }
+        val seen = mutableListOf(ground())
+        if (other === scene) for ((show, _) in stages) show.advance(Show.REST)
+        while (stages[0].first.isTurning) {
+            seen += ground()
+            for ((show, _) in stages) show.advance(1 / 30f)
+        }
+        assertTrue("no change was seen", seen.size > 1)
+        seen += ground()
+        val hidden = drawn[0].indices.filter { seen.first()[it] < 5 && seen.last()[it] < 5 }
+        return seen.maxOf { now -> hidden.sumOf { now[it] } } / (255f * drawn[0].size)
+    }
+
     /** All films one after the other in steps of 1/30 s, or only [some] of the steps, in so many [parts]: in which of them a field changes by too much at once. */
     private fun walk(parts: Int, some: Set<String>?): Map<String, Float> {
         val all = some == null
@@ -189,6 +235,9 @@ class FilmsTest {
 
         /** Px per dp for a close look. */
         const val CLOSE = 2.5f
+
+        /** So much of it may be seen where pages move apart. */
+        const val SHINES = .08f
 
         /** Nobody sees a field change by this much of 255. */
         const val MOST = 12f
