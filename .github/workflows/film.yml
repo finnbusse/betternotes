@@ -14,7 +14,7 @@ jobs:
   part:
     needs: plan
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 60
     strategy: { fail-fast: false, max-parallel: 20, matrix: { film: "${{ fromJSON(needs.plan.outputs.films) }}", part: "${{ fromJSON(needs.plan.outputs.parts) }}" } }
     steps:
       - uses: actions/checkout@v4
