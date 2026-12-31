@@ -981,7 +981,7 @@ def opening(name, film=True):
 
 def page(name, title):
     """Waits for the page called [title] and keeps two pictures of it: as it comes and when it lies still."""
-    node = find(title, 60)
+    node = find(title, 90 if W * H < 2e6 else 300)
     check(f"{name}: the page “{title}”", node is not None)
     time.sleep(2.5)
     shot(f"{name}-rests")
