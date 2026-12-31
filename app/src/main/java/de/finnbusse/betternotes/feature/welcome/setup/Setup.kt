@@ -1,7 +1,6 @@
 package de.finnbusse.betternotes.feature.welcome.setup
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.ScrollState
@@ -33,6 +32,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -57,6 +57,7 @@ import androidx.compose.ui.util.lerp
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.core.ui.components.BnIcon
 import de.finnbusse.betternotes.core.ui.untouched
+import de.finnbusse.betternotes.feature.editor.canvas.SpringAxis
 import de.finnbusse.betternotes.feature.welcome.InkButton
 import de.finnbusse.betternotes.feature.welcome.InkLink
 import de.finnbusse.betternotes.feature.welcome.WelcomeEnd
@@ -66,6 +67,7 @@ import de.finnbusse.betternotes.feature.welcome.before
 import de.finnbusse.betternotes.feature.welcome.comes
 import de.finnbusse.betternotes.feature.welcome.ink.InkColors
 import de.finnbusse.betternotes.feature.welcome.ink.InkWell
+import de.finnbusse.betternotes.feature.welcome.ink.moves
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -219,28 +221,32 @@ private class Glide(private val scope: CoroutineScope) {
     private var bottom = Dp.Unspecified
     private var to = 0
     private var way: Job? = null
-    private var speed = 0f
 
     /** px it is still away from its place. */
-    private var away = 0f
+    private val away = SpringAxis(InkWell.ROOM_STIFFNESS, InkWell.ROOM_DAMPING)
     private var picture by mutableIntStateOf(0)
 
     /** Where it is now on its way to [y], over a lower edge of [bottom]. Read while placing. */
     fun at(y: Int, bottom: Dp): Int {
         if (picture >= 0 && y != to && bottom != this.bottom && this.bottom != Dp.Unspecified) {
-            away += to - y
-            way?.cancel()
-            way = scope.launch {
-                animate(away, 0f, speed, RoomSpring) { value, velocity ->
-                    away = value
-                    speed = velocity
-                    picture++
-                }
-            }
+            away.value += to - y
+            // A keyboard moves its edge with every picture. Begun anew each time, the way would only begin when the keyboard is there.
+            if (way?.isActive != true) way = scope.launch { go() }
         }
         to = y
         this.bottom = bottom
-        return y + away.roundToInt()
+        return y + away.value.roundToInt()
+    }
+
+    private suspend fun go() {
+        var last = 0L
+        var goesOn = true
+        while (goesOn) withFrameNanos { now ->
+            if (!moves()) away.snapTo(0f)
+            goesOn = away.step(if (last == 0L) 0f else ((now - last) / 1e9f).coerceIn(0f, .05f), .5f, 5f)
+            last = now
+            picture++
+        }
     }
 }
 
