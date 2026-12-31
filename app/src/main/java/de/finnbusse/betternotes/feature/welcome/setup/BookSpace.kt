@@ -31,6 +31,7 @@ internal object BookSize {
     const val SIGN_LEFT = 96f
     const val SIGN_RIGHT = 499f
     const val OWNER_LINE = 214f
+    const val OWNER_SIZE = 27f
 }
 
 /** How a notebook lies: its middle in px, [scale] px per pt, turned on the desk and tilted away from who looks at it (degrees), lifted (pt). */

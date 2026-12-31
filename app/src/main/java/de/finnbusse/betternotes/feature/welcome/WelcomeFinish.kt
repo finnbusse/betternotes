@@ -13,15 +13,26 @@ import de.finnbusse.betternotes.core.model.DocumentType
 import de.finnbusse.betternotes.core.model.ElementJson
 import de.finnbusse.betternotes.core.model.PageSpec
 import de.finnbusse.betternotes.core.model.PaperSize
+import de.finnbusse.betternotes.core.model.ParagraphFormat
 import de.finnbusse.betternotes.core.model.PenStyle
+import de.finnbusse.betternotes.core.model.TextFont
+import de.finnbusse.betternotes.core.model.TextPayload
 import de.finnbusse.betternotes.core.ui.theme.BnPalette
 import de.finnbusse.betternotes.core.ui.theme.colorSchemeOf
 import de.finnbusse.betternotes.feature.editor.canvas.ViewStateJson
+import de.finnbusse.betternotes.feature.editor.render.RichText
+import de.finnbusse.betternotes.feature.editor.render.TextFonts
 import de.finnbusse.betternotes.feature.library.QuickCreate
 import de.finnbusse.betternotes.feature.library.components.NEUTRAL_COLOR
 import de.finnbusse.betternotes.feature.paper.chosen
 import de.finnbusse.betternotes.feature.paper.with
+import de.finnbusse.betternotes.feature.welcome.ink.accentOfInk
+import de.finnbusse.betternotes.feature.welcome.ink.inkOf
+import de.finnbusse.betternotes.feature.welcome.setup.BookPaper
+import de.finnbusse.betternotes.feature.welcome.setup.BookSize
+import de.finnbusse.betternotes.feature.welcome.setup.BookTint
 import de.finnbusse.betternotes.feature.welcome.setup.coverColors
+import de.finnbusse.betternotes.feature.welcome.setup.inkOn
 import de.finnbusse.betternotes.feature.welcome.setup.signatureWidthOf
 import java.io.IOException
 import kotlin.math.abs
@@ -38,8 +49,9 @@ internal class WelcomeAnswers(
     val usesPen: Boolean?,
     val thickness: Float,
     val notebooks: List<FirstNotebook>,
+    val name: String = "",
 ) {
-    constructor(firstId: String, state: WelcomeState) : this(firstId, state.signed.toList(), state.usesPen, state.thickness, state.notebooks.toList())
+    constructor(firstId: String, state: WelcomeState) : this(firstId, state.signed.toList(), state.usesPen, state.thickness, state.notebooks.toList(), state.name.trim())
 }
 
 /**
@@ -53,7 +65,8 @@ internal class WelcomeFinish(private val app: AppContainer) {
     suspend fun write(answers: WelcomeAnswers) = turn.withLock {
         val settings = app.settings.loaded()
         attempt("first notebook") {
-            make(answers.firstId, app.context.getString(R.string.welcome_first_notebook), settings.cover(), settings.usualPaper(), settings)
+            // It is called what stands on its label.
+            make(answers.firstId, answers.name.ifBlank { app.context.getString(R.string.welcome_first_notebook) }, settings.cover(), settings.usualPaper(), settings)
             sign(answers, settings)
         }
         val made = answers.notebooks.zip(coverColors(answers.notebooks)).mapNotNull { (notebook, cover) ->
@@ -101,7 +114,10 @@ internal class WelcomeFinish(private val app: AppContainer) {
         }
     }
 
-    /** Writes the signature with the pen one has, where it was written, on a page nobody has written on. */
+    /**
+     * Writes the signature with the pen one has, where it was written and in the ink it was written in, on a page nobody has written on.
+     * What was printed there belongs to it.
+     */
     private suspend fun sign(answers: WelcomeAnswers, settings: AppSettings) {
         if (answers.signed.all { it.size == 0 }) return
         val page = app.pages.getFirstPage(answers.firstId) ?: return
@@ -112,10 +128,12 @@ internal class WelcomeFinish(private val app: AppContainer) {
         val isNew = app.pageStore.withPage(page.docId, page.id) { open ->
             if (NativeEngine.pageElementCount(open.handle, NativeEngine.KIND_STROKE) > 0) return@withPage false
             val changed = FloatArray(4)
+            print(open.handle, scale, shift)
+            val ink = settings.ink().let { inkOn(BookPaper(page.template, 0f, page.paperColor), BookTint(it, it)) }
             for (line in answers.signed) {
                 if (line.size == 0) continue
                 val stroke = NativeEngine.strokeBegin(
-                    open.handle, tools.penStyle.brush, tools.pen.color, signatureWidthOf(answers.thickness) * scale,
+                    open.handle, tools.penStyle.brush, ink, signatureWidthOf(answers.thickness) * scale,
                     if (answers.usesPen == true) settings.pressureSensitivity else 0f,
                     if (tools.adaptInk) 0 else NativeEngine.STROKE_EXACT, System.currentTimeMillis(),
                 )
@@ -133,6 +151,25 @@ internal class WelcomeFinish(private val app: AppContainer) {
         app.library.setViewState(page.docId, 0, ElementJson.encodeToString(ViewStateJson.serializer(), ViewStateJson(0, page.width / 2, middle + BELOW, 1f, m = true)))
     }
 
+    /** The words over the signature and the line under it, as text and ink like everything else on a page. */
+    private fun print(page: Long, scale: Float, shift: Float) {
+        TextFonts.install(app.context)
+        val now = System.currentTimeMillis()
+        val words = app.context.getString(R.string.welcome_book_owner)
+        val left = BookSize.SIGN_LEFT * scale + shift
+        val width = (BookSize.SIGN_RIGHT - BookSize.SIGN_LEFT) * scale
+        val text = TextPayload(words, paragraphs = listOf(ParagraphFormat(0, words.length, align = 1)), fontSize = BookSize.OWNER_SIZE * scale, color = PRINT, font = TextFont.SERIF, padding = 0f)
+        val layout = RichText.layout(RichText.toSpannable(text), text, width)
+        NativeEngine.elementAdd(
+            page, NativeEngine.KIND_TEXT, floatArrayOf(1f, 0f, 0f, 1f, left, BookSize.OWNER_LINE * scale - layout.getLineBaseline(0)), width, RichText.measuredHeight(layout, text),
+            ElementJson.encodeToString(TextPayload.serializer(), text), now,
+        )
+        val line = NativeEngine.strokeBegin(page, NativeEngine.BRUSH_BALLPOINT, PRINT, 1.1f * scale, 0f, 0, now)
+        val points = FloatArray(5 * 5) { i -> if (i % 5 == 0) left + width * (i / 5) / 4f else if (i % 5 == 1) BookSize.SIGN_LINE * scale else if (i % 5 == 2) .5f else if (i % 5 == 4) i * 4f else 0f }
+        NativeEngine.strokeFeed(line, points, 5)
+        NativeEngine.strokeEnd(line, FloatArray(4))
+    }
+
     private suspend fun titleOf(notebook: FirstNotebook): String =
         notebook.subject?.let { app.context.getString(it.title) } ?: notebook.title.ifBlank { QuickCreate.freeTitle(app, DocumentType.NOTEBOOK) }
 
@@ -140,12 +177,14 @@ internal class WelcomeFinish(private val app: AppContainer) {
 
     private fun AppSettings.paperFor(notebook: FirstNotebook): PageSpec = notebook.subject?.pattern?.let { paper.with(it, board = false).chosen() } ?: usualPaper()
 
-    /** The colour of the palette that comes closest to the accent; none for an accent without a colour. */
+    /** The ink of the welcome, as it was on the notebook and on its first page. */
+    private fun AppSettings.ink(): Int = inkOf(colorSchemeOf(app.context, dynamicColor, accent, dark = false).accentOfInk, dark = false).second.toArgb()
+
+    /** The colour of the palette that comes closest to the ink. */
     private fun AppSettings.cover(): Int {
-        val accent = Hct.fromInt(colorSchemeOf(app.context, dynamicColor, accent, dark = false).primary.toArgb())
-        if (accent.chroma < 9.0) return NEUTRAL_COLOR
+        val ink = Hct.fromInt(ink())
         return (0 until BnPalette.size).filter { it != NEUTRAL_COLOR }.minBy { i ->
-            val away = abs(Hct.fromInt(BnPalette.tone(i, dark = false).accent.toArgb()).hue - accent.hue)
+            val away = abs(Hct.fromInt(BnPalette.tone(i, dark = false).accent.toArgb()).hue - ink.hue)
             min(away, 360 - away)
         }
     }
@@ -165,6 +204,9 @@ internal class WelcomeFinish(private val app: AppContainer) {
 
         /** So far below the signature lies the middle of what is seen (pt). */
         const val BELOW = 70f
+
+        /** What is printed is grey, and light on dark paper. */
+        const val PRINT = 0xFF6B6A69.toInt()
     }
 }
 

@@ -1,5 +1,7 @@
 package de.finnbusse.betternotes.feature.welcome
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.app.AppContainer
 import de.finnbusse.betternotes.core.data.db.DocumentEntity
@@ -10,6 +12,7 @@ import de.finnbusse.betternotes.core.model.PaperPattern
 import de.finnbusse.betternotes.core.model.PaperSize
 import de.finnbusse.betternotes.core.model.PaperStandards
 import de.finnbusse.betternotes.core.model.PaperTemplate
+import de.finnbusse.betternotes.core.ui.theme.BnPalette
 import de.finnbusse.betternotes.feature.editor.canvas.resetSettings
 import de.finnbusse.betternotes.feature.welcome.setup.coverColors
 import de.finnbusse.betternotes.testing.RealInk
@@ -46,8 +49,8 @@ class WelcomeFinishTest {
         SignedLine(floatArrayOf(340f, 380f, .5f, 0f, 340.4f, 380.2f, .5f, 9f)),
     )
 
-    private fun answers(signed: List<SignedLine> = signature, usesPen: Boolean? = true, thickness: Float = .5f, notebooks: List<FirstNotebook> = emptyList()) =
-        WelcomeAnswers("first", signed, usesPen, thickness, notebooks)
+    private fun answers(signed: List<SignedLine> = signature, usesPen: Boolean? = true, thickness: Float = .5f, notebooks: List<FirstNotebook> = emptyList(), name: String = "") =
+        WelcomeAnswers("first", signed, usesPen, thickness, notebooks, name)
 
     private fun library(): List<DocumentEntity> = runBlocking { app.library.observeDocuments().first() }
 
@@ -76,13 +79,38 @@ class WelcomeFinishTest {
     }
 
     @Test
+    fun theFirstNotebookIsTheOneOfTheWelcome() = runBlocking {
+        for (dark in listOf(false, true)) {
+            val id = "first $dark"
+            app.settings.update { it.withPaper(PaperStandards(dark = dark)).copy(accent = AccentColor.INK) }
+            finish.write(WelcomeAnswers(id, signature, true, .5f, emptyList(), "Finn"))
+            val doc = app.library.getDocument(id)!!
+            assertEquals("what stands on its label", "Finn", doc.title)
+            val cover = BnPalette.tone(doc.coverColor, dark = false).accent
+            assertTrue("blue as in the welcome: $cover", cover.blue > cover.red + .2f && cover.blue > cover.green + .1f)
+            val page = app.pages.getFirstPage(id)!!
+            app.pageStore.withPage(id, page.id) { open ->
+                val stroke = NativeEngine.elementHit(open.handle, 200f, 400f, 2f, NativeEngine.KIND_STROKE)
+                assertTrue("the signature is where it was written", stroke != 0L)
+                NativeEngine.selectIds(open.handle, longArrayOf(stroke), FloatArray(4))
+                val ink = Color(NativeEngine.selectionStrokeStyle(open.handle, FloatArray(4)))
+                NativeEngine.selectionClear(open.handle, FloatArray(4))
+                assertTrue("written in the same blue: $ink", ink.blue > ink.red + .15f)
+                assertEquals("light on dark paper", dark, ink.luminance() > .4f)
+                val texts = NativeEngine.elementsJson(open.handle, NativeEngine.KIND_TEXT)
+                assertTrue("what was printed over it: $texts", "Dieses Heft gehört" in texts)
+                assertTrue("the line under it", NativeEngine.elementHit(open.handle, 480f, 357f, 2f, NativeEngine.KIND_STROKE) != 0L)
+            }
+        }
+    }
+
+    @Test
     fun theSignatureIsInkWhereItWasWritten() {
         runBlocking { finish.write(answers()) }
         val (strokes, at) = ink("first")
-        assertEquals(2, strokes)
-        assertEquals(200f, at[0], 3f)
-        assertEquals(380f, at[1], 3f)
-        assertEquals(340f, at[2], 3f)
+        assertEquals("two lines, and the printed one", 3, strokes)
+        assertEquals(96f, at[0], 3f)
+        assertEquals(499f, at[2], 3f)
         assertEquals(480f, at[3], 3f)
     }
 
@@ -93,7 +121,7 @@ class WelcomeFinishTest {
             finish.write(answers())
         }
         val (strokes, at) = ink("first")
-        assertEquals(2, strokes)
+        assertEquals(3, strokes)
         assertTrue("in the middle as before: ${at.toList()}", at[0] > 0 && at[2] < PaperSize.A5.height && at[3] < PaperSize.A5.width)
     }
 
@@ -109,7 +137,7 @@ class WelcomeFinishTest {
 
         assertEquals(setOf("Mein erstes Heft", "Biologie"), library().map { it.title }.toSet())
         assertEquals(listOf("Mathe"), app.library.observeTrash().first().map { it.title })
-        assertEquals(2, ink("first").first)
+        assertEquals(3, ink("first").first)
         assertNull("one has looked elsewhere since", app.library.getDocument("first")!!.viewState)
     }
 
@@ -119,7 +147,7 @@ class WelcomeFinishTest {
         app.settings.update { it.copy(onboardingDone = false) }
         finish.write(answers(notebooks = listOf(FirstNotebook("m", Subject.MATHS))))
         assertEquals(listOf("Mein erstes Heft", "Mathe"), library().map { it.title })
-        assertEquals(2, ink("first").first)
+        assertEquals(3, ink("first").first)
         assertTrue(app.settings.loaded().onboardingDone)
     }
 

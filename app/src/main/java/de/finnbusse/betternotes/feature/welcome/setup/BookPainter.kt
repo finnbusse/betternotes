@@ -321,9 +321,9 @@ internal class BookPainter {
         play.ruling.draw(canvas, scale)
 
         print.color = if (dark) 0xB3FFFFFF.toInt() else 0xA61C1B19.toInt()
-        print.textSize = 27f
+        print.textSize = BookSize.OWNER_SIZE
         val room = BookSize.SIGN_RIGHT - BookSize.SIGN_LEFT
-        print.textSize = min(27f, 27f * room / max(print.measureText(owner), 1f))
+        print.textSize = min(BookSize.OWNER_SIZE, BookSize.OWNER_SIZE * room / max(print.measureText(owner), 1f))
         canvas.drawText(owner, (BookSize.SIGN_LEFT + BookSize.SIGN_RIGHT) / 2f, BookSize.OWNER_LINE, print)
         line.color = if (dark) 0x8CFFFFFF.toInt() else 0x8C1C1B19.toInt()
         line.strokeWidth = max(1.1f, 1f / scale)
