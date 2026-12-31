@@ -59,6 +59,7 @@ internal class WelcomeState(
     hasBegun: Boolean = false,
     usesPen: Boolean? = null,
     thickness: Float = .5f,
+    own: List<FirstNotebook> = notebooks.filter { it.subject == null },
 ) {
     var place by mutableStateOf(place)
 
@@ -78,11 +79,25 @@ internal class WelcomeState(
 
     val notebooks = mutableStateListOf<FirstNotebook>().apply { addAll(notebooks) }
 
+    /** Those with a title of one's own, also when one has tapped them away again: what somebody typed is not gone with one touch. */
+    val own = mutableStateListOf<FirstNotebook>().apply { addAll(own) }
+
     /** The drop has been pulled out: the opening shows what comes after that. */
     var hasBegun by mutableStateOf(hasBegun)
 
     fun toggle(subject: Subject) {
         if (!notebooks.removeAll { it.subject == subject }) notebooks += FirstNotebook(newId(), subject)
+    }
+
+    fun toggle(own: FirstNotebook) {
+        if (!notebooks.remove(own)) notebooks += own
+    }
+
+    /** One with a [title] of one's own. */
+    fun add(title: String) {
+        val new = FirstNotebook(newId(), null, title)
+        own += new
+        notebooks += new
     }
 
     /** One page on, or [to] another. */
@@ -99,8 +114,9 @@ internal class WelcomeState(
                 listOf(
                     state.place.name, state.name, state.hasBegun,
                     ArrayList(state.signed.map { it.points }),
-                    ArrayList(state.notebooks.map { "${it.id}|${it.subject?.name.orEmpty()}|${it.title}" }),
+                    ArrayList(state.notebooks.map(::written)),
                     state.usesPen?.toString().orEmpty(), state.thickness,
+                    ArrayList(state.own.map(::written)),
                 )
             },
             restore = { saved ->
@@ -109,15 +125,20 @@ internal class WelcomeState(
                     WelcomePlace.entries.firstOrNull { it.name == saved.getOrNull(0) } ?: WelcomePlace.LANDER,
                     saved.getOrNull(1) as? String ?: "",
                     (saved.getOrNull(3) as? List<FloatArray>).orEmpty().map(::SignedLine),
-                    (saved.getOrNull(4) as? List<String>).orEmpty().mapNotNull { line ->
-                        val (id, subject, title) = line.split("|", limit = 3).takeIf { it.size == 3 } ?: return@mapNotNull null
-                        FirstNotebook(id, Subject.entries.firstOrNull { it.name == subject }, title)
-                    },
+                    (saved.getOrNull(4) as? List<String>).orEmpty().mapNotNull(::read),
                     saved.getOrNull(2) as? Boolean ?: false,
                     (saved.getOrNull(5) as? String)?.toBooleanStrictOrNull(),
                     saved.getOrNull(6) as? Float ?: .5f,
+                    (saved.getOrNull(7) as? List<String>).orEmpty().mapNotNull(::read),
                 )
             },
         )
+
+        private fun written(notebook: FirstNotebook): String = "${notebook.id}|${notebook.subject?.name.orEmpty()}|${notebook.title}"
+
+        private fun read(line: String): FirstNotebook? {
+            val (id, subject, title) = line.split("|", limit = 3).takeIf { it.size == 3 } ?: return null
+            return FirstNotebook(id, Subject.entries.firstOrNull { it.name == subject }, title)
+        }
     }
 }

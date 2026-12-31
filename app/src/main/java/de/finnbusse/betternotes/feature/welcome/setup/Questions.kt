@@ -43,6 +43,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -71,7 +72,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.app.AppContainer
 import de.finnbusse.betternotes.app.LocalAppContainer
-import de.finnbusse.betternotes.core.data.newId
 import de.finnbusse.betternotes.core.model.AccentColor
 import de.finnbusse.betternotes.core.model.AppSettings
 import de.finnbusse.betternotes.core.model.PaperPattern
@@ -92,7 +92,6 @@ import de.finnbusse.betternotes.feature.paper.lineScale
 import de.finnbusse.betternotes.feature.paper.with
 import de.finnbusse.betternotes.feature.settings.accentIsDynamic
 import de.finnbusse.betternotes.feature.welcome.BlurText
-import de.finnbusse.betternotes.feature.welcome.FirstNotebook
 import de.finnbusse.betternotes.feature.welcome.Subject
 import de.finnbusse.betternotes.feature.welcome.WelcomePlace
 import de.finnbusse.betternotes.feature.welcome.WelcomeState
@@ -116,9 +115,9 @@ internal fun Question(place: WelcomePlace, state: WelcomeState, form: SetupForm,
         val waiting = stringResource(R.string.welcome_ready_text)
         BlurText(
             AnnotatedString(if (state.isLaidOut) ready else waiting), rememberSerif(form, ready, waiting),
-            modifier.semantics {
+            modifier.semantics(mergeDescendants = true) {
                 heading()
-                paneTitle = waiting
+                paneTitle = if (state.isLaidOut) ready else waiting
                 liveRegion = LiveRegionMode.Polite
             },
             color, align, room = listOf(AnnotatedString(ready), AnnotatedString(waiting)),
@@ -144,26 +143,35 @@ internal fun Question(place: WelcomePlace, state: WelcomeState, form: SetupForm,
             color, textAlign = if (form.isWide) TextAlign.Start else TextAlign.Center, style = rememberSerif(form, question),
         )
         // With a keyboard there is no room for more than what one types.
-        if (form.isTyping && (form.isLow || !form.isWide)) return@Column
-        Spacer(Modifier.height(if (form.isLow) 2.dp else 8.dp))
-        if (place == WelcomePlace.PEN) {
-            val hint = AnnotatedString(stringResource(R.string.welcome_pen_text))
-            val pen = recognised(R.string.welcome_pen_seen, R.string.welcome_pen_seen_text)
-            val finger = recognised(R.string.welcome_pen_finger, R.string.welcome_pen_finger_text)
-            val now = when (state.usesPen) {
-                null -> hint
-                true -> pen
-                false -> finger
+        val isShort = form.isTyping && (form.isLow || !form.isWide)
+        val more = animateFloatAsState(if (isShort) 0f else 1f, MaterialTheme.motionScheme.fastEffectsSpec(), label = "more")
+        Column(
+            Modifier.layout { measurable, constraints ->
+                val it = measurable.measure(constraints)
+                layout(it.width, if (isShort) 0 else it.height) { it.place(0, 0) }
+            }.graphicsLayer { alpha = more.value }.then(if (isShort) Modifier.clearAndSetSemantics {} else Modifier),
+            horizontalAlignment = align,
+        ) {
+            Spacer(Modifier.height(if (form.isLow) 2.dp else 8.dp))
+            if (place == WelcomePlace.PEN) {
+                val hint = AnnotatedString(stringResource(R.string.welcome_pen_text))
+                val pen = recognised(R.string.welcome_pen_seen, R.string.welcome_pen_seen_text)
+                val finger = recognised(R.string.welcome_pen_finger, R.string.welcome_pen_finger_text)
+                val now = when (state.usesPen) {
+                    null -> hint
+                    true -> pen
+                    false -> finger
+                }
+                BlurText(now, quiet, Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }, soft, align, room = listOf(hint, pen, finger))
+            } else {
+                val text = when (place) {
+                    WelcomePlace.LOOK -> R.string.welcome_look_text
+                    WelcomePlace.PAPER -> R.string.welcome_paper_text
+                    WelcomePlace.NOTEBOOKS -> R.string.welcome_notebooks_text
+                    else -> R.string.welcome_name_text
+                }
+                Text(stringResource(text), color = soft, textAlign = if (form.isWide) TextAlign.Start else TextAlign.Center, style = quiet)
             }
-            BlurText(now, quiet, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, soft, align, room = listOf(hint, pen, finger))
-        } else {
-            val text = when (place) {
-                WelcomePlace.LOOK -> R.string.welcome_look_text
-                WelcomePlace.PAPER -> R.string.welcome_paper_text
-                WelcomePlace.NOTEBOOKS -> R.string.welcome_notebooks_text
-                else -> R.string.welcome_name_text
-            }
-            Text(stringResource(text), color = soft, textAlign = if (form.isWide) TextAlign.Start else TextAlign.Center, style = quiet)
         }
     }
 }
@@ -237,7 +245,7 @@ private fun NameReply(state: WelcomeState, form: SetupForm, isHere: () -> Boolea
     BasicTextField(
         value = state.name,
         onValueChange = {
-            val name = it.replace('\n', ' ').take(LONGEST_NAME)
+            val name = it.replace('\n', ' ').upTo(LONGEST_NAME)
             if (name != state.name) {
                 state.name = name
                 app.write { copy(displayName = state.name.trim()) }
@@ -415,10 +423,11 @@ private fun NotebooksReply(state: WelcomeState, form: SetupForm) {
                 state.toggle(subject)
             }, ground = answerGround)
         }
-        state.notebooks.filter { it.subject == null }.forEach { own ->
-            BnChip(own.title, true, {
-                haptics.toggle(false)
-                state.notebooks.remove(own)
+        state.own.forEach { own ->
+            val isChosen = own in state.notebooks
+            BnChip(own.title, isChosen, {
+                haptics.toggle(!isChosen)
+                state.toggle(own)
             }, ground = answerGround)
         }
         BnChip(stringResource(R.string.welcome_notebooks_own), false, { isAsking = true }, icon = R.drawable.ms_add, ground = answerGround)
@@ -429,7 +438,7 @@ private fun NotebooksReply(state: WelcomeState, form: SetupForm) {
             { title ->
                 isAsking = false
                 haptics.toggle(true)
-                state.notebooks += FirstNotebook(newId(), null, title.take(LONGEST_NAME * 2))
+                state.add(title.upTo(LONGEST_NAME * 2))
             },
         )
     }
@@ -439,6 +448,9 @@ private fun NotebooksReply(state: WelcomeState, form: SetupForm) {
 private fun AppContainer.write(change: AppSettings.() -> AppSettings) {
     scope.launch { settings.update(change) }
 }
+
+/** Its first [length] signs, none of them cut in two. */
+private fun String.upTo(length: Int): String = take(length).dropLastWhile { it.isHighSurrogate() }
 
 private const val LONGEST_NAME = 40
 private const val SMALLEST_QUESTION = .4f
