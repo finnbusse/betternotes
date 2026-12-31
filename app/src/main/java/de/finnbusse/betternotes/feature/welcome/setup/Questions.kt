@@ -301,15 +301,8 @@ private fun LookReply(form: SetupForm, spread: Spread) {
 private fun PenReply(state: WelcomeState) {
     val app = LocalAppContainer.current
     LaunchedEffect(state) {
-        snapshotFlow { state.usesPen }.collect { isPen ->
-            val now = app.settings.loaded()
-            // A pen that was seen here is not explained once more in the editor.
-            when (isPen) {
-                null -> Unit
-                true -> if (!now.stylusSeen || now.fingersDraw) app.write { copy(stylusSeen = true).withFingersDrawing(false) }
-                false -> if (!now.fingerChosen || !now.fingersDraw) app.write { withFingersDrawing(true) }
-            }
-        }
+        // A pen that was seen here is not explained once more in the editor. A finger draws by itself until one is seen.
+        snapshotFlow { state.usesPen }.collect { isPen -> if (isPen != null) app.write { copy(stylusSeen = isPen) } }
     }
     val haptics = rememberHaptics()
     val isSigned = state.signed.isNotEmpty()
