@@ -66,7 +66,7 @@ import kotlin.coroutines.coroutineContext
  * `expected.json` are written by that release's own repositories, engine, importer and backup.
  * Output: `app/build/golden/` of that worktree.
  *
- * This is the generator as it ran for 1.5.0 and 1.5.1 (for 1.3.0 to 1.4.2 without the own paper and the
+ * This is the generator as it ran for 1.6.0 (for 1.5.0 and 1.5.1 without `showsDebugging`, for 1.3.0 to 1.4.2 without the own paper and the
  * notebook "Geometrie", for 1.2.2 and 1.2.3 the notebook "Funktionen" with a
  * graph and its sliders was left out, for 1.2.1 also the widgets, for 1.2 also the
  * notebook "Chemie" with the ways back and
@@ -305,6 +305,7 @@ class GoldenGenTest {
             it.copy(
                 themeMode = ThemeMode.DARK, displayName = "Golden", handwritingLanguage = "en-US", keepScreenOn = true,
                 onboardingDone = true, pressureSensitivity = 0.4f, fingerDrawing = true, stylusSeen = true, adaptInk = false,
+                showsDebugging = true,
             )
         }
         app.settings.updateToolState { it.copy(active = Tool.HIGHLIGHTER, adaptInk = false) }
