@@ -26,6 +26,7 @@ import de.finnbusse.betternotes.core.model.PaperColors
 import de.finnbusse.betternotes.core.model.PenStyle
 import kotlin.math.abs
 import kotlin.math.atan2
+import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
@@ -54,36 +55,50 @@ internal fun StrokePreview(
     modifier: Modifier = Modifier,
     paperColor: Int = PaperColors.WHITE,
 ) {
+    PreviewSheet(paperColor, modifier) {
+        val path = squigglePath(size)
+        val widthPx = (widthPt * PreviewScale * density).coerceAtLeast(1f)
+        when (brush) {
+            PreviewBrush.FOUNTAIN -> drawNibStroke(path, Color(color), widthPx)
+            PreviewBrush.BALLPOINT -> drawPath(
+                path,
+                Color(color),
+                style = Stroke(widthPx, cap = StrokeCap.Round, join = StrokeJoin.Round),
+            )
+            PreviewBrush.FELT -> drawPath(
+                path,
+                Color(color).copy(alpha = 0.94f),
+                style = Stroke(widthPx * 1.1f, cap = StrokeCap.Round, join = StrokeJoin.Round),
+            )
+            PreviewBrush.PENCIL -> drawPencilStroke(path, color, widthPx, PreviewScale * density)
+            PreviewBrush.HIGHLIGHTER -> drawPath(
+                path,
+                Color(color).copy(alpha = if (PaperColors.isDark(paperColor)) 0.55f else 0.6f),
+                style = Stroke(widthPx, cap = StrokeCap.Butt, join = StrokeJoin.Round),
+            )
+        }
+    }
+}
+
+/**
+ * The same squiggle written with a fountain pen that is pressed hard, let go and pressed again, as thick as the
+ * engine makes it at this [sensitivity] (0 … 1): at 0 the line is even. Read while drawing.
+ */
+@Composable
+internal fun PressurePreview(sensitivity: () -> Float, color: Int, modifier: Modifier = Modifier, paperColor: Int = PaperColors.WHITE) =
+    PreviewSheet(paperColor, modifier) { drawPressedStroke(squigglePath(size), Color(color), PressedWidth.toPx(), sensitivity()) }
+
+/** The width of the stroke at even pressure. */
+private val PressedWidth = 5.dp
+
+@Composable
+private fun PreviewSheet(paperColor: Int, modifier: Modifier, draw: DrawScope.() -> Unit) {
     Box(
         modifier
             .shadow(1.dp, ChromeDefaults.CardShape, ambientColor = Color.Black.copy(alpha = 0.08f), spotColor = Color.Black.copy(alpha = 0.08f))
             .clip(ChromeDefaults.CardShape)
             .background(Color(paperColor)),
-    ) {
-        Canvas(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 12.dp)) {
-            val path = squigglePath(size)
-            val widthPx = (widthPt * PreviewScale * density).coerceAtLeast(1f)
-            when (brush) {
-                PreviewBrush.FOUNTAIN -> drawNibStroke(path, Color(color), widthPx)
-                PreviewBrush.BALLPOINT -> drawPath(
-                    path,
-                    Color(color),
-                    style = Stroke(widthPx, cap = StrokeCap.Round, join = StrokeJoin.Round),
-                )
-                PreviewBrush.FELT -> drawPath(
-                    path,
-                    Color(color).copy(alpha = 0.94f),
-                    style = Stroke(widthPx * 1.1f, cap = StrokeCap.Round, join = StrokeJoin.Round),
-                )
-                PreviewBrush.PENCIL -> drawPencilStroke(path, color, widthPx, PreviewScale * density)
-                PreviewBrush.HIGHLIGHTER -> drawPath(
-                    path,
-                    Color(color).copy(alpha = if (PaperColors.isDark(paperColor)) 0.55f else 0.6f),
-                    style = Stroke(widthPx, cap = StrokeCap.Butt, join = StrokeJoin.Round),
-                )
-            }
-        }
-    }
+    ) { Canvas(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 12.dp), draw) }
 }
 
 /** A looping, cursive-like line that fills [size]: rises, loops once and tapers out to the right. */
@@ -128,6 +143,23 @@ private fun DrawScope.drawNibStroke(path: Path, color: Color, widthPx: Float) {
             strokeWidth = (widthPx * nib * (0.35f + 0.65f * taper)).coerceAtLeast(0.6f),
             cap = StrokeCap.Round,
         )
+        previous = point
+    }
+}
+
+/** Pressure as `fountain_pressure` of the engine turns it into width, along a stroke with two swells. */
+private fun DrawScope.drawPressedStroke(path: Path, color: Color, widthPx: Float, sensitivity: Float) {
+    val measure = PathMeasure().apply { setPath(path, false) }
+    val length = measure.length
+    if (length <= 0f) return
+    val steps = (length / 2f).toInt().coerceIn(24, 900)
+    var previous = measure.getPosition(0f)
+    for (i in 1..steps) {
+        val fraction = i / steps.toFloat()
+        val point = measure.getPosition(length * fraction)
+        val pressed = 0.5f - 0.46f * cos(fraction * 4 * Math.PI.toFloat())
+        val counts = 0.5f + (pressed - 0.5f) * sensitivity
+        drawLine(color, previous, point, widthPx * (0.35f + 1.35f * counts - 0.1f * counts * counts), StrokeCap.Round)
         previous = point
     }
 }

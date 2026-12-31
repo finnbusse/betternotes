@@ -80,5 +80,5 @@
     <string name="copy_replaced_done">Frühere Bibliothek wiederhergestellt</string>
 
     <string name="copy_notice_space">Auf dem Gerät ist zu wenig Platz, um die Kopie deiner Hefte aktuell zu halten. Was kopiert ist, bleibt. Gib etwas Speicher frei, dann geht es von selbst weiter.</string>
-    <string name="copy_notice_stopped">Die Kopie deiner Hefte auf diesem Gerät klappt seit einigen Tagen nicht. Mehr dazu steht in den Einstellungen unter Daten.</string>
+    <string name="copy_notice_stopped">Die Kopie deiner Hefte auf diesem Gerät klappt seit einigen Tagen nicht. Mehr dazu steht in den Einstellungen unter Backup &amp; Daten.</string>
 </resources>

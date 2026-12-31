@@ -21,7 +21,7 @@
     <string name="news_shapes_edit_text">Tippe mit dem Finger auf die Linie einer Form und zieh an ihren Punkten. Das Lasso brauchst du dafür nicht mehr.</string>
     <string name="news_paper_adapt">Papier anpassen</string>
     <string name="news_paper_adapt_line">Vier Papiere vorne, alles andere dahinter</string>
-    <string name="news_paper_adapt_text">Punktiert, kariert, liniert oder blanko wählst du sofort. Hinter „Papier anpassen“ stehen Rand, Abstand, Farbe und Format, deinen Standard legst du in den Einstellungen fest.</string>
+    <string name="news_paper_adapt_text">Punktiert, kariert, liniert oder blanko wählst du sofort. Hinter „Papier anpassen“ stehen Rand, Abstand, Farbe und Format, deinen Standard legst du in den Einstellungen unter Papier fest.</string>
     <string name="news_paper_pdf">PDF als Papier</string>
     <string name="news_paper_pdf_line">Zum Beispiel Briefpapier mit Logo</string>
     <string name="news_paper_pdf_text">Wähle ein PDF, und dein neues Heft hat dieses Blatt. Neue Seiten übernehmen es von der Seite davor. Du findest es hinter „Papier anpassen“, unter den Mustern.</string>
@@ -33,11 +33,11 @@
     <!-- 1.4.2 -->
     <string name="news_changelog">Alle Neuerungen</string>
     <string name="news_changelog_line">Was jede Version gebracht hat</string>
-    <string name="news_changelog_text">Du findest sie in den Einstellungen hinter der Version. Tippe auf einen Eintrag, und ein kleiner Film zeigt dir, wie es geht.</string>
-    <string name="news_1_4_2_also">Fehlt für das Modell der Handschrifterkennung das Internet oder der Platz, steht das jetzt in den Einstellungen.</string>
+    <string name="news_changelog_text">Du findest sie in den Einstellungen unter Neuerungen. Tippe auf einen Eintrag, und ein kleiner Film zeigt dir, wie es geht.</string>
+    <string name="news_1_4_2_also">Fehlt für das Modell der Handschrifterkennung das Internet oder der Platz, steht das jetzt in den Einstellungen unter Handschrift.</string>
 
     <!-- 1.4.1 -->
-    <string name="news_1_4_1_also">Das Modell für die Handschrifterkennung ließ sich nicht laden. Jetzt geht es, in den Einstellungen unter Handschrifterkennung. Danach findet die Suche auch deine Handschrift.</string>
+    <string name="news_1_4_1_also">Das Modell für die Handschrifterkennung ließ sich nicht laden. Jetzt geht es, in den Einstellungen unter Handschrift. Danach findet die Suche auch deine Handschrift.</string>
 
     <!-- 1.4 -->
     <string name="news_scratch_out">Durchkritzeln löscht</string>
@@ -114,7 +114,7 @@
     <string name="news_page_trash_text">Gelöschte Seiten und Aufnahmen bleiben 30\u00A0Tage im Papierkorb. Beim Wiederherstellen landen sie wieder an ihrem Platz.</string>
     <string name="news_device_copy">Kopie auf diesem Gerät</string>
     <string name="news_device_copy_line">Bleibt, auch wenn die App gelöscht wird</string>
-    <string name="news_device_copy_text">Im Ordner Documents/BetterNotes liegt eine Kopie aller deiner Hefte. In den Einstellungen unter Daten.</string>
+    <string name="news_device_copy_text">Im Ordner Documents/BetterNotes liegt eine Kopie aller deiner Hefte. In den Einstellungen unter Backup &amp; Daten.</string>
     <string name="news_readable_ink">Tinte bleibt lesbar</string>
     <string name="news_readable_ink_line">Schwarz wird hell, wo der Untergrund dunkel ist</string>
     <string name="news_readable_ink_text">Das gilt für schwarze und weiße Tinte auf dunklem Papier, Bildern und PDFs, Farben bleiben. Abschalten kannst du es in den Einstellungen unter Stift &amp; Eingabe.</string>
@@ -135,10 +135,10 @@
     <string name="news_scan_text">Das gescannte Blatt wird eine Seite in deinem Heft. Im Heft über + und Scannen.</string>
     <string name="news_goodnotes">Aus GoodNotes importieren</string>
     <string name="news_goodnotes_line">Alle Hefte auf einmal, samt Ordnern</string>
-    <string name="news_goodnotes_text">Wähle in GoodNotes „Alle exportieren“ als PDF und hier die ZIP-Datei. Du kannst auf den Seiten weiterschreiben, die alten Striche aber nicht bearbeiten. In den Einstellungen unter Daten.</string>
+    <string name="news_goodnotes_text">Wähle in GoodNotes „Alle exportieren“ als PDF und hier die ZIP-Datei. Du kannst auf den Seiten weiterschreiben, die alten Striche aber nicht bearbeiten. In den Einstellungen unter Backup &amp; Daten.</string>
     <string name="news_server">Backup auf dem Schulserver</string>
     <string name="news_server_line">IServ oder Nextcloud, nur was sich geändert hat</string>
-    <string name="news_server_text">Geänderte Hefte werden von selbst auf deinen Server gesichert. In den Einstellungen unter Daten: Backup auf einen Server.</string>
+    <string name="news_server_text">Geänderte Hefte werden von selbst auf deinen Server gesichert. In den Einstellungen unter Backup &amp; Daten: Backup auf einen Server.</string>
     <string name="news_into_folder">In Ordner ziehen</string>
     <string name="news_into_folder_line">Heft gedrückt halten, auf den Ordner, loslassen</string>
     <string name="news_into_folder_text">So räumst du die Bibliothek auf, ohne ein Menü zu öffnen. Ordner lassen sich genauso verschieben.</string>
@@ -159,7 +159,7 @@
     <string name="news_read_mode_text">Im Heft hinter ⋮. Mit „Beenden“ schreibst du weiter.</string>
     <string name="news_folder_backup">Backup in einen Ordner</string>
     <string name="news_folder_backup_line">Einmal am Tag, von selbst</string>
-    <string name="news_folder_backup_text">Hat sich etwas geändert, landet ein vollständiges Backup in einem Ordner deiner Wahl. Die neuesten drei bleiben. In den Einstellungen unter Daten.</string>
+    <string name="news_folder_backup_text">Hat sich etwas geändert, landet ein vollständiges Backup in einem Ordner deiner Wahl. Die neuesten drei bleiben. In den Einstellungen unter Backup &amp; Daten.</string>
     <string name="news_1_1_also">Drucken geht über „Teilen“, Texte und Bilder aus anderen Apps lassen sich einfügen, und für Textfelder gibt es zwei weitere Schriften.</string>
 
     <!-- 1.0 -->

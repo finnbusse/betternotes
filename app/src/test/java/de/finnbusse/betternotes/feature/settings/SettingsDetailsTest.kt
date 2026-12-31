@@ -20,6 +20,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.feature.library.LibraryNavigator
 import de.finnbusse.betternotes.feature.library.LibrarySection
 import de.finnbusse.betternotes.feature.library.LibraryStage
+import de.finnbusse.betternotes.feature.library.SettingsPage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
@@ -39,7 +40,7 @@ class SettingsDetailsTest {
 
     private val stage = LibraryStage(compose)
 
-    private fun show() = stage.show(LibraryNavigator(LibrarySection.SETTINGS))
+    private fun show(page: SettingsPage) = stage.show(LibraryNavigator(LibrarySection.SETTINGS, settingsPage = page))
 
     private fun open(row: String) {
         compose.mainClock.autoAdvance = true
@@ -52,10 +53,10 @@ class SettingsDetailsTest {
     /** The whole row is the switch: one thing to touch, with a name, a role and a state. */
     @Test
     fun aRowWithASwitchIsOneSwitch() {
-        show()
+        show(SettingsPage.PEN)
         val switch = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch)
         val switches: List<SemanticsNode> = compose.onAllNodes(switch).fetchSemanticsNodes()
-        assertTrue("${switches.size} switches", switches.size >= 8)
+        assertTrue("${switches.size} switches", switches.size == 6)
         for (row in switches) {
             val words = row.config.getOrNull(SemanticsProperties.Text).orEmpty()
             assertEquals("headline and line below it: $words", 2, words.size)
@@ -68,10 +69,15 @@ class SettingsDetailsTest {
     }
 
     @Test
-    fun wordsOfAGroupBeginAtOneEdge() {
-        show()
+    fun wordsOfAPageBeginAtOneEdge() {
+        show(SettingsPage.HANDWRITING)
         val edge = place("Erkennungsmodell").left
         assertEquals(edge, place("Handschrift durchsuchbar machen").left, 0.5f)
+    }
+
+    @Test
+    fun wordsOfASheetBeginAtOneEdge() {
+        show(SettingsPage.DATA)
         open("Kopie auf diesem Gerät")
         assertEquals(place("Aus einer früheren Installation").left, place("Kopie aktuell halten").left, 0.5f)
     }
@@ -79,7 +85,7 @@ class SettingsDetailsTest {
     /** What is chosen has its tick at the end, as in every other list one thing is chosen from. */
     @Test
     fun theLanguageThatIsChosenSaysSo() {
-        show()
+        show(SettingsPage.HANDWRITING)
         open("Sprache")
         val chosen = compose.onAllNodes(isSelected() and hasAnyAncestor(isDialog())).fetchSemanticsNodes()
         assertEquals(listOf("Deutsch"), chosen.map { node -> node.config[SemanticsProperties.Text].joinToString { it.text } })
@@ -88,7 +94,7 @@ class SettingsDetailsTest {
 
     @Test
     fun whatIsOffSaysJustThat() {
-        show()
+        show(SettingsPage.DATA)
         for (name in listOf("Backup in einen Ordner", "Backup auf einen Server")) {
             val row = compose.onAllNodes(SemanticsMatcher("a row named $name") { node -> node.config.getOrNull(SemanticsProperties.Text).orEmpty().firstOrNull()?.text == name })
             assertEquals(listOf(name, "Aus"), row.onFirst().fetchSemanticsNode().config[SemanticsProperties.Text].map { it.text })

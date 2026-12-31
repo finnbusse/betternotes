@@ -88,4 +88,31 @@ class LibraryNavigatorTest {
             assertEquals("mathe", nav.folderId)
         }
     }
+
+    /** A page takes the place of the menu, and back leads to it; beside the menu a page is no step of its own. */
+    @Test
+    fun aPageOfTheSettingsIsAStepOnlyWhereItHidesTheMenu() {
+        val nav = LibraryNavigator()
+        nav.openSettings(SettingsPage.DATA)
+        assertEquals(LibrarySection.SETTINGS, nav.section)
+        assertTrue(nav.back(folders))
+        assertEquals(LibrarySection.SETTINGS, nav.section)
+        assertNull(nav.settingsPage)
+        nav.openSettings(SettingsPage.DATA)
+        nav.settingsSideBySide = true
+        assertTrue(nav.back(folders))
+        assertEquals(LibrarySection.HOME, nav.section)
+        nav.open(LibrarySection.SETTINGS)
+        assertNull("opened anew they begin with the menu", nav.settingsPage)
+    }
+
+    @Test
+    fun thePageOfTheSettingsOutlivesTheApp() {
+        val nav = LibraryNavigator()
+        nav.openSettings(SettingsPage.PAPER)
+        val saved = with(LibraryNavigator.Saver) { SaverScope { true }.save(nav) }!!
+        assertEquals(SettingsPage.PAPER, LibraryNavigator.Saver.restore(saved)!!.settingsPage)
+        // What a version before wrote there was whether the news were open.
+        assertNull(LibraryNavigator.Saver.restore((saved as List<*>).dropLast(1) + true)!!.settingsPage)
+    }
 }

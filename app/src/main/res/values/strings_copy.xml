@@ -84,5 +84,5 @@
 
     <!-- Told once in the library -->
     <string name="copy_notice_space">There is not enough free space to keep the copy of your notebooks on this device up to date. What was copied stays. Free up some space, then it goes on by itself.</string>
-    <string name="copy_notice_stopped">The copy of your notebooks on this device has not worked for some days. You can find more in the settings under Data.</string>
+    <string name="copy_notice_stopped">The copy of your notebooks on this device has not worked for some days. You can find more in the settings under Backup &amp; data.</string>
 </resources>

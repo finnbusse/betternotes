@@ -38,7 +38,7 @@
 
     <string name="widget_add">Auf den Startbildschirm</string>
     <string name="settings_widgets">Widgets</string>
-    <string name="settings_widgets_text">Deine Hefte und der Schnellzugriff auf dem Startbildschirm</string>
+    <string name="settings_widgets_text">Deine Hefte auf dem Startbildschirm</string>
 
     <string name="shortcut_import">Dateien importieren</string>
     <string name="shortcut_import_short">Importieren</string>

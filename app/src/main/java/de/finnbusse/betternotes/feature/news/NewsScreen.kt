@@ -51,9 +51,12 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
-/** What every version brought, the newest first: the level behind the version in the settings. A tap on an entry shows it. */
+/**
+ * What every version brought, the newest first: a page of the settings. A tap on an entry shows it. [onBack] is null
+ * where the menu of the settings stands beside it.
+ */
 @Composable
-internal fun NewsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
+internal fun NewsScreen(onBack: (() -> Unit)?, modifier: Modifier = Modifier) {
     val now = LocalAppContainer.current.news.now
     val releases = remember(now) { News.until(now) }
     val chrome = LocalShellChrome.current
@@ -64,7 +67,7 @@ internal fun NewsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
     Column(modifier.fillMaxSize()) {
         PaneHeader(
             title = stringResource(R.string.news_title),
-            navigation = { HeaderButton(R.drawable.ms_arrow_back, stringResource(R.string.action_back), onBack) },
+            navigation = onBack?.let { back -> { HeaderButton(R.drawable.ms_arrow_back, stringResource(R.string.action_back), back) } },
         )
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val room = maxWidth - chrome.contentPadding * 2

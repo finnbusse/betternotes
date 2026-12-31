@@ -1,5 +1,6 @@
 package de.finnbusse.betternotes.core.ui.theme
 
+import android.content.Context
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
@@ -121,6 +122,14 @@ fun accentColorScheme(seed: Color, dark: Boolean): ColorScheme {
 fun brandColorScheme(accent: AccentColor, dark: Boolean): ColorScheme =
     if (accent == AccentColor.INK) inkColorScheme(dark) else accentColorScheme(Color(accent.seed), dark)
 
+/** The scheme of these settings, light or [dark]: the accent of the wallpaper where that decides it, else the chosen one. */
+fun colorSchemeOf(context: Context, dynamicColor: Boolean, accent: AccentColor, dark: Boolean): ColorScheme =
+    if (dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        accentColorScheme(Color(context.getColor(android.R.color.system_accent1_500)), dark)
+    } else {
+        brandColorScheme(accent, dark)
+    }
+
 /**
  * App theme: Material 3 Expressive (spring motion scheme, Google Sans Flex type scale) on the
  * ink & paper palette. With [dynamicColor] on Android 12+ the accent follows the wallpaper while
@@ -141,13 +150,7 @@ fun BetterNotesTheme(
     }
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
-    val scheme = remember(dark, dynamicColor, accent, configuration) {
-        if (dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            accentColorScheme(Color(context.getColor(android.R.color.system_accent1_500)), dark)
-        } else {
-            brandColorScheme(accent, dark)
-        }
-    }
+    val scheme = remember(dark, dynamicColor, accent, configuration) { colorSchemeOf(context, dynamicColor, accent, dark) }
     CompositionLocalProvider(LocalIsDark provides dark, LocalBnType provides BnTypeExtras()) {
         MaterialExpressiveTheme(
             colorScheme = scheme,
@@ -190,8 +193,10 @@ object BnTheme {
 
     /** Large rounded content panes sitting on [backdrop]. */
     val pane: Color
-        @Composable @ReadOnlyComposable get() =
-            if (LocalIsDark.current) MaterialTheme.colorScheme.surfaceContainerLow else MaterialTheme.colorScheme.surfaceContainerLowest
+        @Composable @ReadOnlyComposable get() = paneOf(MaterialTheme.colorScheme, LocalIsDark.current)
+
+    /** [pane] in a scheme that need not be the one the app has now. */
+    fun paneOf(scheme: ColorScheme, dark: Boolean): Color = if (dark) scheme.surfaceContainerLow else scheme.surfaceContainerLowest
 
     /** Cards, rows and chips inside a [pane]. */
     val card: Color

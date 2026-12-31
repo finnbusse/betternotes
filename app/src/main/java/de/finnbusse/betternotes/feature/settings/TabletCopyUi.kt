@@ -52,7 +52,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 
 // ---------------------------------------------------------------------------------------------
-// Settings › Data: "Copy on this tablet"
+// Settings › Backup & data: "Copy on this tablet"
 // ---------------------------------------------------------------------------------------------
 
 @Composable
@@ -62,20 +62,17 @@ private fun notebooks(count: Int) = pluralStringResource(R.plurals.copy_notebook
 @Composable
 internal fun withNotebooks(count: Int) = pluralStringResource(R.plurals.copy_with_notebooks, count, count)
 
-/** "Last copied today, 14:32". */
+/** "today, 14:32", as it stands in the middle of a sentence. */
 @Composable
-private fun lastCopied(time: Long): String {
+internal fun dayAndTime(time: Long): String {
     val clock = DateUtils.formatDateTime(LocalContext.current, time, DateUtils.FORMAT_SHOW_TIME)
     val zone = ZoneId.systemDefault()
     val today = LocalDate.now(zone)
-    return stringResource(
-        R.string.copy_last,
-        when (Instant.ofEpochMilli(time).atZone(zone).toLocalDate()) {
-            today -> stringResource(R.string.copy_today, clock)
-            today.minusDays(1) -> stringResource(R.string.copy_yesterday, clock)
-            else -> dateTime(time)
-        },
-    )
+    return when (Instant.ofEpochMilli(time).atZone(zone).toLocalDate()) {
+        today -> stringResource(R.string.copy_today, clock)
+        today.minusDays(1) -> stringResource(R.string.copy_yesterday, clock)
+        else -> dateTime(time)
+    }
 }
 
 /** How the copy is doing, in one sentence: what is wrong or asked first, otherwise when it was made and of what. */
@@ -92,7 +89,7 @@ internal fun tabletCopyStatus(status: TabletCopyStatus): String = when {
     status.waiting.isNotEmpty() -> stringResource(R.string.copy_waiting, namesOf(status.waiting))
     status.damaged.isNotEmpty() -> stringResource(R.string.copy_damaged, namesOf(status.damaged))
     status.lastSuccessAt == null -> stringResource(R.string.copy_pending)
-    else -> stringResource(if (status.verified) R.string.copy_summary_checked else R.string.copy_summary, lastCopied(status.lastSuccessAt), notebooks(status.copied))
+    else -> stringResource(if (status.verified) R.string.copy_summary_checked else R.string.copy_summary, stringResource(R.string.copy_last, dayAndTime(status.lastSuccessAt)), notebooks(status.copied))
 }
 
 /** True when [tabletCopyStatus] says more than when the last copy was made: it is then shown in full, never cut. */

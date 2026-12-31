@@ -363,6 +363,27 @@ Pressed states morph their shape (comes with the `shapes` parameters of the Mate
   preview and no options: a photo is turned and scaled without a question.
 - No counters and no greetings that ask for attention.
 
+## Settings
+
+A menu of few points (`SettingsMenu`), and behind each a short page (`SettingsPages`): nobody scrolls past
+what others need to find what he wants.
+
+- *Each point says in small what applies now* ("Liniert mit Rand, 9 mm, A4", "Zuletzt gesichert heute,
+  14:32"). Often that is the answer, and nobody has to go in.
+- *Trouble comes to the front.* A backup that does not go on without the user is named in the menu, with the
+  one red sign there is. What will be over at the next attempt by itself is said on the page only.
+- From 840dp of pane on the menu stays at the left with the page beside it, elsewhere the page takes its place
+  and an arrow leads back. Which page is open is in `LibraryNavigator.settingsPage`; beside the menu a page
+  is no step of its own for "back".
+- *A page is for choosing, a sheet for one task* that is done and closed again (an account, a language, bringing
+  notebooks back). A row that leads to a page has a chevron, one that opens a sheet has none.
+- A page has at most three groups. A heading only says what the page does not say already.
+- *Shown rather than described:* light and dark are small pictures of the app in its own colours, pressure is a
+  stroke that changes while one slides, paper is the sheet itself.
+- A new setting goes to the page where one would look for it. It is a new point of the menu only if it fits
+  none of them, and the menu never gets longer than one screen of a phone.
+- Texts elsewhere that say where something is name the point of the menu ("in den Einstellungen unter Papier").
+
 ## Editor specifics
 
 - The page floats on the backdrop with a soft shadow; nothing overlaps it permanently except
@@ -614,7 +635,7 @@ Two sheets of paper on one desk, not two windows.
 
 ## What is new
 
-What a version brought is told in one place, `feature/news/News.kt`: the list behind the version in
+What a version brought is told in one place, `feature/news/News.kt`: the page "Neuerungen" of
 the settings, the window that shows a feature and the steps after an update all follow from it. No
 badge, no dot, no banner, no notification says that there is something new.
 

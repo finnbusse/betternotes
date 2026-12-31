@@ -378,9 +378,10 @@ def update():
     in_library()
     tap("Einstellungen", settle=2)
     shot("150-settings")
-    nodes = dump("150-settings")
-    check("Dunkel is still on", chosen(nodes, "Dunkel"))
-    check("Lasso is still on", chosen(nodes, "Lasso"))
+    settings_page("Darstellung")
+    check("Dunkel is still on", chosen(dump("150-settings-look"), "Dunkel"))
+    settings_page("Stift & Eingabe")
+    check("Lasso is still on", chosen(dump("150-settings-pen"), "Lasso"))
 
 
 def tour():
@@ -460,18 +461,19 @@ def tour_menus():
     alive("menus")
 
 
+def settings_page(name):
+    """A page of the settings by its point in the menu: the name stands there with what applies now below it."""
+    tap(re.escape(name) + "(?s:\\n.*)?", settle=1.5)
+
+
 def tour_settings():
     in_library()
     tap("Einstellungen", settle=2)
     shot("settings")
     dump("settings")
-    for n in range(8):
-        if find(r"(?s).*Neuerungen.*", 1):
-            break
-        sh("input swipe 1600 1200 1600 500 400")
-        time.sleep(1)
-    shot("settings-end")
-    tap(r"(?s).*Neuerungen.*", settle=2)
+    for name in ("Stift & Eingabe", "Papier", "Handschrift", "Darstellung", "Backup & Daten", "Neuerungen"):
+        settings_page(name)
+        shot("settings-" + re.sub(r"\W+", "-", name.lower()))
     shot("news-list")
     dump("news-list")
     # Three that one tries and two films: a picture while the hand shows it, and one after trying.
@@ -671,12 +673,7 @@ def films():
         start(5)
         in_library()
         tap("Einstellungen", settle=2)
-        for _ in range(8):
-            if find(r"(?s).*Neuerungen.*", 1):
-                break
-            sh("input swipe 1600 1200 1600 500 400")
-            time.sleep(1)
-        tap(r"(?s).*Neuerungen.*", settle=2)
+        settings_page("Neuerungen")
         # The whole field has to be on the screen, not only its first line.
         for _ in range(20):
             node = find(re.escape(FILMS[key]), 1, inside=lambda n: n.l > 420 and 190 < n.y < 1480)

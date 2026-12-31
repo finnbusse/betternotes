@@ -339,15 +339,13 @@ class LibraryScreenshotTest {
 
     @Test
     fun settingsData() {
-        show(seeded(), section(LibrarySection.SETTINGS))
-        compose.onNodeWithText("Aus GoodNotes importieren").performScrollTo()
+        show(seeded(), LibraryNavigator(LibrarySection.SETTINGS, settingsPage = SettingsPage.DATA))
         capture("library_settings_data")
     }
 
     @Test
     fun settingsDataDark() {
-        show(seeded(), section(LibrarySection.SETTINGS), dark = true)
-        compose.onNodeWithText("Aus GoodNotes importieren").performScrollTo()
+        show(seeded(), LibraryNavigator(LibrarySection.SETTINGS, settingsPage = SettingsPage.DATA), dark = true)
         capture("library_settings_data_dark")
     }
 

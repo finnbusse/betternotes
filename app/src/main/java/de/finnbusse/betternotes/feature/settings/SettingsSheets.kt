@@ -37,62 +37,17 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import de.finnbusse.betternotes.R
-import de.finnbusse.betternotes.app.LocalAppContainer
-import de.finnbusse.betternotes.core.model.AppSettings
-import de.finnbusse.betternotes.core.model.PaperStandards
-import de.finnbusse.betternotes.core.model.ScrollMode
 import de.finnbusse.betternotes.core.ui.StepContent
 import de.finnbusse.betternotes.core.ui.components.BnListGroup
 import de.finnbusse.betternotes.core.ui.components.BnListRow
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
 import de.finnbusse.betternotes.feature.handwriting.HwrLanguage
 import de.finnbusse.betternotes.feature.library.components.ConfirmDialog
-import de.finnbusse.betternotes.feature.library.components.FieldLabel
 import de.finnbusse.betternotes.feature.library.components.LibrarySheet
 import de.finnbusse.betternotes.feature.library.components.sheetScroll
-import de.finnbusse.betternotes.feature.library.create.ChoiceRow
-import de.finnbusse.betternotes.feature.paper.OwnColour
-import de.finnbusse.betternotes.feature.paper.PaperSettings
-import de.finnbusse.betternotes.feature.paper.available
 import de.finnbusse.betternotes.feature.settings.backup.BackupContent
 import de.finnbusse.betternotes.feature.settings.backup.RestoreFailure
 import de.finnbusse.betternotes.feature.settings.backup.RestoreGaps
-
-/** The paper new notebooks begin with: the settings every paper has, and the direction in which its pages are turned. */
-@Composable
-internal fun DefaultPaperSheet(settings: AppSettings, update: ((AppSettings) -> AppSettings) -> Unit, onDismiss: () -> Unit) {
-    var colouring by remember { mutableStateOf(false) }
-    val papers = LocalAppContainer.current.ownPapers
-    // What is shown is what the next notebook gets.
-    val paper = settings.paper.available(papers::has)
-    val onChange = { changed: PaperStandards -> update { it.withPaper(changed) } }
-    LibrarySheet(
-        stringResource(if (colouring) R.string.paper_own_colour else R.string.settings_paper_default),
-        onDismiss,
-        onBack = { colouring = false }.takeIf { colouring },
-    ) {
-        StepContent(colouring, Modifier.weight(1f, fill = false), depth = { if (it) 1 else 0 }) { picking ->
-            if (picking) {
-                OwnColour(paper, onChange)
-            } else {
-                Column {
-                    PaperSettings(paper, onChange, { colouring = true }, Modifier.weight(1f, fill = false)) {
-                        FieldLabel(stringResource(R.string.settings_scroll))
-                        ChoiceRow(
-                            options = listOf(
-                                ScrollMode.VERTICAL to stringResource(R.string.settings_scroll_vertical),
-                                ScrollMode.HORIZONTAL to stringResource(R.string.settings_scroll_horizontal),
-                            ),
-                            selected = settings.defaultScrollMode,
-                            onSelect = { mode -> update { it.copy(defaultScrollMode = mode) } },
-                        )
-                    }
-                    MainAction(R.string.action_done, onClick = onDismiss)
-                }
-            }
-        }
-    }
-}
 
 @Composable
 internal fun LanguageSheet(languages: List<HwrLanguage>, selected: String, onSelect: (String) -> Unit, onDismiss: () -> Unit) {

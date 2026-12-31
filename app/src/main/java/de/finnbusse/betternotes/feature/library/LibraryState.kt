@@ -23,7 +23,7 @@ class LibraryNavigator(
     folderId: String? = null,
     filter: DocumentFilter = DocumentFilter(),
     place: LibrarySection = if (section.isPlace) section else LibrarySection.HOME,
-    showsNews: Boolean = false,
+    settingsPage: SettingsPage? = null,
 ) {
     var section by mutableStateOf(section)
         private set
@@ -48,13 +48,17 @@ class LibraryNavigator(
     var showsFilter by mutableStateOf(false)
         internal set
 
-    /** Whether the settings show what every version brought, a level below their list. */
-    var showsNews by mutableStateOf(showsNews)
+    /** The page of the settings that was opened, a level below their menu; null = the menu. */
+    var settingsPage by mutableStateOf(settingsPage)
         private set
+
+    /** Whether the menu of the settings stands beside its pages: no page is a level below it then. Set by the screen. */
+    var settingsSideBySide by mutableStateOf(false)
+        internal set
 
     fun open(section: LibrarySection) {
         // What is left goes as it was.
-        if (section == LibrarySection.SETTINGS) showsNews = false
+        if (section == LibrarySection.SETTINGS) settingsPage = null
         if (section == LibrarySection.NOTES && this.section != section && filter.isActive) showsFilter = true
         this.section = section
         if (section.isPlace) place = section
@@ -74,9 +78,9 @@ class LibraryNavigator(
     /** Shows everything carrying [tagId], across all folders. */
     fun openTag(tagId: String) = openFolder(null, DocumentFilter(tagIds = setOf(tagId)))
 
-    fun openNews() {
+    fun openSettings(page: SettingsPage?) {
         open(LibrarySection.SETTINGS)
-        showsNews = true
+        settingsPage = page
     }
 
     /** Whether the search was opened from outside of the app: it starts anew, ready to type. */
@@ -92,8 +96,8 @@ class LibraryNavigator(
             folderId = foldersById[folderId]?.parentId
             true
         }
-        section == LibrarySection.SETTINGS && showsNews -> {
-            showsNews = false
+        section == LibrarySection.SETTINGS && settingsPage != null && !settingsSideBySide -> {
+            settingsPage = null
             true
         }
         section != LibrarySection.HOME -> {
@@ -107,7 +111,7 @@ class LibraryNavigator(
 
     companion object {
         val Saver: Saver<LibraryNavigator, Any> = listSaver(
-            save = { listOf(it.section.name, it.folderId, it.filter.type?.name, ArrayList(it.filter.tagIds), it.place.name, it.showsNews) },
+            save = { listOf(it.section.name, it.folderId, it.filter.type?.name, ArrayList(it.filter.tagIds), it.place.name, it.settingsPage?.name) },
             restore = { saved ->
                 @Suppress("UNCHECKED_CAST")
                 LibraryNavigator(
@@ -118,7 +122,7 @@ class LibraryNavigator(
                         tagIds = (saved[3] as List<String>).toSet(),
                     ),
                     place = section(saved[4]).takeIf { it.isPlace } ?: LibrarySection.HOME,
-                    showsNews = saved.getOrNull(5) == true,
+                    settingsPage = SettingsPage.entries.firstOrNull { it.name == saved.getOrNull(5) },
                 )
             },
         )

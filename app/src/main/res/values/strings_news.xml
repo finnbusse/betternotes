@@ -21,7 +21,7 @@
     <string name="news_shapes_edit_text">Tap the line of a shape with your finger and pull its dots. You no longer need the lasso for that.</string>
     <string name="news_paper_adapt">Adjust paper</string>
     <string name="news_paper_adapt_line">Four papers in front, everything else behind them</string>
-    <string name="news_paper_adapt_text">Dotted, squared, ruled or blank is one tap. Behind “Adjust paper” are margin, spacing, colour and format. You set your default in the settings.</string>
+    <string name="news_paper_adapt_text">Dotted, squared, ruled or blank is one tap. Behind “Adjust paper” are margin, spacing, colour and format. You set your default in the settings under Paper.</string>
     <string name="news_paper_pdf">A PDF as paper</string>
     <string name="news_paper_pdf_line">Letter paper with a logo, for example</string>
     <string name="news_paper_pdf_text">Choose a PDF, and your new notebook has this sheet. New pages take it over from the page before. You find it behind “Adjust paper”, below the patterns.</string>
@@ -33,11 +33,11 @@
     <!-- 1.4.2 -->
     <string name="news_changelog">Everything new</string>
     <string name="news_changelog_line">What each version brought</string>
-    <string name="news_changelog_text">You find it in the settings, behind the version. Tap an entry, and a small film shows you how it works.</string>
-    <string name="news_1_4_2_also">When there is no internet or no room for the handwriting model, the settings now say so.</string>
+    <string name="news_changelog_text">You find it in the settings under What’s new. Tap an entry, and a small film shows you how it works.</string>
+    <string name="news_1_4_2_also">When there is no internet or no room for the handwriting model, the settings under Handwriting now say so.</string>
 
     <!-- 1.4.1 -->
-    <string name="news_1_4_1_also">The model for handwriting recognition could not be loaded. Now it can, in the settings under Handwriting recognition. After that, the search finds your handwriting too.</string>
+    <string name="news_1_4_1_also">The model for handwriting recognition could not be loaded. Now it can, in the settings under Handwriting. After that, the search finds your handwriting too.</string>
 
     <!-- 1.4 -->
     <string name="news_scratch_out">Scribbling out erases</string>
@@ -114,7 +114,7 @@
     <string name="news_page_trash_text">Deleted pages and recordings stay in the trash for 30\u00A0days. When you restore them, they return to their place.</string>
     <string name="news_device_copy">Copy on this device</string>
     <string name="news_device_copy_line">Stays even when the app is deleted</string>
-    <string name="news_device_copy_text">The folder Documents/BetterNotes holds a copy of all your notebooks. In the settings under Data.</string>
+    <string name="news_device_copy_text">The folder Documents/BetterNotes holds a copy of all your notebooks. In the settings under Backup &amp; data.</string>
     <string name="news_readable_ink">Ink stays readable</string>
     <string name="news_readable_ink_line">Black turns light where the ground is dark</string>
     <string name="news_readable_ink_text">This goes for black and white ink on dark paper, pictures and PDFs, colours stay as they are. You can turn it off in the settings under Pen &amp; input.</string>
@@ -135,10 +135,10 @@
     <string name="news_scan_text">The scanned sheet becomes a page in your notebook. In a notebook with + and Scan.</string>
     <string name="news_goodnotes">Import from GoodNotes</string>
     <string name="news_goodnotes_line">All notebooks at once, with their folders</string>
-    <string name="news_goodnotes_text">In GoodNotes choose “Export All” as PDF, and here the ZIP file. You can go on writing on the pages, but not edit the old strokes. In the settings under Data.</string>
+    <string name="news_goodnotes_text">In GoodNotes choose “Export All” as PDF, and here the ZIP file. You can go on writing on the pages, but not edit the old strokes. In the settings under Backup &amp; data.</string>
     <string name="news_server">Backup on the school server</string>
     <string name="news_server_line">IServ or Nextcloud, only what has changed</string>
-    <string name="news_server_text">Changed notebooks are saved to your server by themselves. In the settings under Data: Backup to a server.</string>
+    <string name="news_server_text">Changed notebooks are saved to your server by themselves. In the settings under Backup &amp; data: Backup to a server.</string>
     <string name="news_into_folder">Pull into folders</string>
     <string name="news_into_folder_line">Hold a notebook, onto the folder, let go</string>
     <string name="news_into_folder_text">That is how you tidy up your library without opening a menu. Folders can be moved the same way.</string>
@@ -159,7 +159,7 @@
     <string name="news_read_mode_text">In a notebook behind ⋮. With “End” you go on writing.</string>
     <string name="news_folder_backup">Backup to a folder</string>
     <string name="news_folder_backup_line">Once a day, by itself</string>
-    <string name="news_folder_backup_text">When something has changed, a complete backup is saved to a folder you choose. The newest three are kept. In the settings under Data.</string>
+    <string name="news_folder_backup_text">When something has changed, a complete backup is saved to a folder you choose. The newest three are kept. In the settings under Backup &amp; data.</string>
     <string name="news_1_1_also">Printing is in “Share”, text and pictures from other apps can be pasted, and there are two more typefaces for text boxes.</string>
 
     <!-- 1.0 -->

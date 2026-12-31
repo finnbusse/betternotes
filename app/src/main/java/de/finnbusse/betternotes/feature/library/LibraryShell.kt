@@ -91,7 +91,6 @@ import de.finnbusse.betternotes.feature.library.shell.NavExpandedWidth
 import de.finnbusse.betternotes.feature.library.shell.rememberNavEdge
 import de.finnbusse.betternotes.feature.library.trash.TrashScreen
 import de.finnbusse.betternotes.feature.news.NewsAfterUpdate
-import de.finnbusse.betternotes.feature.news.NewsScreen
 import de.finnbusse.betternotes.feature.search.SearchScreen
 import de.finnbusse.betternotes.feature.settings.SettingsScreen
 import de.finnbusse.betternotes.feature.settings.TabletCopySheet
@@ -179,7 +178,7 @@ internal fun LibraryShell(
         onBackground = { importOpen = true },
         onBackup = {
             restoreFrom = it
-            nav.open(LibrarySection.SETTINGS)
+            nav.openSettings(SettingsPage.DATA)
         },
     )
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { import(it, importFolder) }
@@ -318,15 +317,7 @@ internal fun LibraryShell(
                                     onAnew = { nav.searchesAnew = false },
                                 )
                                 LibrarySection.TRASH -> TrashScreen(data, actions)
-                                LibrarySection.SETTINGS -> StepContent(nav.showsNews, depth = { if (it) 1 else 0 }) { news ->
-                                    places.SaveableStateProvider(if (news) "news" else "settings") {
-                                        if (news) {
-                                            NewsScreen(onBack = { nav.back(data.foldersById) })
-                                        } else {
-                                            SettingsScreen(restoreFrom, onRestoreHandled = { restoreFrom = null }, onNews = nav::openNews)
-                                        }
-                                    }
-                                }
+                                LibrarySection.SETTINGS -> SettingsScreen(nav, restoreFrom, onRestoreHandled = { restoreFrom = null })
                             }
                         }
                     }
@@ -406,7 +397,7 @@ internal fun LibraryShell(
                 isUsed = if (library.loaded) library.documents.isNotEmpty() || library.trash.isNotEmpty() else null,
                 quiet = nav.section.isPlace && request == null && importPdfUri == null && overlay == null && !importOpen && !copiesOpen &&
                     drawer.isClosed && drag.carried == null && snackbar.currentSnackbarData == null,
-                onAll = nav::openNews,
+                onAll = { nav.openSettings(SettingsPage.NEWS) },
             )
             LibraryOverlays(overlay, data, actions, onDismiss = { overlay = null }, onOpenDocument = { onOpenDocument(it, null) })
         }

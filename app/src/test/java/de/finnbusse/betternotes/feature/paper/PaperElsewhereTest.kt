@@ -28,13 +28,14 @@ import de.finnbusse.betternotes.core.model.PaperPattern
 import de.finnbusse.betternotes.core.model.PaperStandards
 import de.finnbusse.betternotes.core.model.pattern
 import de.finnbusse.betternotes.core.ui.components.BnFloatingSurface
+import de.finnbusse.betternotes.core.ui.components.BnPane
 import de.finnbusse.betternotes.core.ui.theme.BnTheme
 import de.finnbusse.betternotes.feature.editor.chrome.EditorFixture
 import de.finnbusse.betternotes.feature.editor.chrome.PaperPanel
 import de.finnbusse.betternotes.feature.editor.chrome.PaperSheet
 import de.finnbusse.betternotes.feature.pdf.PdfLink
 import de.finnbusse.betternotes.feature.pdf.PdfPageSource
-import de.finnbusse.betternotes.feature.settings.DefaultPaperSheet
+import de.finnbusse.betternotes.feature.settings.PaperPage
 import de.finnbusse.betternotes.testing.TestApp
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -70,7 +71,7 @@ class PaperElsewhereTest {
 
     private fun settings(dark: Boolean = false) = show(dark) {
         val settings by app.settings.settings.collectAsState()
-        DefaultPaperSheet(settings, { change -> runBlocking { app.settings.update(change) } }, {})
+        BnPane(Modifier.fillMaxSize()) { PaperPage(settings, { change -> runBlocking { app.settings.update(change) } }, onBack = {}) }
     }
 
     /** Each pattern keeps its own distance: both are there when one comes back to them. */
