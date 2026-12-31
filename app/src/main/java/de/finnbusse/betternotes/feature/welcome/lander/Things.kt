@@ -11,8 +11,8 @@ import de.finnbusse.betternotes.feature.news.stage.Painter
 internal class Thing(val name: String, val width: Float, val height: Float, val turn: Float = 0f, val paint: Painter.() -> Unit)
 
 /**
- * All of them, the ones that matter most first: a small window shows only as many as fit. They lie round the drop in this order from the
- * left to the right, so what is beside one another here is different in form and weight: cloth, ink, paper, wood.
+ * All of them. They lie round the drop in this order from the left to the right, so what is beside one another here differs in form and
+ * weight, and the two strong colours are far apart. A small window shows only the first eight or nine, so what must be there is among them.
  */
 internal object Things {
     val all: List<Thing> = listOf(
