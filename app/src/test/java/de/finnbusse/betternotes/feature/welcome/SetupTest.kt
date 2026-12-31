@@ -136,7 +136,7 @@ class SetupTest {
         val state = show(WelcomePlace.PEN)
         sign(state, isPen = false)
         compose.onNodeWithText("Du schreibst mit dem Finger", substring = true).assertIsDisplayed()
-        written { it.fingerChosen && it.fingersDraw && !it.stylusSeen }
+        assertEquals("a pen that comes later still takes over", AppSettings(), runBlocking { app.settings.loaded() })
         // Once more: the sheet is empty, and what was recognised stays.
         compose.onNodeWithText("Nochmal").performClick()
         assertTrue(state.signed.isEmpty())

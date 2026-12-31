@@ -30,10 +30,13 @@ import de.finnbusse.betternotes.appContainer
 import de.finnbusse.betternotes.core.model.AccentColor
 import de.finnbusse.betternotes.core.model.AppSettings
 import de.finnbusse.betternotes.core.model.DocumentType
+import de.finnbusse.betternotes.core.model.PaperPattern
+import de.finnbusse.betternotes.core.model.PaperSize
+import de.finnbusse.betternotes.core.model.PaperStandards
 import de.finnbusse.betternotes.core.model.ThemeMode
+import de.finnbusse.betternotes.core.model.ToolState
 import de.finnbusse.betternotes.feature.editor.canvas.CanvasHostView
 import de.finnbusse.betternotes.feature.editor.canvas.configure
-import de.finnbusse.betternotes.feature.editor.canvas.resetSettings
 import de.finnbusse.betternotes.feature.editor.canvas.warmUpNativeGraphics
 import de.finnbusse.betternotes.testing.waitFor
 import java.io.File
@@ -70,8 +73,10 @@ class WelcomeDoorTest {
         animations(0f)
         app = context.appContainer
         runBlocking { (context as BetterNotesApp).startUp.join() }
-        resetSettings(app, stylusSeen = false)
+        nothingIsSet()
     }
+
+    private fun nothingIsSet() = configure(app, { AppSettings() }, { ToolState() })
 
     @After
     fun animationsAsBefore() = animations(1f)
@@ -165,23 +170,31 @@ class WelcomeDoorTest {
     fun aFolderOrSomethingInTheTrashIsUseAsWell() {
         runBlocking { app.library.trashDocuments(listOf(addNotebook())) }
         assertFalse(runBlocking { app.meetsSomebodyNew() })
-        resetSettings(app)
+        nothingIsSet()
         runBlocking { app.library.deleteDocumentsPermanently(app.library.observeTrash().first().map { it.id }) }
         assertTrue(runBlocking { app.meetsSomebodyNew() })
         runBlocking { app.library.createFolder("Schule") }
         assertFalse(runBlocking { app.meetsSomebodyNew() })
     }
 
+    /** After an update, or on a new device to which the system has brought the settings but not the library. */
     @Test
-    fun whoComesWithAnUpdateIsNotNew() {
-        val installed = shadowOf(context.packageManager).getInternalMutablePackageInfo(context.packageName)
-        installed.firstInstallTime = 1_000
-        installed.lastUpdateTime = 2_000
+    fun whoHasSetSomethingHasUsedTheApp() {
+        configure(app, { it.copy(displayName = "Finn", stylusSeen = true) })
         open {
             waitFor(LIBRARY)
             assertFalse(shows(PULL))
         }
         assertTrue(isDone())
+    }
+
+    @Test
+    fun whoOpensItForTheFirstTimeAfterAnUpdateIsNew() {
+        shadowOf(context.packageManager).getInternalMutablePackageInfo(context.packageName).run {
+            firstInstallTime = 1_000
+            lastUpdateTime = 2_000
+        }
+        open { waitFor(PULL) }
     }
 
     @Test
@@ -225,14 +238,66 @@ class WelcomeDoorTest {
     @Test
     fun aWidgetTappedMeanwhileOpensAtOnce() = open {
         pull()
-        onActivity { InstrumentationRegistry.getInstrumentation().callActivityOnNewIntent(it, asked(MainActivity.ACTION_NEW_NOTEBOOK)) }
+        outside(MainActivity.ACTION_NEW_NOTEBOOK)
         compose.waitFor("the new notebook") { canvas()?.controller?.docId.let { it != null && it == documents().singleOrNull()?.id } }
         assertFalse(shows(START))
         back()
         waitFor(LIBRARY)
     }
 
+    @Test
+    fun whoStartsAgainNeedNotSayTheNameOnceMore() {
+        open {
+            pull()
+            tap(START)
+            waitFor("Ohne Namen weiter")
+            compose.onNode(hasSetTextAction()).performTextInput("Kim")
+            compose.waitFor("stored") { runBlocking { app.settings.loaded() }.displayName == "Kim" }
+        }
+        open {
+            pull()
+            tap(START)
+            compose.waitFor("the first question") { NEXT.any(::shows) }
+            assertTrue(shows("Kim"))
+        }
+    }
+
+    @Test
+    fun whatWasChosenIsMadeWhenSomethingElseIsOpenedMeanwhile() = open {
+        pull()
+        chooseMaths()
+        outside(MainActivity.ACTION_NEW_NOTEBOOK)
+        compose.waitFor("the new notebook") { canvas()?.controller?.docId != null }
+        compose.waitFor("what was chosen") { isDone() }
+        assertEquals(setOf("Heft", "Mein erstes Heft", "Mathe"), documents().map { it.title }.toSet())
+    }
+
+    private fun chooseMaths() {
+        tap(START)
+        repeat(4) {
+            compose.waitFor("a question") { NEXT.any(::shows) }
+            tap(NEXT.first(::shows))
+        }
+        tap("Mathe")
+    }
+
+    private fun ActivityScenario<MainActivity>.outside(action: String) =
+        onActivity { InstrumentationRegistry.getInstrumentation().callActivityOnNewIntent(it, asked(action)) }
+
     // -------------------------------------------------------------------- the end
+
+    @Test
+    fun whoTurnsBackToFetchNotebooksKeepsTheChosenOnes() = open {
+        pull()
+        chooseMaths()
+        repeat(5) {
+            back()
+            compose.waitForIdle()
+        }
+        tap(HAVE)
+        waitFor("Backup wiederherstellen")
+        assertEquals(listOf("Mein erstes Heft", "Mathe"), documents().map { it.title })
+    }
 
     @Test
     fun atTheEndTheLibraryIsThereWithTheFirstNotebook() = open {
@@ -371,9 +436,33 @@ class WelcomeDoorTest {
     fun whatIsOpenedFromOutsideEndsTheRehearsal() = again {
         val before = stored().first
         pull()
-        onActivity { InstrumentationRegistry.getInstrumentation().callActivityOnNewIntent(it, asked(MainActivity.ACTION_SEARCH)) }
+        outside(MainActivity.ACTION_SEARCH)
         compose.waitFor("the app") { !shows(START) }
         compose.waitFor("what is stored") { app.settings.settings.value to app.settings.toolState.value == before }
+    }
+
+    @Test
+    fun aNotebookMadeMeanwhileHasThePaperOneReallyHas() = again {
+        back()
+        waitFor(SETUP)
+        val paper = PaperStandards(pattern = PaperPattern.DOTTED, width = PaperSize.A5.width, height = PaperSize.A5.height)
+        configure(app, { it.withPaper(paper) })
+        tap(SETUP)
+        pull()
+        outside(MainActivity.ACTION_NEW_NOTEBOOK)
+        compose.waitFor("the new notebook") { documents().size == 2 && canvas()?.controller?.docId != null }
+        val made = documents().single { it.title != "Physik" }
+        assertEquals(PaperSize.A5.width, runBlocking { app.pages.getFirstPage(made.id)!!.width })
+    }
+
+    @Test
+    fun itEndsWithItsWindow() {
+        again { pull() }
+        compose.waitFor("what is stored") { app.settings.settings.value.displayName == "Finn" }
+        open {
+            waitFor("Physik")
+            assertFalse(shows(PULL) || shows(START))
+        }
     }
 
     /** A sheet is a window of its own: back goes one step in it, and does not close it. */

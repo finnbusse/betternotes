@@ -53,6 +53,7 @@ names its own.
 | A notebook that is being copied, or deleted for good (section 4) | `files/docs/.copy-<doc>/`, `files/docs/.going-<doc>/` | `DocumentFiles` | until that is done, at the latest until the next start | |
 | Lines that go to another page while room is made (section 14) | `files/docs/.arriving.json` | `ArrivalNotes` | until both pages are saved, or a start has settled it | lines may be there twice if the app ended just then |
 | What the user deleted for good | `files/docs/.deleted.json` | `DeletionNotes` | until every copy knows it (section 15) | deleted things may come back |
+| What was chosen in the welcome and is not made yet | `no_backup/welcome` | `WelcomeFinish` | until all of it is there; every start tries again | the first notebooks and the signature |
 | Copies of the database | `no_backup/db-safety/daily-…`, `update-…`, `v<n>-…` | `DatabaseCopies`, `DatabaseSafety` | 3 daily, 2 of updates, 2 of each of 2 older layouts | |
 | Damaged databases | `no_backup/db-safety/damaged-…` | `DatabaseSafety` | the last 2 | |
 | What the keeper of the library remembers | `no_backup/db-safety/state.json`, `described.json` | `LibrarySafety`, `LibraryDescriber` | one file each | the day is checked again |

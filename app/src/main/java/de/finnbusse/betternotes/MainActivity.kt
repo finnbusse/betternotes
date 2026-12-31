@@ -45,6 +45,7 @@ import de.finnbusse.betternotes.feature.editor.SplitViewState
 import de.finnbusse.betternotes.feature.library.LibraryRequest
 import de.finnbusse.betternotes.feature.library.QuickCreate
 import de.finnbusse.betternotes.feature.welcome.Entrance
+import de.finnbusse.betternotes.feature.welcome.closeWelcome
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
@@ -157,6 +158,12 @@ class MainActivity : ComponentActivity() {
             container.pageStore.flushAll()
             container.librarySafety.describe()
         }
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        // The welcome once more ends with its window, also when the process goes on.
+        if (isFinishing) appContainer.closeWelcome()
     }
 
     private fun handleIntent(intent: Intent?) {
