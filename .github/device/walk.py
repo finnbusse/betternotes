@@ -1014,11 +1014,12 @@ def sign(name, tool, tries=2):
     say("field", field)
     w, h = field.r - field.l, field.b - field.t
     known = "Stift erkannt.*" if tool == "stylus" else "Du schreibst mit dem Finger.*"
-    for y in (.5, .62, .4)[:tries]:
+    # On the page, which lies on the right of the open cover, and over its line.
+    for y in (.44, .56)[:tries]:
         pts = []
         for i in range(56):
             u = i / 55
-            pts.append((round(field.l + w * (.28 + .42 * u) - w * .03 * sin(u * 10 * pi)), round(field.t + h * y - h * .07 * cos(u * 10 * pi) * (1 - .6 * u))))
+            pts.append((round(field.l + w * (.48 + .37 * u) - w * .03 * sin(u * 10 * pi)), round(field.t + h * y - h * .07 * cos(u * 10 * pi) * (1 - .6 * u))))
         pen(pts, tool=tool, between=lambda: shot(f"{name}-signing"))
         time.sleep(1.5)
         shot(f"{name}-signed")
