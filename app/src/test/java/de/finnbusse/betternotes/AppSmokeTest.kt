@@ -53,7 +53,11 @@ class AppSmokeTest {
     /** Somebody who is not new, before the app starts: the way in is not what this is about. */
     @get:Rule(order = 0)
     val owner = object : ExternalResource() {
-        override fun before() = configure(ApplicationProvider.getApplicationContext<Context>().appContainer, { it.copy(onboardingDone = true) })
+        override fun before() {
+            val app = ApplicationProvider.getApplicationContext<Context>().appContainer
+            resetSettings(app)
+            configure(app, { it.copy(onboardingDone = true) })
+        }
     }
 
     @get:Rule(order = 1)
@@ -112,7 +116,6 @@ class AppSmokeTest {
     fun libraryEditorDrawRotateRecreateBackThumbnail() {
         warmUpNativeGraphics()
         val app: AppContainer = compose.activity.appContainer
-        resetSettings(app)
         settle()
         compose.onNodeWithText("New notebook").assertExists()
 
