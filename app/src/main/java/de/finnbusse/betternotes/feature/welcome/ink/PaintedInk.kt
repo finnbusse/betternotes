@@ -1,7 +1,6 @@
 package de.finnbusse.betternotes.feature.welcome.ink
 
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -34,10 +33,14 @@ internal class PaintedInk {
             scale(u, u, Offset.Zero)
         }) {
             shape.reset()
-            val top = body[1] - body[2]
             surface(ink)
-            val glow = Brush.verticalGradient(listOf(Color.Transparent, colors.royalColor.copy(alpha = .16f + .12f * colors.dark)), top - .5f, top + .05f)
-            if (!ink.isOpen) drawRect(glow, Offset(-ink.halfWide, top - .5f), Size(2f * ink.halfWide, .6f))
+            if (!ink.isOpen) {
+                // The light round the ink follows its surface, as that is a part of a circle.
+                val far = body[2] + GLOW
+                val near = colors.royalColor.copy(alpha = .20f + .14f * colors.dark)
+                val glow = Brush.radialGradient(body[2] / far to near, 1f to Color.Transparent, center = Offset(body[0], body[1]), radius = far)
+                drawCircle(glow, far, Offset(body[0], body[1]))
+            }
             if (bulge[2] > 0f) hill(ink, bulge[0], bulge[1], bulge[2])
             if (drop[2] > 0f && ink.drop != InkWell.Drop.FREE) hill(ink, drop[0], drop[1], drop[2])
             drawPath(shape, colors.deepColor)
@@ -91,5 +94,6 @@ internal class PaintedInk {
 
     private companion object {
         const val STEPS = 48
+        const val GLOW = .42f
     }
 }

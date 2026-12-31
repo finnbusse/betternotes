@@ -17,6 +17,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
 
 /**
@@ -47,6 +49,11 @@ class SettingsRepository(
     private val currentTools = MutableStateFlow(ToolState())
     private val hasRead = MutableStateFlow(false)
 
+    // What the file says, while a rehearsal shows something else.
+    private var kept = AppSettings() to ToolState()
+    private var isRehearsing = false
+    private val turn = Mutex()
+
     val settings: StateFlow<AppSettings> = currentSettings.asStateFlow()
     val toolState: StateFlow<ToolState> = currentTools.asStateFlow()
 
@@ -57,8 +64,10 @@ class SettingsRepository(
         scope.launch {
             try {
                 store.data.collect {
-                    currentSettings.value = decode(it[KEY_SETTINGS]) { AppSettings() }
-                    currentTools.value = decode(it[KEY_TOOLS]) { ToolState() }
+                    turn.withLock {
+                        kept = decode(it[KEY_SETTINGS]) { AppSettings() } to decode(it[KEY_TOOLS]) { ToolState() }
+                        if (!isRehearsing) show()
+                    }
                     hasRead.value = true
                 }
             } finally {
@@ -79,16 +88,36 @@ class SettingsRepository(
         decode(prefs[KEY_SETTINGS]) { AppSettings() } to decode(prefs[KEY_TOOLS]) { ToolState() }
     }
 
+    /**
+     * From now on [update] and [updateToolState] change only what the app shows, nothing that is stored: somebody goes
+     * through the first steps of the app once more. [endRehearsal] shows again what is stored; so does the next start of
+     * the app, if it does not come to that.
+     */
+    suspend fun rehearse() = turn.withLock { isRehearsing = true }
+
+    suspend fun endRehearsal() = turn.withLock {
+        isRehearsing = false
+        show()
+    }
+
+    private fun show() {
+        currentSettings.value = kept.first
+        currentTools.value = kept.second
+    }
+
+    /** Whether there is a rehearsal, in which case [change] has been made there. */
+    private suspend fun rehearsed(change: () -> Unit): Boolean = turn.withLock { isRehearsing.also { if (it) change() } }
+
     suspend fun update(transform: (AppSettings) -> AppSettings) {
-        store.edit { prefs ->
-            val current = decode(prefs[KEY_SETTINGS]) { AppSettings() }
-            // With a chosen paper also in the fields that an earlier version of the app reads. Without
-            // one these fields are the truth themselves, and what is stored is exactly what was asked.
-            prefs[KEY_SETTINGS] = json.encodeToString(transform(current).let { s -> s.storedPaper?.let(s::withPaper) ?: s })
-        }
+        // With a chosen paper also in the fields that an earlier version of the app reads. Without
+        // one these fields are the truth themselves, and what is stored is exactly what was asked.
+        fun changed(current: AppSettings) = transform(current).let { s -> s.storedPaper?.let(s::withPaper) ?: s }
+        if (rehearsed { currentSettings.value = changed(currentSettings.value) }) return
+        store.edit { prefs -> prefs[KEY_SETTINGS] = json.encodeToString(changed(decode(prefs[KEY_SETTINGS]) { AppSettings() })) }
     }
 
     suspend fun updateToolState(transform: (ToolState) -> ToolState) {
+        if (rehearsed { currentTools.value = transform(currentTools.value) }) return
         store.edit { prefs ->
             val current = decode(prefs[KEY_TOOLS]) { ToolState() }
             prefs[KEY_TOOLS] = json.encodeToString(transform(current))

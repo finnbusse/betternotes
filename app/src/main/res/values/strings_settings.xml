@@ -212,4 +212,11 @@
     <string name="settings_backup_none_yet">Nothing backed up yet</string>
     <string name="settings_backup_none">No automatic backup</string>
     <string name="settings_backup_asks">Please check: %1$s</string>
+
+    <string name="debugging_title">Debugging</string>
+    <string name="debugging_text">For testing</string>
+    <string name="debugging_setup">Start the setup</string>
+    <string name="debugging_setup_text">From the title screen on, as on the very first opening. Your settings and notebooks stay as they are.</string>
+    <string name="debugging_measure_text">How fast the app answers the pen</string>
+    <string name="debugging_hide">Hide debugging</string>
 </resources>

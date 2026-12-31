@@ -455,7 +455,8 @@ internal class InkWell {
                 isMoving = y.step(dt, .0006f, .002f) || isMoving
                 isMoving = radius.step(dt, .0006f, .002f) || isMoving
                 isMoving = clear.step(dt, .002f, .004f) || isMoving
-                if (radius.target == 0f && radius.value < .004f) {
+                // Gone when it has become small, or when the ink has come over it.
+                if (radius.target == 0f && radius.value < .004f || y.value - radius.value > surface(x.value) + .34f) {
                     drop = Drop.NONE
                     radius.snapTo(0f)
                 }

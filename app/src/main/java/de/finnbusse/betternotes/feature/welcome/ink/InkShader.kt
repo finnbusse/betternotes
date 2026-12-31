@@ -88,8 +88,15 @@ float2 drawnOut(float2 p) {
     return pull.xy * along * (1.0 - pull.z * 0.8) + across * (1.0 + pull.z * 0.5);
 }
 
-float field(float2 p) {
+// From the middle of the big body: below it there is ink however far down the window goes.
+float2 fromBody(float2 p) {
     float2 c = p - body.xy;
+    // Never quite nothing: that has no direction.
+    return float2(c.x, min(c.y, -0.001));
+}
+
+float field(float2 p) {
+    float2 c = fromBody(p);
     float a = atan(c.x, -c.y);
     float d = length(c) - body.z - waves(a * body.z * 1.5) * 0.022 - sway * c.x * 0.30;
     if (ballA.z > 0.0) d = join(d, length(drawnOut(p)) - ballA.z, body.w);
@@ -133,10 +140,13 @@ half4 main(float2 px) {
     // How round it is here: the drop as a ball, the big one as a hill.
     float wa = ballA.z > 0.0 ? exp(-max(length(drawnOut(p)) - ballA.z, 0.0) * 14.0) : 0.0;
     float wb = ballB.z > 0.0 ? exp(-max(length(p - ballB.xy) - ballB.z, 0.0) * 14.0) : 0.0;
-    float wg = 0.35 * exp(-max(length(p - body.xy) - body.z, 0.0) * 14.0) + 1e-4;
+    float under = length(fromBody(p)) - body.z;
+    float wg = 0.35 * exp(-max(under, 0.0) * 14.0) + 1e-4;
+    // A drop the ink comes over is ink again: first where it lies under the surface, then all of it.
+    wa *= smoothstep(-0.34, -0.08, under);
     float total = wa + wb + wg;
     float round_ = (wa * ballA.z + wb * ballB.z + wg * 0.70) / total;
-    float clear = clamp(wa * ballA.w / total, 0.0, 1.0);
+    float clear = clamp(wa * ballA.w / total, 0.0, 1.0) * smoothstep(-0.10, 0.04, under);
 
     float inside = clamp(-d / max(round_, 0.02), 0.0, 1.0);
     float s = 1.0 - inside;

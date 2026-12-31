@@ -52,7 +52,7 @@ private val PageWidth = 720.dp
 
 /** The head of a page of the settings. Without [onBack] the menu stands beside it. */
 @Composable
-private fun PageHeader(title: String, onBack: (() -> Unit)?) = PaneHeader(
+internal fun PageHeader(title: String, onBack: (() -> Unit)?) = PaneHeader(
     title = title,
     navigation = onBack?.let { back -> { HeaderButton(R.drawable.ms_arrow_back, stringResource(R.string.action_back), back) } },
 )
