@@ -365,14 +365,15 @@ def button_there(wait):
     end = time.time() + wait
     while True:
         at = raw()
-        y, run = round(H * .98), 0
+        x, y, run = W / 2 - 80 * D, round(H * .98), 0
         while y > H * .7:
-            if min(at(W / 2 - 80 * D, y)) > 215:
+            if min(at(x, y)) > 215:
                 run += 1
             elif run:
                 break
             y -= 1
-        if 40 * D < run < 75 * D:
+        # Ink above it and below it: the paper is light as well.
+        if 40 * D < run < 75 * D and is_ink(at(x, y - 6 * D)) and is_ink(at(x, y + run + 8 * D)):
             time.sleep(1.5)
             return round(y + run / 2)
         if time.time() > end:
@@ -800,7 +801,7 @@ def begin():
     sh(f"am force-stop {APP}")
     start(6)
     shot("library-restart")
-    tap(r"Physik|Heft( \d+)?", settle=4)
+    tap(r".*Physik|Heft( \d+)?", settle=4)
     shot("ink-restart")
     alive("after a restart")
 
@@ -980,7 +981,7 @@ def opening(name, film=True):
 
 def page(name, title):
     """Waits for the page called [title] and keeps two pictures of it: as it comes and when it lies still."""
-    node = find(title, 60)
+    node = find(title, 90 if W * H < 2e6 else 300)
     check(f"{name}: the page “{title}”", node is not None)
     time.sleep(2.5)
     shot(f"{name}-rests")
@@ -1014,11 +1015,12 @@ def sign(name, tool, tries=2):
     say("field", field)
     w, h = field.r - field.l, field.b - field.t
     known = "Stift erkannt.*" if tool == "stylus" else "Du schreibst mit dem Finger.*"
-    for y in (.5, .62, .4)[:tries]:
+    # On the page, which lies on the right of the open cover, and over its line.
+    for y in (.44, .56)[:tries]:
         pts = []
         for i in range(56):
             u = i / 55
-            pts.append((round(field.l + w * (.28 + .42 * u) - w * .03 * sin(u * 10 * pi)), round(field.t + h * y - h * .07 * cos(u * 10 * pi) * (1 - .6 * u))))
+            pts.append((round(field.l + w * (.48 + .37 * u) - w * .03 * sin(u * 10 * pi)), round(field.t + h * y - h * .07 * cos(u * 10 * pi) * (1 - .6 * u))))
         pen(pts, tool=tool, between=lambda: shot(f"{name}-signing"))
         time.sleep(1.5)
         shot(f"{name}-signed")
@@ -1026,6 +1028,15 @@ def sign(name, tool, tries=2):
             break
     check(f"{name}: the signature is taken", find("Weiter", 4))
     check(f"{name}: it says what one writes with", find(r"(?s:.*)" + known, 4))
+
+
+def maybe(what, act):
+    """A choice that does not take the rest of the way with it when it cannot be made."""
+    try:
+        act()
+    except Exception as e:
+        check(what, False, repr(e))
+        traceback.print_exc()
 
 
 def setup(name, who, tool, dark, last):
@@ -1054,24 +1065,36 @@ def setup(name, who, tool, dark, last):
     go_on()
     page(f"{name}-pen", "Unterschreib mal.*")
     sign(name, tool)
-    tap("Kräftig", 5, settle=1)
+
+    def bold():
+        slider = max((n for n in dump() if matches(n, "Wie kräftig schreibst du.*")), key=lambda n: (n.r - n.l, n.b - n.t))
+        say("slider", slider)
+        y = (slider.t + slider.b) // 2
+        pen(line(slider.x, y, slider.r - round(16 * D), y, 10), tool="touchscreen", between=lambda: shot(f"{name}-bold-held"))
+        time.sleep(1.5)
+
+    maybe(f"{name}: a bolder pen", bold)
     shot(f"{name}-bold")
     alive(f"{name}: signed")
     go_on()
     page(f"{name}-paper", "Worauf schreibst du gern.*")
-    tap(said("Punktiert"), settle=1.5)
+    maybe(f"{name}: dotted paper", lambda: tap(said("Punktiert"), 5, settle=1.5))
     shot(f"{name}-paper-dotted")
     go_on()
     page(f"{name}-notebooks", "Was kommt in deine Hefte.*")
     for subject in ("Mathe", "Physik", "Kunst"):
-        tap(said(subject), settle=.8)
+        maybe(f"{name}: a notebook for {subject}", lambda: tap(said(subject), 5, settle=.8))
     shot(f"{name}-notebooks-chosen")
-    tap("Eigenes", settle=1.5)
-    sh("input text Klavier")
-    time.sleep(1)
-    shot(f"{name}-notebooks-own")
-    dump(f"{name}-notebooks-own")
-    tap("Hinzufügen", settle=1.5)
+
+    def own():
+        tap("Eigenes", settle=1.5)
+        sh("input text Klavier")
+        time.sleep(1)
+        shot(f"{name}-notebooks-own")
+        dump(f"{name}-notebooks-own")
+        tap("Hinzufügen", settle=1.5)
+
+    maybe(f"{name}: a notebook of one's own", own)
     shot(f"{name}-notebooks-all")
     film = record(f"{name}-into-the-app")
     go_on()
