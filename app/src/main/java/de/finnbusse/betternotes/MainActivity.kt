@@ -44,6 +44,7 @@ import de.finnbusse.betternotes.core.ui.theme.BnTheme
 import de.finnbusse.betternotes.feature.editor.SplitViewState
 import de.finnbusse.betternotes.feature.library.LibraryRequest
 import de.finnbusse.betternotes.feature.library.QuickCreate
+import de.finnbusse.betternotes.feature.welcome.Entrance
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
@@ -85,22 +86,26 @@ class MainActivity : ComponentActivity() {
                     Surface(Modifier.fillMaxSize(), color = BnTheme.backdrop) {
                         val navController = rememberNavController()
                         LibraryGate(container) {
-                            val route = pending
                             val split = rememberSaveable(saver = SplitViewState.Saver) { SplitViewState() }
-                            LaunchedEffect(route) {
-                                if (route != null) {
-                                    navController.openFromOutside(container, route, split)
-                                    pending = null
+                            // Only the welcome itself asks for the settings.
+                            val isAsked = pending != null || importPdfUri != null || request.let { it != null && it !is LibraryRequest.Settings }
+                            Entrance(navController, split, isAsked, onRequest = { request = it }) {
+                                val route = pending
+                                LaunchedEffect(route) {
+                                    if (route != null) {
+                                        navController.openFromOutside(container, route, split)
+                                        pending = null
+                                    }
                                 }
+                                AppNavHost(
+                                    navController = navController,
+                                    importPdfUri = importPdfUri,
+                                    onImportHandled = { importPdfUri = null },
+                                    split = split,
+                                    request = request,
+                                    onRequestHandled = { request = null },
+                                )
                             }
-                            AppNavHost(
-                                navController = navController,
-                                importPdfUri = importPdfUri,
-                                onImportHandled = { importPdfUri = null },
-                                split = split,
-                                request = request,
-                                onRequestHandled = { request = null },
-                            )
                         }
                     }
                 }

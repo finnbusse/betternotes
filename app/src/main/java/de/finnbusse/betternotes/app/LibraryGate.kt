@@ -40,28 +40,35 @@ fun LibraryGate(container: AppContainer, content: @Composable () -> Unit) {
         content()
         return
     }
-    // On the same pane as the library that comes after it.
-    BnPane(Modifier.fillMaxSize().safeDrawingPadding().padding(8.dp)) {
-        if (state != LibraryState.BLOCKED) {
-            DelayedLoading(Modifier.fillMaxSize())
-        } else {
-            // Scrolls when large type does not fit: the button is the only way on.
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), Arrangement.Center, Alignment.CenterHorizontally) {
-                EmptyState(
-                    icon = R.drawable.ms_history,
-                    title = stringResource(R.string.safety_library_closed_title),
-                    message = stringResource(R.string.safety_library_closed),
-                    titleStyle = BnTheme.type.headlineSerif,
-                ) {
-                    Button(
-                        onClick = container::recoverLibrary,
-                        shapes = ButtonDefaults.shapes(),
-                    ) { Text(stringResource(R.string.settings_server_restore_retry)) }
-                }
+    if (state != LibraryState.BLOCKED) {
+        LoadingPane()
+        return
+    }
+    GatePane {
+        // Scrolls when large type does not fit: the button is the only way on.
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), Arrangement.Center, Alignment.CenterHorizontally) {
+            EmptyState(
+                icon = R.drawable.ms_history,
+                title = stringResource(R.string.safety_library_closed_title),
+                message = stringResource(R.string.safety_library_closed),
+                titleStyle = BnTheme.type.headlineSerif,
+            ) {
+                Button(
+                    onClick = container::recoverLibrary,
+                    shapes = ButtonDefaults.shapes(),
+                ) { Text(stringResource(R.string.settings_server_restore_retry)) }
             }
         }
     }
 }
+
+/** What is there as long as it is not known what comes: nothing at first, and after a moment that it takes a while. */
+@Composable
+internal fun LoadingPane() = GatePane { DelayedLoading(Modifier.fillMaxSize()) }
+
+/** The same pane as that of the library that comes after it. */
+@Composable
+private fun GatePane(content: @Composable () -> Unit) = BnPane(Modifier.fillMaxSize().safeDrawingPadding().padding(8.dp)) { content() }
 
 /** Tries again to put the notes back after a restore that was interrupted. */
 internal fun AppContainer.recoverLibrary() {

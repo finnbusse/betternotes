@@ -102,8 +102,8 @@ internal class Fountain(private val ink: InkWell, private val things: List<Thing
                         a.homeY += dy / d * near * .24f
                     }
                 }
-                a.homeX = a.homeX.coerceIn(-wide + a.reach * .55f, wide - a.reach * .55f)
-                a.homeY = a.homeY.coerceIn(top + a.reach * .7f, max(bottom - a.reach * .8f, top + a.reach * .7f))
+                a.homeX = a.homeX.coerceIn(min(a.reach * .95f - wide, 0f), max(wide - a.reach * .95f, 0f))
+                a.homeY = a.homeY.coerceIn(top + a.reach * .85f, max(bottom - a.reach * 1.06f, top + a.reach * .85f))
             }
         }
         for (it in flying) if (it !== held) {

@@ -2,13 +2,11 @@ package de.finnbusse.betternotes.feature.welcome.lander
 
 import android.graphics.Color
 import android.graphics.LinearGradient
-import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Shader
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.feature.news.stage.Painter
-import de.finnbusse.betternotes.feature.news.stage.StageScope
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -17,11 +15,15 @@ import kotlin.random.Random
 
 /** What one writes and draws with. */
 internal object ThingGear {
+    /** Polished steel, from its upper to its lower edge. */
+    private val steel = intArrayOf(0xFF8E95A0.toInt(), 0xFFFDFEFF.toInt(), 0xFFC3C9D2.toInt(), 0xFF6E7580.toInt(), 0xFFA9B0BA.toInt())
+    private val steelAt = floatArrayOf(0f, .22f, .48f, .86f, 1f)
+
     /** Light on something long that lies across: [at] says where from its upper to its lower edge each of [colors] is. */
     private fun across(r: Float, colors: IntArray, at: FloatArray): Shader = LinearGradient(0f, -r, 0f, r, colors, at, Shader.TileMode.CLAMP)
 
     /** A pencil with six sides and clear lacquer over its wood; its tip is at the left. */
-    val pencil = Thing("pencil", 178f, 14f, -33f) {
+    val pencil = Thing("pencil", 178f, 14f, 41f) {
         val r = 6f
         val from = -61f
         val to = 68f
@@ -36,7 +38,11 @@ internal object ThingGear {
             for (i in -5..5) line(-84f, i * .3f, from + 4f, i * 1.15f + (chance.nextFloat() - .5f) * .6f, .22f, 0x3D8A5A2A)
         }
         // the lead
-        fill(path { moveTo(-79.6f, -1.95f); lineTo(-87.4f, -.45f); quadTo(-88.4f, 0f, -87.4f, .45f); lineTo(-79.6f, 1.95f); quadTo(-81f, 0f, -79.6f, -1.95f); close() }, Color.BLACK, across(2f, intArrayOf(0xFF8E929C.toInt(), 0xFF4A4C55.toInt(), 0xFF25262C.toInt()), floatArrayOf(.1f, .45f, 1f)))
+        val lead = path {
+            moveTo(-79.6f, -1.95f); lineTo(-87.4f, -.45f); quadTo(-88.4f, 0f, -87.4f, .45f)
+            lineTo(-79.6f, 1.95f); quadTo(-81f, 0f, -79.6f, -1.95f); close()
+        }
+        fill(lead, Color.BLACK, across(2f, intArrayOf(0xFF8E929C.toInt(), 0xFF4A4C55.toInt(), 0xFF25262C.toInt()), floatArrayOf(.1f, .45f, 1f)))
         // the sides, each cut in a bow where it was sharpened
         sides.forEachIndexed { i, side ->
             val shape = path {
@@ -65,16 +71,17 @@ internal object ThingGear {
         printed("HB", 56f, 0f, 4.2f, foil, 700)
         for (x in floatArrayOf(63f, 64.8f)) line(x, -2.6f, x, 2.6f, .5f, foil)
         // the metal round the eraser
-        fun cap(a: Float, b: Float, colors: IntArray, at: FloatArray, round: Float = 0f) = fill(path { addRoundRect(a, -r - .1f, b, r + .1f, floatArrayOf(0f, 0f, round, round, round, round, 0f, 0f), Path.Direction.CW) }, Color.BLACK, across(r, colors, at))
-        cap(77f, 87.6f, intArrayOf(0xFFF4F1EC.toInt(), 0xFFE2DDD5.toInt(), 0xFFB3ABA0.toInt()), floatArrayOf(.12f, .5f, 1f), 3.4f)
-        cap(to - .4f, 78f, intArrayOf(0xFF9AA0A9.toInt(), 0xFFFBFCFF.toInt(), 0xFFB9BFC8.toInt(), 0xFF7C828C.toInt(), 0xFF9FA5AF.toInt()), floatArrayOf(0f, .2f, .46f, .86f, 1f))
+        fun cap(a: Float, b: Float, round: Float, colors: IntArray, at: FloatArray) {
+            val shape = path { addRoundRect(a, -r - .1f, b, r + .1f, floatArrayOf(0f, 0f, round, round, round, round, 0f, 0f), Path.Direction.CW) }
+            fill(shape, Color.BLACK, across(r, colors, at))
+        }
+        cap(77f, 87.6f, 3.4f, intArrayOf(0xFFF4F1EC.toInt(), 0xFFE2DDD5.toInt(), 0xFFB3ABA0.toInt()), floatArrayOf(.12f, .5f, 1f))
+        cap(to - .4f, 78f, 0f, steel, steelAt)
         for (x in floatArrayOf(69.6f, 71f, 75f, 76.4f)) { line(x, -r, x, r, .4f, 0x66404652); line(x + .45f, -r, x + .45f, r, .3f, 0x8CFFFFFF.toInt()) }
     }
 
     /** A fountain pen of blue resin with its cap put on behind; its nib is at the left. */
-    val pen = Thing("pen", 184f, 20f, 52f) {
-        val steel = intArrayOf(0xFF8E95A0.toInt(), 0xFFFDFEFF.toInt(), 0xFFC3C9D2.toInt(), 0xFF6E7580.toInt(), 0xFFA9B0BA.toInt())
-        val steelAt = floatArrayOf(0f, .22f, .48f, .86f, 1f)
+    val pen = Thing("pen", 184f, 20f, -38f) {
         val resin = intArrayOf(blue(40.0, 42.0), blue(28.0, 80.0), blue(52.0, 35.0), blue(48.0, 22.0), blue(36.0, 12.0), blue(46.0, 36.0))
         val resinAt = floatArrayOf(0f, .18f, .31f, .58f, .88f, 1f)
         val slit = 0xFF2B303A.toInt()
@@ -99,26 +106,35 @@ internal object ThingGear {
         line(-88f, 0f, -73f, 0f, .38f, slit)
         round(-72.6f, 0f, 2f, 2f, 1f, slit)
         // where the fingers are
-        fill(
-            path { moveTo(-65f, -4.7f); quadTo(-54f, -4.5f, -43f, -5.7f); lineTo(-43f, 5.7f); quadTo(-54f, 4.5f, -65f, 4.7f); quadTo(-66.4f, 0f, -65f, -4.7f); close() }, Color.BLACK,
-            across(5.7f, intArrayOf(0xFF454B59.toInt(), 0xFFA6AEBF.toInt(), 0xFF262932.toInt(), 0xFF101218.toInt(), 0xFF3A3F4B.toInt()), floatArrayOf(.04f, .24f, .4f, .8f, 1f)),
-        )
+        val grip = path {
+            moveTo(-65f, -4.7f); quadTo(-54f, -4.5f, -43f, -5.7f); lineTo(-43f, 5.7f)
+            quadTo(-54f, 4.5f, -65f, 4.7f); quadTo(-66.4f, 0f, -65f, -4.7f); close()
+        }
+        val black = intArrayOf(0xFF454B59.toInt(), 0xFFA6AEBF.toInt(), 0xFF262932.toInt(), 0xFF101218.toInt(), 0xFF3A3F4B.toInt())
+        fill(grip, Color.BLACK, across(5.7f, black, floatArrayOf(.04f, .24f, .4f, .8f, 1f)))
         fun tube(a: Float, b: Float, r1: Float, r2: Float, colors: IntArray, at: FloatArray) =
             fill(outline(a, -r1, b, -r2, b, r2, a, r1), Color.BLACK, across(maxOf(r1, r2), colors, at))
         tube(-43f, -41.4f, 6f, 6.1f, steel, steelAt)
         tube(-41.4f, 22f, 6.1f, 6.7f, resin, resinAt)
         // the cap
-        fill(path { moveTo(22f, -7.9f); lineTo(78f, -7.4f); cubicTo(85.5f, -7f, 89.6f, -4.2f, 89.8f, 0f); cubicTo(89.6f, 4.2f, 85.5f, 7f, 78f, 7.4f); lineTo(22f, 7.9f); close() }, Color.BLACK, across(7.9f, resin, resinAt))
+        val cap = path {
+            moveTo(22f, -7.9f); lineTo(78f, -7.4f); cubicTo(85.5f, -7f, 89.6f, -4.2f, 89.8f, 0f)
+            cubicTo(89.6f, 4.2f, 85.5f, 7f, 78f, 7.4f); lineTo(22f, 7.9f); close()
+        }
+        fill(cap, Color.BLACK, across(7.9f, resin, resinAt))
         tube(22f, 23.2f, 8.1f, 8.1f, steel, steelAt)
         tube(24.8f, 28.6f, 8f, 8f, steel, steelAt)
         tube(80f, 81.2f, 7.45f, 7.3f, steel, steelAt)
-        val holder = path { moveTo(80.4f, -3.4f); lineTo(46f, -2.5f); cubicTo(41.6f, -2.7f, 40.8f, -.7f, 42.8f, .2f); cubicTo(44.4f, .8f, 46f, .3f, 48f, .1f); lineTo(80.4f, .3f); close() }
+        val holder = path {
+            moveTo(80.4f, -3.4f); lineTo(46f, -2.5f); cubicTo(41.6f, -2.7f, 40.8f, -.7f, 42.8f, .2f)
+            cubicTo(44.4f, .8f, 46f, .3f, 48f, .1f); lineTo(80.4f, .3f); close()
+        }
         shade(holder, .9f, .6f, 0f, 1f)
         fill(holder, Color.BLACK, LinearGradient(0f, -3.4f, 0f, .6f, steel, steelAt, Shader.TileMode.CLAMP))
     }
 
     /** A set square of clear plastic, one dp to the millimetre: its long side with a scale, its short ones with the degrees. */
-    val square = Thing("square", 166f, 88f, 11f) {
+    val square = Thing("square", 166f, 88f, -13f) {
         val half = 80f
         val base = 40f
         val top = base - half
@@ -157,7 +173,8 @@ internal object ThingGear {
             val far = half / (abs(c) + s)
             val ten = degree % 10 == 0 && degree in 20..160
             val outer = far - 1.8f / (abs(c) + s) * 1.41f
-            line(c * outer, base - s * outer, c * (outer - if (ten) 5f else 2.8f), base - s * (outer - if (ten) 5f else 2.8f), if (ten) .4f else .26f, print.seen(if (ten) .95f else .75f))
+            val inner = outer - if (ten) 5f else 2.8f
+            line(c * outer, base - s * outer, c * inner, base - s * inner, if (ten) .4f else .26f, print.seen(if (ten) .95f else .75f))
             if (ten && degree != 90) {
                 canvas.save()
                 val at = outer - 8.4f

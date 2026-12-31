@@ -134,6 +134,7 @@ fun SettingsScreen(
                 },
             )
             SettingsPage.DEBUGGING -> DebuggingPage(
+                onSetup = app.welcome::again,
                 onHide = {
                     vm.update { it.copy(showsDebugging = false) }
                     nav.openSettings(null)

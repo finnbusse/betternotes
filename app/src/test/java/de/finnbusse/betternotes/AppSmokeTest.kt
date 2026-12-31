@@ -1,5 +1,6 @@
 package de.finnbusse.betternotes
 
+import android.content.Context
 import android.graphics.BitmapFactory
 import android.os.SystemClock
 import android.view.InputDevice
@@ -11,6 +12,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import de.finnbusse.betternotes.app.AppContainer
 import de.finnbusse.betternotes.core.engine.NativeEngine
@@ -21,6 +23,7 @@ import de.finnbusse.betternotes.core.model.PaperTemplate
 import de.finnbusse.betternotes.feature.editor.canvas.CanvasHostView
 import de.finnbusse.betternotes.feature.editor.canvas.SharedPages
 import de.finnbusse.betternotes.feature.editor.canvas.WindowFrames
+import de.finnbusse.betternotes.feature.editor.canvas.configure
 import de.finnbusse.betternotes.feature.editor.canvas.isDark
 import de.finnbusse.betternotes.feature.editor.canvas.resetSettings
 import de.finnbusse.betternotes.feature.editor.canvas.warmUpNativeGraphics
@@ -31,6 +34,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.ExternalResource
 import org.junit.runner.RunWith
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
@@ -46,7 +50,17 @@ import java.util.concurrent.TimeUnit
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(qualifiers = "en-w1280dp-h800dp-land-mdpi")
 class AppSmokeTest {
-    @get:Rule
+    /** Somebody who is not new, before the app starts: the way in is not what this is about. */
+    @get:Rule(order = 0)
+    val owner = object : ExternalResource() {
+        override fun before() {
+            val app = ApplicationProvider.getApplicationContext<Context>().appContainer
+            resetSettings(app)
+            configure(app, { it.copy(onboardingDone = true) })
+        }
+    }
+
+    @get:Rule(order = 1)
     val compose = createAndroidComposeRule<MainActivity>()
 
     private fun settle(rounds: Int = 6) {
@@ -102,7 +116,6 @@ class AppSmokeTest {
     fun libraryEditorDrawRotateRecreateBackThumbnail() {
         warmUpNativeGraphics()
         val app: AppContainer = compose.activity.appContainer
-        resetSettings(app)
         settle()
         compose.onNodeWithText("New notebook").assertExists()
 

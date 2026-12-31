@@ -27,9 +27,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.feature.library.components.rememberHaptics
 import de.finnbusse.betternotes.feature.news.newsRoom
 import de.finnbusse.betternotes.feature.welcome.ink.InkStage
@@ -63,13 +65,21 @@ internal enum class WelcomeEnd {
 /**
  * The welcome: the opening, the steps with one question each, and the way into the app. One body of ink goes through all of it.
  *
- * @param isAgain somebody watches it once more from the settings: it begins over the app ([InkWell.isOpen]) and has no steps
+ * @param isAgain somebody goes through it once more: it begins over the app ([InkWell.isOpen]). Everything after that is the same.
+ * @param onCovered the ink is over the app for the first time then, and nothing of it is seen any more
  * @param onEnd everything is ink: writes down what was chosen and puts the app behind the welcome where [WelcomeEnd] says. It comes
  *   back when that may be seen; then the ink drains and uncovers it.
  * @param onGone there is nothing left of the welcome
  */
 @Composable
-internal fun Welcome(state: WelcomeState, isAgain: Boolean, onEnd: suspend (WelcomeEnd) -> Unit, onGone: () -> Unit, modifier: Modifier = Modifier) {
+internal fun Welcome(
+    state: WelcomeState,
+    isAgain: Boolean,
+    onEnd: suspend (WelcomeEnd) -> Unit,
+    onGone: () -> Unit,
+    modifier: Modifier = Modifier,
+    onCovered: suspend () -> Unit = {},
+) {
     val ink = remember { InkWell() }
     val haptics = rememberHaptics()
     val scope = rememberCoroutineScope()
@@ -87,7 +97,7 @@ internal fun Welcome(state: WelcomeState, isAgain: Boolean, onEnd: suspend (Welc
     // One thing after another: while the ink covers everything, a second touch changes nothing.
     var isGoing by remember { mutableStateOf(false) }
 
-    fun rest(): Float = if (state.place != WelcomePlace.LANDER) steps.level else if (state.hasBegun) form.levelAfter else form.levelFirst
+    fun rest(): Float = if (state.place != WelcomePlace.LANDER) steps.level(state.place) else if (state.hasBegun) form.levelAfter else form.levelFirst
 
     remember {
         ink.onStretch = { haptics.tick() }
@@ -96,7 +106,12 @@ internal fun Welcome(state: WelcomeState, isAgain: Boolean, onEnd: suspend (Welc
             state.hasBegun = true
         }
         ink.guest = play
-        if (state.hasBegun) play.showStill()
+        ink.isAlive = isLander
+        if (state.hasBegun) play.showStill() else if (isAgain) {
+            // From the first frame on the app is seen, until the ink is over it.
+            ink.isOpen = true
+            ink.snapTo(-.4f)
+        }
     }
 
     // What is there when the window comes, and whenever it changes its size.
@@ -108,15 +123,16 @@ internal fun Welcome(state: WelcomeState, isAgain: Boolean, onEnd: suspend (Welc
             if (state.hasBegun && isLander) ink.showFree()
             if (state.hasBegun || !isLander) ink.snapTo(rest()) else if (isAgain) {
                 isGoing = true
-                ink.isOpen = true
-                ink.snapTo(-.4f)
                 ink.flood()
+                onCovered()
                 ink.isOpen = false
                 isGoing = false
             } else ink.snapTo(-.35f)
         }
         ink.rise(rest())
     }
+    // A keyboard that came while the ink drained is under it now.
+    LaunchedEffect(isGoing) { if (!isGoing && hasRisen) ink.rise(rest()) }
     LaunchedEffect(state.hasBegun) { if (state.hasBegun) play.begin() }
     Tilt(ink)
 
@@ -134,6 +150,7 @@ internal fun Welcome(state: WelcomeState, isAgain: Boolean, onEnd: suspend (Welc
                 ink.drain(rest())
             } finally {
                 isGoing = false
+                ink.isAlive = state.place == WelcomePlace.LANDER
             }
         }
     }
@@ -183,9 +200,9 @@ internal fun Welcome(state: WelcomeState, isAgain: Boolean, onEnd: suspend (Welc
             if (!ink.isOpen && !isGoing) {
                 if (isLander) {
                     LanderControls(
-                        play, ink, form, bottom, state.hasBegun,
+                        play, ink, form, bottom, state.hasBegun, stringResource(R.string.welcome_have),
                         onPull = { scope.launch { ink.pullByItself() } },
-                        onStart = { if (isAgain) end(WelcomeEnd.TOUR) else go(WelcomePlace.NAME) },
+                        onStart = { go(WelcomePlace.NAME) },
                         onHave = { end(WelcomeEnd.BRING_BACK) },
                     )
                 } else {

@@ -13,14 +13,6 @@
     <string name="welcome_claim_spoken">Every thought you have, written by hand, neatly drawn, found in a second.</string>
     <string name="welcome_start">Let’s go</string>
     <string name="welcome_have">I already have notebooks</string>
-    <string name="welcome_have_title">Bring notebooks back</string>
-    <string name="welcome_have_text">Where are your notebooks?</string>
-    <string name="welcome_have_copy">On this device</string>
-    <string name="welcome_have_copy_text">From an earlier installation</string>
-    <string name="welcome_have_file">In a backup file</string>
-    <string name="welcome_have_file_text">A ZIP file made by BetterNotes</string>
-    <string name="welcome_have_server">On a server</string>
-    <string name="welcome_have_server_text">IServ, Nextcloud or WebDAV</string>
 
     <!-- Setting up, one question a page -->
     <string name="welcome_next">Continue</string>
@@ -94,13 +86,9 @@
     <string name="welcome_thing_aha">aha!</string>
     <string name="welcome_thing_wow">wow</string>
     <string name="welcome_thing_formula">a² + b² = c²</string>
-    <string name="welcome_thing_energy">E = m · c²</string>
     <string name="welcome_thing_grade">A+</string>
     <string name="welcome_thing_note">Don’t forget!</string>
-    <string name="welcome_thing_idea">Idea!</string>
     <string name="welcome_thing_hello">Hello</string>
-    <string name="welcome_thing_important">important</string>
-    <string name="welcome_thing_why">Why?</string>
 
     <!-- The tour on a real page -->
     <string name="tour_write">Write something</string>
@@ -133,6 +121,4 @@
     <string name="tour_ghost_write">Hello</string>
 
     <!-- In the settings, for everybody who wants to see it again -->
-    <string name="settings_intro">Introduction</string>
-    <string name="settings_intro_text">Opening and a short tour</string>
 </resources>

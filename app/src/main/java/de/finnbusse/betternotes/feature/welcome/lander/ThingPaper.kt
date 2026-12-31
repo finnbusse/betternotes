@@ -1,10 +1,11 @@
 package de.finnbusse.betternotes.feature.welcome.lander
 
 import android.graphics.Color
+import android.graphics.LinearGradient
 import android.graphics.Matrix
-import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
+import android.graphics.Shader
 import de.finnbusse.betternotes.R
 import de.finnbusse.betternotes.feature.news.stage.Painter
 import de.finnbusse.betternotes.feature.news.stage.StageScope
@@ -30,7 +31,11 @@ internal object ThingPaper {
         fill(cover(2.4f, 3.4f), blue(34.0, 15.0))
         fill(path { addRoundRect(-w + 1f, -h + 3f, w + 1.2f, h + 2f, 7f, 7f, Path.Direction.CW) }, 0xFFE9E4D8.toInt())
         for (i in 0 until 3) stroke(
-            path { moveTo(-w + 4f, h + .1f + i * .62f); lineTo(w - 7f + i * .2f, h + .1f + i * .62f); quadTo(w + .3f + i * .3f, h + .1f + i * .6f, w + .3f + i * .3f, h - 7f); lineTo(w + .3f + i * .3f, -h + 9f) },
+            path {
+                val right = w + .3f + i * .3f
+                val low = h + .1f + i * .62f
+                moveTo(-w + 4f, low); lineTo(w - 7f, low); quadTo(right, low, right, h - 7f); lineTo(right, -h + 9f)
+            },
             .22f, 0x70635B48,
         )
         val front = cover(0f, 0f)
@@ -75,11 +80,11 @@ internal object ThingPaper {
 
     /** A label for a notebook with [title] on its line, its middle at the origin. */
     private fun Painter.label(title: String, width: Float, height: Float) {
-        val shape = path { addRoundRect(-width / 2f, -height / 2f, width / 2f, height / 2f, 3f, 3f, Path.Direction.CW) }
+        val shape = card(width, height, 3f)
         shade(shape, 1.1f, .42f)
         paper(shape, height, if (colors.dark) 0xFFF3F0E8.toInt() else 0xFFFBF9F3.toInt(), 11) {
-            stroke(path { addRoundRect(-width / 2f + 2.2f, -height / 2f + 2.2f, width / 2f - 2.2f, height / 2f - 2.2f, 1.8f, 1.8f, Path.Direction.CW) }, .75f, blue(50.0, 42.0))
-            stroke(path { addRoundRect(-width / 2f + 3.6f, -height / 2f + 3.6f, width / 2f - 3.6f, height / 2f - 3.6f, 1f, 1f, Path.Direction.CW) }, .25f, blue(50.0, 42.0))
+            stroke(card(width, height, 1.8f, 2.2f), .75f, blue(50.0, 42.0))
+            stroke(card(width, height, 1f, 3.6f), .25f, blue(50.0, 42.0))
             line(-width / 2f + 7f, 7.6f, width / 2f - 7f, 7.6f, .3f, blue(24.0, 60.0))
         }
         val size = min(21f, 38f / wide(title, 1f))
@@ -131,7 +136,8 @@ internal object ThingPaper {
             words("y", x0 + 4f, y0 - 3.8f * unit, 12f, GRAPHITE)
             words("2", x0 + 2f * unit - 2f, y0 + 9f, 9.5f, GRAPHITE)
             words("2", x0 - 7f, y0 - 2f * unit + 3f, 9.5f, GRAPHITE)
-            draw(*FloatArray(2 * 25) { val u = -2.34f + 4.68f * (it / 2) / 24f; if (it % 2 == 0) x0 + u * unit else y0 - (u * u - 2f) * unit }, width = 2f, color = ink, run = .04f)
+            val curve = points(25) { u -> (-2.34f + 4.68f * u).let { x0 + it * unit to y0 - (it * it - 2f) * unit } }
+            draw(*curve, width = 2f, color = ink, run = .04f)
             words("f(x) = x² - 2", -w + 10f, -h + 25f, min(20f, 76f / wide("f(x) = x² - 2", 1f)), thick = 1.15f)
         }
         ear(w, h, 11f)
@@ -143,14 +149,21 @@ internal object ThingPaper {
 
     /** The lower right corner of a sheet is turned over by [size]. */
     private fun Painter.ear(w: Float, h: Float, size: Float) {
-        val fold = path { moveTo(w, h - size); quadTo(w - size * .55f, h - size * .86f, w - size * .96f, h - size * .94f); quadTo(w - size * .88f, h - size * .5f, w - size, h); close() }
+        val fold = path {
+            moveTo(w, h - size)
+            quadTo(w - size * .55f, h - size * .86f, w - size * .96f, h - size * .94f)
+            quadTo(w - size * .88f, h - size * .5f, w - size, h)
+            close()
+        }
         shade(fold, 1.4f, .28f, -.7f, -.2f)
-        fill(fold, Color.BLACK, fall(w - size, h - size, w - size * .4f, h - size * .4f, StageScope.between(white, Color.BLACK, .02f), StageScope.between(white, Color.BLACK, .13f)))
+        val back = StageScope.between(white, Color.BLACK, .02f)
+        val bent = StageScope.between(white, Color.BLACK, .13f)
+        fill(fold, Color.BLACK, fall(w - size, h - size, w - size * .4f, h - size * .4f, back, bent))
         stroke(fold, .3f, 0x3D2A2C3C)
     }
 
     /** A yellow note that has stuck somewhere: its lower corner has come loose. */
-    val note = Thing("note", 90f, 90f, 5f) {
+    val note = Thing("note", 90f, 90f, -11f) {
         val r = 43f
         val shape = path {
             moveTo(-r, -r); lineTo(r, -r)
@@ -169,14 +182,9 @@ internal object ThingPaper {
             fill(outline(-r, -r, r, -r, r, -r + 17f, -r, -r + 17f), Color.BLACK, fall(0f, -r, 0f, -r + 17f, 0x18804A00, 0x08804A00))
             fill(shape, Color.BLACK, fall(0f, -r, 0f, r, 0x00A86A00, 0x00A86A00, 0x16A86A00))
             // the corner bends up into the light and then away from it
-            val loose = outline(-14f, 46f, 46f, -14f, 48f, 48f)
-            paint.shader = android.graphics.LinearGradient(
-                15f, 15f, 38f, 38f, intArrayOf(0x00FFFFFF, 0x1F9A5A00, 0x5CFFFFFF, 0x26FFFFFF, 0x339A5A00), floatArrayOf(0f, .26f, .6f, .78f, 1f), android.graphics.Shader.TileMode.CLAMP,
-            )
-            paint.style = Paint.Style.FILL
-            paint.color = Color.BLACK
-            canvas.drawPath(loose, paint)
-            paint.shader = null
+            val bend = intArrayOf(0x00FFFFFF, 0x1F9A5A00, 0x5CFFFFFF, 0x26FFFFFF, 0x339A5A00)
+            val at = floatArrayOf(0f, .26f, .6f, .78f, 1f)
+            fill(outline(-14f, 46f, 46f, -14f, 48f, 48f), Color.BLACK, LinearGradient(15f, 15f, 38f, 38f, bend, at, Shader.TileMode.CLAMP))
             stroke(shape, 1.1f, Color.BLACK, fall(0f, -r, 0f, r, 0x8CFFFFFF.toInt(), 0x33FFFFFF, 0x3D7A4A00))
         }
         val lines = string(R.string.welcome_thing_note).split(' ')
@@ -192,10 +200,10 @@ internal object ThingPaper {
     }
 
     /** An instant photograph of a lake, painted with thinned ink. */
-    val photo = Thing("photo", 96f, 114f, 8f) {
+    val photo = Thing("photo", 96f, 114f, 5f) {
         val w = 46f
         val h = 55f
-        paper(path { addRoundRect(-w, -h, w, h, 1.6f, 1.6f, Path.Direction.CW) }, 2 * h, white, 5)
+        paper(card(2 * w, 2 * h, 1.6f), 2 * h, white, 5)
         val field = path { addRect(-39.5f, -48f, 39.5f, 29f, Path.Direction.CW) }
         canvas.save()
         canvas.translate(0f, -9.5f)
@@ -262,16 +270,19 @@ internal object ThingPaper {
         draw(-17f, -11f, -20.4f, -1.4f, -24.6f, 6f, -17f, 6.8f, width = .8f, color = pen, ends = .8f)
         line(-16f, -17f, -16f, 9f, .9f, pen)
         fill(path { moveTo(-27f, 9f); lineTo(-3f, 8.6f); quadTo(-5.6f, 14f, -9f, 14.2f); lineTo(-21f, 14.4f); quadTo(-25f, 13.4f, -27f, 9f); close() }, pen)
-        for ((x, y, l) in listOf(Triple(-24f, 16.6f, 17f), Triple(-21f, 19.4f, 12f), Triple(-18.6f, 22.4f, 7f))) draw(x, y, x + l / 2f, y + .5f, x + l, y - .1f, width = 1f, color = pen, ends = .3f, run = .3f)
+        for ((x, y, l) in listOf(Triple(-24f, 16.6f, 17f), Triple(-21f, 19.4f, 12f), Triple(-18.6f, 22.4f, 7f))) {
+            draw(x, y, x + l / 2f, y + .5f, x + l, y - .1f, width = 1f, color = pen, ends = .3f, run = .3f)
+        }
         // reeds in front
-        for ((x, top, lean) in listOf(Triple(26f, 14f, -3f), Triple(29f, 6f, 1f), Triple(32f, 11f, 3.4f), Triple(35f, 17f, 5f), Triple(23f, 23f, -5f), Triple(38f, 8f, 1.4f))) {
+        val reeds = listOf(Triple(26f, 14f, -3f), Triple(29f, 6f, 1f), Triple(32f, 11f, 3.4f), Triple(35f, 17f, 5f), Triple(23f, 23f, -5f), Triple(38f, 8f, 1.4f))
+        for ((x, top, lean) in reeds) {
             draw(x, 41f, x + lean * .3f, (41f + top) / 2f, x + lean, top, width = 1f, color = pen, ends = .5f)
         }
         for ((x, y) in listOf(30f to 5.6f, 35.2f to 10.8f, 39.3f to 7.6f)) draw(x, y, x + .2f, y + 3f, x + .1f, y + 6f, width = 2.4f, color = pen, ends = .7f)
     }
 
     /** A test that went well, held by a paper clip. */
-    val test = Thing("test", 110f, 148f, -6f) {
+    val test = Thing("test", 110f, 148f, -5f) {
         val w = 53f
         val h = 69f
         canvas.translate(0f, 3f)
@@ -312,8 +323,13 @@ internal object ThingPaper {
         canvas.restore()
     }
 
-    private fun Painter.check(x: Float, y: Float, size: Float) =
-        draw(x - 3f * size, y - 4f * size, x - .4f * size, y + .2f * size, x + 3.6f * size, y - 7f * size, x + 9f * size, y - 13f * size, width = 2.2f * size, color = RED, ends = .5f, run = .2f)
+    private fun Painter.check(x: Float, y: Float, size: Float) {
+        canvas.save()
+        canvas.translate(x, y)
+        canvas.scale(size, size)
+        draw(-3f, -4f, -.4f, .2f, 3.6f, -7f, 9f, -13f, width = 2.2f, color = RED, ends = .5f, run = .2f)
+        canvas.restore()
+    }
 
     /** A paper clip of steel wire: what lies behind the sheet is not seen. */
     private fun Painter.clip() {
@@ -323,16 +339,21 @@ internal object ThingPaper {
             lineTo(3.2f, -8.4f)
             arcTo(RectF(-5f, -12.5f, 3.2f, -4.3f), 0f, -90f)
         }
-        for ((dx, width, color) in listOf(Triple(.5f, 1.5f, 0x380B1026), Triple(0f, 1.45f, 0xFF71767F.toInt()), Triple(-.12f, .95f, 0xFFB4BAC3.toInt()), Triple(-.26f, .35f, 0xFFF7FAFF.toInt()))) {
+        // its shadow, its dark edge, the steel and the light on it
+        fun wire(dx: Float, dy: Float, width: Float, color: Int) {
             canvas.save()
-            canvas.translate(dx, if (dx > .4f) .7f else dx)
+            canvas.translate(dx, dy)
             stroke(wire, width, color)
             canvas.restore()
         }
+        wire(.5f, .7f, 1.5f, 0x380B1026)
+        wire(0f, 0f, 1.45f, 0xFF71767F.toInt())
+        wire(-.12f, -.12f, .95f, 0xFFB4BAC3.toInt())
+        wire(-.26f, -.26f, .35f, 0xFFF7FAFF.toInt())
     }
 
     /** A paper aeroplane folded from a page of a writing pad; one still reads what was on it. */
-    val plane = Thing("plane", 136f, 74f, -6f) {
+    val plane = Thing("plane", 136f, 74f, 11f) {
         // the way it is looked at: from behind, from above and a little from its side
         val turn = .42f
         val lift = .82f

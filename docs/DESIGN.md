@@ -635,7 +635,7 @@ Two sheets of paper on one desk, not two windows.
 
 ## The welcome
 
-Somebody who opens the app for the first time gets three things: an opening, a few questions, and a short tour. Whoever has the app already never meets them, and finds them in the settings under "Einführung".
+Somebody who opens the app for the first time gets three things: an opening, a few questions, and a short tour. Whoever has the app already never meets them. They can be gone through again, all of it as somebody new sees it, from the news of the version that brought them and from the settings under "Debugging" (hold the number of the version for three seconds): what one answers then is stored nowhere (`SettingsRepository.rehearse`), no notebook is made but the one of the tour, and the app is as it was afterwards.
 
 - **One idea: ink.** One body of liquid ink lies at the lower edge from the first frame to the last. It is what one touches first, the ground the one button lies on, and the way from one part to the next: it floods the window, and when it drains the next thing is there. It takes the colour one chooses. Everything else is paper and quiet.
 - **Touch it before you read it.** The opening does nothing but wait until somebody pulls the ink up. The notebook of the questions answers everything one does: one's name stands on its label, one's signature on its first page. The tour happens on a real page, with one's own hand.

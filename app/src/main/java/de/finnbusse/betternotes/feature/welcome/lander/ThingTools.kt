@@ -56,6 +56,18 @@ internal fun outline(vararg points: Float, closed: Boolean = true): Path = path 
     if (closed) close()
 }
 
+/** A rectangle round the origin with round corners, [inset] smaller on every side. */
+internal fun card(width: Float, height: Float, corner: Float, inset: Float = 0f): Path = path {
+    addRoundRect(-width / 2f + inset, -height / 2f + inset, width / 2f - inset, height / 2f - inset, corner, corner, Path.Direction.CW)
+}
+
+/** [n] points one after the other, each where [at] says for its place in 0..1. */
+internal inline fun points(n: Int, at: (Float) -> Pair<Float, Float>): FloatArray {
+    val out = FloatArray(2 * n)
+    for (i in 0 until n) at(i / (n - 1f)).let { (x, y) -> out[2 * i] = x; out[2 * i + 1] = y }
+    return out
+}
+
 internal fun Painter.fill(shape: Path, color: Int, shader: Shader? = null) {
     paint.style = Paint.Style.FILL
     paint.color = color

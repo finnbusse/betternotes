@@ -2,6 +2,8 @@ package de.finnbusse.betternotes.feature.news
 
 import android.animation.ValueAnimator
 import android.content.Context
+import android.graphics.BitmapFactory
+import android.graphics.Color
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
@@ -114,6 +116,23 @@ class NewsWindowTest {
     private fun showList(version: String = "1.4.2", dark: Boolean = true, accent: AccentColor = AccentColor.OCEAN) {
         nav.openSettings(SettingsPage.NEWS)
         start(version, updated = false, dark = dark, accent = accent)
+    }
+
+    /** What scrolls cuts off what stands above it, and "Übersichtliche Einstellungen" began with a U. */
+    @Test
+    fun theFirstLineKeepsItsDots() {
+        start("1.5.1")
+        awaitNews()
+        val title = node(R.string.news_settings).fetchSemanticsNode().boundsInWindow
+        assertTrue(text(R.string.news_settings).startsWith("Ü"))
+        picture("update_umlaut")
+        val screen = BitmapFactory.decodeFile("build/outputs/roborazzi/news_update_umlaut.png")
+        val dp = compose.density.density
+        val left = title.left.toInt()
+        // Row by row over the first letter: its dots, nothing, then the letter itself.
+        val rows = (title.top - 8 * dp).toInt()..(title.top + 30 * dp).toInt()
+        val inked = rows.map { y -> (left until left + (16 * dp).toInt()).any { x -> Color.luminance(screen.getPixel(x, y)) > 0.4f } }
+        assertEquals("the dots and the letter", 2, inked.zipWithNext().count { (above, here) -> !above && here })
     }
 
     @Test
